@@ -38,11 +38,16 @@ P-002 — Business profile foundation (Firebase-native). **In progress, not comp
 - GitHub draft PR: #1.
 - Earlier formatting failure was addressed in `76c12ef`; latest CI progressed past formatting to lint.
 - The `76c12ef` validation run completed with two blockers: admin strict ESLint errors and one business handoff emulator test failure (`AUTOMATION_REPLY_INVALID`; 856 of 857 tests passed). Browser jobs passed.
-- Corrected strict admin event-handler lint rules in `a0badf1` and centralized the business handoff acknowledgement with explicit, hash-checked provider authorization in `8679eaa`–`d57a320`. Fresh CI/emulator proof is pending; do not mark P-002 complete until green.
+- Corrected strict admin event-handler lint rules in `a0badf1` and centralized the business handoff acknowledgement with explicit, hash-checked provider authorization in `8679eaa`–`d57a320`. The subsequent `3a4f366` run failed because `bot-reply.service.ts` contained an unclosed handoff predicate and Prettier flagged two changed files. Fixed the predicate in `8fbe25a` and normalized UI/workflow formatting in `b300405` and `673c524`. Fresh CI/emulator proof is pending; do not mark P-002 complete until green.
 - Firebase emulator-proof job passed its initial lint/typecheck/build/unit steps and was running emulator tests; backend integration and browser proof were still pending.
 - WhatsApp menu fixture compares against the provider-truncated 24-character label (`bc0f5dd`). Business handoff now shares canonical text with strict reply authorization; integration recheck pending.
 - No independent local emulator or browser execution in this run; GitHub Actions is the source of validation evidence.
 - Live Meta and production Firebase: not tested. Never show CONNECTED based only on local fixture.
+
+## Latest verification checkpoint
+
+- On `3a4f366`, admin-browser and hosting-browser passed. Main CI failed formatting due to a TypeScript parse error and component formatting; Firebase emulator-proof stopped at lint with the same parse error. The emulator integration suite did not run on that commit.
+- Corrective commits `8fbe25a`, `b300405`, and `673c524` require a new CI run. No phase acceptance claimed.
 
 ## Next
 
