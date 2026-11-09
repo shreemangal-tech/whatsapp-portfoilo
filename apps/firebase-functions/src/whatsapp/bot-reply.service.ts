@@ -486,12 +486,9 @@ export class FirebaseBotReplyService {
       (receipt.sourceAutomationEpoch !==
         (input.source.automationEpoch ?? null) ||
         receipt.automationEpoch === null ||
-        ![
-          businessHandoffAcknowledgement,
-          handoffAcknowledgement,
-        ].some(
+        ![businessHandoffAcknowledgement, handoffAcknowledgement].some(
           (text) =>
-            job.origin.contentHash ===
+            receipt.contentHash ===
             scopedMessageKey(
               JSON.stringify(
                 sessionMessageContentSchema.parse({ type: 'TEXT', text }),
