@@ -1,7 +1,7 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import type { ConditionalTransaction } from '@clinic/firestore';
 import { DateTime } from 'luxon';
-import { createConversationContext } from '@clinic/contracts';
+import { businessProfileSchema, createConversationContext } from '@clinic/contracts';
 import { bookingReady } from '@clinic/scheduling';
 import { parseStoredProviderEvent, formatMoney } from '@clinic/whatsapp';
 import { FirebaseAvailabilityService } from '../scheduling/availability.service.js';
@@ -100,6 +100,14 @@ export class FirebaseBookingWorkflow {
       input.job.clinicId,
       this.now(),
     );
+    const businessSnapshot = await tx.get(
+      this.db.doc(`clinics/${input.job.clinicId}/settings/business`),
+    );
+    const business = businessSnapshot.exists
+      ? businessProfileSchema.parse(businessSnapshot.data())
+      : null;
+    if (business && business.id !== input.job.clinicId)
+      throw new BackendError(503, 'BUSINESS_PROFILE_MISMATCH', 'Business profile is inconsistent.');
     const offset = action?.action === 'PAGE' ? Number(action.value) : 0;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000)
       throw new Error('WORKFLOW_PAGE_INVALID');
@@ -155,6 +163,20 @@ export class FirebaseBookingWorkflow {
         .sort(
           (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
         );
+      if (business) {
+        // A personal portfolio books with exactly one available owner.
+        // A migrated multi-doctor catalog must never offer a staff selector.
+        if (rows.length !== 1) {
+          state.state = 'BOOK_SERVICE';
+          return this.prompt(
+            state,
+            'Online meeting times are not available right now. Please send an inquiry instead.',
+            [{ title: 'Start again', action: this.grants.action('ROOT') }],
+          );
+        }
+        draft.doctorId = rows[0].id;
+        return dates();
+      }
       state.state = 'BOOK_DOCTOR';
       return this.prompt(
         state,
@@ -209,6 +231,12 @@ export class FirebaseBookingWorkflow {
         serviceId: draft.serviceId,
         date: draft.date,
       });
+      if (business && selected.bookingMode === 'TOKEN_QUEUE')
+        return this.prompt(
+          state,
+          'This meeting type is not available for online booking. Please send an inquiry.',
+          [{ title: 'Start again', action: this.grants.action('ROOT') }],
+        );
       if (selected.bookingMode === 'TOKEN_QUEUE') {
         await this.entitlements.assertFeatures(tx, input.job.clinicId, [
           'token_queue',
@@ -326,7 +354,7 @@ export class FirebaseBookingWorkflow {
         : null;
       return this.prompt(
         state,
-        `${notice}\n${short(service?.name ?? '', 120)}\n${short(selected.doctorName, 120)}\n${draft.date} ${time} (${capacity.timezone})\n${String(selected.terms.durationMinutes)} minutes · ${fee}${draft.queueSessionId ? '\nThe clinic calls patients by queue token; this is a session window.' : ''}`,
+        `${notice}\n${short(service?.name ?? '', 120)}\n${short(business?.ownerName ?? selected.doctorName, 120)}\n${draft.date} ${time} (${capacity.timezone})\n${String(selected.terms.durationMinutes)} minutes · ${fee}${draft.queueSessionId ? '\nThe clinic calls patients by queue token; this is a session window.' : ''}`,
         [
           { title: 'Confirm booking', action: this.grants.action('CONFIRM') },
           { title: 'Start again', action: this.grants.action('ROOT') },
@@ -335,7 +363,7 @@ export class FirebaseBookingWorkflow {
     };
     if (text === 'back') {
       if (state.state === 'BOOK_DOCTOR') return services();
-      if (state.state === 'BOOK_DATE') return doctors();
+      if (state.state === 'BOOK_DATE') return business ? services() : doctors();
       if (state.state === 'BOOK_SLOT' || state.state === 'BOOK_SESSION')
         return dates();
       if (state.state === 'BOOK_CONFIRM') return slots();
