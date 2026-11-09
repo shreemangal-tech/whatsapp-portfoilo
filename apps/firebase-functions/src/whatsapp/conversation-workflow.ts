@@ -7,7 +7,11 @@ import {
   businessProfileSchema,
   createConversationContext,
 } from '@clinic/contracts';
-import { handoffAcknowledgement, receptionIntents } from './handoff.js';
+import {
+  businessHandoffAcknowledgement,
+  handoffAcknowledgement,
+  receptionIntents,
+} from './handoff.js';
 import {
   informationStates,
   informationTextActions,
@@ -84,7 +88,7 @@ export class FirebaseConversationWorkflow {
           selectedAppointmentVersion: null,
         },
         business
-          ? 'Please send your inquiry here. The business owner can review it and reply directly on WhatsApp. Automated replies are now paused.'
+          ? businessHandoffAcknowledgement
           : handoffAcknowledgement,
         [],
       );
