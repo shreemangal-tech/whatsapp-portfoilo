@@ -1,0 +1,40 @@
+name: Portfolio format once
+on:
+  push:
+    branches:
+      - feature/personal-business-portfolio-v1
+permissions:
+  contents: write
+jobs:
+  format:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: >
+          pnpm exec prettier --write
+          packages/contracts/src/business-inquiry.ts
+          packages/contracts/src/business-inquiry.spec.ts
+          packages/contracts/src/index.ts
+          apps/firebase-functions/src/business/business-inquiry.service.ts
+          apps/firebase-functions/src/business/business-inquiry.routes.ts
+          apps/firebase-functions/src/app.ts
+          apps/firebase-functions/src/index.ts
+          apps/firebase-functions/src/whatsapp/information-workflow.ts
+          apps/firebase-functions/src/whatsapp/conversation-workflow.ts
+          apps/firebase-functions/src/whatsapp/booking-workflow.ts
+          apps/firebase-functions/test/business-workflow.integration.ts
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packages/contracts/src/business-inquiry.ts packages/contracts/src/business-inquiry.spec.ts packages/contracts/src/index.ts apps/firebase-functions/src/business apps/firebase-functions/src/app.ts apps/firebase-functions/src/index.ts apps/firebase-functions/src/whatsapp/information-workflow.ts apps/firebase-functions/src/whatsapp/conversation-workflow.ts apps/firebase-functions/src/whatsapp/booking-workflow.ts apps/firebase-functions/test/business-workflow.integration.ts
+          if ! git diff --cached --quiet; then git commit -m "style(portfolio): format inquiry and WhatsApp workflow"; git push; fi
