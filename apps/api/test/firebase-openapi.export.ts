@@ -10,6 +10,9 @@ import type {
   configureApplication as SourceConfigureApplication,
 } from '../src/app.setup.js';
 
+const configureCompiledApplication =
+  configureApplication as typeof SourceConfigureApplication;
+
 // Read-only metadata export. Never initialize this script against clinic data.
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (
@@ -24,7 +27,7 @@ const module = await Test.createTestingModule({
 }).compile();
 const app = module.createNestApplication({ rawBody: true });
 try {
-  (configureApplication as typeof SourceConfigureApplication)(app);
+  configureCompiledApplication(app);
   await app.init();
   const document = SwaggerModule.createDocument(
     app,
