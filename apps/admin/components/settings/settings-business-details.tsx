@@ -114,9 +114,12 @@ export function SettingsBusinessDetails({
       <div className="settings-v2-load-error" role="alert">
         <h2>Business profile unavailable</h2>
         <p>{state.message}</p>
-        <button type="button" onClick={() => {
-          setReload((v) => v + 1);
-        }}>
+        <button
+          type="button"
+          onClick={() => {
+            setReload((v) => v + 1);
+          }}
+        >
           Try again
         </button>
       </div>
