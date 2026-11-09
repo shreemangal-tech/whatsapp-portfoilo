@@ -8,7 +8,7 @@ import {
 import { clinicRoleLabel } from '../../lib/clinic-role';
 
 export type SettingsSection =
-  'setup' | 'clinic' | 'hours' | 'booking' | 'whatsapp' | 'staff';
+  'setup' | 'business' | 'clinic' | 'hours' | 'booking' | 'whatsapp' | 'staff';
 
 export interface ClinicProfileDraft {
   addressLine1: string;
