@@ -1,0 +1,43 @@
+import { z } from 'zod';
+
+/** A single-owner business account. Internal clinic tenancy remains a compatibility detail. */
+export const businessCategorySchema = z.enum([
+  'EXECUTIVE',
+  'CONSULTANT',
+  'SALON',
+  'FREELANCER',
+  'OTHER',
+]);
+
+const publicWebsiteSchema = z
+  .url()
+  .max(500)
+  .refine((value) => new URL(value).protocol === 'https:', {
+    message: 'Website must use HTTPS.',
+  });
+
+export const businessProfileSchema = z.object({
+  id: z.uuid(),
+  name: z.string().trim().min(1).max(160),
+  ownerName: z.string().trim().min(1).max(120),
+  category: businessCategorySchema,
+  description: z.string().trim().max(1500),
+  website: publicWebsiteSchema.nullable(),
+  phone: z.string().trim().min(1).max(30).nullable(),
+  email: z.email().max(254).nullable(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const updateBusinessProfileSchema = businessProfileSchema
+  .omit({ id: true, updatedAt: true })
+  .partial()
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'Provide at least one business profile field.',
+  });
+
+export type BusinessCategory = z.infer<typeof businessCategorySchema>;
+export type BusinessProfile = z.infer<typeof businessProfileSchema>;
+export type UpdateBusinessProfile = z.infer<
+  typeof updateBusinessProfileSchema
+>;
