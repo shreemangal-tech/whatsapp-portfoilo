@@ -46,6 +46,8 @@ import { teamRouter } from './team/team.routes.js';
 import type { FirebaseTeamService } from './team/team.service.js';
 import { clinicSettingsRouter } from './clinic/clinic-settings.routes.js';
 import { businessProfileRouter } from './business/business-profile.routes.js';
+import { businessInquiryRouter } from './business/business-inquiry.routes.js';
+import type { FirebaseBusinessInquiryService } from './business/business-inquiry.service.js';
 import type { FirebaseBusinessProfileService } from './business/business-profile.service.js';
 import type { FirebaseClinicSettingsService } from './clinic/clinic-settings.service.js';
 import { catalogRouter } from './catalog/catalog.routes.js';
@@ -114,6 +116,7 @@ export interface BackendDependencies {
   team?: FirebaseTeamService;
   clinicSettings?: FirebaseClinicSettingsService;
   businessProfile?: FirebaseBusinessProfileService;
+  businessInquiries?: FirebaseBusinessInquiryService;
   catalog?: FirebaseCatalogService;
   patients?: FirebasePatientsService;
   appointments?: FirebaseAppointmentsService;
@@ -324,6 +327,8 @@ export function createFirebaseApplication(dependencies: BackendDependencies) {
     app.use(
       businessProfileRouter(dependencies.access, dependencies.businessProfile),
     );
+  if (dependencies.businessInquiries)
+    app.use(businessInquiryRouter(dependencies.access, dependencies.businessInquiries));
   if (dependencies.team)
     app.use(teamRouter(dependencies.access, dependencies.team));
   if (dependencies.billing) app.use(billingRouter(dependencies.billing));
