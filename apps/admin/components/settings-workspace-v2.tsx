@@ -36,6 +36,7 @@ import {
 import { ApiRequestError, apiRequest } from '../lib/api-client';
 import { clinicRoleLabel } from '../lib/clinic-role';
 import { SettingsBooking } from './settings/settings-booking';
+import { SettingsBusinessDetails } from './settings/settings-business-details';
 import { SettingsClinicDetails } from './settings/settings-clinic-details';
 import { SettingsClinicHours } from './settings/settings-clinic-hours';
 import { SettingsOverview } from './settings/settings-overview';
@@ -73,6 +74,13 @@ interface NavItem {
 }
 
 const navItems: readonly NavItem[] = [
+  {
+    icon: Building2,
+    id: 'business',
+    label: 'Business profile',
+    requiredPermission: 'CLINIC_UPDATE',
+    text: 'Your public identity',
+  },
   {
     icon: ShieldCheck,
     id: 'setup',
@@ -290,7 +298,8 @@ export function SettingsWorkspace({
   ]);
 
   const visibleNav = navItems.filter(
-    ({ requiredFeature, requiredPermission }) =>
+    ({ id, requiredFeature, requiredPermission }) =>
+      (id !== 'business' || clinicRole === 'OWNER') &&
       (requiredPermission === undefined ||
         permissionSet.has(requiredPermission)) &&
       (requiredFeature === undefined || featureSet.has(requiredFeature)),
@@ -493,6 +502,9 @@ function SettingsContent({
   services: Service[];
   team: TeamMember[];
 }) {
+  if (section === 'business' && clinicRole === 'OWNER' && canUpdateClinic) {
+    return <SettingsBusinessDetails access={access} />;
+  }
   if (section === 'clinic' && canUpdateClinic) {
     return (
       <SettingsClinicDetails
