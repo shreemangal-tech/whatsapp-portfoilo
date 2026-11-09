@@ -100,7 +100,9 @@ export function SettingsBusinessDetails({
               : 'Your business profile could not be loaded.',
         });
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+    };
   }, [access.clinicId, access.token, reload]);
 
   if (state.status === 'loading') {
@@ -112,7 +114,9 @@ export function SettingsBusinessDetails({
       <div className="settings-v2-load-error" role="alert">
         <h2>Business profile unavailable</h2>
         <p>{state.message}</p>
-        <button type="button" onClick={() => setReload((v) => v + 1)}>
+        <button type="button" onClick={() => {
+          setReload((v) => v + 1);
+        }}>
           Try again
         </button>
       </div>
@@ -121,7 +125,7 @@ export function SettingsBusinessDetails({
 
   const { saved, draft } = state;
   const patch = Object.fromEntries(
-    (Object.keys(draft) as Array<keyof Draft>)
+    (Object.keys(draft) as (keyof Draft)[])
       .filter((key) => draft[key] !== saved[key])
       .map((key) => [key, draft[key]]),
   );
@@ -182,14 +186,18 @@ export function SettingsBusinessDetails({
               label="Business name"
               maxLength={160}
               value={draft.name}
-              onChange={(name) => updateDraft('name', name)}
+              onChange={(name) => {
+                updateDraft('name', name);
+              }}
             />
             <SettingsField
               required
               label="Your public name"
               maxLength={120}
               value={draft.ownerName}
-              onChange={(ownerName) => updateDraft('ownerName', ownerName)}
+              onChange={(ownerName) => {
+                updateDraft('ownerName', ownerName);
+              }}
             />
             <SettingsSelect
               label="Business type"
@@ -213,9 +221,9 @@ export function SettingsBusinessDetails({
               maxLength={1500}
               placeholder="Tell visitors what you do and what they can discuss with you."
               value={draft.description}
-              onChange={(event) =>
-                updateDraft('description', event.target.value)
-              }
+              onChange={(event) => {
+                updateDraft('description', event.target.value);
+              }}
             />
             <small className="settings-v2-field-help">
               Keep it concise. This is shown as verified business information.
@@ -233,23 +241,27 @@ export function SettingsBusinessDetails({
               maxLength={500}
               placeholder="https://example.com"
               value={draft.website ?? ''}
-              onChange={(value) => updateDraft('website', value.trim() || null)}
+              onChange={(value) => {
+                updateDraft('website', value.trim() || null);
+              }}
             />
             <SettingsField
               label="Public phone"
               maxLength={30}
               type="tel"
               value={draft.phone ?? ''}
-              onChange={(value) => updateDraft('phone', value.trim() || null)}
+              onChange={(value) => {
+                updateDraft('phone', value.trim() || null);
+              }}
             />
             <SettingsField
               label="Public email"
               maxLength={254}
               type="email"
               value={draft.email ?? ''}
-              onChange={(value) =>
-                updateDraft('email', value.trim().toLowerCase() || null)
-              }
+              onChange={(value) => {
+                updateDraft('email', value.trim().toLowerCase() || null);
+              }}
             />
           </div>
         </SettingsCard>
