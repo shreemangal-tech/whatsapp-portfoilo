@@ -3,7 +3,7 @@ import { parseStoredProviderEvent } from '@clinic/whatsapp';
 import type { FirebaseBookingWorkflow } from './booking-workflow.js';
 import type { FirebaseAppointmentWorkflow } from './appointment-workflow.js';
 import type { WorkflowState } from './workflow-grants.js';
-import { createConversationContext } from '@clinic/contracts';
+import { businessProfileSchema, createConversationContext } from '@clinic/contracts';
 import { handoffAcknowledgement, receptionIntents } from './handoff.js';
 import {
   informationStates,
@@ -60,7 +60,17 @@ export class FirebaseConversationWorkflow {
       ['hi', 'hello', 'menu', 'start', 'cancel'].includes(text ?? '') ||
       action?.action === 'ROOT' ||
       state.state === 'IDLE';
-    if (receptionIntents.has(text ?? '') || action?.action === 'HANDOFF')
+    if (receptionIntents.has(text ?? '') || action?.action === 'HANDOFF') {
+      const businessRecord = this.information
+        ? await tx.get(
+            this.information.db.doc(`clinics/${input.job.clinicId}/settings/business`),
+          )
+        : null;
+      const business = businessRecord?.exists
+        ? businessProfileSchema.parse(businessRecord.data())
+        : null;
+      if (business && business.id !== input.job.clinicId)
+        throw new Error('BUSINESS_PROFILE_MISMATCH');
       return this.prompts.render(
         {
           ...state,
@@ -68,9 +78,12 @@ export class FirebaseConversationWorkflow {
           context: createConversationContext(this.prompts.now()),
           selectedAppointmentVersion: null,
         },
-        handoffAcknowledgement,
+        business
+          ? 'Please send your inquiry here. The business owner can review it and reply directly on WhatsApp. Automated replies are now paused.'
+          : handoffAcknowledgement,
         [],
       );
+    }
     const appointment =
       !reset &&
       (appointmentStates.has(state.state) ||
