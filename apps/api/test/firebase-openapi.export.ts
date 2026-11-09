@@ -5,6 +5,8 @@ import { Test } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from '../dist/app.module.js';
 import { configureApplication } from '../dist/app.setup.js';
+import type { AppModule as SourceAppModule } from '../src/app.module.js';
+import type { configureApplication as SourceConfigureApplication } from '../src/app.setup.js';
 
 // Read-only metadata export. Never initialize this script against clinic data.
 const database = new URL(process.env.DATABASE_URL ?? '');
@@ -16,11 +18,11 @@ if (
 }
 if (process.env.NODE_ENV !== 'test') throw new Error('TEST_ENV_REQUIRED');
 const module = await Test.createTestingModule({
-  imports: [AppModule],
+  imports: [AppModule as typeof SourceAppModule],
 }).compile();
 const app = module.createNestApplication({ rawBody: true });
 try {
-  configureApplication(app);
+  (configureApplication as typeof SourceConfigureApplication)(app);
   await app.init();
   const document = SwaggerModule.createDocument(
     app,
