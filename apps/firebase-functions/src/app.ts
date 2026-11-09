@@ -328,7 +328,12 @@ export function createFirebaseApplication(dependencies: BackendDependencies) {
       businessProfileRouter(dependencies.access, dependencies.businessProfile),
     );
   if (dependencies.businessInquiries)
-    app.use(businessInquiryRouter(dependencies.access, dependencies.businessInquiries));
+    app.use(
+      businessInquiryRouter(
+        dependencies.access,
+        dependencies.businessInquiries,
+      ),
+    );
   if (dependencies.team)
     app.use(teamRouter(dependencies.access, dependencies.team));
   if (dependencies.billing) app.use(billingRouter(dependencies.billing));

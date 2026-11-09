@@ -3,7 +3,10 @@ import { parseStoredProviderEvent } from '@clinic/whatsapp';
 import type { FirebaseBookingWorkflow } from './booking-workflow.js';
 import type { FirebaseAppointmentWorkflow } from './appointment-workflow.js';
 import type { WorkflowState } from './workflow-grants.js';
-import { businessProfileSchema, createConversationContext } from '@clinic/contracts';
+import {
+  businessProfileSchema,
+  createConversationContext,
+} from '@clinic/contracts';
 import { handoffAcknowledgement, receptionIntents } from './handoff.js';
 import {
   informationStates,
@@ -63,7 +66,9 @@ export class FirebaseConversationWorkflow {
     if (receptionIntents.has(text ?? '') || action?.action === 'HANDOFF') {
       const businessRecord = this.information
         ? await tx.get(
-            this.information.db.doc(`clinics/${input.job.clinicId}/settings/business`),
+            this.information.db.doc(
+              `clinics/${input.job.clinicId}/settings/business`,
+            ),
           )
         : null;
       const business = businessRecord?.exists

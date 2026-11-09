@@ -22,20 +22,23 @@ describe('personal business WhatsApp flow', () => {
     );
 
     const menu = await fixture.send({ text: 'menu' });
-    expect(fixture.choices(menu.message).map((choice) => choice.title)).toEqual([
-      'Book a meeting',
-      'My bookings',
-      'Send an inquiry',
-    ]);
+    expect(fixture.choices(menu.message).map((choice) => choice.title)).toEqual(
+      ['Book a meeting', 'My bookings', 'Send an inquiry'],
+    );
     expect(
       menu.message.type === 'INTERACTIVE' ? menu.message.body : '',
     ).toContain('Acme Advisory');
     const servicePrompt = await fixture.pick(menu.message, 'Book a meeting');
-    expect(fixture.choices(servicePrompt.message).map((choice) => choice.title)).toContain(
+    expect(
+      fixture.choices(servicePrompt.message).map((choice) => choice.title),
+    ).toContain(fixture.service.name);
+    const dates = await fixture.pick(
+      servicePrompt.message,
       fixture.service.name,
     );
-    const dates = await fixture.pick(servicePrompt.message, fixture.service.name);
-    const offered = fixture.choices(dates.message).map((choice) => choice.title);
+    const offered = fixture
+      .choices(dates.message)
+      .map((choice) => choice.title);
     expect(offered).toContain(fixture.day);
     expect(offered).not.toContain(fixture.doctor.name);
 
@@ -45,7 +48,10 @@ describe('personal business WhatsApp flow', () => {
       type: 'TEXT',
       text: 'Please send your inquiry here. The business owner can review it and reply directly on WhatsApp. Automated replies are now paused.',
     });
-    const conversation = await fixture.col('conversations').doc(fixture.source.conversationId).get();
+    const conversation = await fixture
+      .col('conversations')
+      .doc(fixture.source.conversationId)
+      .get();
     expect(conversation.data()?.mode).toBe('HUMAN');
   });
 });

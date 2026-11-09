@@ -20,14 +20,25 @@ describe('owner-managed WhatsApp inquiry contract', () => {
   });
 
   it('rejects unsupported statuses and unexpected writable fields', () => {
-    expect(updateBusinessInquirySchema.safeParse({ status: 'AI_RESOLVED' }).success).toBe(false);
-    expect(updateBusinessInquirySchema.safeParse({ ownerId: 'other' }).success).toBe(false);
+    expect(
+      updateBusinessInquirySchema.safeParse({ status: 'AI_RESOLVED' }).success,
+    ).toBe(false);
+    expect(
+      updateBusinessInquirySchema.safeParse({ ownerId: 'other' }).success,
+    ).toBe(false);
     expect(updateBusinessInquirySchema.safeParse({}).success).toBe(false);
   });
 
   it('bounds notes and list sizes', () => {
-    expect(updateBusinessInquirySchema.safeParse({ notes: 'a'.repeat(2001) }).success).toBe(false);
-    expect(listBusinessInquiriesQuerySchema.parse({ limit: '30' }).limit).toBe(30);
-    expect(listBusinessInquiriesQuerySchema.safeParse({ limit: '101' }).success).toBe(false);
+    expect(
+      updateBusinessInquirySchema.safeParse({ notes: 'a'.repeat(2001) })
+        .success,
+    ).toBe(false);
+    expect(listBusinessInquiriesQuerySchema.parse({ limit: '30' }).limit).toBe(
+      30,
+    );
+    expect(
+      listBusinessInquiriesQuerySchema.safeParse({ limit: '101' }).success,
+    ).toBe(false);
   });
 });

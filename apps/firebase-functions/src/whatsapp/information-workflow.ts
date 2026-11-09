@@ -97,7 +97,11 @@ export class FirebaseInformationWorkflow {
       ? businessProfileSchema.parse(businessRecord.data())
       : null;
     if (business && business.id !== clinic.id)
-      throw new BackendError(503, 'BUSINESS_PROFILE_MISMATCH', 'Business profile is inconsistent.');
+      throw new BackendError(
+        503,
+        'BUSINESS_PROFILE_MISMATCH',
+        'Business profile is inconsistent.',
+      );
     const plan = await this.entitlements.get(tx, clinic.id);
     const allowed = (features: Parameters<typeof entitlementDenial>[1]) =>
       entitlementDenial(plan, features, this.now().getTime()) === null;
@@ -105,8 +109,14 @@ export class FirebaseInformationWorkflow {
       const choices: WorkflowChoice[] = [];
       if (allowed(['appointments'])) {
         choices.push(
-          { title: 'Book a meeting', action: this.prompts.grants.action('BOOK') },
-          { title: 'My bookings', action: this.prompts.grants.action('MY_APPOINTMENTS') },
+          {
+            title: 'Book a meeting',
+            action: this.prompts.grants.action('BOOK'),
+          },
+          {
+            title: 'My bookings',
+            action: this.prompts.grants.action('MY_APPOINTMENTS'),
+          },
         );
       }
       choices.push({

@@ -1,7 +1,10 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import type { ConditionalTransaction } from '@clinic/firestore';
 import { DateTime } from 'luxon';
-import { businessProfileSchema, createConversationContext } from '@clinic/contracts';
+import {
+  businessProfileSchema,
+  createConversationContext,
+} from '@clinic/contracts';
 import { bookingReady } from '@clinic/scheduling';
 import { parseStoredProviderEvent, formatMoney } from '@clinic/whatsapp';
 import { FirebaseAvailabilityService } from '../scheduling/availability.service.js';
@@ -107,7 +110,11 @@ export class FirebaseBookingWorkflow {
       ? businessProfileSchema.parse(businessSnapshot.data())
       : null;
     if (business && business.id !== input.job.clinicId)
-      throw new BackendError(503, 'BUSINESS_PROFILE_MISMATCH', 'Business profile is inconsistent.');
+      throw new BackendError(
+        503,
+        'BUSINESS_PROFILE_MISMATCH',
+        'Business profile is inconsistent.',
+      );
     const offset = action?.action === 'PAGE' ? Number(action.value) : 0;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000)
       throw new Error('WORKFLOW_PAGE_INVALID');
