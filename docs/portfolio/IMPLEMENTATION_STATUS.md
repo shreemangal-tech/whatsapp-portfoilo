@@ -58,3 +58,8 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 - Checked PR head `0edf8f4`: CI `42701042539` failed formatting in `bot-reply.service.ts` and `conversation-workflow.ts`; Firebase `42701042517` failed typecheck because `job.origin.contentHash` was referenced inside a callback without a stable discriminated-union narrowing. Admin and hosting browser jobs passed.
 - Fixed callback authorization to compare the already-validated receipt hash in `be89778`, preserving strict matching to the two permitted handoff acknowledgement messages. Normalized the conversation contract import formatting in `202d835`.
 - Fresh CI and emulator proof for these corrections is pending. P-002 remains incomplete; do not start P-003 until all required checks pass.
+
+## Verification checkpoint — 2026-11-10 05:16 IST
+
+- PR head `b962970`: Firebase migration spike `42714275715` passed, including emulator-proof and hosting-browser jobs. Main CI `42714275750` failed only at formatting in `apps/firebase-functions/src/whatsapp/conversation-workflow.ts`; admin-browser passed.
+- Normalized the business handoff ternary formatting in commit `0dd0376`. Fresh CI and emulator verification on this commit is pending. P-002 remains in progress until the latest head passes all required acceptance checks; P-003 has not started.
