@@ -30,9 +30,9 @@ jobs:
           apps/firebase-functions/src/whatsapp/information-workflow.ts
           apps/firebase-functions/src/whatsapp/conversation-workflow.ts
           apps/firebase-functions/src/whatsapp/booking-workflow.ts
-          apps/firebase-functions/test/business-workflow.integration.ts
+          apps/firebase-functions/test/business-workflow.integration.ts apps/firebase-functions/test/business-inquiry.integration.ts
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add packages/contracts/src/business-inquiry.ts packages/contracts/src/business-inquiry.spec.ts packages/contracts/src/index.ts apps/firebase-functions/src/business apps/firebase-functions/src/app.ts apps/firebase-functions/src/index.ts apps/firebase-functions/src/whatsapp/information-workflow.ts apps/firebase-functions/src/whatsapp/conversation-workflow.ts apps/firebase-functions/src/whatsapp/booking-workflow.ts apps/firebase-functions/test/business-workflow.integration.ts
+          git add packages/contracts/src/business-inquiry.ts packages/contracts/src/business-inquiry.spec.ts packages/contracts/src/index.ts apps/firebase-functions/src/business apps/firebase-functions/src/app.ts apps/firebase-functions/src/index.ts apps/firebase-functions/src/whatsapp/information-workflow.ts apps/firebase-functions/src/whatsapp/conversation-workflow.ts apps/firebase-functions/src/whatsapp/booking-workflow.ts apps/firebase-functions/test/business-workflow.integration.ts apps/firebase-functions/test/business-inquiry.integration.ts
           if ! git diff --cached --quiet; then git commit -m "style(portfolio): format inquiry and WhatsApp workflow"; git push; fi
