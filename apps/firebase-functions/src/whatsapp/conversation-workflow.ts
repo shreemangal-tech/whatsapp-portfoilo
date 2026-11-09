@@ -1,12 +1,8 @@
 import type { ConditionalTransaction } from '@clinic/firestore';
+import { businessProfileSchema, createConversationContext } from '@clinic/contracts';
 import { parseStoredProviderEvent } from '@clinic/whatsapp';
-import type { FirebaseBookingWorkflow } from './booking-workflow.js';
 import type { FirebaseAppointmentWorkflow } from './appointment-workflow.js';
-import type { WorkflowState } from './workflow-grants.js';
-import {
-  businessProfileSchema,
-  createConversationContext,
-} from '@clinic/contracts';
+import type { FirebaseBookingWorkflow } from './booking-workflow.js';
 import {
   businessHandoffAcknowledgement,
   handoffAcknowledgement,
@@ -18,9 +14,9 @@ import {
   type FirebaseInformationWorkflow,
 } from './information-workflow.js';
 import type {
-  WorkflowPrompts,
   WorkflowInput,
   WorkflowPlan,
+  WorkflowPrompts,
 } from './workflow-prompts.js';
 
 const appointmentStates = new Set([
