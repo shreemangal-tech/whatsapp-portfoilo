@@ -6,7 +6,9 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from '../dist/app.module.js';
 import { configureApplication } from '../dist/app.setup.js';
 import type { AppModule as SourceAppModule } from '../src/app.module.js';
-import type { configureApplication as SourceConfigureApplication } from '../src/app.setup.js';
+import type {
+  configureApplication as SourceConfigureApplication,
+} from '../src/app.setup.js';
 
 // Read-only metadata export. Never initialize this script against clinic data.
 const database = new URL(process.env.DATABASE_URL ?? '');
