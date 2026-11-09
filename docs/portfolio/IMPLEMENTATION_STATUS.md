@@ -1,6 +1,6 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated: 2026-11-09. Branch: `feature/personal-business-portfolio-v1`.
+Updated: 2026-11-10. Branch: `feature/personal-business-portfolio-v1`.
 
 ## Current milestone
 
@@ -14,11 +14,11 @@ P-002 — Business profile foundation (Firebase-native). **In progress, not comp
 - [x] Added shared business-profile input/output contract and validation tests
 - [x] Added scoped owner-only business GET/PATCH route and Firebase service with audit
 - [x] Added owner-only Business Profile section in Settings
-- [x] Added emulator integration test covering persistence, isolation, owner role and HTTP authorization (not yet run successfully)
+- [x] Added emulator integration test covering persistence, isolation, owner role and HTTP authorization (CI proof still pending)
 
 ## In progress
 
-- [ ] Verify P-002 locally against Firebase emulators and shared API contract
+- [ ] Verify P-002 against Firebase emulators and shared API contract in GitHub Actions
 - [ ] Format new files, resolve lint/typecheck/build errors and run browser acceptance
 - [ ] Expose business information in public deterministic WhatsApp menus (P-004)
 - [ ] Simplify the owner workspace and onboarding (P-006)
@@ -36,9 +36,11 @@ P-002 — Business profile foundation (Firebase-native). **In progress, not comp
 
 - Base source: imported code was tested historically in Receptionio; this is **not** a validation of the new product.
 - GitHub draft PR: #1.
-- Initial GitHub CI: **failed at formatting** of changed files, later steps did not run.
-- Latest branch source: validation pending.
-- Local emulator and browser tests: not run; workspace is only connected to GitHub API, without authenticated git clone or installed project dependencies.
+- Previous GitHub CI reported a formatting failure; the affected export script was adjusted in commit `2c268d7`.
+- Latest checked commit: `2c268d7` (2026-11-10 IST). GitHub Actions CI run `42679319081` and Firebase migration spike run `42679319071` were **in progress** at inspection time; no pass claim yet.
+- Firebase emulator-proof job passed its initial lint/typecheck/build/unit steps and was running emulator tests; backend integration and browser proof were still pending.
+- WhatsApp menu fixture assertion was corrected to compare against the provider-truncated 24-character label in commit `bc0f5dd`; it still requires CI verification.
+- No independent local emulator or browser execution in this run; GitHub Actions is the source of validation evidence.
 - Live Meta and production Firebase: not tested. Never show CONNECTED based only on local fixture.
 
 ## Next
