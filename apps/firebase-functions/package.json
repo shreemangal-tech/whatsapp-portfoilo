@@ -1,0 +1,40 @@
+{
+  "name": "@clinic/firebase-functions",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "reference:import": "node dist/import-specializations.js",
+    "templates:import": "node dist/import-template-blueprints.js",
+    "contracts:export": "node scripts/export-openapi.mjs",
+    "build": "node scripts/build.mjs",
+    "lint": "eslint src test scripts --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@clinic/security": "workspace:*",
+    "@clinic/firestore": "workspace:*",
+    "@clinic/contracts": "workspace:*",
+    "firebase-admin": "14.5.0",
+    "firebase-functions": "7.4.0",
+    "express": "5.2.1",
+    "zod": "4.4.3",
+    "@clinic/scheduling": "workspace:*",
+    "luxon": "3.7.2",
+    "@clinic/whatsapp": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/supertest": "7.2.1",
+    "supertest": "7.2.2",
+    "esbuild": "0.28.2",
+    "vitest": "4.1.12",
+    "@types/luxon": "3.7.1"
+  }
+}

@@ -1,0 +1,4 @@
+/* Next's development indicator is not part of the shipped clinic interface. */
+nextjs-portal {
+  visibility: hidden !important;
+}

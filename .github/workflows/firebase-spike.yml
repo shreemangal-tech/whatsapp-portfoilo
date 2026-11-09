@@ -1,0 +1,95 @@
+name: Firebase migration spike
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/firebase-native-migration]
+  pull_request:
+    paths:
+      - 'packages/firebase-poc/**'
+      - 'packages/firestore/**'
+      - 'packages/contracts/**'
+      - 'apps/api/src/entitlements/**'
+      - 'packages/security/**'
+      - 'packages/scheduling/**'
+      - 'packages/whatsapp/**'
+      - 'apps/api/src/availability/**'
+      - 'apps/api/src/booking-rules/**'
+      - 'apps/api/src/patients/**'
+      - 'apps/api/src/appointments/**'
+      - 'apps/api/src/token-queue/**'
+      - 'apps/api/src/whatsapp/**'
+      - 'apps/api/src/**/*.controller.ts'
+      - 'apps/firebase-functions/**'
+      - 'infra/firebase/**'
+      - 'docs/firebase/NATIVE_OPENAPI.json'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/firebase-spike.yml'
+permissions:
+  contents: read
+jobs:
+  emulator-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @clinic/firestore build
+      - run: pnpm --filter @clinic/firebase-poc lint
+      - run: pnpm --filter @clinic/firebase-poc typecheck
+      - run: pnpm --filter @clinic/firebase-poc build
+      - run: pnpm --filter @clinic/firebase-poc test
+      - run: pnpm --filter @clinic/firebase-poc emulators:test
+      - run: pnpm --filter @clinic/contracts build
+      - run: node --test infra/firebase/api-parity.test.mjs
+      - run: node infra/firebase/api-parity.mjs
+      - run: pnpm --filter @clinic/security build
+      - run: pnpm --filter @clinic/scheduling build
+      - run: pnpm --filter @clinic/scheduling lint
+      - run: pnpm --filter @clinic/scheduling typecheck
+      - run: pnpm --filter @clinic/scheduling test
+      - run: pnpm --filter @clinic/whatsapp build
+      - run: pnpm --filter @clinic/whatsapp lint
+      - run: pnpm --filter @clinic/whatsapp typecheck
+      - run: pnpm --filter @clinic/firebase-functions lint
+      - run: pnpm --filter @clinic/firebase-functions typecheck
+      - run: pnpm --filter @clinic/firebase-functions build
+      - run: pnpm --filter @clinic/firebase-functions test
+      - run: pnpm --filter @clinic/firebase-poc exec firebase emulators:exec --project demo-clinic-firebase-backend --config ../../apps/firebase-functions/firebase.json --only firestore,auth "pnpm --filter @clinic/firebase-functions test:integration"
+      - run: pnpm --filter @clinic/firebase-functions exec node scripts/runtime-smoke-runner.mjs
+
+  hosting-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DESIGN_SYSTEM_PREVIEW_ENABLED: 'true'
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:3001/api/v1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @clinic/contracts --filter @clinic/ui build
+      - run: pnpm --filter @clinic/admin exec playwright install --with-deps chromium
+      - run: node infra/firebase/hosting/build-static-poc.mjs
+      - run: pnpm --filter @clinic/firebase-poc exec firebase emulators:exec --project demo-clinic-firebase-hosting --config ../../.firebase-hosting-poc/firebase.json --only hosting "pnpm --filter @clinic/admin test:e2e:firebase"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firebase-hosting-browser-results
+          if-no-files-found: ignore
+          include-hidden-files: true
+          path: .firebase-hosting-poc/browser-results/

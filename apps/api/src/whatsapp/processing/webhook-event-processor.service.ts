@@ -1,0 +1,549 @@
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  nextDeliveryStatus,
+  inboundMessageType,
+  inboundInboxText,
+} from '@clinic/whatsapp';
+
+import { Prisma } from '@clinic/database';
+
+import { ConversationAutomationService } from '../../automation/conversation-automation.service.js';
+import { DatabaseService } from '../../database/database.service.js';
+import { EntitlementService } from '../../entitlements/entitlement.service.js';
+import { restorePriorGrantForFailedMessage } from '../../patient-portal/appointment-link-rotation.js';
+import {
+  CONVERSATION_LIVE_EVENT_BUS,
+  type ConversationLiveEventBus,
+} from '../../live-events/conversation-live-events.service.js';
+import type { OutboundMessageJobData } from '../outbound/outbound-message-queue.js';
+import { OutboundMessageService } from '../outbound/outbound-message.service.js';
+import type { OutboundMessageContent } from '../outbound/outbound-message.types.js';
+import type {
+  ProviderEvent,
+  ProviderInboundContent,
+} from '../provider/messaging-provider.js';
+import { parseStoredProviderEvent } from '../provider/provider-event.js';
+import type { WebhookJobData } from '../webhooks/webhook-queue.js';
+import {
+  READ_RECEIPT_QUEUE,
+  type ReadReceiptQueue,
+} from '../read-receipts/read-receipt-queue.js';
+
+class WebhookProcessingError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = 'WebhookProcessingError';
+  }
+}
+
+interface InboundPersistenceResult {
+  ignored: boolean;
+  response?: OutboundMessageContent;
+}
+
+@Injectable()
+export class WebhookEventProcessor {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly automation: ConversationAutomationService,
+    private readonly entitlements: EntitlementService,
+    private readonly outbound: OutboundMessageService,
+    @Inject(CONVERSATION_LIVE_EVENT_BUS)
+    private readonly liveEvents: ConversationLiveEventBus,
+    @Inject(READ_RECEIPT_QUEUE)
+    private readonly readReceipts: ReadReceiptQueue,
+  ) {}
+
+  async process(data: WebhookJobData): Promise<void> {
+    const webhookEvent = await this.database.client.webhookEvent.findFirst({
+      where: {
+        clinicId: data.clinicId,
+        id: data.webhookEventId,
+        whatsappConnectionId: data.whatsappConnectionId,
+      },
+    });
+    if (webhookEvent === null) {
+      throw new WebhookProcessingError('WEBHOOK_EVENT_NOT_FOUND');
+    }
+    if (
+      webhookEvent.processingStatus === 'PROCESSED' ||
+      webhookEvent.processingStatus === 'IGNORED'
+    ) {
+      return;
+    }
+    const automationAllowed = await this.entitlements.hasActiveFeatures(
+      data.clinicId,
+      ['whatsapp', 'automation'],
+    );
+    try {
+      const outboundJob = await this.database.client.$transaction(
+        async (transaction): Promise<OutboundMessageJobData | null> => {
+          await transaction.$queryRaw`
+          SELECT pg_advisory_xact_lock(
+            hashtextextended(${webhookEvent.id}, 0)
+          )::text
+        `;
+          const lockedEvent = await transaction.webhookEvent.findFirst({
+            where: {
+              clinicId: data.clinicId,
+              id: data.webhookEventId,
+              whatsappConnectionId: data.whatsappConnectionId,
+            },
+          });
+          if (lockedEvent === null) {
+            throw new WebhookProcessingError('WEBHOOK_EVENT_NOT_FOUND');
+          }
+          if (
+            lockedEvent.processingStatus === 'PROCESSED' ||
+            lockedEvent.processingStatus === 'IGNORED'
+          ) {
+            return null;
+          }
+          let providerEvent: ProviderEvent;
+          try {
+            providerEvent = parseStoredProviderEvent(lockedEvent.payloadJson);
+          } catch {
+            await transaction.webhookEvent.update({
+              data: {
+                error: null,
+                processedAt: new Date(),
+                processingStatus: 'IGNORED',
+              },
+              where: { id: lockedEvent.id },
+            });
+            return null;
+          }
+          if (providerEvent.providerEventId !== lockedEvent.eventKey) {
+            throw new WebhookProcessingError('WEBHOOK_EVENT_KEY_MISMATCH');
+          }
+          const connection = await transaction.whatsAppConnection.findFirst({
+            select: {
+              clinic: { select: { status: true } },
+              phoneNumberId: true,
+            },
+            where: {
+              clinicId: data.clinicId,
+              id: data.whatsappConnectionId,
+            },
+          });
+          if (connection?.phoneNumberId !== providerEvent.phoneNumberId) {
+            throw new WebhookProcessingError('WEBHOOK_CONNECTION_MISMATCH');
+          }
+          if (providerEvent.type === 'INBOUND_MESSAGE') {
+            const inbound = await this.persistInbound(
+              transaction,
+              data.clinicId,
+              providerEvent,
+              lockedEvent.payloadJson,
+              connection.clinic.status === 'ACTIVE',
+              automationAllowed,
+            );
+            if (inbound.response !== undefined) {
+              const conversation =
+                await transaction.conversation.findFirstOrThrow({
+                  where: {
+                    clinicId: data.clinicId,
+                    messages: {
+                      some: {
+                        providerMessageId: providerEvent.providerEventId,
+                      },
+                    },
+                  },
+                });
+              const job = await this.outbound.stageAutomationMessage(
+                transaction,
+                {
+                  clinicId: data.clinicId,
+                  content: inbound.response,
+                  conversationId: conversation.id,
+                  senderType: 'BOT',
+                },
+              );
+              if (inbound.response.type === 'APPOINTMENT_CONFIRMATION') {
+                const linkedMessage =
+                  job === null
+                    ? await transaction.message.findFirst({
+                        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+                        select: { failureCode: true, id: true, status: true },
+                        where: {
+                          clinicId: data.clinicId,
+                          conversationId: conversation.id,
+                          direction: 'OUTBOUND',
+                          structuredPayloadJson: {
+                            equals: inbound.response,
+                          },
+                        },
+                      })
+                    : {
+                        failureCode: null,
+                        id: job.messageId,
+                        status: 'QUEUED' as const,
+                      };
+                if (linkedMessage !== null) {
+                  await transaction.appointmentNotification.updateMany({
+                    data: {
+                      attempts: { increment: 1 },
+                      lastError: linkedMessage.failureCode,
+                      messageId: linkedMessage.id,
+                      status:
+                        linkedMessage.status === 'FAILED' ? 'FAILED' : 'QUEUED',
+                    },
+                    where: {
+                      clinicId: data.clinicId,
+                      id: inbound.response.notificationId,
+                      messageId: null,
+                      status: 'PENDING',
+                    },
+                  });
+                }
+              }
+              await transaction.webhookEvent.update({
+                data: {
+                  error: null,
+                  processedAt: new Date(),
+                  processingStatus: 'PROCESSED',
+                },
+                where: { id: lockedEvent.id },
+              });
+              return job;
+            }
+            if (inbound.ignored) {
+              await transaction.webhookEvent.update({
+                data: {
+                  error: null,
+                  processedAt: new Date(),
+                  processingStatus: 'IGNORED',
+                },
+                where: { id: lockedEvent.id },
+              });
+              return null;
+            }
+          } else {
+            await this.applyStatus(transaction, data.clinicId, providerEvent);
+          }
+          await transaction.webhookEvent.update({
+            data: {
+              error: null,
+              processedAt: new Date(),
+              processingStatus: 'PROCESSED',
+            },
+            where: { id: lockedEvent.id },
+          });
+          return null;
+        },
+      );
+      if (outboundJob !== null) {
+        try {
+          await this.outbound.enqueueStaged(outboundJob);
+        } catch {
+          // The staged message is marked FAILED for operational visibility.
+        }
+      }
+      const processedProviderEvent = parseStoredProviderEvent(
+        webhookEvent.payloadJson,
+      );
+      if (processedProviderEvent.type === 'INBOUND_MESSAGE') {
+        try {
+          await this.readReceipts.enqueue({
+            clinicId: data.clinicId,
+            providerMessageId: processedProviderEvent.providerEventId,
+            whatsappConnectionId: data.whatsappConnectionId,
+          });
+        } catch {
+          // Provider read acknowledgement is best-effort and never rolls back inbound persistence.
+        }
+      }
+      this.liveEvents.publish(data.clinicId, 'CONVERSATION_UPDATED');
+    } catch (error: unknown) {
+      const code =
+        error instanceof WebhookProcessingError
+          ? error.code
+          : 'WEBHOOK_PROCESSING_FAILED';
+      await this.database.client.webhookEvent.updateMany({
+        data: {
+          error: code,
+          processingStatus: 'FAILED',
+          retryCount: { increment: 1 },
+        },
+        where: {
+          clinicId: data.clinicId,
+          id: data.webhookEventId,
+          whatsappConnectionId: data.whatsappConnectionId,
+        },
+      });
+      throw error;
+    }
+  }
+
+  private async persistInbound(
+    transaction: Prisma.TransactionClient,
+    clinicId: string,
+    event: Extract<ProviderEvent, { type: 'INBOUND_MESSAGE' }>,
+    providerPayload: Prisma.JsonValue,
+    clinicIsActive: boolean,
+    automationAllowed: boolean,
+  ): Promise<InboundPersistenceResult> {
+    const existingMessage = await transaction.message.findUnique({
+      where: {
+        clinicId_providerMessageId: {
+          clinicId,
+          providerMessageId: event.providerEventId,
+        },
+      },
+    });
+    if (existingMessage !== null) return { ignored: true };
+    const occurredAt = new Date(event.occurredAt);
+    const patient = await transaction.patient.upsert({
+      create: {
+        clinicId,
+        firstSeenAt: occurredAt,
+        lastSeenAt: occurredAt,
+        whatsappE164: event.fromE164,
+      },
+      update: {},
+      where: {
+        clinicId_whatsappE164: {
+          clinicId,
+          whatsappE164: event.fromE164,
+        },
+      },
+    });
+    await transaction.patient.updateMany({
+      data: { firstSeenAt: occurredAt },
+      where: { firstSeenAt: { gt: occurredAt }, id: patient.id },
+    });
+    await transaction.patient.updateMany({
+      data: { lastSeenAt: occurredAt },
+      where: { id: patient.id, lastSeenAt: { lt: occurredAt } },
+    });
+    const conversation = await transaction.conversation.upsert({
+      create: {
+        clinicId,
+        lastInboundAt: occurredAt,
+        lastMessageAt: occurredAt,
+        patientId: patient.id,
+        whatsappPhoneNumberId: event.phoneNumberId,
+      },
+      update: {},
+      where: {
+        clinicId_patientId_whatsappPhoneNumberId: {
+          clinicId,
+          patientId: patient.id,
+          whatsappPhoneNumberId: event.phoneNumberId,
+        },
+      },
+    });
+    await transaction.$queryRaw`
+      SELECT pg_advisory_xact_lock(
+        hashtextextended(${conversation.id}, 0)
+      )::text
+    `;
+    const lockedConversation = await transaction.conversation.findFirstOrThrow({
+      where: { clinicId, id: conversation.id },
+    });
+    const latestPersistedInbound = await transaction.message.findFirst({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { createdAt: true },
+      where: {
+        clinicId,
+        conversationId: conversation.id,
+        direction: 'INBOUND',
+      },
+    });
+    const latestStateDrivingAt =
+      latestPersistedInbound?.createdAt ?? lockedConversation.lastInboundAt;
+    const isLateInbound =
+      latestStateDrivingAt !== null &&
+      occurredAt.getTime() < latestStateDrivingAt.getTime();
+    await transaction.message.create({
+      data: {
+        clinicId,
+        conversationId: conversation.id,
+        createdAt: occurredAt,
+        direction: 'INBOUND',
+        messageType: this.messageType(event.content),
+        providerMessageId: event.providerEventId,
+        providerPayloadJson:
+          providerPayload as unknown as Prisma.InputJsonObject,
+        senderType: 'PATIENT',
+        status: 'RECEIVED',
+        structuredPayloadJson: event.content,
+        ...(this.inboxText(event.content) === null
+          ? {}
+          : { textBody: this.inboxText(event.content) }),
+      },
+    });
+    await transaction.conversation.update({
+      data: { unreadCount: { increment: 1 } },
+      where: { id: conversation.id },
+    });
+    await transaction.conversation.updateMany({
+      data: { lastInboundAt: occurredAt },
+      where: {
+        id: conversation.id,
+        OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: occurredAt } }],
+      },
+    });
+    await transaction.conversation.updateMany({
+      data: { lastMessageAt: occurredAt },
+      where: {
+        id: conversation.id,
+        OR: [{ lastMessageAt: null }, { lastMessageAt: { lt: occurredAt } }],
+      },
+    });
+    if (
+      !clinicIsActive ||
+      !automationAllowed ||
+      isLateInbound ||
+      patient.deletedAt != null
+    ) {
+      return { ignored: true };
+    }
+    const automation = await this.automation.processInbound(
+      transaction,
+      lockedConversation,
+      event.content,
+      occurredAt,
+    );
+    return {
+      ignored: false,
+      ...(automation.response === undefined
+        ? {}
+        : { response: automation.response }),
+    };
+  }
+
+  private async applyStatus(
+    transaction: Prisma.TransactionClient,
+    clinicId: string,
+    event: Extract<ProviderEvent, { type: 'MESSAGE_STATUS' }>,
+  ): Promise<void> {
+    let message = await transaction.message.findUnique({
+      where: {
+        clinicId_providerMessageId: {
+          clinicId,
+          providerMessageId: event.providerMessageId,
+        },
+      },
+    });
+    if (message === null && event.clientCorrelationId !== undefined) {
+      message = await transaction.message.findFirst({
+        where: {
+          clinicId,
+          direction: 'OUTBOUND',
+          id: event.clientCorrelationId,
+        },
+      });
+    }
+    if (message === null) {
+      const purged = await transaction.purgedMessageReference.findFirst({
+        where: {
+          clinicId,
+          OR: [
+            { providerMessageId: event.providerMessageId },
+            ...(event.clientCorrelationId === undefined
+              ? []
+              : [{ messageId: event.clientCorrelationId }]),
+          ],
+        },
+      });
+      if (purged !== null) return;
+      throw new WebhookProcessingError('OUTBOUND_MESSAGE_NOT_FOUND');
+    }
+    if (message.direction !== 'OUTBOUND') {
+      throw new WebhookProcessingError('MESSAGE_DIRECTION_INVALID');
+    }
+    const firstAcknowledgement =
+      message.outboundSendState !== 'ACKNOWLEDGED' &&
+      message.providerMessageId === null;
+    const status = this.nextStatus(message.status, event.status);
+    await transaction.message.update({
+      data: {
+        ...(status === 'FAILED'
+          ? {
+              failureCode: event.failure?.code ?? 'PROVIDER_DELIVERY_FAILED',
+              failureMessage:
+                event.failure?.message ?? event.failure?.title ?? null,
+            }
+          : { failureCode: null, failureMessage: null }),
+        status,
+        providerMessageId: event.providerMessageId,
+        outboundSendState: 'ACKNOWLEDGED',
+      },
+      where: { id: message.id },
+    });
+    await transaction.reminderRecord.updateMany({
+      data:
+        status === 'FAILED'
+          ? {
+              lastError: event.failure?.code ?? 'PROVIDER_DELIVERY_FAILED',
+              status: 'FAILED',
+            }
+          : {
+              lastError: null,
+              providerMessageId: event.providerMessageId,
+              status: 'SENT',
+            },
+      where: { messageId: message.id },
+    });
+    if (status === 'FAILED') {
+      await restorePriorGrantForFailedMessage(transaction, message.id);
+    }
+    await transaction.appointmentNotification.updateMany({
+      data:
+        status === 'FAILED'
+          ? {
+              lastError: event.failure?.code ?? 'PROVIDER_DELIVERY_FAILED',
+              status: 'FAILED',
+            }
+          : { lastError: null, status: 'SENT' },
+      where: { messageId: message.id },
+    });
+    if (firstAcknowledgement) {
+      const occurredAt = new Date(event.occurredAt);
+      await transaction.conversation.updateMany({
+        data: { lastOutboundAt: occurredAt },
+        where: {
+          clinicId,
+          id: message.conversationId,
+          OR: [
+            { lastOutboundAt: null },
+            { lastOutboundAt: { lt: occurredAt } },
+          ],
+        },
+      });
+      await transaction.conversation.updateMany({
+        data: { lastMessageAt: occurredAt },
+        where: {
+          clinicId,
+          id: message.conversationId,
+          OR: [{ lastMessageAt: null }, { lastMessageAt: { lt: occurredAt } }],
+        },
+      });
+    }
+  }
+
+  private nextStatus(
+    current: 'DELIVERED' | 'FAILED' | 'QUEUED' | 'READ' | 'RECEIVED' | 'SENT',
+    incoming: 'DELIVERED' | 'FAILED' | 'READ' | 'SENT',
+  ): 'DELIVERED' | 'FAILED' | 'QUEUED' | 'READ' | 'RECEIVED' | 'SENT' {
+    return nextDeliveryStatus(current, incoming);
+  }
+
+  private messageType(
+    content: ProviderInboundContent,
+  ):
+    | 'AUDIO'
+    | 'DOCUMENT'
+    | 'IMAGE'
+    | 'INTERACTIVE'
+    | 'LOCATION'
+    | 'TEXT'
+    | 'UNSUPPORTED' {
+    return inboundMessageType(content);
+  }
+
+  private inboxText(content: ProviderInboundContent): string | null {
+    return inboundInboxText(content);
+  }
+}

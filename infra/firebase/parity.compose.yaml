@@ -1,0 +1,27 @@
+services:
+  postgres:
+    image: postgres:18.4-alpine
+    environment:
+      POSTGRES_DB: clinic_firebase_parity_test
+      POSTGRES_USER: parity_runner
+      POSTGRES_PASSWORD: isolated_parity_test_only
+    ports: ['127.0.0.1:55439:5432']
+    tmpfs: ['/var/lib/postgresql']
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U parity_runner -d clinic_firebase_parity_test',
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  redis:
+    image: redis:8.8.0-alpine
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    ports: ['127.0.0.1:56389:6379']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 5s
+      retries: 30

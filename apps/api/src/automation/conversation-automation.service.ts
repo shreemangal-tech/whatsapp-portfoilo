@@ -1,0 +1,141 @@
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+
+import { Prisma } from '@clinic/database';
+
+import type { ProviderInboundContent } from '../whatsapp/provider/messaging-provider.js';
+import type { OutboundMessageContent } from '../whatsapp/outbound/outbound-message.types.js';
+import { AuditService } from '../audit/audit.service.js';
+import { currentRequestId } from '../common/request-context.js';
+import { AppointmentFlowService } from './appointment-flow.service.js';
+import { BookingFlowService } from './booking-flow.service.js';
+import {
+  conversationStateSchema,
+  parseConversationContext,
+} from './conversation-state.js';
+import { ConversationStateMachine } from './conversation-state-machine.js';
+import { InformationFlowService } from './information-flow.service.js';
+
+interface ConversationSnapshot {
+  botContextJson: Prisma.JsonValue;
+  botState: string;
+  clinicId: string;
+  id: string;
+  lastInboundAt: Date | null;
+  mode: 'BOT' | 'HUMAN';
+  patientId: string;
+}
+
+@Injectable()
+export class ConversationAutomationService {
+  private readonly inactivityMs: number;
+
+  constructor(
+    config: ConfigService,
+    private readonly appointmentFlow: AppointmentFlowService,
+    private readonly bookingFlow: BookingFlowService,
+    private readonly informationFlow: InformationFlowService,
+    private readonly stateMachine: ConversationStateMachine,
+    private readonly audit: AuditService,
+  ) {
+    const minutes = Number(
+      config.get<string>('CONVERSATION_INACTIVITY_MINUTES') ?? '30',
+    );
+    if (!Number.isSafeInteger(minutes) || minutes < 5 || minutes > 1440) {
+      throw new Error(
+        'CONVERSATION_INACTIVITY_MINUTES must be an integer from 5 to 1440.',
+      );
+    }
+    this.inactivityMs = minutes * 60_000;
+  }
+
+  async processInbound(
+    transaction: Prisma.TransactionClient,
+    conversation: ConversationSnapshot,
+    content: ProviderInboundContent,
+    occurredAt: Date,
+  ): Promise<{
+    response?: OutboundMessageContent;
+    status: 'BYPASSED_HUMAN' | 'PROCESSED';
+  }> {
+    if (conversation.mode === 'HUMAN') return { status: 'BYPASSED_HUMAN' };
+    const state = conversationStateSchema.safeParse(conversation.botState);
+    const context = parseConversationContext(
+      conversation.botContextJson,
+      occurredAt,
+    );
+    const expired =
+      conversation.lastInboundAt !== null &&
+      occurredAt.getTime() - conversation.lastInboundAt.getTime() >
+        this.inactivityMs;
+    const currentState = state.success ? state.data : 'IDLE';
+    const base = this.stateMachine.transition({
+      clinicId: conversation.clinicId,
+      content,
+      context,
+      conversationId: conversation.id,
+      expired,
+      now: occurredAt,
+      state: currentState,
+    });
+    const bookingResult = await this.bookingFlow.advance(
+      transaction,
+      conversation,
+      content,
+      expired ? 'IDLE' : currentState,
+      base,
+      occurredAt,
+    );
+    const appointmentResult = await this.appointmentFlow.advance(
+      transaction,
+      conversation,
+      content,
+      expired ? 'IDLE' : currentState,
+      bookingResult,
+      occurredAt,
+    );
+    const result = await this.informationFlow.advance(
+      transaction,
+      conversation,
+      content,
+      expired ? 'IDLE' : currentState,
+      appointmentResult,
+      occurredAt,
+    );
+    const updated = await transaction.conversation.updateMany({
+      data: {
+        botContextJson: result.context,
+        botState: result.state,
+        ...(result.requestHandoff
+          ? { handoffRequestedAt: occurredAt, mode: 'HUMAN' }
+          : {}),
+      },
+      where: { clinicId: conversation.clinicId, id: conversation.id },
+    });
+    if (result.requestHandoff && updated.count === 1) {
+      await this.audit.record(transaction, {
+        action: 'CONVERSATION_HANDOFF_REQUESTED',
+        actorType: 'PATIENT',
+        after: { botState: 'HANDOFF', mode: 'HUMAN' },
+        before: { botState: conversation.botState, mode: conversation.mode },
+        clinicId: conversation.clinicId,
+        entityId: conversation.id,
+        entityType: 'CONVERSATION',
+        requestId: currentRequestId(),
+      });
+    }
+    return {
+      ...(result.requestHandoff
+        ? {
+            response: {
+              text: 'Thanks — a receptionist has been requested. The automated assistant is now paused, and clinic staff can reply here.',
+              type: 'TEXT' as const,
+            },
+          }
+        : result.response === undefined
+          ? {}
+          : { response: result.response }),
+      status: 'PROCESSED',
+    };
+  }
+}

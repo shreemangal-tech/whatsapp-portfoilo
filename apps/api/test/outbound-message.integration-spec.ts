@@ -1,0 +1,904 @@
+﻿import { randomUUID } from 'node:crypto';
+
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { requiredPlanFeatures } from '@clinic/contracts';
+
+import { AppModule } from '../src/app.module.js';
+import { configureApplication } from '../src/app.setup.js';
+import { DatabaseService } from '../src/database/database.service.js';
+import { CredentialCipher } from '../src/whatsapp/credentials/credential-cipher.js';
+import { META_HTTP_CLIENT } from '../src/whatsapp/meta/meta-http-client.js';
+import type {
+  MetaHttpClient,
+  MetaHttpGetRequest,
+  MetaHttpRequest,
+  MetaHttpResponse,
+} from '../src/whatsapp/meta/meta-http-client.js';
+import { META_PROVIDER_NAME } from '../src/whatsapp/meta/meta.constants.js';
+import { OutboundMessageDispatcher } from '../src/whatsapp/outbound/outbound-message-dispatcher.service.js';
+import {
+  OUTBOUND_MESSAGE_QUEUE,
+  type OutboundMessageJobData,
+  type OutboundMessageQueue,
+} from '../src/whatsapp/outbound/outbound-message-queue.js';
+import { OutboundMessageProcessor } from '../src/whatsapp/outbound/outbound-message-processor.service.js';
+import { OutboundMessageService } from '../src/whatsapp/outbound/outbound-message.service.js';
+import { WebhookEventProcessor } from '../src/whatsapp/processing/webhook-event-processor.service.js';
+
+if (process.env.DATABASE_URL === undefined) {
+  throw new Error('DATABASE_URL is required for outbound integration tests.');
+}
+process.env.AUTH_SECRET = 'test-only-auth-secret-at-least-32-characters';
+process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 13).toString('base64url');
+process.env.TOKEN_ENCRYPTION_KEY_VERSION = '1';
+
+class RecordingOutboundQueue implements OutboundMessageQueue {
+  available = true;
+  readonly enqueueCounts = new Map<string, number>();
+  readonly jobs = new Map<string, OutboundMessageJobData>();
+
+  enqueue(data: OutboundMessageJobData): Promise<void> {
+    if (!this.available) return Promise.reject(new Error('Redis unavailable'));
+    this.enqueueCounts.set(
+      data.messageId,
+      (this.enqueueCounts.get(data.messageId) ?? 0) + 1,
+    );
+    this.jobs.set(data.messageId, data);
+    return Promise.resolve();
+  }
+}
+
+class RecordingMetaHttpClient implements MetaHttpClient {
+  readonly requests: MetaHttpRequest[] = [];
+  responses: (Error | MetaHttpResponse)[] = [];
+  private deferredResponse:
+    | {
+        promise: Promise<MetaHttpResponse>;
+        reject: (error: Error) => void;
+        resolve: (response: MetaHttpResponse) => void;
+      }
+    | undefined;
+
+  deferNextResponse(): {
+    reject: (error: Error) => void;
+    resolve: (response: MetaHttpResponse) => void;
+  } {
+    let rejectResponse: ((error: Error) => void) | undefined;
+    let resolveResponse: ((response: MetaHttpResponse) => void) | undefined;
+    const promise = new Promise<MetaHttpResponse>((resolve, reject) => {
+      rejectResponse = reject;
+      resolveResponse = resolve;
+    });
+    if (rejectResponse === undefined || resolveResponse === undefined)
+      throw new Error('Deferred response failed.');
+    this.deferredResponse = {
+      promise,
+      reject: rejectResponse,
+      resolve: resolveResponse,
+    };
+    return { reject: rejectResponse, resolve: resolveResponse };
+  }
+
+  get(_input: MetaHttpGetRequest): Promise<MetaHttpResponse> {
+    return Promise.reject(new Error('Unexpected Meta GET request.'));
+  }
+
+  post(input: MetaHttpRequest): Promise<MetaHttpResponse> {
+    this.requests.push(input);
+    if (this.deferredResponse !== undefined) {
+      const deferred = this.deferredResponse;
+      this.deferredResponse = undefined;
+      return deferred.promise;
+    }
+    const response = this.responses.shift();
+    if (response instanceof Error) return Promise.reject(response);
+    return Promise.resolve(
+      response ?? {
+        body: {
+          contacts: [{ wa_id: '14155550100' }],
+          messages: [{ id: `wamid.sent.${randomUUID()}` }],
+        },
+        headers: {},
+        status: 200,
+      },
+    );
+  }
+}
+
+describe('outbound WhatsApp persistence and dispatch', () => {
+  let app: INestApplication;
+  let database: DatabaseService;
+  let service: OutboundMessageService;
+  let processor: OutboundMessageProcessor;
+  let dispatcher: OutboundMessageDispatcher;
+  let webhookProcessor: WebhookEventProcessor;
+  let queue: RecordingOutboundQueue;
+  let http: RecordingMetaHttpClient;
+  let clinicId: string;
+  let otherClinicId: string;
+  let platformOwnerId: string;
+  let conversationId: string;
+  let connectionId: string;
+  let appointmentId: string;
+
+  beforeAll(async () => {
+    queue = new RecordingOutboundQueue();
+    http = new RecordingMetaHttpClient();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(OUTBOUND_MESSAGE_QUEUE)
+      .useValue(queue)
+      .overrideProvider(META_HTTP_CLIENT)
+      .useValue(http)
+      .compile();
+    app = moduleRef.createNestApplication();
+    configureApplication(app);
+    await app.init();
+    database = app.get(DatabaseService);
+    service = app.get(OutboundMessageService);
+    processor = app.get(OutboundMessageProcessor);
+    dispatcher = app.get(OutboundMessageDispatcher);
+    webhookProcessor = app.get(WebhookEventProcessor);
+    const clinic = await database.client.clinic.create({
+      data: {
+        currency: 'USD',
+        entitlementMode: 'LEGACY_FULL_ACCESS',
+        name: 'Outbound Integration Clinic',
+        slug: `outbound-${randomUUID()}`,
+        timezone: 'America/Los_Angeles',
+      },
+    });
+    const otherClinic = await database.client.clinic.create({
+      data: {
+        currency: 'USD',
+        entitlementMode: 'LEGACY_FULL_ACCESS',
+        name: 'Other Outbound Clinic',
+        slug: `outbound-other-${randomUUID()}`,
+        timezone: 'America/New_York',
+      },
+    });
+    clinicId = clinic.id;
+    otherClinicId = otherClinic.id;
+    const platformOwner = await database.client.user.create({
+      data: {
+        email: `outbound-platform-${randomUUID()}@example.test`,
+        name: 'Outbound Platform Owner',
+        passwordHash: 'test-only-unused-password-hash',
+        platformRole: 'PLATFORM_OWNER',
+      },
+    });
+    platformOwnerId = platformOwner.id;
+    const patient = await database.client.patient.create({
+      data: { clinicId, whatsappE164: '+14155550100' },
+    });
+    const conversation = await database.client.conversation.create({
+      data: {
+        clinicId,
+        lastInboundAt: new Date(),
+        lastMessageAt: new Date(),
+        patientId: patient.id,
+        whatsappPhoneNumberId: '800000000001',
+      },
+    });
+    conversationId = conversation.id;
+    const doctor = await database.client.doctor.create({
+      data: {
+        clinicId,
+        consultationFeeMinor: 10_000,
+        currency: 'USD',
+        defaultSlotDurationMinutes: 30,
+        name: 'Outbound Integration Doctor',
+      },
+    });
+    const appointment = await database.client.appointment.create({
+      data: {
+        bookingReference: `OUT-${randomUUID()}`,
+        clinicId,
+        currency: 'USD',
+        doctorId: doctor.id,
+        endAt: new Date(Date.now() + 25 * 60 * 60_000),
+        feeMinor: 10_000,
+        patientId: patient.id,
+        source: 'ADMIN',
+        startAt: new Date(Date.now() + 24 * 60 * 60_000),
+        status: 'CONFIRMED',
+        timezone: 'America/Los_Angeles',
+      },
+    });
+    appointmentId = appointment.id;
+    const cipher = app.get(CredentialCipher);
+    const accessToken = cipher.encrypt('outbound-provider-access-token');
+    const verifyToken = cipher.encrypt('outbound-provider-verify-token');
+    const connection = await database.client.whatsAppConnection.create({
+      data: {
+        accessTokenCiphertext: accessToken.ciphertext,
+        clinicId,
+        connectionStatus: 'CONNECTED',
+        displayPhoneNumber: '+14155550100',
+        phoneNumberId: '800000000001',
+        provider: META_PROVIDER_NAME,
+        tokenKeyVersion: accessToken.keyVersion,
+        verifyTokenCiphertext: verifyToken.ciphertext,
+        verifyTokenHash: cipher.hashLookup('outbound-provider-verify-token'),
+        wabaId: 'outbound-waba',
+      },
+    });
+    connectionId = connection.id;
+  });
+
+  afterAll(async () => {
+    await database.client.webhookEvent.deleteMany({ where: { clinicId } });
+    await database.client.appointment.deleteMany({ where: { clinicId } });
+    await database.client.whatsAppConnection.deleteMany({
+      where: { id: connectionId },
+    });
+    await database.client.user.delete({ where: { id: platformOwnerId } });
+    await database.client.clinic.deleteMany({
+      where: { id: { in: [clinicId, otherClinicId] } },
+    });
+    await app.close();
+  });
+
+  it('allows a platform owner to send for an explicitly selected clinic without a membership row', async () => {
+    const queued = await service.queueMessage({
+      clinicId,
+      content: {
+        languageCode: 'en_US',
+        templateName: 'clinic_patient_follow_up_v1',
+        type: 'TEMPLATE',
+      },
+      conversationId,
+      senderType: 'USER',
+      sentByUserId: platformOwnerId,
+    });
+
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: queued.id },
+      }),
+    ).toMatchObject({
+      clinicId,
+      conversationId,
+      messageType: 'TEMPLATE',
+      senderType: 'USER',
+      sentByUserId: platformOwnerId,
+      status: 'QUEUED',
+    });
+  });
+
+  it('blocks unattended bot delivery without an entitlement while preserving manual staff delivery', async () => {
+    await database.client.clinic.update({
+      data: { entitlementMode: 'RESTRICTED' },
+      where: { id: clinicId },
+    });
+    try {
+      const bot = await service.queueMessage({
+        clinicId,
+        content: { text: 'Automated plan-gated reply', type: 'TEXT' },
+        conversationId,
+        senderType: 'BOT',
+      });
+      const botJob = queue.jobs.get(bot.id);
+      if (botJob === undefined) throw new Error('Expected a bot job.');
+      await expect(processor.process(botJob)).rejects.toThrow(
+        'PLAN_FEATURE_NOT_AVAILABLE',
+      );
+      await expect(
+        database.client.message.findUniqueOrThrow({ where: { id: bot.id } }),
+      ).resolves.toMatchObject({
+        failureCode: 'PLAN_FEATURE_NOT_AVAILABLE',
+        outboundSendState: 'REJECTED',
+        status: 'FAILED',
+      });
+
+      const manual = await service.queueMessage({
+        clinicId,
+        content: { text: 'Manual patient-safe reply', type: 'TEXT' },
+        conversationId,
+        senderType: 'USER',
+        sentByUserId: platformOwnerId,
+      });
+      const manualJob = queue.jobs.get(manual.id);
+      if (manualJob === undefined) throw new Error('Expected a manual job.');
+      await processor.process(manualJob);
+      await expect(
+        database.client.message.findUniqueOrThrow({ where: { id: manual.id } }),
+      ).resolves.toMatchObject({ status: 'SENT' });
+    } finally {
+      await database.client.clinic.update({
+        data: { entitlementMode: 'LEGACY_FULL_ACCESS' },
+        where: { id: clinicId },
+      });
+    }
+  });
+
+  it('uses the reminders entitlement for reminder messages instead of requiring automation', async () => {
+    const plan = await database.client.plan.create({
+      data: {
+        code: `REMINDER_ONLY_${randomUUID().replaceAll('-', '_')}`,
+        currency: 'USD',
+        doctorLimit: 1,
+        features: {
+          create: requiredPlanFeatures(['whatsapp', 'reminders']).map(
+            (featureKey) => ({ featureKey }),
+          ),
+        },
+        name: 'Reminder-only worker test',
+        priceMinor: 1_000,
+        receptionistLimit: 1,
+      },
+    });
+    try {
+      await database.client.clinicSubscription.create({
+        data: {
+          agreedPriceMinor: plan.priceMinor,
+          clinicId,
+          currency: plan.currency,
+          endsAt: new Date(Date.now() + 86_400_000),
+          planId: plan.id,
+          startsAt: new Date(Date.now() - 1_000),
+        },
+      });
+      const message = await service.queueMessage({
+        clinicId,
+        content: { text: 'Plan-gated appointment reminder', type: 'TEXT' },
+        conversationId,
+        senderType: 'BOT',
+      });
+      const reminder = await database.client.reminderRecord.create({
+        data: {
+          appointmentId,
+          clinicId,
+          messageId: message.id,
+          reminderType: 'WORKER_PLAN_TEST',
+          scheduledFor: new Date(),
+        },
+      });
+      const job = queue.jobs.get(message.id);
+      if (job === undefined) throw new Error('Expected a reminder job.');
+      await processor.process(job);
+      await expect(
+        database.client.reminderRecord.findUniqueOrThrow({
+          where: { id: reminder.id },
+        }),
+      ).resolves.toMatchObject({ status: 'SENT' });
+    } finally {
+      await database.client.clinicSubscription.deleteMany({
+        where: { clinicId, planId: plan.id },
+      });
+      await database.client.plan.delete({ where: { id: plan.id } });
+    }
+  });
+
+  it('persists QUEUED before dispatch and stores the provider ID once', async () => {
+    const queued = await service.queueMessage({
+      clinicId,
+      content: { text: 'Your appointment is confirmed.', type: 'TEXT' },
+      conversationId,
+      senderType: 'BOT',
+    });
+    expect(queued.status).toBe('QUEUED');
+    const before = await database.client.message.findUniqueOrThrow({
+      where: { id: queued.id },
+    });
+    expect(before).toMatchObject({
+      clinicId,
+      direction: 'OUTBOUND',
+      providerMessageId: null,
+      status: 'QUEUED',
+    });
+    const job = queue.jobs.get(queued.id);
+    expect(job).toEqual({
+      clinicId,
+      messageId: queued.id,
+      whatsappConnectionId: connectionId,
+    });
+    if (job === undefined) throw new Error('Expected an outbound job.');
+    const requestCount = http.requests.length;
+    await processor.process(job);
+    await processor.process(job);
+
+    const sent = await database.client.message.findUniqueOrThrow({
+      where: { id: queued.id },
+    });
+    expect(sent.failureCode).toBeNull();
+    expect(sent.providerMessageId).toMatch(/^wamid\.sent\./);
+    expect(sent.status).toBe('SENT');
+    expect(sent.outboundSendState).toBe('ACKNOWLEDGED');
+    expect(sent.providerPayloadJson).toEqual({ recipientId: '14155550100' });
+    expect(http.requests).toHaveLength(requestCount + 1);
+    expect(http.requests.at(-1)?.accessToken).toBe(
+      'outbound-provider-access-token',
+    );
+    expect(http.requests.at(-1)?.url).toContain('/v23.0/800000000001/messages');
+    expect(http.requests.at(-1)?.body).toMatchObject({
+      biz_opaque_callback_data: queued.id,
+    });
+  });
+
+  it.each(['SENT', 'DELIVERED', 'READ', 'FAILED'] as const)(
+    'does not regress an early %s callback when the send response is persisted',
+    async (callbackStatus) => {
+      await database.client.conversation.update({
+        data: { lastInboundAt: new Date() },
+        where: { id: conversationId },
+      });
+      const queued = await service.queueMessage({
+        clinicId,
+        content: { text: `Early ${callbackStatus} callback`, type: 'TEXT' },
+        conversationId,
+        senderType: 'BOT',
+      });
+      const job = queue.jobs.get(queued.id);
+      if (job === undefined) throw new Error('Expected an outbound job.');
+      const providerMessageId = `wamid.early.${callbackStatus.toLowerCase()}.${randomUUID()}`;
+      const { resolve: resolveSend } = http.deferNextResponse();
+      const sendPromise = processor.process(job);
+      await expect
+        .poll(() => http.requests.at(-1)?.body)
+        .toMatchObject({
+          biz_opaque_callback_data: queued.id,
+        });
+
+      const occurredAt = new Date().toISOString();
+      const providerEventId = `${providerMessageId}:${callbackStatus}:${occurredAt}`;
+      const webhook = await database.client.webhookEvent.create({
+        data: {
+          clinicId,
+          eventKey: providerEventId,
+          payloadHash: randomUUID().replaceAll('-', ''),
+          payloadJson: {
+            clientCorrelationId: queued.id,
+            ...(callbackStatus === 'FAILED'
+              ? {
+                  failure: {
+                    code: '131026',
+                    message: 'Provider delivery failed.',
+                  },
+                }
+              : {}),
+            occurredAt,
+            phoneNumberId: '800000000001',
+            providerEventId,
+            providerMessageId,
+            recipientE164: '+14155550100',
+            status: callbackStatus,
+            type: 'MESSAGE_STATUS',
+          },
+          provider: META_PROVIDER_NAME,
+          whatsappConnectionId: connectionId,
+        },
+      });
+      await webhookProcessor.process({
+        clinicId,
+        webhookEventId: webhook.id,
+        whatsappConnectionId: connectionId,
+      });
+      resolveSend({
+        body: {
+          contacts: [{ wa_id: '14155550100' }],
+          messages: [{ id: providerMessageId }],
+        },
+        headers: {},
+        status: 200,
+      });
+      await sendPromise;
+
+      const stored = await database.client.message.findUniqueOrThrow({
+        where: { id: queued.id },
+      });
+      expect(stored).toMatchObject({
+        outboundSendState: 'ACKNOWLEDGED',
+        providerMessageId,
+        status: callbackStatus,
+      });
+      if (callbackStatus === 'FAILED') {
+        expect(stored).toMatchObject({
+          failureCode: '131026',
+          failureMessage: 'Provider delivery failed.',
+        });
+      } else {
+        expect(stored.failureCode).toBeNull();
+        expect(stored.failureMessage).toBeNull();
+      }
+    },
+  );
+
+  it.each(['SENT', 'DELIVERED', 'READ', 'FAILED'] as const)(
+    'preserves an early %s callback when the original request later has an unknown outcome',
+    async (callbackStatus) => {
+      const oldConversationTime = new Date('2020-01-01T00:00:00.000Z');
+      await database.client.conversation.update({
+        data: {
+          lastInboundAt: new Date(),
+          lastMessageAt: oldConversationTime,
+          lastOutboundAt: oldConversationTime,
+        },
+        where: { id: conversationId },
+      });
+      const queued = await service.queueMessage({
+        clinicId,
+        content: {
+          text: `Early ${callbackStatus} before timeout`,
+          type: 'TEXT',
+        },
+        conversationId,
+        senderType: 'BOT',
+      });
+      const reminder = await database.client.reminderRecord.create({
+        data: {
+          appointmentId,
+          clinicId,
+          messageId: queued.id,
+          reminderType: `RACE_${callbackStatus}_${randomUUID()}`,
+          scheduledFor: new Date(),
+        },
+      });
+      const job = queue.jobs.get(queued.id);
+      if (job === undefined) throw new Error('Expected an outbound job.');
+      const providerMessageId = `wamid.timeout.${callbackStatus.toLowerCase()}.${randomUUID()}`;
+      const requestCount = http.requests.length;
+      const { reject: rejectSend } = http.deferNextResponse();
+      const sendPromise = processor.process(job);
+      await expect.poll(() => http.requests.length).toBe(requestCount + 1);
+
+      const occurredAt = new Date();
+      const providerEventId = `${providerMessageId}:${callbackStatus}:${occurredAt.toISOString()}`;
+      const webhook = await database.client.webhookEvent.create({
+        data: {
+          clinicId,
+          eventKey: providerEventId,
+          payloadHash: randomUUID().replaceAll('-', ''),
+          payloadJson: {
+            clientCorrelationId: queued.id,
+            ...(callbackStatus === 'FAILED'
+              ? {
+                  failure: {
+                    code: '131026',
+                    message: 'Callback failure must survive the timeout.',
+                  },
+                }
+              : {}),
+            occurredAt: occurredAt.toISOString(),
+            phoneNumberId: '800000000001',
+            providerEventId,
+            providerMessageId,
+            recipientE164: '+14155550100',
+            status: callbackStatus,
+            type: 'MESSAGE_STATUS',
+          },
+          provider: META_PROVIDER_NAME,
+          whatsappConnectionId: connectionId,
+        },
+      });
+      await webhookProcessor.process({
+        clinicId,
+        webhookEventId: webhook.id,
+        whatsappConnectionId: connectionId,
+      });
+      rejectSend(new Error('request timed out after Meta accepted it'));
+      await expect(sendPromise).resolves.toBeUndefined();
+
+      const stored = await database.client.message.findUniqueOrThrow({
+        where: { id: queued.id },
+      });
+      expect(stored).toMatchObject({
+        outboundSendState: 'ACKNOWLEDGED',
+        providerMessageId,
+        status: callbackStatus,
+      });
+      if (callbackStatus === 'FAILED') {
+        expect(stored).toMatchObject({
+          failureCode: '131026',
+          failureMessage: 'Callback failure must survive the timeout.',
+        });
+      } else {
+        expect(stored.failureCode).toBeNull();
+        expect(stored.failureMessage).toBeNull();
+      }
+      expect(
+        await database.client.reminderRecord.findUniqueOrThrow({
+          where: { id: reminder.id },
+        }),
+      ).toMatchObject(
+        callbackStatus === 'FAILED'
+          ? { lastError: '131026', status: 'FAILED' }
+          : { lastError: null, providerMessageId, status: 'SENT' },
+      );
+      const conversation = await database.client.conversation.findUniqueOrThrow(
+        {
+          where: { id: conversationId },
+        },
+      );
+      expect(conversation.lastMessageAt?.toISOString()).toBe(
+        occurredAt.toISOString(),
+      );
+      expect(conversation.lastOutboundAt?.toISOString()).toBe(
+        occurredAt.toISOString(),
+      );
+
+      await processor.process(job);
+      expect(http.requests).toHaveLength(requestCount + 1);
+    },
+  );
+
+  it('does not let a simultaneous duplicate worker disturb an active send', async () => {
+    await database.client.conversation.update({
+      data: { lastInboundAt: new Date() },
+      where: { id: conversationId },
+    });
+    const queued = await service.queueMessage({
+      clinicId,
+      content: { text: 'One active worker owns this send', type: 'TEXT' },
+      conversationId,
+      senderType: 'BOT',
+    });
+    const job = queue.jobs.get(queued.id);
+    if (job === undefined) throw new Error('Expected an outbound job.');
+    const requestCount = http.requests.length;
+    const { resolve: resolveSend } = http.deferNextResponse();
+    const owner = processor.process(job);
+    await expect.poll(() => http.requests.length).toBe(requestCount + 1);
+
+    await expect(processor.process(job)).rejects.toThrow(
+      'OUTBOUND_SEND_IN_PROGRESS',
+    );
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: queued.id },
+      }),
+    ).toMatchObject({
+      failureCode: null,
+      outboundSendAttempts: 1,
+      outboundSendState: 'SENDING',
+      providerMessageId: null,
+      status: 'QUEUED',
+    });
+    expect(http.requests).toHaveLength(requestCount + 1);
+
+    resolveSend({
+      body: {
+        contacts: [{ wa_id: '14155550100' }],
+        messages: [{ id: `wamid.owner.${randomUUID()}` }],
+      },
+      headers: {},
+      status: 200,
+    });
+    await owner;
+    await processor.process(job);
+    expect(http.requests).toHaveLength(requestCount + 1);
+  });
+
+  it('marks only a stale unresolved SENDING claim as uncertain', async () => {
+    const queued = await service.queueMessage({
+      clinicId,
+      content: { text: 'Stale claimed send', type: 'TEXT' },
+      conversationId,
+      senderType: 'BOT',
+    });
+    const job = queue.jobs.get(queued.id);
+    if (job === undefined) throw new Error('Expected an outbound job.');
+    await database.client.message.update({
+      data: {
+        outboundSendStartedAt: new Date(Date.now() - 2 * 60_000),
+        outboundSendState: 'SENDING',
+      },
+      where: { id: queued.id },
+    });
+    const requestCount = http.requests.length;
+
+    await expect(processor.process(job)).rejects.toThrow(
+      'OUTBOUND_DELIVERY_UNCERTAIN',
+    );
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: queued.id },
+      }),
+    ).toMatchObject({
+      failureCode: 'OUTBOUND_DELIVERY_UNCERTAIN',
+      outboundSendAttempts: 0,
+      outboundSendState: 'UNCERTAIN',
+      providerMessageId: null,
+      status: 'QUEUED',
+    });
+    expect(http.requests).toHaveLength(requestCount);
+  });
+
+  it('does not blindly resend after an uncertain provider outcome', async () => {
+    await database.client.conversation.update({
+      data: { lastInboundAt: new Date() },
+      where: { id: conversationId },
+    });
+    const queued = await service.queueMessage({
+      clinicId,
+      content: { text: 'Uncertain delivery', type: 'TEXT' },
+      conversationId,
+      senderType: 'BOT',
+    });
+    http.responses.push(new Error('connection reset after request write'));
+    const job = queue.jobs.get(queued.id);
+    if (job === undefined) throw new Error('Expected an uncertain-send job.');
+    const requestCount = http.requests.length;
+
+    await expect(processor.process(job)).rejects.toThrow(
+      'OUTBOUND_DELIVERY_UNCERTAIN',
+    );
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: queued.id },
+      }),
+    ).toMatchObject({
+      failureCode: 'OUTBOUND_DELIVERY_UNCERTAIN',
+      outboundSendAttempts: 1,
+      outboundSendState: 'UNCERTAIN',
+      providerMessageId: null,
+      status: 'QUEUED',
+    });
+
+    await expect(processor.process(job)).rejects.toThrow(
+      'OUTBOUND_DELIVERY_UNCERTAIN',
+    );
+    expect(http.requests).toHaveLength(requestCount + 1);
+  });
+
+  it('rejects cross-clinic conversations before creating a message', async () => {
+    const before = await database.client.message.count({ where: { clinicId } });
+    await expect(
+      service.queueMessage({
+        clinicId: otherClinicId,
+        content: { text: 'Cross tenant', type: 'TEXT' },
+        conversationId,
+        senderType: 'BOT',
+      }),
+    ).rejects.toMatchObject({ code: 'CONVERSATION_NOT_FOUND' });
+    expect(await database.client.message.count({ where: { clinicId } })).toBe(
+      before,
+    );
+  });
+
+  it('requires templates outside the service window', async () => {
+    await database.client.conversation.update({
+      data: { lastInboundAt: new Date(Date.now() - 25 * 60 * 60 * 1_000) },
+      where: { id: conversationId },
+    });
+    await expect(
+      service.queueMessage({
+        clinicId,
+        content: { text: 'Free-form outside window', type: 'TEXT' },
+        conversationId,
+        senderType: 'SYSTEM',
+      }),
+    ).rejects.toMatchObject({ code: 'MESSAGING_WINDOW_CLOSED' });
+    const template = await service.queueMessage({
+      clinicId,
+      content: {
+        languageCode: 'en_US',
+        templateName: 'appointment_reminder',
+        type: 'TEMPLATE',
+      },
+      conversationId,
+      senderType: 'SYSTEM',
+    });
+    expect(template.status).toBe('QUEUED');
+  });
+
+  it('keeps queue outages pending, recovers automatically, and sends once', async () => {
+    await database.client.conversation.update({
+      data: { lastInboundAt: new Date() },
+      where: { id: conversationId },
+    });
+    queue.available = false;
+    const queued = await service.queueMessage({
+      clinicId,
+      content: { text: 'Queue failure', type: 'TEXT' },
+      conversationId,
+      senderType: 'BOT',
+    });
+    expect(queued.status).toBe('QUEUED');
+    const queueFailure = await database.client.message.findFirstOrThrow({
+      orderBy: { createdAt: 'desc' },
+      where: { clinicId, textBody: 'Queue failure' },
+    });
+    expect(queueFailure).toMatchObject({
+      failureCode: 'OUTBOUND_QUEUE_UNAVAILABLE',
+      outboundSendState: 'NOT_STARTED',
+      status: 'QUEUED',
+    });
+
+    queue.available = true;
+    await dispatcher.reconcile();
+    await dispatcher.reconcile();
+    const recoveredJob = queue.jobs.get(queueFailure.id);
+    if (recoveredJob === undefined) throw new Error('Expected recovered job.');
+    expect(queue.enqueueCounts.get(queueFailure.id)).toBe(2);
+    await processor.process(recoveredJob);
+    await processor.process(recoveredJob);
+    expect(
+      http.requests.filter(({ body }) =>
+        JSON.stringify(body).includes('Queue failure'),
+      ),
+    ).toHaveLength(1);
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: queueFailure.id },
+      }),
+    ).toMatchObject({
+      failureCode: null,
+      outboundSendState: 'ACKNOWLEDGED',
+      status: 'SENT',
+    });
+
+    const providerFailure = await service.queueMessage({
+      clinicId,
+      content: { text: 'Provider failure', type: 'TEXT' },
+      conversationId,
+      senderType: 'BOT',
+    });
+    http.responses.push({
+      body: { error: { code: 190 } },
+      headers: {},
+      status: 401,
+    });
+    const job = queue.jobs.get(providerFailure.id);
+    if (job === undefined) throw new Error('Expected a provider-failure job.');
+    await expect(processor.process(job)).rejects.toThrow(
+      'PROVIDER_AUTHENTICATION_FAILED',
+    );
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: providerFailure.id },
+      }),
+    ).toMatchObject({
+      failureCode: 'PROVIDER_AUTHENTICATION_FAILED',
+      status: 'FAILED',
+    });
+  });
+
+  it('marks exhausted retryable failures as FAILED with a stable reason', async () => {
+    await database.client.whatsAppConnection.update({
+      data: { connectionStatus: 'CONNECTED', credentialsStatus: 'VALIDATED' },
+      where: { id: connectionId },
+    });
+    await database.client.conversation.update({
+      data: { lastInboundAt: new Date() },
+      where: { id: conversationId },
+    });
+    const retryableFailure = await service.queueMessage({
+      clinicId,
+      content: { text: 'Retry until exhausted', type: 'TEXT' },
+      conversationId,
+      senderType: 'BOT',
+    });
+    http.responses.push({
+      body: { error: { code: 2 } },
+      headers: {},
+      status: 500,
+    });
+    const job = queue.jobs.get(retryableFailure.id);
+    if (job === undefined) throw new Error('Expected a retryable-failure job.');
+
+    await expect(processor.process(job)).rejects.toThrow();
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: retryableFailure.id },
+      }),
+    ).toMatchObject({
+      failureCode: 'PROVIDER_TRANSIENT_FAILURE',
+      status: 'QUEUED',
+    });
+
+    await processor.markRetryExhausted(job);
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: retryableFailure.id },
+      }),
+    ).toMatchObject({
+      failureCode: 'OUTBOUND_RETRY_EXHAUSTED',
+      failureMessage:
+        'The provider could not send this message after all retry attempts.',
+      status: 'FAILED',
+    });
+  });
+});

@@ -1,0 +1,40 @@
+export const SENSITIVE_LOG_PATHS = [
+  'req.headers.authorization',
+  'req.headers.cookie',
+  'req.url',
+  'res.headers.set-cookie',
+  'accessToken',
+  'appSecret',
+  'pin',
+  'registrationPin',
+  'registrationPinCiphertext',
+  '*.accessToken',
+  '*.password',
+  '*.refreshToken',
+  '*.verifyToken',
+  '*.pin',
+  '*.registrationPin',
+  '*.registrationPinCiphertext',
+  '*.portalToken',
+  '*.code',
+  '*.csrfToken',
+  'req.body.accessToken',
+  'req.body.password',
+  'req.body.connection.accessToken',
+  'req.body.verifyToken',
+  'req.body.pin',
+  'req.body.registrationPin',
+  'req.body.portalToken',
+  'req.body.code',
+  'req.headers["x-portal-csrf"]',
+  'req.query["hub.verify_token"]',
+  'req.headers["x-hub-signature-256"]',
+  'req.headers["x-platform-bootstrap-token"]',
+] as const;
+
+export function createLogRedaction() {
+  return {
+    censor: '[REDACTED]',
+    paths: [...SENSITIVE_LOG_PATHS],
+  };
+}

@@ -1,0 +1,37 @@
+packages:
+  - apps/*
+  - packages/*
+
+overrides:
+  '@grpc/grpc-js@<1.13.6': 1.13.6
+  '@opentelemetry/core@<2.8.0': 2.8.0
+  'basic-ftp@<=6.2.0': 6.2.1
+  'brace-expansion@<2.0.0': 1.1.21
+  'brace-expansion@>=5.0.0 <5.0.12': 5.0.12
+  deepmerge-ts: 8.0.0
+  'fast-copy@>=4.0.0 <4.1.0': 4.1.0
+  fast-uri: 3.1.8
+  'js-yaml@>=4.0.0 <4.3.2': 4.3.2
+  'js-yaml@>=5.0.0 <=5.4.0': 5.4.1
+  multer: 2.4.0
+  mysql2: 3.23.1
+  nanoid: 3.3.18
+  proxy-addr: 2.0.8
+  qs: 6.16.0
+  sharp: 0.35.5
+  source-map-js: 1.2.2
+  'uuid@<11.1.1': 11.1.1
+  'vite@>=8.2.0 <8.2.4': 8.2.4
+
+allowBuilds:
+  '@nestjs/core': true
+  '@prisma/engines': true
+  '@scarf/scarf': false
+  esbuild: true
+  prisma: true
+  sharp: true
+  unrs-resolver: false
+  msgpackr-extract: false
+  '@firebase/util': false
+  protobufjs: false
+  re2: false

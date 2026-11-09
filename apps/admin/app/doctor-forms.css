@@ -1,0 +1,258 @@
+@layer components {
+  /* Focused Doctor create/schedule controls and native drawer choices. */
+  .desktop-drawer-body input[type='checkbox']:not(.PrivateSwitchBase-input),
+  .desktop-drawer-body input[type='radio']:not(.PrivateSwitchBase-input) {
+    appearance: auto;
+    flex: 0 0 auto;
+    width: 1rem;
+    min-width: 1rem;
+    height: 1rem;
+    min-height: 1rem;
+    margin: 0.12rem 0 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    accent-color: var(--accent);
+  }
+  .doctor-create-body-v2 {
+    gap: 1.15rem;
+  }
+  .doctor-create-section-v2,
+  .doctor-hours-choice-v2 {
+    min-width: 0;
+  }
+  .doctor-create-section-v2 > label:not(.doctor-without-service-v2),
+  .doctor-combobox-v2 {
+    display: grid;
+    gap: 0.38rem;
+    color: var(--muted);
+    font-size: 0.76rem;
+    font-weight: 740;
+  }
+  .doctor-create-section-v2 > label > span:first-child,
+  .doctor-combobox-v2 > span:first-child {
+    color: var(--muted);
+  }
+  .doctor-create-section-heading-v2 {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .doctor-create-section-heading-v2 > div {
+    display: grid;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+  .doctor-create-section-heading-v2 p,
+  .doctor-empty-action-v2 p,
+  .doctor-hours-missing-v2 span {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    line-height: 1.45;
+  }
+  .doctor-create-services-v2 {
+    gap: 0;
+    overflow-x: hidden;
+    border: 1px solid var(--line);
+    border-radius: 0.7rem;
+    background: #fff;
+  }
+  .doctor-create-services-v2 label {
+    min-height: 2.55rem;
+    margin: 0;
+    padding: 0.62rem 0.7rem;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    cursor: pointer;
+  }
+  .doctor-create-services-v2 label:last-child {
+    border-bottom: 0;
+  }
+  .doctor-create-services-v2 label:hover {
+    background: var(--surface-quiet);
+  }
+  .doctor-without-service-v2 {
+    margin-top: 0.15rem;
+    padding: 0.55rem 0;
+    cursor: pointer;
+  }
+  .doctor-without-service-v2 small {
+    line-height: 1.4;
+  }
+  .doctor-hours-choice-v2 {
+    gap: 0.25rem;
+  }
+  .doctor-create-body-v2 .doctor-hours-choice-v2 > label {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    min-height: 3.25rem;
+    padding: 0.65rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 0.7rem;
+    background: #fff;
+    cursor: pointer;
+  }
+  .doctor-hours-choice-v2 > label:has(input:checked) {
+    border-color: rgba(23, 122, 98, 0.42);
+    background: #f4faf7;
+  }
+  .doctor-hours-choice-v2 > label.disabled {
+    cursor: not-allowed;
+    opacity: 0.62;
+  }
+  .doctor-hours-choice-v2 span > small {
+    margin-left: 0;
+  }
+  .doctor-hours-missing-v2 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.45rem 0.7rem 0.6rem 2.25rem;
+  }
+  .doctor-empty-action-v2 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    border: 1px dashed var(--line);
+    border-radius: 0.7rem;
+    background: var(--surface-quiet);
+  }
+  .doctor-empty-action-v2 > div {
+    display: grid;
+    gap: 0.2rem;
+  }
+  .doctor-service-search-v2 {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: min(12rem, 45%);
+    min-width: 8rem;
+    min-height: 2.3rem;
+    padding: 0 0.55rem;
+    border: 1px solid var(--line);
+    border-radius: 0.6rem;
+    background: #fff;
+    color: var(--muted);
+  }
+  .doctor-service-search-v2 input[type='search'] {
+    width: 100%;
+    min-width: 0;
+    min-height: 2.2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .doctor-combobox-v2 ul {
+    z-index: 60;
+  }
+  .doctor-schedule-source-v2 {
+    display: grid;
+    gap: 0.45rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .doctor-schedule-source-v2 legend {
+    margin-bottom: 0.2rem;
+    color: var(--ink);
+    font-size: 0.82rem;
+    font-weight: 800;
+  }
+  .doctor-schedule-source-v2 > label {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    min-height: 3.2rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.7rem;
+    background: #fff;
+    cursor: pointer;
+  }
+  .doctor-schedule-source-v2 > label:has(input:checked) {
+    border-color: rgba(23, 122, 98, 0.42);
+    background: #f4faf7;
+  }
+  .doctor-schedule-source-v2 > label > span:not(.clinic-choice-control) {
+    display: grid;
+    gap: 0.15rem;
+    min-width: 0;
+  }
+  .doctor-schedule-source-v2 strong {
+    color: var(--ink);
+    font-size: 0.8rem;
+  }
+  .doctor-schedule-source-v2 small {
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    line-height: 1.4;
+  }
+  .doctor-inherited-hours-v2 {
+    padding: 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: 0.8rem;
+    background: var(--surface-quiet);
+  }
+  .doctor-inherited-hours-v2 > div:first-child {
+    display: grid;
+    gap: 0.2rem;
+  }
+  .doctor-inline-warning-v2 {
+    padding: 0.65rem 0.75rem;
+    border: 1px solid rgba(190, 139, 57, 0.24);
+    border-radius: 0.65rem;
+    background: #fff8e9;
+    color: #74531c;
+    font-size: 0.76rem;
+  }
+  .doctor-range-row-v2 input[type='time'],
+  .doctor-break-row-v2 input[type='time'],
+  .doctor-break-row-v2 select {
+    min-width: 0;
+  }
+  @media (max-width: 760px) {
+    .doctor-create-section-heading-v2,
+    .doctor-empty-action-v2,
+    .doctor-hours-missing-v2 {
+      align-items: stretch;
+      flex-direction: column;
+    }
+
+    .doctor-service-search-v2 {
+      width: 100%;
+    }
+
+    .doctor-hours-missing-v2 {
+      padding-left: 0.7rem;
+    }
+  }
+  @media (max-width: 480px) {
+    .doctor-create-drawer-v2,
+    .doctor-drawer-v2 {
+      width: 100vw;
+      max-width: 100vw;
+    }
+
+    .doctor-create-services-v2 {
+      max-height: 10rem;
+    }
+
+    .doctor-hours-choice-v2 > label,
+    .doctor-schedule-source-v2 > label {
+      padding: 0.6rem;
+    }
+  }
+}

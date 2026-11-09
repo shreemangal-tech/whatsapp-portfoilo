@@ -1,0 +1,367 @@
+@layer components {
+  .portal-shell {
+    min-height: 100dvh;
+    padding: 1.25rem;
+    background: var(--color-page);
+    color: var(--color-text);
+  }
+  .portal-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    max-width: 46rem;
+    margin: 0 auto 1.25rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--color-border);
+    line-height: 1.4;
+  }
+  .portal-brand > span {
+    flex: 0 0 auto;
+    display: grid;
+    width: 2.5rem;
+    height: 2.5rem;
+    place-items: center;
+    border-radius: 0.75rem;
+    background: var(--color-primary);
+    color: white;
+    font-weight: 850;
+  }
+  .portal-brand div {
+    display: grid;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .portal-brand .portal-quiet-button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .portal-brand small {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+  }
+  .portal-brand strong {
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .portal-quiet-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-left: auto;
+    min-height: 2.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid #9bb7ae;
+    border-radius: 0.65rem;
+    background: white;
+    color: var(--color-primary-hover);
+    cursor: pointer;
+  }
+  .portal-card {
+    max-width: 46rem;
+    margin: 0 auto;
+    padding: clamp(1.25rem, 5vw, 2.5rem);
+    border: 1px solid rgba(23, 53, 47, 0.12);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+  }
+  .portal-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0 0 0.5rem;
+    color: var(--color-primary);
+    font-size: 0.82rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .portal-card h1 {
+    margin: 0;
+    font-size: clamp(1.5rem, 3vw, 1.875rem);
+    letter-spacing: -0.04em;
+  }
+  .portal-reference {
+    margin: 0.7rem 0 1.5rem;
+    color: var(--color-text-muted);
+  }
+  .portal-token-panel {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.75rem;
+    padding: 1rem;
+    border-radius: 1rem;
+    background: var(--color-sidebar);
+    color: white;
+  }
+  .portal-token-panel div {
+    display: grid;
+    gap: 0.2rem;
+    text-align: center;
+  }
+  .portal-token-panel span {
+    color: #b9d5cc;
+    font-size: 0.75rem;
+  }
+  .portal-token-panel strong {
+    font-size: 1.8rem;
+  }
+  .portal-token-panel small {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.4rem;
+    color: #b9d5cc;
+  }
+  .portal-refresh-button {
+    display: inline-flex;
+    grid-column: 1 / -1;
+    min-height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    border: 1px solid #6f9b8e;
+    border-radius: 0.7rem;
+    background: transparent;
+    color: white;
+    font-weight: 750;
+    cursor: pointer;
+  }
+  .portal-refresh-button:disabled {
+    cursor: wait;
+    opacity: 0.7;
+  }
+  .portal-refresh-error {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 0.65rem;
+    border-radius: 0.65rem;
+    background: #fff1ef;
+    color: #8b2929;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    text-align: left;
+  }
+  .portal-details {
+    display: grid;
+    gap: 0;
+    margin: 1.5rem 0;
+  }
+  .portal-details > div {
+    display: grid;
+    grid-template-columns: minmax(7rem, 0.6fr) 1.4fr;
+    gap: 1rem;
+    padding: 1rem 0;
+    border-bottom: 1px solid rgba(23, 53, 47, 0.1);
+  }
+  .portal-details dt {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    color: var(--color-text-muted);
+  }
+  .portal-details dt svg {
+    width: 18px;
+  }
+  .portal-details dd {
+    margin: 0;
+    font-weight: 700;
+  }
+  .portal-patient-note {
+    display: grid;
+    gap: 0.25rem;
+    padding: 1rem;
+    border-radius: 0.85rem;
+    background: #f3f7f5;
+  }
+  .portal-patient-note span {
+    color: var(--color-text-muted);
+    font-size: 0.88rem;
+  }
+  .portal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+  }
+  .portal-manage-actions,
+  .portal-option-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+  }
+  .portal-manage-actions button,
+  .portal-flow button {
+    min-height: 2.75rem;
+    padding: 0.7rem 1rem;
+    border: 1px solid #177a62;
+    border-radius: 0.75rem;
+    background: #fff;
+    color: #155f4d;
+    font-weight: 750;
+    cursor: pointer;
+  }
+  .portal-manage-actions button:last-child {
+    border-color: #a73b3b;
+    color: #8b2929;
+  }
+  .portal-flow {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+    padding: 1rem;
+    border: 1px solid rgba(23, 53, 47, 0.15);
+    border-radius: 0.85rem;
+    background: #f7faf9;
+  }
+  .portal-flow h2,
+  .portal-flow p {
+    margin: 0;
+  }
+  .portal-flow label {
+    display: grid;
+    gap: 0.4rem;
+    font-weight: 700;
+  }
+  .portal-flow input {
+    min-height: 2.75rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid #9bb7ae;
+    border-radius: 0.6rem;
+    background: white;
+    font: inherit;
+  }
+  .portal-flow button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+  .portal-flow .portal-danger-button {
+    border-color: #a73b3b;
+    background: #a73b3b;
+    color: white;
+  }
+  .portal-flow .portal-danger-button:hover {
+    background: #8b2929;
+  }
+  .portal-date-field {
+    padding: 0.75rem;
+    border: 1px solid rgba(23, 53, 47, 0.13);
+    border-radius: 0.7rem;
+    background: white;
+  }
+  .portal-flow-status {
+    margin-top: 1.25rem;
+    color: var(--color-text-muted);
+  }
+  .portal-actions a,
+  .portal-primary-button {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.7rem 1rem;
+    border: 0;
+    border-radius: 0.75rem;
+    background: var(--color-primary);
+    color: white;
+    font-weight: 750;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .portal-actions a + a {
+    background: #e2efe9;
+    color: var(--color-text);
+  }
+  .portal-address,
+  .portal-privacy {
+    color: var(--color-text-muted);
+    font-size: 0.85rem;
+  }
+  .portal-privacy {
+    display: flex;
+    max-width: 46rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    margin: 1rem auto 0;
+    text-align: center;
+  }
+  .portal-state {
+    display: grid;
+    min-height: 100dvh;
+    place-content: center;
+    justify-items: center;
+    text-align: center;
+  }
+  .portal-state h1 {
+    margin: 1rem 0 0.4rem;
+  }
+  .portal-state p {
+    max-width: 30rem;
+    color: var(--color-text-muted);
+  }
+  .portal-loader {
+    width: 2rem;
+    height: 2rem;
+    border: 3px solid #c6ded5;
+    border-top-color: var(--color-primary);
+    border-radius: 50%;
+    animation: portal-spin 0.8s linear infinite;
+  }
+  @keyframes portal-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (max-width: 36rem) {
+    .portal-shell {
+      padding: 0.85rem;
+    }
+    .portal-brand strong {
+      font-size: 0.9rem;
+    }
+    .portal-quiet-button {
+      font-size: 0.82rem;
+    }
+    .portal-token-panel {
+      gap: 0.35rem;
+      padding: 0.8rem 0.4rem;
+    }
+    .portal-token-panel strong {
+      font-size: 1.45rem;
+    }
+    .portal-details > div {
+      grid-template-columns: 1fr;
+      gap: 0.35rem;
+    }
+    .portal-actions {
+      display: grid;
+    }
+    .portal-manage-actions,
+    .portal-option-list {
+      display: grid;
+    }
+    .portal-manage-actions button,
+    .portal-option-list button,
+    .portal-flow button,
+    .portal-actions a,
+    .portal-primary-button,
+    .portal-quiet-button {
+      min-height: 2.75rem;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .portal-loader {
+      animation: none;
+    }
+  }
+  @media (max-width: 767px) {
+    .portal-shell :where(input, select, textarea) {
+      font-size: 1rem;
+    }
+  }
+}

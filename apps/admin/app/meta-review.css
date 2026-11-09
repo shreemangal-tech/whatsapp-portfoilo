@@ -1,0 +1,617 @@
+@layer components {
+  .provider-message-setup {
+    display: grid;
+    gap: 1.15rem;
+    padding-top: 1.35rem;
+  }
+  .patient-message-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1.25rem;
+  }
+  .patient-message-title {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.8rem;
+    min-width: 0;
+  }
+  .patient-message-title > div {
+    display: grid;
+    gap: 0.18rem;
+  }
+  .patient-message-title .section-kicker {
+    margin: 0 0 0.05rem;
+  }
+  .patient-message-title h2 {
+    margin: 0;
+    color: var(--ink);
+    font-size: 1.22rem;
+    letter-spacing: -0.02em;
+  }
+  .patient-message-title p:last-child {
+    max-width: 42rem;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.82rem;
+    line-height: 1.55;
+  }
+  .message-status-refresh {
+    flex: 0 0 auto;
+    min-height: 2.55rem;
+    white-space: nowrap;
+  }
+  .message-setup-overview {
+    display: grid;
+    gap: 0.85rem;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: 0.95rem;
+    background: #f9fbfa;
+  }
+  .message-setup-overview-heading h3 {
+    margin: 0;
+    color: var(--ink);
+    font-size: 0.9rem;
+  }
+  .message-setup-overview-heading p {
+    margin: 0.2rem 0 0;
+    color: var(--muted);
+    font-size: 0.76rem;
+  }
+  .message-setup-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.7rem;
+  }
+  .message-setup-step {
+    display: grid;
+    align-content: start;
+    gap: 0.65rem;
+    min-width: 0;
+    padding: 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 0.78rem;
+    background: #fff;
+  }
+  .message-setup-step.tone-ready {
+    border-color: rgba(23, 122, 98, 0.22);
+    background: #f8fcfa;
+  }
+  .message-setup-step.tone-waiting {
+    border-color: rgba(177, 124, 34, 0.24);
+    background: #fffdf7;
+  }
+  .message-setup-step.tone-attention {
+    border-color: rgba(162, 61, 61, 0.2);
+    background: #fffafa;
+  }
+  .message-setup-step.tone-locked {
+    background: #f7f8f8;
+  }
+  .message-setup-step-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.55rem;
+  }
+  .message-setup-number {
+    display: grid;
+    width: 1.7rem;
+    height: 1.7rem;
+    place-items: center;
+    border-radius: 999px;
+    background: #edf3f0;
+    color: var(--ink);
+    font-size: var(--font-size-xs);
+    font-weight: 800;
+  }
+  .message-setup-step.tone-ready .message-setup-number {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .message-setup-step h4 {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0;
+    color: var(--ink);
+    font-size: 0.82rem;
+  }
+  .message-setup-step h4 small {
+    padding: 0.12rem 0.38rem;
+    border-radius: 999px;
+    background: #eef2f0;
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+  }
+  .message-setup-step p {
+    margin: 0.28rem 0 0;
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    line-height: 1.48;
+  }
+  .message-status-pill {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.55rem;
+    padding: 0.24rem 0.5rem;
+    border-radius: 999px;
+    background: #eef2f0;
+    color: #4e635d;
+    font-size: var(--font-size-xs);
+    font-weight: 780;
+    white-space: nowrap;
+  }
+  .message-status-pill.tone-ready {
+    background: #e3f5ed;
+    color: #116d55;
+  }
+  .message-status-pill.tone-waiting {
+    background: #fff0d2;
+    color: #81580f;
+  }
+  .message-status-pill.tone-attention {
+    background: #fdeaea;
+    color: #993838;
+  }
+  .message-status-pill.tone-locked {
+    background: #ecefef;
+    color: #677773;
+  }
+  .message-setup-blocker {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.8rem;
+    padding: 1rem 1.05rem;
+    border: 1px solid rgba(162, 61, 61, 0.16);
+    border-radius: 0.9rem;
+    background: #fffafa;
+  }
+  .message-setup-blocker.tone-waiting {
+    border-color: rgba(177, 124, 34, 0.2);
+    background: #fffaf0;
+  }
+  .message-setup-blocker-icon {
+    display: grid;
+    width: 2.35rem;
+    height: 2.35rem;
+    place-items: center;
+    border-radius: 0.72rem;
+    background: #fdecec;
+    color: var(--danger);
+  }
+  .message-setup-blocker.tone-waiting .message-setup-blocker-icon {
+    background: #fff0d2;
+    color: #81580f;
+  }
+  .message-setup-blocker strong {
+    color: var(--ink);
+    font-size: 0.86rem;
+  }
+  .message-setup-blocker p {
+    margin: 0.25rem 0 0;
+    color: var(--muted);
+    font-size: 0.77rem;
+    line-height: 1.5;
+  }
+  .message-setup-blocker .next-step-copy {
+    margin-top: 0.55rem;
+    color: var(--ink);
+  }
+  .message-setup-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 6rem;
+    border: 1px dashed var(--line);
+    border-radius: 0.85rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  .provider-message-setup .message-purpose-groups {
+    display: grid;
+    gap: 0.9rem;
+  }
+  .provider-message-setup .message-purpose-card {
+    display: grid;
+    gap: 1rem;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: 0.95rem;
+    background: #fff;
+    box-shadow: none;
+  }
+  .provider-message-setup .message-purpose-card.purpose-tone-ready {
+    border-color: rgba(23, 122, 98, 0.2);
+  }
+  .provider-message-setup .message-purpose-card.purpose-tone-waiting {
+    border-color: rgba(177, 124, 34, 0.22);
+  }
+  .provider-message-setup .message-purpose-card.purpose-tone-attention {
+    border-color: rgba(162, 61, 61, 0.2);
+  }
+  .provider-message-setup .message-purpose-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.9rem;
+  }
+  .message-purpose-title {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.7rem;
+    min-width: 0;
+  }
+  .message-purpose-title > div {
+    min-width: 0;
+  }
+  .message-purpose-icon {
+    display: grid;
+    flex: 0 0 auto;
+    width: 2.2rem;
+    height: 2.2rem;
+    place-items: center;
+    border-radius: 0.7rem;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .provider-message-setup .message-purpose-heading h3 {
+    margin: 0;
+    color: var(--ink);
+    font-size: 0.94rem;
+  }
+  .provider-message-setup .message-purpose-heading p {
+    max-width: 42rem;
+    margin: 0.22rem 0 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+  .message-choice-fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .message-choice-fieldset legend {
+    margin-bottom: 0.15rem;
+    color: var(--ink);
+    font-size: 0.8rem;
+    font-weight: 780;
+  }
+  .message-choice-help {
+    margin: 0 0 0.65rem;
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+  }
+  .provider-message-setup .message-option-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+  .provider-message-setup .message-option {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: flex-start;
+    gap: 0.65rem;
+    min-width: 0;
+    padding: 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 0.78rem;
+    background: #fbfcfb;
+    cursor: pointer;
+    transition:
+      border-color 120ms ease,
+      background 120ms ease,
+      box-shadow 120ms ease;
+  }
+  .provider-message-setup .message-option:hover {
+    border-color: rgba(23, 122, 98, 0.28);
+    background: #f8fcfa;
+  }
+  .provider-message-setup .message-option.selected {
+    border-color: var(--accent);
+    background: #f5fbf8;
+    box-shadow: 0 0 0 2px rgba(23, 122, 98, 0.08);
+  }
+  .provider-message-setup .message-option input {
+    margin-top: 0.16rem;
+    accent-color: var(--accent);
+  }
+  .provider-message-setup .message-option-copy {
+    display: grid;
+    gap: 0.42rem;
+    min-width: 0;
+  }
+  .message-option-name-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+  .message-option-name-row strong {
+    color: var(--ink);
+    font-size: 0.82rem;
+    line-height: 1.35;
+  }
+  .message-option-name-row small {
+    flex: 0 0 auto;
+    padding: 0.18rem 0.4rem;
+    border-radius: 999px;
+    background: #eef4f1;
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+  }
+  .message-option-description {
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    line-height: 1.45;
+  }
+  .provider-message-setup .message-option q {
+    display: block;
+    margin: 0;
+    padding: 0.58rem 0.65rem;
+    border-left: 2px solid rgba(23, 122, 98, 0.24);
+    border-radius: 0.3rem;
+    background: #fff;
+    color: var(--ink);
+    font-size: var(--font-size-xs);
+    font-style: normal;
+    line-height: 1.5;
+  }
+  .message-purpose-action-row {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    padding-top: 0.8rem;
+    border-top: 1px solid var(--line);
+  }
+  .message-purpose-action-row small {
+    max-width: 31rem;
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    line-height: 1.45;
+  }
+  .provider-message-setup .message-option-action {
+    flex: 0 0 auto;
+    min-height: 2.5rem;
+  }
+  .active-message-layout {
+    display: grid;
+    gap: 0.7rem;
+  }
+  .active-message-summary {
+    display: grid;
+    gap: 0.42rem;
+    padding: 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    background: #fbfcfb;
+  }
+  .active-message-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.7rem;
+  }
+  .active-message-heading > span {
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .active-message-heading small {
+    padding: 0.18rem 0.4rem;
+    border-radius: 999px;
+    background: #eef4f1;
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+  }
+  .active-message-summary > strong {
+    color: var(--ink);
+    font-size: 0.84rem;
+  }
+  .active-message-summary q {
+    margin: 0;
+    color: var(--ink);
+    font-size: 0.76rem;
+    font-style: normal;
+    line-height: 1.55;
+  }
+  .message-simple-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    padding: 0.7rem 0.75rem;
+    border-radius: 0.7rem;
+    background: #f2f5f4;
+    color: #50635e;
+    font-size: var(--font-size-xs);
+    line-height: 1.45;
+  }
+  .message-simple-note svg {
+    flex: 0 0 auto;
+    margin-top: 0.05rem;
+  }
+  .message-simple-note.tone-ready {
+    background: #eaf7f1;
+    color: #126e56;
+  }
+  .message-simple-note.tone-waiting {
+    background: #fff5df;
+    color: #79530e;
+  }
+  .message-simple-note.tone-attention {
+    background: #fdeeee;
+    color: #963a3a;
+  }
+  .meta-review-details {
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    background: #fff;
+  }
+  .meta-review-details > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 2.75rem;
+    padding: 0.7rem 0.8rem;
+    color: var(--ink);
+    cursor: pointer;
+    list-style: none;
+  }
+  .meta-review-details > summary::-webkit-details-marker {
+    display: none;
+  }
+  .meta-review-details > summary > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: var(--font-size-xs);
+    font-weight: 760;
+  }
+  .meta-review-details > summary > span svg {
+    color: var(--accent);
+  }
+  .meta-review-details > summary > small {
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+  }
+  .meta-review-details[open] > summary {
+    border-bottom: 1px solid var(--line);
+    background: #f8fbf9;
+  }
+  .meta-review-details-body {
+    display: grid;
+    gap: 0.8rem;
+    padding: 0.85rem;
+  }
+  .meta-review-help {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    line-height: 1.5;
+  }
+  .meta-verification-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .meta-verification-badges span {
+    padding: 0.28rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    font-weight: 750;
+  }
+  .meta-verification-badges span.approved {
+    border-color: rgba(23, 122, 98, 0.22);
+    background: #eaf7f1;
+    color: #116d55;
+  }
+  .meta-review-details dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.7rem;
+    margin: 0;
+  }
+  .meta-review-details dl > div {
+    display: grid;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+  .meta-review-details dt,
+  .meta-verification-preview > span {
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+  }
+  .meta-review-details dd {
+    min-width: 0;
+    margin: 0;
+    color: var(--ink);
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .meta-review-details code {
+    font-size: var(--font-size-xs);
+  }
+  .meta-verification-preview {
+    display: grid;
+    gap: 0.35rem;
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--line);
+  }
+  .meta-verification-preview q {
+    margin: 0;
+    color: var(--ink);
+    font-size: var(--font-size-xs);
+    font-style: normal;
+    line-height: 1.5;
+  }
+  .patient-message-feedback {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+  .patient-message-feedback > span {
+    display: grid;
+    gap: 0.15rem;
+  }
+  .patient-message-feedback > span > strong {
+    display: block;
+  } /* Keep the clinic summary readable at normal desktop widths. */
+  .platform-workspace .clinic-fact {
+    min-width: 0;
+  }
+  .platform-workspace .clinic-fact > span {
+    min-width: 0;
+  }
+  .platform-workspace .clinic-fact strong {
+    display: block;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .platform-workspace .clinic-detail-panel {
+    min-width: 0;
+  }
+  @media (max-width: 1280px) {
+    .message-setup-steps,
+    .provider-message-setup .message-option-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .message-purpose-action-row {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+  }
+  @media (max-width: 980px) {
+    .patient-message-heading,
+    .provider-message-setup .message-purpose-heading {
+      align-items: stretch;
+      flex-direction: column;
+    }
+
+    .message-status-refresh {
+      align-self: flex-start;
+    }
+
+    .meta-review-details dl {
+      grid-template-columns: 1fr;
+    }
+  }
+}

@@ -1,0 +1,205 @@
+import { Inject, Injectable } from '@nestjs/common';
+
+import type { Prisma } from '@clinic/database';
+
+import { DatabaseService } from '../../database/database.service.js';
+import { META_PROVIDER_NAME } from '../meta/meta.constants.js';
+import { WhatsAppMessagingPolicy } from './messaging-policy.service.js';
+import {
+  OUTBOUND_MESSAGE_QUEUE,
+  type OutboundMessageJobData,
+  type OutboundMessageQueue,
+} from './outbound-message-queue.js';
+import {
+  outboundMessageContentSchema,
+  type OutboundMessageContent,
+} from './outbound-message.types.js';
+
+export class OutboundMessageError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = 'OutboundMessageError';
+  }
+}
+
+export interface QueueOutboundMessageInput {
+  clinicId: string;
+  content: OutboundMessageContent;
+  conversationId: string;
+  senderType: 'BOT' | 'SYSTEM' | 'USER';
+  sentByUserId?: string;
+}
+
+@Injectable()
+export class OutboundMessageService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly policy: WhatsAppMessagingPolicy,
+    @Inject(OUTBOUND_MESSAGE_QUEUE)
+    private readonly queue: OutboundMessageQueue,
+  ) {}
+
+  async queueMessage(
+    rawInput: QueueOutboundMessageInput,
+  ): Promise<{ id: string; status: 'QUEUED' }> {
+    const job = await this.database.client.$transaction((transaction) =>
+      this.stageMessage(transaction, rawInput),
+    );
+    await this.enqueueStaged(job);
+    return { id: job.messageId, status: 'QUEUED' };
+  }
+
+  async stageMessage(
+    transaction: Prisma.TransactionClient,
+    rawInput: QueueOutboundMessageInput,
+  ): Promise<OutboundMessageJobData> {
+    const job = await this.stageMessageInternal(transaction, rawInput, false);
+    if (job === null) {
+      throw new OutboundMessageError('WHATSAPP_CONNECTION_UNAVAILABLE');
+    }
+    return job;
+  }
+
+  async stageAutomationMessage(
+    transaction: Prisma.TransactionClient,
+    rawInput: QueueOutboundMessageInput,
+  ): Promise<OutboundMessageJobData | null> {
+    return this.stageMessageInternal(transaction, rawInput, true);
+  }
+
+  private async stageMessageInternal(
+    transaction: Prisma.TransactionClient,
+    rawInput: QueueOutboundMessageInput,
+    persistWhenConnectionUnavailable: boolean,
+  ): Promise<OutboundMessageJobData | null> {
+    const parsed = outboundMessageContentSchema.safeParse(rawInput.content);
+    if (!parsed.success) {
+      throw new OutboundMessageError('MESSAGE_CONTENT_INVALID');
+    }
+    if (
+      (rawInput.senderType === 'USER') !==
+      (rawInput.sentByUserId !== undefined)
+    ) {
+      throw new OutboundMessageError('MESSAGE_SENDER_INVALID');
+    }
+    await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${rawInput.clinicId}::uuid FOR SHARE`;
+    const clinic = await transaction.clinic.findFirst({
+      where: { id: rawInput.clinicId, deletedAt: null },
+      select: { id: true },
+    });
+    if (clinic === null) throw new OutboundMessageError('CLINIC_DELETED');
+    await transaction.$queryRaw`SELECT id FROM patients WHERE clinic_id = ${rawInput.clinicId}::uuid AND id = (SELECT patient_id FROM conversations WHERE clinic_id = ${rawInput.clinicId}::uuid AND id = ${rawInput.conversationId}::uuid) FOR UPDATE`;
+    const conversation = await transaction.conversation.findFirst({
+      include: { patient: true },
+      where: { clinicId: rawInput.clinicId, id: rawInput.conversationId },
+    });
+    if (conversation === null) {
+      throw new OutboundMessageError('CONVERSATION_NOT_FOUND');
+    }
+    if (conversation.patient.deletedAt != null) {
+      throw new OutboundMessageError('PATIENT_DELETED');
+    }
+    this.policy.assertCanSend(parsed.data, conversation.lastInboundAt);
+    if (rawInput.sentByUserId !== undefined) {
+      const authorizedSender = await transaction.user.findFirst({
+        select: { id: true },
+        where: {
+          id: rawInput.sentByUserId,
+          OR: [
+            { platformRole: 'PLATFORM_OWNER' },
+            {
+              memberships: {
+                some: {
+                  clinicId: rawInput.clinicId,
+                  status: 'ACTIVE',
+                },
+              },
+            },
+          ],
+          status: 'ACTIVE',
+        },
+      });
+      if (authorizedSender === null) {
+        throw new OutboundMessageError('MESSAGE_SENDER_FORBIDDEN');
+      }
+    }
+    const connection = await transaction.whatsAppConnection.findFirst({
+      where: {
+        clinicId: rawInput.clinicId,
+        connectionStatus: { not: 'DISABLED' },
+        phoneNumberId: conversation.whatsappPhoneNumberId,
+        provider: META_PROVIDER_NAME,
+      },
+    });
+    if (connection === null) {
+      throw new OutboundMessageError('WHATSAPP_CONNECTION_UNAVAILABLE');
+    }
+    const connectionAvailable = connection.connectionStatus === 'CONNECTED';
+    if (!connectionAvailable && !persistWhenConnectionUnavailable) {
+      throw new OutboundMessageError('WHATSAPP_CONNECTION_UNAVAILABLE');
+    }
+    const failureCode =
+      connection.lastErrorCode ?? 'WHATSAPP_CONNECTION_UNAVAILABLE';
+    const message = await transaction.message.create({
+      data: {
+        clinicId: rawInput.clinicId,
+        conversationId: conversation.id,
+        direction: 'OUTBOUND',
+        ...(connectionAvailable
+          ? {}
+          : {
+              failureCode,
+              failureMessage:
+                failureCode === 'PROVIDER_AUTHENTICATION_FAILED'
+                  ? 'The WhatsApp access token is expired or invalid. Reconnect WhatsApp in Settings.'
+                  : 'WhatsApp is not ready for this clinic. Ask a Clinic Owner to check WhatsApp setup.',
+            }),
+        messageType:
+          parsed.data.type === 'AUTHENTICATION_TEMPLATE'
+            ? 'TEMPLATE'
+            : parsed.data.type === 'APPOINTMENT_CONFIRMATION'
+              ? parsed.data.deliveryMode
+              : parsed.data.type === 'TEXT'
+                ? 'TEXT'
+                : parsed.data.type,
+        senderType: rawInput.senderType,
+        status: connectionAvailable ? 'QUEUED' : 'FAILED',
+        structuredPayloadJson: parsed.data,
+        ...(parsed.data.type === 'TEXT' ? { textBody: parsed.data.text } : {}),
+        ...(rawInput.sentByUserId === undefined
+          ? {}
+          : { sentByUserId: rawInput.sentByUserId }),
+      },
+    });
+    if (!connectionAvailable) return null;
+    return {
+      clinicId: rawInput.clinicId,
+      messageId: message.id,
+      whatsappConnectionId: connection.id,
+    };
+  }
+
+  async enqueueStaged(job: OutboundMessageJobData): Promise<void> {
+    try {
+      await this.queue.enqueue(job);
+    } catch {
+      await this.database.client.message.updateMany({
+        data: {
+          failureCode: 'OUTBOUND_QUEUE_UNAVAILABLE',
+          failureMessage:
+            'The outbound message queue is temporarily unavailable. Delivery will retry automatically.',
+        },
+        where: {
+          clinicId: job.clinicId,
+          id: job.messageId,
+          outboundSendState: 'NOT_STARTED',
+          status: 'QUEUED',
+        },
+      });
+      await this.database.client.appointmentNotification.updateMany({
+        data: { lastError: 'OUTBOUND_QUEUE_UNAVAILABLE' },
+        where: { messageId: job.messageId, status: 'QUEUED' },
+      });
+    }
+  }
+}

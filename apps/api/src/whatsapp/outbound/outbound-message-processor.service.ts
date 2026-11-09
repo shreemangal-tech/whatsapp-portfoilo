@@ -1,0 +1,659 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { UnrecoverableError } from 'bullmq';
+import { DateTime } from 'luxon';
+import { providerInteractiveAction } from '@clinic/whatsapp';
+
+import { DatabaseService } from '../../database/database.service.js';
+import { EntitlementService } from '../../entitlements/entitlement.service.js';
+import { activateReplacementGrantForMessage } from '../../patient-portal/appointment-link-rotation.js';
+import {
+  CONVERSATION_LIVE_EVENT_BUS,
+  type ConversationLiveEventBus,
+} from '../../live-events/conversation-live-events.service.js';
+import { CredentialCipher } from '../credentials/credential-cipher.js';
+import {
+  MESSAGING_PROVIDER,
+  type InteractiveAction,
+  type MessagingProvider,
+  MessagingProviderError,
+  type ProviderConnection,
+  type SendResult,
+  type TemplateComponent,
+} from '../provider/messaging-provider.js';
+import {
+  OUTBOUND_WORKER_LOCK_DURATION_MS,
+  type OutboundMessageJobData,
+} from './outbound-message-queue.js';
+import {
+  WHATSAPP_PROVIDER_CONFIG,
+  type WhatsAppProviderConfig,
+} from '../whatsapp.config.js';
+import {
+  outboundMessageContentSchema,
+  type OutboundMessageContent,
+} from './outbound-message.types.js';
+
+@Injectable()
+export class OutboundMessageProcessor {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly entitlements: EntitlementService,
+    private readonly credentialCipher: CredentialCipher,
+    private readonly config: ConfigService,
+    @Inject(CONVERSATION_LIVE_EVENT_BUS)
+    private readonly liveEvents: ConversationLiveEventBus,
+    @Inject(MESSAGING_PROVIDER)
+    private readonly provider: MessagingProvider,
+    @Inject(WHATSAPP_PROVIDER_CONFIG)
+    private readonly providerConfig: WhatsAppProviderConfig,
+  ) {}
+
+  async process(data: OutboundMessageJobData): Promise<void> {
+    const message = await this.database.client.message.findFirst({
+      include: {
+        conversation: { include: { patient: true } },
+        reminder: { select: { id: true } },
+      },
+      where: {
+        clinicId: data.clinicId,
+        direction: 'OUTBOUND',
+        id: data.messageId,
+      },
+    });
+    if (message === null) throw new UnrecoverableError('MESSAGE_NOT_FOUND');
+    if (message.providerMessageId !== null && message.status !== 'QUEUED')
+      return;
+    if (message.status === 'FAILED') return;
+    const requiredFeatures =
+      message.reminder !== null
+        ? (['whatsapp', 'reminders'] as const)
+        : message.senderType === 'BOT'
+          ? (['whatsapp', 'automation'] as const)
+          : null;
+    if (
+      requiredFeatures !== null &&
+      !(await this.entitlements.hasActiveFeatures(
+        data.clinicId,
+        requiredFeatures,
+      ))
+    ) {
+      await this.fail(message.id, 'PLAN_FEATURE_NOT_AVAILABLE');
+      if (message.reminder !== null) {
+        await this.database.client.reminderRecord.updateMany({
+          data: {
+            lastError: 'PLAN_FEATURE_NOT_AVAILABLE',
+            status: 'CANCELLED',
+          },
+          where: { id: message.reminder.id, status: 'SCHEDULED' },
+        });
+      }
+      throw new UnrecoverableError('PLAN_FEATURE_NOT_AVAILABLE');
+    }
+    const claimed = await this.database.client.message.updateMany({
+      data: {
+        failureCode: null,
+        failureMessage: null,
+        outboundSendAttempts: { increment: 1 },
+        outboundSendStartedAt: new Date(),
+        outboundSendState: 'SENDING',
+      },
+      where: {
+        clinicId: data.clinicId,
+        id: message.id,
+        outboundSendState: 'NOT_STARTED',
+        providerMessageId: null,
+        status: 'QUEUED',
+      },
+    });
+    if (claimed.count === 0) {
+      const current = await this.database.client.message.findFirst({
+        where: { clinicId: data.clinicId, id: message.id },
+      });
+      if (current === null) {
+        throw new UnrecoverableError('MESSAGE_NOT_FOUND');
+      }
+      if (
+        current.providerMessageId !== null ||
+        current.status === 'FAILED' ||
+        current.outboundSendState === 'ACKNOWLEDGED'
+      ) {
+        return;
+      }
+      if (current.outboundSendState === 'UNCERTAIN') {
+        throw new UnrecoverableError('OUTBOUND_DELIVERY_UNCERTAIN');
+      }
+      if (current.outboundSendState === 'SENDING') {
+        const staleBefore = new Date(
+          Date.now() -
+            (this.providerConfig.requestTimeoutMs +
+              OUTBOUND_WORKER_LOCK_DURATION_MS),
+        );
+        if (
+          current.outboundSendStartedAt === null ||
+          current.outboundSendStartedAt <= staleBefore
+        ) {
+          const resolution = await this.markUncertainIfUnresolved(
+            data.clinicId,
+            message.id,
+            staleBefore,
+          );
+          if (resolution === 'RECONCILED') return;
+          if (resolution === 'MARKED' || resolution === 'UNCERTAIN') {
+            throw new UnrecoverableError('OUTBOUND_DELIVERY_UNCERTAIN');
+          }
+        }
+        // BullMQ prevents one job ID from being active twice and renews its
+        // lock while the owner is alive. A fresh SENDING row therefore belongs
+        // to an active worker; retry instead of mutating or sending again.
+        throw new Error('OUTBOUND_SEND_IN_PROGRESS');
+      }
+      throw new UnrecoverableError('OUTBOUND_SEND_STATE_INVALID');
+    }
+    const connection = await this.database.client.whatsAppConnection.findFirst({
+      where: {
+        clinicId: data.clinicId,
+        connectionStatus: 'CONNECTED',
+        id: data.whatsappConnectionId,
+        phoneNumberId: message.conversation.whatsappPhoneNumberId,
+      },
+    });
+    if (connection === null) {
+      await this.fail(message.id, 'WHATSAPP_CONNECTION_UNAVAILABLE');
+      throw new UnrecoverableError('WHATSAPP_CONNECTION_UNAVAILABLE');
+    }
+    const parsed = outboundMessageContentSchema.safeParse(
+      message.structuredPayloadJson,
+    );
+    if (!parsed.success) {
+      await this.fail(message.id, 'MESSAGE_CONTENT_INVALID');
+      throw new UnrecoverableError('MESSAGE_CONTENT_INVALID');
+    }
+    let accessToken: string;
+    try {
+      accessToken = this.credentialCipher.decrypt(
+        connection.accessTokenCiphertext,
+        connection.tokenKeyVersion,
+      );
+    } catch {
+      await this.fail(message.id, 'PROVIDER_CREDENTIAL_UNAVAILABLE');
+      throw new UnrecoverableError('PROVIDER_CREDENTIAL_UNAVAILABLE');
+    }
+    const providerConnection = {
+      accessToken,
+      phoneNumberId: connection.phoneNumberId,
+    };
+    const toE164 = message.conversation.patient.whatsappE164;
+    try {
+      const result: SendResult =
+        parsed.data.type === 'APPOINTMENT_CONFIRMATION'
+          ? await this.sendAppointmentConfirmation(
+              data.clinicId,
+              message.id,
+              parsed.data,
+              providerConnection,
+              toE164,
+            )
+          : parsed.data.type === 'TEXT'
+            ? await this.provider.sendText({
+                clientCorrelationId: message.id,
+                connection: providerConnection,
+                ...(parsed.data.previewUrl === undefined
+                  ? {}
+                  : { previewUrl: parsed.data.previewUrl }),
+                ...(parsed.data.replyToProviderMessageId === undefined
+                  ? {}
+                  : {
+                      replyToProviderMessageId:
+                        parsed.data.replyToProviderMessageId,
+                    }),
+                text: parsed.data.text,
+                toE164,
+              })
+            : parsed.data.type === 'INTERACTIVE'
+              ? await this.provider.sendInteractive({
+                  action: this.providerAction(parsed.data.action),
+                  body: parsed.data.body,
+                  clientCorrelationId: message.id,
+                  connection: providerConnection,
+                  ...(parsed.data.footer === undefined
+                    ? {}
+                    : { footer: parsed.data.footer }),
+                  ...(parsed.data.header === undefined
+                    ? {}
+                    : { header: parsed.data.header }),
+                  ...(parsed.data.replyToProviderMessageId === undefined
+                    ? {}
+                    : {
+                        replyToProviderMessageId:
+                          parsed.data.replyToProviderMessageId,
+                      }),
+                  toE164,
+                })
+              : parsed.data.type === 'AUTHENTICATION_TEMPLATE'
+                ? await this.provider.sendAuthenticationTemplate({
+                    clientCorrelationId: message.id,
+                    code: this.credentialCipher.decrypt(
+                      parsed.data.encryptedCode,
+                      parsed.data.keyVersion,
+                    ),
+                    connection: providerConnection,
+                    languageCode: parsed.data.languageCode,
+                    templateName: parsed.data.templateName,
+                    toE164,
+                  })
+                : await this.provider.sendTemplate({
+                    clientCorrelationId: message.id,
+                    ...(parsed.data.components === undefined
+                      ? {}
+                      : {
+                          components: parsed.data.components.map(
+                            (component) =>
+                              ({
+                                ...(component.index === undefined
+                                  ? {}
+                                  : { index: component.index }),
+                                parameters: component.parameters,
+                                ...(component.subType === undefined
+                                  ? {}
+                                  : { subType: component.subType }),
+                                type: component.type,
+                              }) satisfies TemplateComponent,
+                          ),
+                        }),
+                    connection: providerConnection,
+                    languageCode: parsed.data.languageCode,
+                    ...(parsed.data.replyToProviderMessageId === undefined
+                      ? {}
+                      : {
+                          replyToProviderMessageId:
+                            parsed.data.replyToProviderMessageId,
+                        }),
+                    templateName: parsed.data.templateName,
+                    toE164,
+                  });
+      const sentAt = new Date();
+      await this.database.client.$transaction(async (transaction) => {
+        await transaction.message.update({
+          data: {
+            providerMessageId: result.providerMessageId,
+            providerPayloadJson:
+              result.recipientId === undefined
+                ? {}
+                : { recipientId: result.recipientId },
+            outboundSendState: 'ACKNOWLEDGED',
+          },
+          where: { id: message.id },
+        });
+        await transaction.message.updateMany({
+          data: {
+            failureCode: null,
+            failureMessage: null,
+            status: 'SENT',
+          },
+          where: { id: message.id, status: 'QUEUED' },
+        });
+        await transaction.conversation.update({
+          data: { lastMessageAt: sentAt, lastOutboundAt: sentAt },
+          where: { id: message.conversationId },
+        });
+        await transaction.reminderRecord.updateMany({
+          data: {
+            lastError: null,
+            providerMessageId: result.providerMessageId,
+            status: 'SENT',
+          },
+          where: { messageId: message.id, status: 'SCHEDULED' },
+        });
+        await activateReplacementGrantForMessage(transaction, message.id);
+        await transaction.appointmentNotification.updateMany({
+          data: { lastError: null, status: 'SENT' },
+          where: { messageId: message.id },
+        });
+        await transaction.whatsAppConnection.update({
+          data: {
+            lastErrorAt: null,
+            lastErrorCode: null,
+            lastSuccessfulOutboundAt: sentAt,
+          },
+          where: { id: connection.id },
+        });
+      });
+      this.liveEvents.publish(
+        message.clinicId,
+        'MESSAGE_STATUS_UPDATED',
+        message.conversationId,
+      );
+    } catch (error: unknown) {
+      const providerError =
+        error instanceof MessagingProviderError ? error : undefined;
+      const code = providerError?.code ?? 'PROVIDER_TRANSIENT_FAILURE';
+      if (providerError?.details.sendOutcome !== 'KNOWN_REJECTED') {
+        const resolution = await this.markUncertainIfUnresolved(
+          data.clinicId,
+          message.id,
+        );
+        if (resolution === 'RECONCILED') return;
+        if (resolution === 'UNCHANGED') {
+          throw new UnrecoverableError('OUTBOUND_SEND_STATE_INVALID');
+        }
+        throw new UnrecoverableError('OUTBOUND_DELIVERY_UNCERTAIN');
+      }
+      await this.database.client.message.update({
+        data: {
+          failureCode: code,
+          failureMessage: this.failureMessage(providerError),
+          ...(!providerError.retryable ? { status: 'FAILED' } : {}),
+          outboundSendState: !providerError.retryable
+            ? 'REJECTED'
+            : 'NOT_STARTED',
+        },
+        where: { id: message.id },
+      });
+      if (!providerError.retryable) {
+        await this.database.client.reminderRecord.updateMany({
+          data: { lastError: code, status: 'FAILED' },
+          where: { messageId: message.id, status: 'SCHEDULED' },
+        });
+        await this.database.client.appointmentNotification.updateMany({
+          data: { lastError: code, status: 'FAILED' },
+          where: { messageId: message.id },
+        });
+      }
+      await this.database.client.whatsAppConnection.update({
+        data: {
+          ...(code === 'PROVIDER_AUTHENTICATION_FAILED'
+            ? {
+                connectionStatus: 'ERROR',
+                credentialsStatus:
+                  connection.credentialsStatus === 'VALIDATED'
+                    ? 'REVOKED'
+                    : 'INVALID',
+              }
+            : {}),
+          lastErrorAt: new Date(),
+          lastErrorCode: code,
+        },
+        where: { id: connection.id },
+      });
+      this.liveEvents.publish(
+        message.clinicId,
+        'MESSAGE_STATUS_UPDATED',
+        message.conversationId,
+      );
+      if (!providerError.retryable) {
+        throw new UnrecoverableError(code);
+      }
+      throw error;
+    }
+  }
+
+  private failureMessage(error: MessagingProviderError | undefined): string {
+    if (error === undefined) {
+      return 'WhatsApp could not send this message because of a temporary connection problem.';
+    }
+    const providerMessage = error.details.providerMessage;
+    if (providerMessage !== undefined) {
+      return `Meta rejected this message: ${providerMessage}`;
+    }
+    if (error.code === 'PROVIDER_AUTHENTICATION_FAILED') {
+      return 'The WhatsApp access token is expired or invalid. Reconnect WhatsApp in Settings.';
+    }
+    if (error.code === 'PROVIDER_REQUEST_INVALID') {
+      return 'Meta rejected this message. For a Meta test number, confirm the patient is an allowed test recipient and generate a fresh temporary token.';
+    }
+    if (error.code === 'PROVIDER_RATE_LIMITED') {
+      return 'Meta is temporarily limiting messages. The system will retry automatically.';
+    }
+    return 'WhatsApp could not send this message because Meta is temporarily unavailable.';
+  }
+
+  async markRetryExhausted(data: OutboundMessageJobData): Promise<void> {
+    const message = await this.database.client.message.findFirst({
+      where: {
+        clinicId: data.clinicId,
+        direction: 'OUTBOUND',
+        id: data.messageId,
+        status: 'QUEUED',
+        outboundSendState: 'NOT_STARTED',
+      },
+    });
+    if (message === null) return;
+
+    const failureCode = 'OUTBOUND_RETRY_EXHAUSTED';
+    await this.database.client.$transaction([
+      this.database.client.message.update({
+        data: {
+          failureCode,
+          failureMessage:
+            'The provider could not send this message after all retry attempts.',
+          outboundSendState: 'REJECTED',
+          status: 'FAILED',
+        },
+        where: { id: message.id },
+      }),
+      this.database.client.reminderRecord.updateMany({
+        data: { lastError: failureCode, status: 'FAILED' },
+        where: { messageId: message.id, status: 'SCHEDULED' },
+      }),
+      this.database.client.appointmentNotification.updateMany({
+        data: { lastError: failureCode, status: 'FAILED' },
+        where: { messageId: message.id },
+      }),
+      this.database.client.whatsAppConnection.updateMany({
+        data: { lastErrorAt: new Date(), lastErrorCode: failureCode },
+        where: { clinicId: data.clinicId, id: data.whatsappConnectionId },
+      }),
+    ]);
+    this.liveEvents.publish(
+      message.clinicId,
+      'MESSAGE_STATUS_UPDATED',
+      message.conversationId,
+    );
+  }
+
+  private async fail(messageId: string, code: string): Promise<void> {
+    const message = await this.database.client.$transaction(
+      async (transaction) => {
+        const updated = await transaction.message.update({
+          data: {
+            failureCode: code,
+            failureMessage: 'The outbound message cannot be sent.',
+            status: 'FAILED',
+            outboundSendState: 'REJECTED',
+          },
+          where: { id: messageId },
+        });
+        await transaction.reminderRecord.updateMany({
+          data: { lastError: code, status: 'FAILED' },
+          where: { messageId, status: 'SCHEDULED' },
+        });
+        await transaction.appointmentNotification.updateMany({
+          data: { lastError: code, status: 'FAILED' },
+          where: { messageId },
+        });
+        return updated;
+      },
+    );
+    this.liveEvents.publish(
+      message.clinicId,
+      'MESSAGE_STATUS_UPDATED',
+      message.conversationId,
+    );
+  }
+
+  private async sendAppointmentConfirmation(
+    clinicId: string,
+    messageId: string,
+    content: Extract<
+      OutboundMessageContent,
+      { type: 'APPOINTMENT_CONFIRMATION' }
+    >,
+    connection: ProviderConnection,
+    toE164: string,
+  ): Promise<SendResult> {
+    const notification =
+      await this.database.client.appointmentNotification.findFirst({
+        include: {
+          appointment: {
+            include: {
+              clinic: { select: { name: true } },
+              doctor: { select: { name: true } },
+              patient: { select: { name: true } },
+              tokenQueueEntry: { include: { queueSession: true } },
+            },
+          },
+        },
+        where: {
+          clinicId,
+          id: content.notificationId,
+          messageId,
+          purpose: 'APPOINTMENT_CONFIRMATION',
+        },
+      });
+    if (notification === null) {
+      throw new UnrecoverableError('APPOINTMENT_NOTIFICATION_NOT_FOUND');
+    }
+    const portalToken = this.credentialCipher.decrypt(
+      notification.portalTokenCiphertext,
+      notification.portalTokenKeyVersion,
+    );
+    const base =
+      this.config.get<string>('PATIENT_PORTAL_BASE_URL') ??
+      this.config.get<string>('ADMIN_BASE_URL') ??
+      'http://localhost:3000';
+    const portalUrl = new URL('/a', base);
+    portalUrl.hash = `p=${portalToken}`;
+    const appointment = notification.appointment;
+    const localStart = DateTime.fromJSDate(appointment.startAt, {
+      zone: appointment.timezone,
+    });
+    const localEnd = DateTime.fromJSDate(appointment.endAt, {
+      zone: appointment.timezone,
+    });
+    const queueSession = appointment.tokenQueueEntry?.queueSession;
+    const queueLocalStart =
+      queueSession === undefined
+        ? null
+        : DateTime.fromJSDate(queueSession.startsAt, {
+            zone: queueSession.timezone,
+          });
+    const queueRange =
+      queueSession === undefined
+        ? ''
+        : `${DateTime.fromJSDate(queueSession.startsAt, { zone: queueSession.timezone }).toFormat('HH:mm')}–${DateTime.fromJSDate(queueSession.endsAt, { zone: queueSession.timezone }).toFormat('HH:mm')}`;
+    const tokenNumber = appointment.tokenQueueEntry?.tokenNumber;
+    if (content.deliveryMode === 'TEXT') {
+      const when =
+        appointment.bookingMode === 'TOKEN_QUEUE' && queueSession !== undefined
+          ? `${queueLocalStart?.toFormat('ccc, dd LLL yyyy') ?? ''} · Session ${queueRange}\nYour token: #${String(tokenNumber)}`
+          : `${localStart.toFormat('ccc, dd LLL yyyy')} · ${localStart.toFormat('hh:mm a')}–${localEnd.toFormat('hh:mm a')}`;
+      return this.provider.sendText({
+        clientCorrelationId: messageId,
+        connection,
+        previewUrl: false,
+        text: `Appointment confirmed\n\n${appointment.clinic.name}\n${appointment.doctor.name}\n${when}\nReference: ${appointment.bookingReference}\n\nView or manage your appointment:\n${portalUrl.toString()}`,
+        toE164,
+      });
+    }
+    const patientName = appointment.patient.name?.trim();
+    const values = {
+      APPOINTMENT_LOCAL_DATETIME:
+        appointment.bookingMode === 'TOKEN_QUEUE'
+          ? `${queueLocalStart?.toFormat('ccc, LLL d') ?? ''} · ${queueRange}`
+          : localStart.toFormat("ccc, LLL d 'at' h:mm a"),
+      BOOKING_REFERENCE: appointment.bookingReference,
+      CLINIC_NAME: appointment.clinic.name,
+      DOCTOR_NAME: appointment.doctor.name,
+      PATIENT_NAME:
+        patientName === undefined || patientName === ''
+          ? 'Patient'
+          : patientName,
+      PORTAL_URL: portalUrl.toString(),
+      QUEUE_SESSION_LOCAL_RANGE: queueRange || 'Fixed appointment time',
+      TOKEN_NUMBER:
+        tokenNumber === undefined ? 'Not applicable' : String(tokenNumber),
+    } satisfies Record<(typeof content.parameterMappings)[number], string>;
+    return this.provider.sendTemplate({
+      clientCorrelationId: messageId,
+      ...(content.parameterMappings.length === 0
+        ? {}
+        : {
+            components: [
+              {
+                parameters: content.parameterMappings.map((source) => ({
+                  text: values[source],
+                  type: 'TEXT' as const,
+                })),
+                type: 'BODY',
+              },
+            ],
+          }),
+      connection,
+      languageCode: content.languageCode,
+      templateName: content.templateName,
+      toE164,
+    });
+  }
+
+  private async markUncertainIfUnresolved(
+    clinicId: string,
+    messageId: string,
+    staleBefore?: Date,
+  ): Promise<'MARKED' | 'RECONCILED' | 'UNCERTAIN' | 'UNCHANGED'> {
+    const marked = await this.database.client.message.updateMany({
+      data: {
+        failureCode: 'OUTBOUND_DELIVERY_UNCERTAIN',
+        failureMessage:
+          'Meta may have accepted this message. Automatic resend is paused until a provider status callback reconciles it.',
+        outboundSendState: 'UNCERTAIN',
+      },
+      where: {
+        clinicId,
+        id: messageId,
+        outboundSendState: 'SENDING',
+        providerMessageId: null,
+        ...(staleBefore === undefined
+          ? {}
+          : {
+              OR: [
+                { outboundSendStartedAt: null },
+                { outboundSendStartedAt: { lte: staleBefore } },
+              ],
+            }),
+      },
+    });
+    if (marked.count === 1) {
+      const message = await this.database.client.message.findFirstOrThrow({
+        select: { clinicId: true, conversationId: true },
+        where: { clinicId, id: messageId },
+      });
+      this.liveEvents.publish(
+        message.clinicId,
+        'MESSAGE_STATUS_UPDATED',
+        message.conversationId,
+      );
+      return 'MARKED';
+    }
+
+    const current = await this.database.client.message.findFirst({
+      select: { outboundSendState: true, providerMessageId: true },
+      where: { clinicId, id: messageId },
+    });
+    if (
+      current?.providerMessageId !== null &&
+      current?.providerMessageId !== undefined
+    ) {
+      return 'RECONCILED';
+    }
+    if (current?.outboundSendState === 'ACKNOWLEDGED') return 'RECONCILED';
+    if (current?.outboundSendState === 'UNCERTAIN') return 'UNCERTAIN';
+    return 'UNCHANGED';
+  }
+
+  private providerAction(
+    action: Extract<OutboundMessageContent, { type: 'INTERACTIVE' }>['action'],
+  ): InteractiveAction {
+    return providerInteractiveAction(action);
+  }
+}

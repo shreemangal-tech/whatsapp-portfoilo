@@ -1,0 +1,16 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "lint": {
+      "dependsOn": ["build", "^lint"]
+    },
+    "test": {
+      "dependsOn": ["build"]
+    },
+    "test:integration": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "env": ["DATABASE_URL", "REDIS_URL"]
+    }
+  }
+}

@@ -1,0 +1,10 @@
+export const PORTAL_SESSION_COOKIE_NAME = '__Host-clinic_portal_session';
+export const PORTAL_GRANT_RETENTION_DAYS = 7;
+export const PORTAL_SESSION_ABSOLUTE_HOURS = 12;
+export const PORTAL_SESSION_IDLE_MINUTES = 30;
+export const PORTAL_SESSION_TOUCH_MINUTES = 5;
+export const PORTAL_CSRF_MINUTES = 30;
+export const PORTAL_STEP_UP_MINUTES = 10;
+export const PORTAL_OTP_MINUTES = 5;
+export const PORTAL_OTP_MAX_ATTEMPTS = 5;
+export const PORTAL_INTENT_MINUTES = 5;

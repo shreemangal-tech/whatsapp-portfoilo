@@ -1,0 +1,13 @@
+.next
+apps/admin/next-env.d.ts
+coverage
+dist
+node_modules
+pnpm-lock.yaml
+CODEX_HANDOFF_COMPLETE.md
+CODEX_FULL_LOCAL_REVIEW_AND_FIX.md
+CODEX_RESULT_REPORT.md
+CODEX_RESULT_REPORT_TEMPLATE.md
+CODEX_START_HERE.md
+AGENTS.md
+MASTER_DEVELOPMENT_PLAN.md

@@ -1,0 +1,410 @@
+@layer components {
+  .inbox-v3-page {
+    gap: 0;
+  }
+  .inbox-v3-topbar {
+    display: grid;
+    flex: 0 0 auto;
+    grid-template-columns: auto minmax(15rem, 1fr) auto auto;
+    align-items: center;
+    gap: 0.55rem;
+    margin-bottom: 0.65rem;
+  }
+  .inbox-v3-title {
+    display: grid;
+    min-width: 5.6rem;
+    gap: 0.05rem;
+  }
+  .inbox-v3-title h1 {
+    margin: 0;
+    color: var(--ink);
+    font-size: clamp(1.5rem, 2vw, 1.875rem);
+    line-height: 1.1;
+  }
+  .inbox-v3-title span {
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+  }
+  .inbox-v3-topbar .inbox-v2-search {
+    width: 100%;
+    max-width: 34rem;
+    min-height: 2.55rem;
+    background: #fff;
+  }
+  .inbox-v3-topbar .inbox-v2-filter-tabs {
+    min-height: 2.55rem;
+    border-color: #c8d8d2;
+    background: #eef4f1;
+  }
+  .inbox-v3-topbar .inbox-v2-filter-tabs button {
+    border: 1px solid transparent;
+  }
+  .inbox-v3-topbar .inbox-v2-filter-tabs button:not(.active):hover {
+    border-color: #d3dfdb;
+    background: rgba(255, 255, 255, 0.6);
+  }
+  .inbox-v3-topbar .inbox-v2-filter-tabs button.active {
+    border-color: rgba(23, 122, 98, 0.28);
+    background: #fff;
+    color: var(--accent);
+    box-shadow: 0 1px 4px rgba(23, 53, 47, 0.12);
+  }
+  .inbox-v3-status-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .inbox-v3-live,
+  .inbox-v3-icon-button {
+    display: inline-flex;
+    min-height: 2.35rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--line);
+    border-radius: 0.6rem;
+    background: #fff;
+    color: var(--muted);
+  }
+  .inbox-v3-live {
+    gap: 0.3rem;
+    padding: 0 0.55rem;
+    font-size: var(--font-size-xs);
+    font-weight: 750;
+  }
+  .inbox-v3-live.live-live {
+    border-color: rgba(23, 122, 98, 0.2);
+    background: var(--color-success-soft);
+    color: var(--color-success);
+  }
+  .inbox-v3-live.live-connecting,
+  .inbox-v3-live.live-retrying {
+    background: #fff8e9;
+    color: #775315;
+  }
+  .inbox-v3-icon-button {
+    width: 2.35rem;
+    padding: 0;
+    cursor: pointer;
+  }
+  .inbox-v3-icon-button:hover {
+    background: #f3f8f5;
+    color: var(--ink);
+  }
+  .inbox-v3-page .inbox-v2-layout {
+    grid-template-columns: minmax(18rem, 21rem) minmax(0, 1fr);
+  }
+  .inbox-v3-page .inbox-v2-list-header {
+    min-height: 2.65rem;
+    padding: 0.55rem 0.75rem;
+  }
+  .inbox-v3-page .inbox-v2-conversation-row {
+    gap: 0.55rem;
+    padding: 0.7rem 0.75rem;
+  }
+  .inbox-v3-page .inbox-v2-patient-avatar {
+    width: 2.15rem;
+    height: 2.15rem;
+    border-radius: 50%;
+  }
+  .inbox-v3-page .inbox-v2-patient-avatar.large {
+    width: 2.4rem;
+    height: 2.4rem;
+  }
+  .inbox-v3-page .inbox-v2-conversation-copy {
+    gap: 0.2rem;
+  }
+  .inbox-v3-page .inbox-v2-conversation-name-row strong {
+    font-size: 0.82rem;
+  }
+  .inbox-v3-page .inbox-v2-preview {
+    font-size: var(--font-size-xs);
+  }
+  .inbox-v3-page .inbox-v2-row-footer {
+    min-height: 1rem;
+  }
+  .inbox-v3-page .inbox-v2-state-chip {
+    padding: 0.12rem 0.35rem;
+  }
+  .inbox-v3-page .inbox-v2-state-chip.needs-staff {
+    background: #fff0d7;
+    color: #805710;
+  }
+  .inbox-v3-load-more {
+    display: flex;
+    min-height: 3rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.65rem;
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+  }
+  .inbox-v3-load-more .plain-button,
+  .inbox-v3-show-all {
+    min-height: 2rem;
+  }
+  .inbox-v3-page .inbox-v2-thread-header {
+    position: relative;
+    min-height: 3.55rem;
+    gap: 0.6rem;
+    padding: 0.55rem 0.75rem;
+  }
+  .inbox-v3-page .inbox-v2-thread-person {
+    gap: 0.55rem;
+  }
+  .inbox-v3-page .inbox-v2-thread-person > div {
+    grid-template-columns: minmax(0, auto) auto;
+    align-items: center;
+    column-gap: 0.45rem;
+  }
+  .inbox-v3-page .inbox-v2-thread-person strong {
+    grid-column: 1;
+    font-size: 0.85rem;
+  }
+  .inbox-v3-page .inbox-v2-thread-person small {
+    grid-column: 1;
+    font-size: var(--font-size-xs);
+  }
+  .inbox-v3-page .inbox-v2-thread-state-pill {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  .inbox-v3-thread-menu {
+    position: relative;
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+  .inbox-v3-thread-menu > summary {
+    display: grid;
+    width: 2.35rem;
+    height: 2.35rem;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: 0.6rem;
+    background: #fff;
+    color: var(--muted);
+    cursor: pointer;
+    list-style: none;
+  }
+  .inbox-v3-thread-menu > summary::-webkit-details-marker {
+    display: none;
+  }
+  .inbox-v3-thread-menu[open] > summary,
+  .inbox-v3-thread-menu > summary:hover {
+    background: #f3f8f5;
+    color: var(--ink);
+  }
+  .inbox-v3-thread-menu-popover {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    width: 15rem;
+    padding: 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    background: #fff;
+    box-shadow: 0 0.7rem 2rem rgba(23, 53, 47, 0.14);
+  }
+  .inbox-v3-thread-menu-popover .inbox-v2-assignment-control {
+    width: 100%;
+  }
+  .inbox-v3-thread-menu-popover .inbox-v2-assignment-control select {
+    width: 100%;
+  }
+  .inbox-v3-outside-view {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.7rem;
+    border-bottom: 1px solid #ecd9a7;
+    background: #fff9eb;
+    color: #745016;
+    font-size: var(--font-size-xs);
+  }
+  .inbox-v3-outside-view .plain-button {
+    min-height: 1.8rem;
+    padding: 0.2rem 0.45rem;
+    background: #fff;
+  }
+  .inbox-v3-page .inbox-v2-appointment-card {
+    gap: 0.45rem;
+    padding: 0.4rem 0.75rem;
+    background: #f1f8f5;
+  }
+  .inbox-v3-page .inbox-v2-appointment-card > div {
+    grid-template-columns: minmax(0, auto) auto;
+    align-items: baseline;
+    column-gap: 0.45rem;
+  }
+  .inbox-v3-page .inbox-v2-appointment-card strong {
+    overflow: hidden;
+    font-size: var(--font-size-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .inbox-v3-page .inbox-v2-appointment-card small {
+    white-space: nowrap;
+  }
+  .inbox-v3-page .inbox-v2-message-thread {
+    gap: 0.45rem;
+    padding: 0.75rem;
+  }
+  .inbox-v3-page .inbox-v2-message-bubble {
+    max-width: min(76%, 36rem);
+    padding: 0.55rem 0.65rem;
+  }
+  .inbox-v3-page .inbox-v2-next-action {
+    gap: 0.75rem;
+    padding: 0.5rem 0.7rem;
+  }
+  .inbox-v3-page .inbox-v2-reply-status,
+  .inbox-v3-page .inbox-v2-starting-message-heading {
+    padding: 0.4rem 0.7rem;
+  }
+  .inbox-v3-page .inbox-v2-reply-composer {
+    padding: 0.5rem 0.7rem 0.55rem;
+  }
+  .inbox-v3-page .inbox-v2-reply-composer textarea {
+    min-height: 3.6rem;
+    max-height: 8rem;
+  }
+  .inbox-v3-page .inbox-v2-template-controls {
+    padding: 0.5rem 0.7rem 0.6rem;
+  }
+  .inbox-v3-page .inbox-v2-no-template {
+    margin: 0.5rem 0.7rem 0.6rem;
+  }
+  @media (max-width: 1180px) {
+    .inbox-v3-topbar {
+      grid-template-columns: auto minmax(12rem, 1fr) auto auto;
+    }
+
+    .inbox-v3-page .inbox-v2-layout {
+      grid-template-columns: minmax(17rem, 19rem) minmax(0, 1fr);
+    }
+
+    .inbox-v3-live > span {
+      display: none;
+    }
+
+    .inbox-v3-live {
+      width: 2.35rem;
+      padding: 0;
+    }
+  }
+  @media (max-width: 900px) {
+    .inbox-v3-topbar {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+
+    .inbox-v3-topbar .inbox-v2-search {
+      grid-column: 2;
+    }
+
+    .inbox-v3-topbar .inbox-v2-filter-tabs {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+
+    .inbox-v3-status-actions {
+      grid-column: 3;
+      grid-row: 1;
+    }
+  }
+  @media (max-width: 760px) {
+    .inbox-v3-page.mobile-thread-open {
+      height: auto;
+    }
+
+    .inbox-v3-page.mobile-thread-open .inbox-v3-topbar,
+    .inbox-v3-page.mobile-thread-open .inbox-v2-live-warning {
+      display: none;
+    }
+
+    .inbox-v3-topbar {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .inbox-v3-title {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .inbox-v3-status-actions {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .inbox-v3-topbar .inbox-v2-search {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+
+    .inbox-v3-topbar .inbox-v2-filter-tabs {
+      grid-column: 1 / -1;
+      grid-row: 3;
+    }
+
+    .inbox-v3-page .inbox-v2-thread-header {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+
+    .inbox-v3-thread-menu {
+      grid-column: 3;
+      grid-row: 1;
+    }
+
+    .inbox-v3-thread-menu-popover {
+      width: min(15rem, calc(100vw - 2rem));
+    }
+
+    .inbox-v3-page .inbox-v2-thread-person > div {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .inbox-v3-page .inbox-v2-thread-state-pill {
+      grid-column: 1;
+      grid-row: auto;
+      margin-top: 0.1rem;
+    }
+
+    .inbox-v3-page .inbox-v2-appointment-card > div {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .inbox-v3-page .inbox-v2-appointment-card small {
+      white-space: normal;
+    }
+
+    .inbox-v3-page .inbox-v2-message-bubble {
+      max-width: 88%;
+    }
+
+    .inbox-v3-page .inbox-v2-next-action span,
+    .inbox-v3-page .inbox-v2-reply-status span {
+      display: none;
+    }
+
+    .inbox-v3-page .inbox-v2-composer-footer small {
+      display: none;
+    }
+
+    .inbox-v3-page .inbox-v2-human-composer-shell,
+    .inbox-v3-page .inbox-v2-starting-message {
+      padding-bottom: env(safe-area-inset-bottom, 0);
+    }
+  }
+  @media (max-width: 767px) {
+    .inbox-v3-page :is(input, select, textarea),
+    .inbox-v3-page
+      :is(.inbox-v2-search, .inbox-v2-reply-composer)
+      :is(input, select, textarea) {
+      font-size: 1rem;
+    }
+  }
+}

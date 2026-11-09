@@ -1,0 +1,222 @@
+@layer components {
+  /* Unified appointments workspace: one receptionist model for every doctor count and booking mode. */
+  .appointments-unified {
+    gap: 0.8rem;
+  }
+  .appointments-unified .appointments-v2-heading {
+    align-items: center;
+    margin: 0;
+    padding-top: 0.15rem;
+  }
+  .appointments-unified .appointments-v2-heading h1 {
+    margin-bottom: 0.25rem;
+    font-size: clamp(1.5rem, 2vw, 1.875rem);
+  }
+  .appointments-unified .appointments-v2-heading p:last-child {
+    max-width: 44rem;
+  }
+  .appointments-doctor-workspaces {
+    display: grid;
+    grid-template-columns: minmax(10rem, 0.32fr) minmax(0, 1fr);
+    gap: 0.8rem;
+    align-items: center;
+    padding: 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 0.9rem;
+    background: #fff;
+  }
+  .appointments-doctor-workspaces-copy {
+    display: grid;
+    gap: 0.08rem;
+    padding: 0.25rem 0.35rem;
+  }
+  .appointments-doctor-workspaces-copy p,
+  .appointments-doctor-workspaces-copy strong,
+  .appointments-doctor-workspaces-copy span {
+    margin: 0;
+  }
+  .appointments-doctor-workspaces-copy strong {
+    font-size: 0.86rem;
+  }
+  .appointments-doctor-workspaces-copy span {
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+  }
+  .appointments-doctor-tabs {
+    display: flex;
+    min-width: 0;
+    gap: 0.45rem;
+    overflow-x: auto;
+    padding: 0.1rem;
+  }
+  .appointments-doctor-tabs button {
+    display: grid;
+    flex: 0 0 auto;
+    min-width: 8.5rem;
+    gap: 0.1rem;
+    padding: 0.58rem 0.72rem;
+    border: 1px solid var(--line);
+    border-radius: 0.68rem;
+    background: var(--surface-quiet);
+    color: var(--ink);
+    cursor: pointer;
+    text-align: left;
+  }
+  .appointments-doctor-tabs button:hover,
+  .appointments-doctor-tabs button:focus-visible,
+  .appointments-doctor-tabs button.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .appointments-doctor-tabs button:focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+  }
+  .appointments-doctor-tabs button strong {
+    overflow: hidden;
+    font-size: 0.76rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .appointments-doctor-tabs button small {
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+  }
+  .appointments-unified .appointments-v2-toolbar {
+    padding: 0.68rem;
+    box-shadow: none;
+  }
+  .appointments-board-search {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    min-height: 2.55rem;
+    gap: 0.4rem;
+    padding: 0 0.55rem;
+    border: 1px solid var(--line);
+    border-radius: 0.62rem;
+    background: #fff;
+  }
+  .appointments-search-filter {
+    min-width: 0;
+  }
+  .appointments-board-search:focus-within {
+    border-color: var(--accent);
+  }
+  .appointments-board-search input {
+    min-width: 0;
+    flex: 1;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+  }
+  .appointments-board-search button {
+    display: grid;
+    place-items: center;
+    min-width: 2rem;
+    min-height: 2rem;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .appointments-unified .appointments-v2-summary {
+    flex-wrap: wrap;
+    min-height: 1.2rem;
+  }
+  .appointments-unified .appointments-v2-summary .plain-action-link {
+    margin-left: auto;
+  }
+  .appointments-live-queue {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .appointments-live-queue-note,
+  .booking-mode-hint,
+  .appointment-queue-guidance {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid rgba(23, 122, 98, 0.18);
+    border-radius: 0.7rem;
+    background: var(--accent-soft);
+  }
+  .appointments-live-queue-note > span,
+  .booking-mode-hint > span,
+  .appointment-queue-guidance span {
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    line-height: 1.45;
+  }
+  .appointments-live-queue-note strong,
+  .booking-mode-hint strong,
+  .appointment-queue-guidance strong {
+    font-size: 0.78rem;
+  }
+  .appointments-unified .token-queue-panel {
+    margin-bottom: 0;
+  }
+  .booking-mode-hint {
+    display: grid;
+    justify-content: stretch;
+    gap: 0.18rem;
+  }
+  .appointment-queue-guidance > div {
+    display: grid;
+    min-width: 0;
+    gap: 0.18rem;
+  }
+  .appointment-queue-guidance button {
+    flex: 0 0 auto;
+  }
+  .appointments-unified .appointment-table-v2 th,
+  .appointments-unified .appointment-table-v2 td {
+    padding-block: 0.72rem;
+  }
+  .appointments-unified .status-badge.status-waiting {
+    background: #fff4cf;
+    color: #76520a;
+  }
+  .appointments-unified .status-badge.status-current {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  @media (max-width: 900px) {
+    .appointments-doctor-workspaces {
+      grid-template-columns: 1fr;
+    }
+
+    .appointments-doctor-workspaces-copy {
+      grid-template-columns: auto auto 1fr;
+      align-items: center;
+      column-gap: 0.55rem;
+    }
+
+    .appointments-doctor-workspaces-copy .section-kicker {
+      grid-column: 1 / -1;
+    }
+  }
+  @media (max-width: 640px) {
+    .appointments-unified .appointments-v2-heading h1 {
+      font-size: clamp(1.5rem, 2vw, 1.875rem);
+    }
+
+    .appointments-doctor-tabs button {
+      min-width: 7.7rem;
+    }
+
+    .appointments-live-queue-note,
+    .appointment-queue-guidance {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+
+    .appointment-queue-guidance button {
+      width: 100%;
+    }
+  }
+}

@@ -1,0 +1,33 @@
+# Dependencies and build output
+node_modules/
+.next/
+.next-playwright/
+dist/
+coverage/
+playwright-report/
+test-results/
+.turbo/
+.tmp/
+packages/database/src/generated/
+
+# Local environment files (keep the documented example)
+.env
+.env.*
+!.env.example
+!infra/deployment/.env.production.example
+
+# Runtime data
+*.log
+*.pid
+data/
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+.pnpm-store/
+
+*.tsbuildinfo
+.firebase-hosting-poc/

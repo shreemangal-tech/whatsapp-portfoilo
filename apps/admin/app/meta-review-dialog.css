@@ -1,0 +1,109 @@
+@layer components {
+  .message-approval-dialog {
+    width: min(32rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    padding: 1.1rem;
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    background: #fff;
+    box-shadow: 0 1.5rem 4rem rgba(26, 55, 47, 0.18);
+  }
+  .message-approval-dialog-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.75rem;
+    align-items: flex-start;
+  }
+  .message-approval-dialog-icon {
+    display: grid;
+    width: 2.45rem;
+    height: 2.45rem;
+    place-items: center;
+    border-radius: 0.75rem;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .message-approval-dialog-header h2 {
+    margin: 0.08rem 0 0;
+    color: var(--ink);
+    font-size: 1.05rem;
+  }
+  .message-approval-dialog-header > div > p:last-child {
+    margin: 0.35rem 0 0;
+    color: var(--muted);
+    font-size: 0.76rem;
+    line-height: 1.5;
+  }
+  .message-approval-preview {
+    display: grid;
+    gap: 0.65rem;
+    margin-top: 1rem;
+    padding: 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 0.78rem;
+    background: #f9fbfa;
+  }
+  .message-approval-preview > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+  .message-approval-preview strong {
+    color: var(--ink);
+    font-size: 0.82rem;
+  }
+  .message-approval-preview span {
+    padding: 0.18rem 0.42rem;
+    border-radius: 999px;
+    background: #eef4f1;
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+  }
+  .message-approval-preview q {
+    margin: 0;
+    padding: 0.65rem;
+    border-radius: 0.55rem;
+    background: #fff;
+    color: var(--ink);
+    font-size: 0.76rem;
+    font-style: normal;
+    line-height: 1.55;
+  }
+  .message-approval-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+    padding: 0.68rem 0.72rem;
+    border-radius: 0.65rem;
+    background: #fff7e8;
+    color: #755114;
+    font-size: var(--font-size-xs);
+    line-height: 1.45;
+  }
+  .message-approval-warning svg {
+    flex: 0 0 auto;
+    margin-top: 0.05rem;
+  }
+  .message-approval-error {
+    margin-top: 0.75rem;
+  }
+  .message-approval-error span {
+    display: grid;
+    gap: 0.15rem;
+  }
+  .message-approval-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.55rem;
+    margin-top: 1rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--line);
+  }
+  .message-approval-dialog-actions button {
+    min-height: 2.5rem;
+  }
+}

@@ -1,0 +1,206 @@
+@layer components {
+  .booking-drawer {
+    width: min(52rem, calc(100vw - 4rem));
+  }
+  .inline-create-patient-fields {
+    display: grid;
+    gap: 0.7rem;
+  }
+  .booking-progress {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    margin: 0;
+    padding: 0.875rem 1.4rem;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface);
+    list-style: none;
+  }
+  .booking-progress li {
+    position: relative;
+    min-width: 0;
+  }
+  .booking-progress li:not(:last-child)::after {
+    position: absolute;
+    z-index: 0;
+    top: 0.875rem;
+    right: -50%;
+    left: 50%;
+    height: 1px;
+    background: var(--color-border);
+    content: '';
+  }
+  .booking-progress li.complete:not(:last-child)::after {
+    background: #9acfc5;
+  }
+  .booking-progress button {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    width: 100%;
+    justify-items: center;
+    gap: 0.3rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+  }
+  .booking-progress button:disabled {
+    cursor: default;
+    opacity: 1;
+  }
+  .booking-progress button > span {
+    display: grid;
+    width: 1.75rem;
+    height: 1.75rem;
+    place-items: center;
+    border: 1px solid var(--color-border);
+    border-radius: 50%;
+    background: var(--color-surface);
+    color: var(--color-text-muted);
+  }
+  .booking-progress .active button,
+  .booking-progress .complete button {
+    color: var(--color-primary-hover);
+  }
+  .booking-progress .active button > span,
+  .booking-progress .complete button > span {
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+    color: var(--color-primary-hover);
+  }
+  .booking-drawer-body {
+    padding: 0;
+  }
+  .booking-step {
+    min-height: 20rem;
+    padding: 1.5rem;
+    border-bottom: 0;
+  }
+  .booking-step[hidden] {
+    display: none;
+  }
+  .booking-step-heading > span {
+    width: 1.75rem;
+    height: 1.75rem;
+    background: var(--color-primary-soft);
+    color: var(--color-primary-hover);
+    font-size: var(--font-size-xs);
+  }
+  .booking-step-heading strong {
+    color: var(--color-text);
+    font-size: var(--font-size-md);
+  }
+  .booking-step label,
+  .inline-create-patient label {
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+  }
+  .booking-step input,
+  .booking-step select,
+  .inline-create-patient input {
+    min-height: 2.75rem;
+    border-color: var(--color-border);
+    border-radius: var(--radius-control);
+  }
+  .booking-patient-search > div {
+    min-height: 2.75rem;
+    border-color: var(--color-border);
+    border-radius: var(--radius-control);
+  }
+  .patient-combobox-results {
+    border-color: var(--color-border);
+    border-radius: var(--radius-card);
+    box-shadow: 0 0.75rem 2rem rgb(23 35 52 / 10%);
+  }
+  .patient-combobox-results [role='option'][aria-selected='true'] {
+    background: var(--color-primary-soft);
+    box-shadow: inset 3px 0 var(--color-primary);
+  }
+  .booking-review-card {
+    display: grid;
+    min-height: 20rem;
+    align-content: start;
+    justify-content: stretch;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 1.5rem;
+    border: 0;
+    border-radius: 0;
+    background: var(--color-surface);
+  }
+  .booking-review-card > strong {
+    margin-top: var(--space-3);
+    font-size: var(--font-size-lg);
+  }
+  .booking-review-card > p {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: var(--line-height-body);
+  }
+  .booking-footer-primary {
+    display: flex;
+    gap: var(--space-2);
+    margin-left: auto;
+  }
+  @media (max-width: 767px) {
+    .booking-drawer,
+    .appointment-detail-drawer {
+      width: 100vw;
+      max-width: none;
+      height: 100dvh;
+      border-left: 0;
+      animation: none;
+    }
+
+    .booking-drawer .desktop-drawer-header {
+      padding: 1rem;
+    }
+
+    .booking-drawer .desktop-drawer-header > div > p:last-child {
+      display: none;
+    }
+
+    .booking-progress {
+      padding: 0.75rem 0.5rem;
+    }
+
+    .booking-progress button {
+      font-size: var(--font-size-xs);
+    }
+
+    .booking-progress button > span {
+      width: 1.625rem;
+      height: 1.625rem;
+    }
+
+    .booking-step,
+    .booking-review-card {
+      min-height: 0;
+      padding: 1rem;
+    }
+
+    .booking-drawer .desktop-drawer-footer {
+      padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+    }
+
+    .booking-drawer .desktop-drawer-footer > .secondary-button:first-child {
+      display: none;
+    }
+
+    .booking-footer-primary {
+      width: 100%;
+    }
+
+    .booking-footer-primary > button {
+      flex: 1;
+      min-height: 2.75rem;
+    }
+
+    .available-time-picker > div {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}

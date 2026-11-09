@@ -1,0 +1,44 @@
+{
+  "name": "clinic-whatsapp-receptionist",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-tenant clinic appointment operations and WhatsApp receptionist",
+  "packageManager": "pnpm@11.16.0",
+  "engines": {
+    "node": ">=24.0.0",
+    "pnpm": ">=11.0.0"
+  },
+  "scripts": {
+    "firebase:parity": "node infra/firebase/api-parity.mjs",
+    "firebase:parity:report": "node infra/firebase/api-parity.mjs --write",
+    "firebase:parity:test": "node --test infra/firebase/api-parity.test.mjs",
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "db:deploy": "pnpm --filter @clinic/database db:deploy",
+    "db:generate": "pnpm --filter @clinic/database generate",
+    "db:migrate": "pnpm --filter @clinic/database db:migrate",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "infra:down": "docker compose --env-file .env -f infra/docker/compose.yaml down",
+    "infra:up": "docker compose --env-file .env -f infra/docker/compose.yaml up -d --wait",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "test:integration": "turbo run test:integration",
+    "test:e2e": "turbo run test:e2e",
+    "test:pilot": "pnpm test && pnpm test:integration && pnpm test:e2e",
+    "typecheck": "turbo run typecheck",
+    "whatsapp:tunnel": "node infra/scripts/whatsapp-local-tunnel.mjs",
+    "whatsapp:tunnel:check": "node infra/scripts/whatsapp-local-tunnel.mjs --check"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "26.1.2",
+    "eslint": "9.39.5",
+    "eslint-config-prettier": "10.1.8",
+    "prettier": "3.9.6",
+    "turbo": "2.10.8",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.66.0",
+    "vitest": "4.1.12"
+  }
+}

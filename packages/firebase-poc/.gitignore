@@ -1,0 +1,5 @@
+*-debug.log
+.firebase/
+dist/
+test-results/
+test-results*.log

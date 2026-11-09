@@ -1,0 +1,232 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'agent/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.4-alpine
+        env:
+          POSTGRES_DB: clinic_receptionist_test
+          POSTGRES_PASSWORD: clinic_ci_only
+          POSTGRES_USER: clinic_app
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U clinic_app -d clinic_receptionist_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8.8.0-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://clinic_app:clinic_ci_only@localhost:5432/clinic_receptionist_test?schema=public
+      REDIS_URL: redis://localhost:6379
+      TURBO_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Validate Docker Compose
+        run: docker compose --env-file .env.example -f infra/docker/compose.yaml config --quiet
+
+      - name: Validate production Docker Compose
+        env:
+          ADMIN_BASE_URL: https://admin.example.invalid
+          ADMIN_HOST: admin.example.invalid
+          API_HOST: api.example.invalid
+          APP_RELEASE: ci
+          AUTH_SECRET: ci-only-auth-secret-at-least-32-characters
+          DATABASE_URL: postgresql://clinic_app:clinic_ci_only@postgres:5432/clinic_receptionist_test?schema=public
+          MAIL_API_KEY: ci-only-mail-api-key
+          MAIL_FROM: 'Clinic Reception <noreply@example.invalid>'
+          MAIL_PROVIDER: resend
+          META_APP_ID: '123456789'
+          META_APP_SECRET: ci-only-meta-app-secret
+          META_EMBEDDED_SIGNUP_CONFIG_ID: '123456789'
+          META_EMBEDDED_SIGNUP_REDIRECT_URI: https://admin.example.invalid/settings/provider
+          METRICS_BEARER_TOKEN: ci-only-metrics-token-at-least-32-characters
+          NEXT_PUBLIC_API_BASE_URL: https://api.example.invalid/api/v1
+          PATIENT_PORTAL_BASE_URL: https://admin.example.invalid
+          PORTAL_OTP_PEPPER: Y2ktb25seS1wZXBwZXItMzItYnl0ZXMtbG9uZw
+          PORTAL_OTP_TEMPLATE_NAME: clinic_portal_code
+          REDIS_URL: redis://redis:6379
+          TLS_CERT_DIR: .ci-tls
+          TOKEN_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          TOKEN_ENCRYPTION_KEY_VERSION: '1'
+          WHATSAPP_INTERACTION_SIGNING_SECRET: ci-signing-secret-at-least-thirty-two-bytes
+        run: docker compose -f infra/deployment/compose.production.yaml config --quiet
+
+      - name: Validate production Nginx configuration
+        run: |
+          mkdir -p .ci-tls
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj '/CN=example.invalid' -keyout .ci-tls/privkey.pem -out .ci-tls/fullchain.pem 2>/dev/null
+          docker run --rm --add-host admin:127.0.0.1 --add-host api:127.0.0.1 -e ADMIN_HOST=admin.example.invalid -e API_HOST=api.example.invalid -v "$PWD/infra/deployment/nginx/templates:/etc/nginx/templates:ro" -v "$PWD/.ci-tls:/etc/nginx/tls:ro" nginx:1.29-alpine nginx -t
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Typecheck local-only baseline fixture
+        run: pnpm --filter @clinic/admin exec tsc --noEmit -p e2e/tsconfig.fixtures.json
+
+      - name: Run unit tests
+        run: pnpm test
+
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level high
+
+      - name: Apply database migrations
+        run: pnpm db:deploy
+
+      # Firebase integration suites use isolated Auth/Firestore emulators in firebase-spike.yml.
+      - name: Run PostgreSQL integration tests
+        run: pnpm --filter @clinic/database --filter @clinic/api test:integration
+
+      - name: Run API E2E test suite
+        run: pnpm --filter @clinic/api test:e2e
+
+      - name: Build
+        run: pnpm build
+
+      - name: Build API and worker container
+        run: docker build --file infra/deployment/api.Dockerfile --tag clinic-api:ci .
+
+      - name: Smoke-test production API readiness
+        run: |
+          docker run --rm -d --name clinic-api-smoke --network host \
+            -e NODE_ENV=production \
+            -e API_PORT=3001 \
+            -e ADMIN_BASE_URL=https://admin.example.invalid \
+            -e AUTH_SECRET=ci-only-auth-secret-at-least-32-characters \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -e REDIS_URL="$REDIS_URL" \
+            -e MAIL_API_KEY=ci-only-mail-api-key \
+            -e 'MAIL_FROM=Clinic Reception <noreply@example.invalid>' \
+            -e MAIL_PROVIDER=resend \
+            -e TOKEN_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \
+            -e ENFORCE_HTTPS=false \
+            -e REDIS_REQUIRED=true \
+            -e QUEUE_WORKERS_ENABLED=false \
+            clinic-api:ci
+          trap 'docker rm -f clinic-api-smoke >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3001/health/ready >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "API readiness did not pass after $attempt attempts."
+          docker logs clinic-api-smoke
+          exit 1
+
+      - name: Build migration container
+        run: docker build --target migration --file infra/deployment/api.Dockerfile --tag clinic-migrate:ci .
+
+      - name: Execute migration container as non-root
+        run: |
+          test "$(docker run --rm --entrypoint id clinic-migrate:ci -u)" != "0"
+          docker run --rm --network host \
+            -e DATABASE_URL="$DATABASE_URL" \
+            clinic-migrate:ci pnpm db:deploy
+
+      - name: Build admin container
+        run: |
+          docker build \
+            --build-arg NEXT_PUBLIC_API_BASE_URL=http://localhost:3001/api/v1 \
+            --build-arg NEXT_PUBLIC_APP_RELEASE="${GITHUB_SHA::12}" \
+            --file infra/deployment/admin.Dockerfile \
+            --tag clinic-admin:ci .
+
+  admin-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --init --ipc=host
+    env:
+      TURBO_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build browser fixture dependencies
+        run: pnpm --filter @clinic/contracts --filter @clinic/ui build
+
+      - name: Install Microsoft Edge
+        run: pnpm --filter @clinic/admin exec playwright install msedge
+
+      - name: Run Admin journeys, visual snapshots and four-browser boundaries
+        run: |
+          chown "$(id -u):$(id -g)" /github/home
+          pnpm --filter @clinic/admin test:e2e
+
+      - name: Upload Admin browser test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          if-no-files-found: ignore
+          name: admin-playwright-artifacts
+          path: |
+            apps/admin/playwright-report/
+            apps/admin/test-results/playwright/
+          retention-days: 14

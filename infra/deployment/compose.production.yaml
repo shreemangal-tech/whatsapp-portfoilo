@@ -1,0 +1,117 @@
+name: clinic-receptionist
+
+x-api-environment: &api-environment
+  NODE_ENV: production
+  APP_RELEASE: ${APP_RELEASE:?set APP_RELEASE}
+  ADMIN_BASE_URL: ${ADMIN_BASE_URL:?set ADMIN_BASE_URL}
+  MAIL_API_KEY: ${MAIL_API_KEY:?set MAIL_API_KEY}
+  MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
+  MAIL_PROVIDER: ${MAIL_PROVIDER:-resend}
+  PATIENT_PORTAL_BASE_URL: ${PATIENT_PORTAL_BASE_URL:?set PATIENT_PORTAL_BASE_URL}
+  DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+  REDIS_URL: ${REDIS_URL:?set REDIS_URL}
+  AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
+  TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?set TOKEN_ENCRYPTION_KEY}
+  TOKEN_ENCRYPTION_KEY_VERSION: ${TOKEN_ENCRYPTION_KEY_VERSION:?set TOKEN_ENCRYPTION_KEY_VERSION}
+  TOKEN_ENCRYPTION_KEYS_JSON: ${TOKEN_ENCRYPTION_KEYS_JSON:-}
+  WHATSAPP_INTERACTION_SIGNING_SECRET: ${WHATSAPP_INTERACTION_SIGNING_SECRET:?set WHATSAPP_INTERACTION_SIGNING_SECRET}
+  PORTAL_OTP_PEPPER: ${PORTAL_OTP_PEPPER:?set PORTAL_OTP_PEPPER}
+  PORTAL_OTP_TEMPLATE_NAME: ${PORTAL_OTP_TEMPLATE_NAME:?set PORTAL_OTP_TEMPLATE_NAME}
+  PORTAL_OTP_TEMPLATE_LANGUAGE: ${PORTAL_OTP_TEMPLATE_LANGUAGE:-en_US}
+  META_APP_ID: ${META_APP_ID:?set META_APP_ID}
+  META_APP_SECRET: ${META_APP_SECRET:?set META_APP_SECRET}
+  META_EMBEDDED_SIGNUP_CONFIG_ID: ${META_EMBEDDED_SIGNUP_CONFIG_ID:?set META_EMBEDDED_SIGNUP_CONFIG_ID}
+  META_EMBEDDED_SIGNUP_REDIRECT_URI: ${META_EMBEDDED_SIGNUP_REDIRECT_URI:?set META_EMBEDDED_SIGNUP_REDIRECT_URI}
+  WHATSAPP_GRAPH_API_VERSION: ${WHATSAPP_GRAPH_API_VERSION:-v23.0}
+  WHATSAPP_REQUEST_TIMEOUT_MS: ${WHATSAPP_REQUEST_TIMEOUT_MS:-30000}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  METRICS_BEARER_TOKEN: ${METRICS_BEARER_TOKEN:?set METRICS_BEARER_TOKEN}
+  API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
+  ENFORCE_HTTPS: 'true'
+  TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+  REDIS_REQUIRED: 'true'
+  PAYLOAD_RETENTION_ENABLED: 'true'
+  RAW_PROVIDER_PAYLOAD_RETENTION_DAYS: ${RAW_PROVIDER_PAYLOAD_RETENTION_DAYS:-30}
+
+services:
+  edge:
+    image: nginx:1.29-alpine
+    depends_on:
+      api:
+        condition: service_healthy
+      admin:
+        condition: service_started
+    environment:
+      ADMIN_HOST: ${ADMIN_HOST:?set ADMIN_HOST}
+      API_HOST: ${API_HOST:?set API_HOST}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ${TLS_CERT_DIR:?set TLS_CERT_DIR}:/etc/nginx/tls:ro
+    restart: unless-stopped
+
+  migrate:
+    profiles: [migration]
+    build:
+      context: ../..
+      dockerfile: infra/deployment/api.Dockerfile
+      target: migration
+    command: ['pnpm', 'db:deploy']
+    environment:
+      <<: *api-environment
+      PAYLOAD_RETENTION_ENABLED: 'false'
+      QUEUE_WORKERS_ENABLED: 'false'
+    restart: 'no'
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/deployment/api.Dockerfile
+    command: ['node', 'dist/main.js']
+    environment:
+      <<: *api-environment
+      API_PORT: '3001'
+      QUEUE_WORKERS_ENABLED: 'false'
+    ports:
+      - '127.0.0.1:3001:3001'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'wget',
+          '--header=X-Forwarded-Proto: https',
+          '-qO-',
+          'http://127.0.0.1:3001/health/ready',
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: infra/deployment/api.Dockerfile
+    command: ['node', 'dist/worker.js']
+    environment:
+      <<: *api-environment
+      PAYLOAD_RETENTION_ENABLED: 'false'
+      QUEUE_WORKERS_ENABLED: 'true'
+    restart: unless-stopped
+
+  admin:
+    build:
+      context: ../..
+      dockerfile: infra/deployment/admin.Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?set NEXT_PUBLIC_API_BASE_URL}
+        NEXT_PUBLIC_APP_RELEASE: ${APP_RELEASE:?set APP_RELEASE}
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: '3000'
+    ports:
+      - '127.0.0.1:3000:3000'
+    restart: unless-stopped

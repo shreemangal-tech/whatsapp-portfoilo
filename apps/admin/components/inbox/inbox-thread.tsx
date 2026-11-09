@@ -1,0 +1,499 @@
+'use client';
+
+import {
+  MaterialButton,
+  MaterialSelect,
+  MaterialTextarea,
+} from '../ui/material-controls';
+import type { KeyboardEvent, SyntheticEvent } from 'react';
+import { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  Bot,
+  CalendarClock,
+  CircleAlert,
+  LoaderCircle,
+  MoreVertical,
+  Send,
+  UserRoundCheck,
+} from 'lucide-react';
+
+import type { ConversationTemplateOption } from '@clinic/contracts';
+
+import { appointmentDateTimeLabel } from '../../lib/appointment-view';
+import { formatClinicDateTime } from '../../lib/clinic-format';
+import { manualReplyWindow } from '../../lib/reply-window';
+import { humanizeTemplateName, needsStaffAttention } from './inbox-runtime';
+import type {
+  AssigneeState,
+  PendingInboxAction,
+  ThreadState,
+} from './inbox-types';
+import { InboxMessageThread } from './inbox-message-thread';
+
+export function InboxConversationThread({
+  canWrite = true,
+  actionError,
+  assignees,
+  clinicTimezone,
+  loadingEarlier,
+  nowMs,
+  onBack,
+  onAssign,
+  onLoadEarlier,
+  onModeChange,
+  onReply,
+  onShowAll,
+  onTemplateSend,
+  outsideCurrentView,
+  pendingAction,
+  reply,
+  setReply,
+  thread,
+}: {
+  canWrite?: boolean;
+  actionError: string;
+  assignees: AssigneeState;
+  clinicTimezone: string;
+  loadingEarlier: boolean;
+  nowMs: number;
+  onBack: () => void;
+  onAssign: (userId: string | null) => void;
+  onLoadEarlier: () => Promise<void>;
+  onModeChange: (mode: 'BOT' | 'HUMAN') => void;
+  onReply: (event: SyntheticEvent<HTMLFormElement>) => void;
+  onShowAll: () => void;
+  onTemplateSend: (templateId: string) => Promise<boolean>;
+  outsideCurrentView: boolean;
+  pendingAction: PendingInboxAction;
+  reply: string;
+  setReply: (value: string) => void;
+  thread: ThreadState;
+}) {
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const busy = pendingAction !== null;
+
+  const conversationId = thread.status === 'ready' ? thread.detail.id : '';
+  useEffect(() => {
+    setSelectedTemplateId('');
+  }, [conversationId]);
+
+  if (thread.status === 'idle') {
+    return (
+      <section className="inbox-v2-thread inbox-v2-thread-state">
+        <UserRoundCheck aria-hidden="true" size={30} />
+        <h2>Select a conversation</h2>
+        <p>Choose a patient from the left to view messages and reply.</p>
+      </section>
+    );
+  }
+  if (thread.status === 'loading') {
+    return (
+      <section className="inbox-v2-thread inbox-v2-thread-state" role="status">
+        <LoaderCircle aria-hidden="true" className="spin" size={24} />
+        <h2>Opening conversation…</h2>
+      </section>
+    );
+  }
+  if (thread.status === 'error') {
+    return (
+      <section
+        className="inbox-v2-thread inbox-v2-thread-state error"
+        role="alert"
+      >
+        <CircleAlert aria-hidden="true" size={26} />
+        <h2>Conversation could not be opened</h2>
+        <p>{thread.message}</p>
+      </section>
+    );
+  }
+
+  const { detail, hasEarlierMessages, messages, templates, templateStatus } =
+    thread;
+  const replyWindow = manualReplyWindow(detail.lastInboundAt, new Date(nowMs));
+  const selectedTemplate =
+    templates.find(({ id }) => id === selectedTemplateId) ?? null;
+  const patientName = detail.patient.name ?? detail.patient.whatsappE164;
+  const needsStaff = needsStaffAttention(detail);
+
+  return (
+    <section
+      aria-label={`Conversation with ${patientName}`}
+      className="inbox-v2-thread"
+    >
+      <header className="inbox-v2-thread-header">
+        <MaterialButton
+          aria-label="Back to conversations"
+          className="inbox-v2-thread-back"
+          onClick={onBack}
+          type="button"
+        >
+          <ArrowLeft aria-hidden="true" size={18} />
+        </MaterialButton>
+        <div className="inbox-v2-thread-person">
+          <span className="inbox-v2-patient-avatar large" aria-hidden="true">
+            {patientName.slice(0, 1).toUpperCase()}
+          </span>
+          <div>
+            <strong>{patientName}</strong>
+            <small>{detail.patient.whatsappE164}</small>
+            <span
+              className={`inbox-v2-thread-state-pill ${
+                detail.mode === 'BOT'
+                  ? 'bot-active'
+                  : needsStaff
+                    ? 'needs-staff'
+                    : 'staff-handling'
+              }`}
+            >
+              {detail.mode === 'BOT'
+                ? 'Bot active'
+                : needsStaff
+                  ? 'Needs reply'
+                  : 'Staff handling'}
+              {detail.mode === 'HUMAN' && detail.takenOverBy !== null
+                ? ` · ${detail.takenOverBy.name}`
+                : ''}
+            </span>
+          </div>
+        </div>
+
+        {canWrite && (
+          <details className="inbox-v3-thread-menu">
+            <summary
+              aria-label="Conversation options"
+              title="Conversation options"
+            >
+              <MoreVertical aria-hidden="true" size={18} />
+              <span className="sr-only">Conversation options</span>
+            </summary>
+            <div className="inbox-v3-thread-menu-popover">
+              <div className="inbox-v2-assignment-control">
+                <label htmlFor={`conversation-assignee-${detail.id}`}>
+                  Assigned to
+                </label>
+                <MaterialSelect
+                  id={`conversation-assignee-${detail.id}`}
+                  disabled={busy || assignees.status !== 'ready'}
+                  onChange={(event) => {
+                    onAssign(
+                      event.target.value === '' ? null : event.target.value,
+                    );
+                  }}
+                  value={detail.assignedUser?.id ?? ''}
+                >
+                  <option value="">Unassigned</option>
+                  {assignees.assignees.map((assignee) => (
+                    <option key={assignee.id} value={assignee.id}>
+                      {assignee.name}
+                    </option>
+                  ))}
+                </MaterialSelect>
+                {assignees.status === 'error' && (
+                  <small title={assignees.message}>
+                    Staff list unavailable
+                  </small>
+                )}
+              </div>
+            </div>
+          </details>
+        )}
+      </header>
+
+      {outsideCurrentView && (
+        <div className="inbox-v3-outside-view" role="status">
+          <span>This chat no longer matches the current filter.</span>
+          <MaterialButton
+            className="plain-button"
+            onClick={onShowAll}
+            type="button"
+          >
+            Show all
+          </MaterialButton>
+        </div>
+      )}
+
+      {detail.upcomingAppointment !== null && (
+        <aside className="inbox-v2-appointment-card">
+          <CalendarClock aria-hidden="true" size={17} />
+          <div>
+            <strong>
+              {detail.upcomingAppointment.service?.name ?? 'Appointment'} ·{' '}
+              {detail.upcomingAppointment.doctor.name}
+            </strong>
+            <small>
+              {appointmentDateTimeLabel(
+                detail.upcomingAppointment,
+                clinicTimezone,
+              )}
+              {' · '}
+              {appointmentStatusLabel(detail.upcomingAppointment.status)}
+            </small>
+          </div>
+        </aside>
+      )}
+
+      <InboxMessageThread
+        clinicTimezone={clinicTimezone}
+        conversationId={detail.id}
+        hasEarlierMessages={hasEarlierMessages}
+        loadingEarlier={loadingEarlier}
+        messages={messages}
+        templates={templates}
+        onLoadEarlier={onLoadEarlier}
+      />
+
+      {actionError !== '' && (
+        <div className="inbox-v2-action-error" role="alert">
+          <CircleAlert aria-hidden="true" size={16} />
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      {!canWrite ? (
+        <p role="status">You have read-only access to this conversation.</p>
+      ) : detail.mode === 'BOT' ? (
+        <div className="inbox-v2-next-action bot-mode">
+          <div>
+            <strong>Bot is replying</strong>
+            <span>Take over only when staff need to answer this patient.</span>
+          </div>
+          <MaterialButton
+            variant="contained"
+            color="primary"
+            className="primary-action-button"
+            disabled={busy}
+            onClick={() => {
+              onModeChange('HUMAN');
+            }}
+            type="button"
+          >
+            {pendingAction === 'mode' ? (
+              <LoaderCircle aria-hidden="true" className="spin" size={16} />
+            ) : (
+              <UserRoundCheck aria-hidden="true" size={16} />
+            )}
+            Take over
+          </MaterialButton>
+        </div>
+      ) : replyWindow.allowed ? (
+        <div className="inbox-v2-human-composer-shell">
+          <div className="inbox-v2-reply-status">
+            <div>
+              <strong>Staff reply mode</strong>
+              <span>
+                Reply window open until{' '}
+                {formatClinicDateTime(
+                  replyWindow.expiresAt ?? '',
+                  clinicTimezone,
+                )}
+                .
+              </span>
+            </div>
+            <MaterialButton
+              variant="outlined"
+              color="secondary"
+              size="small"
+              className="secondary-button compact inbox-v2-return-bot"
+              disabled={busy}
+              onClick={() => {
+                onModeChange('BOT');
+              }}
+              type="button"
+            >
+              <Bot aria-hidden="true" size={15} /> Return to bot
+            </MaterialButton>
+          </div>
+          <form className="inbox-v2-reply-composer" onSubmit={onReply}>
+            <label className="sr-only" htmlFor={`reply-${detail.id}`}>
+              Message to {patientName}
+            </label>
+            <MaterialTextarea
+              id={`reply-${detail.id}`}
+              disabled={busy}
+              maxLength={4096}
+              onChange={(event) => {
+                setReply(event.target.value);
+              }}
+              onKeyDown={handleReplyShortcut}
+              placeholder="Write a message…"
+              value={reply}
+            />
+            <div className="inbox-v2-composer-footer">
+              <small>Ctrl/⌘ + Enter to send</small>
+              <MaterialButton
+                variant="contained"
+                color="primary"
+                className="primary-action-button"
+                disabled={busy || reply.trim() === ''}
+                type="submit"
+              >
+                {pendingAction === 'reply' ? (
+                  <LoaderCircle aria-hidden="true" className="spin" size={17} />
+                ) : (
+                  <Send aria-hidden="true" size={17} />
+                )}
+                {pendingAction === 'reply' ? 'Sending…' : 'Send'}
+              </MaterialButton>
+            </div>
+          </form>
+        </div>
+      ) : (
+        <StartingMessageComposer
+          busy={busy}
+          pendingAction={pendingAction}
+          selectedTemplate={selectedTemplate}
+          selectedTemplateId={selectedTemplateId}
+          templateStatus={templateStatus}
+          templates={templates}
+          onModeChange={onModeChange}
+          onSelect={setSelectedTemplateId}
+          onSend={async (templateId) => {
+            const sent = await onTemplateSend(templateId);
+            if (sent) setSelectedTemplateId('');
+            return sent;
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function StartingMessageComposer({
+  busy,
+  onModeChange,
+  onSelect,
+  onSend,
+  pendingAction,
+  selectedTemplate,
+  selectedTemplateId,
+  templateStatus,
+  templates,
+}: {
+  busy: boolean;
+  onModeChange: (mode: 'BOT' | 'HUMAN') => void;
+  onSelect: (templateId: string) => void;
+  onSend: (templateId: string) => Promise<boolean>;
+  pendingAction: PendingInboxAction;
+  selectedTemplate: ConversationTemplateOption | null;
+  selectedTemplateId: string;
+  templateStatus: 'error' | 'loading' | 'ready';
+  templates: ConversationTemplateOption[];
+}) {
+  return (
+    <div className="inbox-v2-starting-message">
+      <div className="inbox-v2-starting-message-heading">
+        <div>
+          <strong>24-hour reply window closed</strong>
+          <span>
+            Use an approved starting message. Normal replies return after the
+            patient answers.
+          </span>
+        </div>
+        <MaterialButton
+          variant="outlined"
+          color="secondary"
+          size="small"
+          className="secondary-button compact inbox-v2-return-bot"
+          disabled={busy}
+          onClick={() => {
+            onModeChange('BOT');
+          }}
+          type="button"
+        >
+          <Bot aria-hidden="true" size={15} /> Return to bot
+        </MaterialButton>
+      </div>
+
+      {templateStatus === 'loading' && templates.length === 0 ? (
+        <div className="inbox-v2-no-template" role="status">
+          <LoaderCircle aria-hidden="true" className="spin" size={17} />
+          <div>
+            <strong>Loading approved starting messages…</strong>
+          </div>
+        </div>
+      ) : templateStatus === 'error' && templates.length === 0 ? (
+        <div className="inbox-v2-no-template" role="alert">
+          <CircleAlert aria-hidden="true" size={17} />
+          <div>
+            <strong>Starting messages could not be loaded</strong>
+            <span>Refresh Inbox and try again.</span>
+          </div>
+        </div>
+      ) : templates.length === 0 ? (
+        <div className="inbox-v2-no-template" role="status">
+          <CircleAlert aria-hidden="true" size={17} />
+          <div>
+            <strong>No approved starting message is ready</strong>
+            <span>
+              Ask the Clinic Owner to finish Staff follow-up in WhatsApp setup.
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="inbox-v2-template-controls">
+          <label>
+            <span>Approved starting message</span>
+            <MaterialSelect
+              disabled={busy}
+              onChange={(event) => {
+                onSelect(event.target.value);
+              }}
+              value={selectedTemplateId}
+            >
+              <option value="">Choose a message</option>
+              {templates.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {humanizeTemplateName(template.name)} ·{' '}
+                  {template.languageCode}
+                </option>
+              ))}
+            </MaterialSelect>
+          </label>
+          {selectedTemplate !== null && (
+            <div className="inbox-v2-template-preview">
+              <span>
+                Approved starting message · {selectedTemplate.languageCode}
+              </span>
+              <q>{selectedTemplate.preview}</q>
+            </div>
+          )}
+          <MaterialButton
+            variant="contained"
+            color="primary"
+            className="primary-action-button"
+            disabled={busy || selectedTemplate === null}
+            onClick={() => {
+              if (selectedTemplate !== null) {
+                void onSend(selectedTemplate.id);
+              }
+            }}
+            type="button"
+          >
+            {pendingAction === 'template' ? (
+              <LoaderCircle aria-hidden="true" className="spin" size={17} />
+            ) : (
+              <Send aria-hidden="true" size={17} />
+            )}
+            {pendingAction === 'template'
+              ? 'Sending…'
+              : 'Send starting message'}
+          </MaterialButton>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function handleReplyShortcut(event: KeyboardEvent<HTMLTextAreaElement>): void {
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
+  }
+}
+
+function appointmentStatusLabel(status: string): string {
+  if (status === 'HELD') return 'Pending';
+  if (status === 'NO_SHOW') return 'No-show';
+  return `${status.slice(0, 1)}${status.slice(1).toLowerCase()}`;
+}

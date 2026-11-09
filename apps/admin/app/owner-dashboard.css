@@ -1,0 +1,223 @@
+@layer components {
+  .dashboard-workspace > .owner-dashboard-overview {
+    margin-top: 1rem;
+  }
+
+  .owner-dashboard-overview {
+    display: grid;
+    gap: 0.85rem;
+    margin-bottom: 1rem;
+  }
+  .dashboard-metric-button {
+    width: 100%;
+    border: 1px solid var(--line);
+    color: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .dashboard-metric-button:hover,
+  .dashboard-metric-button:focus-visible {
+    border-color: rgba(23, 122, 98, 0.4);
+    box-shadow: 0 0.55rem 1.7rem rgba(23, 53, 47, 0.08);
+    transform: translateY(-1px);
+  }
+  .dashboard-metric-button:focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+  }
+  .dashboard-metric-button small {
+    color: var(--accent);
+    font-size: var(--font-size-xs);
+    font-weight: 760;
+  }
+  .dashboard-clickable-row {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+  }
+  .dashboard-clickable-row:hover,
+  .dashboard-clickable-row:focus-visible {
+    background: var(--surface-quiet);
+  }
+  .dashboard-clickable-row:focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+  }
+  .failure-row.dashboard-clickable-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .failure-row.dashboard-clickable-row > small {
+    color: var(--accent);
+    font-size: var(--font-size-xs);
+    font-weight: 750;
+    white-space: nowrap;
+  }
+  .dashboard-date-actions > .secondary-button {
+    min-height: 2.65rem;
+  }
+  .owner-dashboard-loading,
+  .owner-dashboard-status {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    min-height: 4.7rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 0.9rem;
+    background: #fff;
+  }
+  .owner-dashboard-loading {
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+  .owner-dashboard-status > svg {
+    flex: 0 0 auto;
+  }
+  .owner-dashboard-status > div {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 0.12rem;
+  }
+  .owner-dashboard-status > div > span,
+  .owner-dashboard-card-copy > small {
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    font-weight: 720;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+  .owner-dashboard-status > div > strong {
+    font-size: 0.98rem;
+  }
+  .owner-dashboard-status > div > small {
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+  .owner-dashboard-status-ready {
+    border-color: rgba(23, 122, 98, 0.18);
+    background: var(--color-success-soft);
+    color: var(--color-success);
+  }
+  .owner-dashboard-status-ready > div > strong,
+  .owner-dashboard-status-ready > div > small,
+  .owner-dashboard-status-ready > div > span {
+    color: inherit;
+  }
+  .owner-dashboard-status-attention {
+    border-color: rgba(164, 112, 26, 0.2);
+    background: #fff9ed;
+    color: #765416;
+  }
+  .owner-dashboard-status-attention > div > strong {
+    color: var(--ink);
+  }
+  .owner-dashboard-status-attention > div > span,
+  .owner-dashboard-status-attention > div > small {
+    color: #765416;
+  }
+  .owner-dashboard-status .primary-action-button,
+  .owner-dashboard-status .secondary-button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .owner-dashboard-cards {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.7rem;
+  }
+  .owner-dashboard-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.65rem;
+    min-width: 0;
+    padding: 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 0.85rem;
+    background: #fff;
+    color: var(--ink);
+    cursor: pointer;
+    text-align: left;
+  }
+  .owner-dashboard-card:hover,
+  .owner-dashboard-card:focus-visible {
+    border-color: rgba(23, 122, 98, 0.32);
+    box-shadow: 0 0.55rem 1.5rem rgba(23, 53, 47, 0.07);
+  }
+  .owner-dashboard-card:focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+  }
+  .owner-dashboard-card.needs-attention {
+    border-color: rgba(164, 112, 26, 0.22);
+  }
+  .owner-dashboard-card > svg {
+    margin-top: 0.2rem;
+    color: var(--muted);
+  }
+  .owner-dashboard-card-icon {
+    display: grid;
+    width: 2rem;
+    height: 2rem;
+    place-items: center;
+    border-radius: 0.55rem;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .owner-dashboard-card-copy {
+    display: grid;
+    min-width: 0;
+    gap: 0.16rem;
+  }
+  .owner-dashboard-card-copy > strong {
+    font-size: 0.92rem;
+  }
+  .owner-dashboard-card-copy > span {
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    line-height: 1.45;
+  }
+  @media (max-width: 1320px) {
+    .owner-dashboard-cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 900px) {
+    .owner-dashboard-status {
+      align-items: flex-start;
+      flex-wrap: wrap;
+    }
+
+    .owner-dashboard-status > div {
+      flex-basis: calc(100% - 3rem);
+    }
+
+    .owner-dashboard-status .primary-action-button,
+    .owner-dashboard-status .secondary-button {
+      margin-left: 2.8rem;
+    }
+
+    .owner-dashboard-cards {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .owner-dashboard-card {
+      transition:
+        border-color 140ms ease,
+        box-shadow 140ms ease,
+        transform 140ms ease;
+    }
+
+    .owner-dashboard-card:hover {
+      transform: translateY(-1px);
+    }
+  }
+}
