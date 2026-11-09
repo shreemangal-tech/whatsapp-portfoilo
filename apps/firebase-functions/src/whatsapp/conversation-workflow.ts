@@ -1,5 +1,8 @@
 import type { ConditionalTransaction } from '@clinic/firestore';
-import { businessProfileSchema, createConversationContext } from '@clinic/contracts';
+import {
+  businessProfileSchema,
+  createConversationContext,
+} from '@clinic/contracts';
 import { parseStoredProviderEvent } from '@clinic/whatsapp';
 import type { FirebaseAppointmentWorkflow } from './appointment-workflow.js';
 import type { FirebaseBookingWorkflow } from './booking-workflow.js';
