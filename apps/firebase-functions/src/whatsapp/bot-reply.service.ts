@@ -493,9 +493,11 @@ export class FirebaseBotReplyService {
           (text) =>
             job.origin.contentHash ===
             scopedMessageKey(
-              JSON.stringify(sessionMessageContentSchema.parse({ type: 'TEXT', text })),
+              JSON.stringify(
+                sessionMessageContentSchema.parse({ type: 'TEXT', text }),
+              ),
             ),
-        )
+        ))
     )
       throw failure('AUTOMATION_REPLY_INCONSISTENT', 503);
     const state = await this.current(
