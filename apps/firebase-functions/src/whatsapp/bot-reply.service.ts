@@ -22,6 +22,7 @@ import {
 import { outboundJobSchema, type OutboundJob } from './outbound-records.js';
 import {
   businessHandoffAcknowledgement,
+  handoffAcknowledgement,
   isHandoffAcknowledgement,
 } from './handoff.js';
 import {
@@ -487,7 +488,7 @@ export class FirebaseBotReplyService {
         receipt.automationEpoch === null ||
         ![
           businessHandoffAcknowledgement,
-          'Thanks — a receptionist has been requested. The automated assistant is now paused, and clinic staff can reply here.',
+          handoffAcknowledgement,
         ].some(
           (text) =>
             job.origin.contentHash ===
