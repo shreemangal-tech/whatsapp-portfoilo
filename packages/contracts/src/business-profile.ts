@@ -38,6 +38,4 @@ export const updateBusinessProfileSchema = businessProfileSchema
 
 export type BusinessCategory = z.infer<typeof businessCategorySchema>;
 export type BusinessProfile = z.infer<typeof businessProfileSchema>;
-export type UpdateBusinessProfile = z.infer<
-  typeof updateBusinessProfileSchema
->;
+export type UpdateBusinessProfile = z.infer<typeof updateBusinessProfileSchema>;

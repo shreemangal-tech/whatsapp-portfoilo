@@ -1,12 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
-import { conditionalTransaction, type ConditionalTransaction } from '@clinic/firestore';
+import {
+  conditionalTransaction,
+  type ConditionalTransaction,
+} from '@clinic/firestore';
 import {
   businessProfileSchema,
   updateBusinessProfileSchema,
   type BusinessProfile,
 } from '@clinic/contracts';
-import type { FirebaseAccessService, FirebaseActor } from '../identity/access.service.js';
+import type {
+  FirebaseAccessService,
+  FirebaseActor,
+} from '../identity/access.service.js';
 import { BackendError, forbidden } from '../errors.js';
 import { nativeClinicProfileSchema } from '../clinic/clinic-settings.service.js';
 
@@ -21,7 +27,10 @@ export class FirebaseBusinessProfileService {
     private readonly now = () => new Date(),
   ) {}
 
-  async get(actor: FirebaseActor, businessId: string): Promise<BusinessProfile> {
+  async get(
+    actor: FirebaseActor,
+    businessId: string,
+  ): Promise<BusinessProfile> {
     return conditionalTransaction(this.db, async (tx) => {
       await this.authorize(tx, actor, businessId, 'CLINIC_READ');
       return this.readProfile(tx, actor, businessId);
@@ -56,16 +65,19 @@ export class FirebaseBusinessProfileService {
         updatedAt: this.now().toISOString(),
       });
       tx.set(this.db.doc(`clinics/${businessId}/settings/business`), after);
-      tx.create(this.db.doc(`clinics/${businessId}/auditLogs/${randomUUID()}`), {
-        clinicId: businessId,
-        actorUserId: actor.user.id,
-        action: 'BUSINESS_PROFILE_UPDATED',
-        entityType: 'BusinessProfile',
-        entityId: businessId,
-        before: previous,
-        after,
-        createdAt: after.updatedAt,
-      });
+      tx.create(
+        this.db.doc(`clinics/${businessId}/auditLogs/${randomUUID()}`),
+        {
+          clinicId: businessId,
+          actorUserId: actor.user.id,
+          action: 'BUSINESS_PROFILE_UPDATED',
+          entityType: 'BusinessProfile',
+          entityId: businessId,
+          before: previous,
+          after,
+          createdAt: after.updatedAt,
+        },
+      );
       return after;
     });
   }
@@ -77,7 +89,9 @@ export class FirebaseBusinessProfileService {
     permission: 'CLINIC_READ' | 'CLINIC_UPDATE',
   ): Promise<void> {
     // The supplied ID is merely a context selector, never authorization.
-    const membership = await this.access.clinic(tx, actor, businessId, [permission]);
+    const membership = await this.access.clinic(tx, actor, businessId, [
+      permission,
+    ]);
     if (membership.role !== 'OWNER') throw forbidden();
   }
 

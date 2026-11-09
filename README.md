@@ -24,6 +24,7 @@ This repository started as an import of [Clinic WhatsApp Receptionist](https://g
 - **Not done:** single-owner provisioning, business inquiry capture, new four-tab shell, personal-business WhatsApp copy and live production acceptance.
 
 Progress and acceptance plan:
+
 - [Product scope](docs/portfolio/PRODUCT_SCOPE.md)
 - [Implementation work packages](docs/portfolio/IMPLEMENTATION_PLAN.md)
 

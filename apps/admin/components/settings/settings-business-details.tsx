@@ -19,7 +19,13 @@ import {
 
 type Draft = Pick<
   BusinessProfile,
-  'name' | 'ownerName' | 'category' | 'description' | 'website' | 'phone' | 'email'
+  | 'name'
+  | 'ownerName'
+  | 'category'
+  | 'description'
+  | 'website'
+  | 'phone'
+  | 'email'
 >;
 type State =
   | { status: 'loading' }
@@ -46,7 +52,10 @@ function asDraft(profile: BusinessProfile): Draft {
   };
 }
 
-function profilePatch(saved: BusinessProfile, draft: Draft): UpdateBusinessProfile {
+function profilePatch(
+  saved: BusinessProfile,
+  draft: Draft,
+): UpdateBusinessProfile {
   const patch: Record<string, unknown> = {};
   for (const key of [
     'name',
@@ -121,7 +130,7 @@ export function SettingsBusinessDetails({
     ? updateBusinessProfileSchema.safeParse(patch)
     : { success: true as const };
   const validationError = !parsed.success
-    ? parsed.error.issues[0]?.message ?? 'Check the business details.'
+    ? (parsed.error.issues[0]?.message ?? 'Check the business details.')
     : null;
 
   const updateDraft = <K extends keyof Draft>(key: K, value: Draft[K]) => {
@@ -147,12 +156,20 @@ export function SettingsBusinessDetails({
         }}
         onSubmit={async () => {
           if (!dirty) return;
-          const updated = await apiRequest('/business/current', businessProfileSchema, {
-            ...access,
-            method: 'PATCH',
-            body: profilePatch(saved, draft),
+          const updated = await apiRequest(
+            '/business/current',
+            businessProfileSchema,
+            {
+              ...access,
+              method: 'PATCH',
+              body: profilePatch(saved, draft),
+            },
+          );
+          setState({
+            status: 'ready',
+            saved: updated,
+            draft: asDraft(updated),
           });
-          setState({ status: 'ready', saved: updated, draft: asDraft(updated) });
         }}
       >
         <SettingsCard
@@ -196,7 +213,9 @@ export function SettingsBusinessDetails({
               maxLength={1500}
               placeholder="Tell visitors what you do and what they can discuss with you."
               value={draft.description}
-              onChange={(event) => updateDraft('description', event.target.value)}
+              onChange={(event) =>
+                updateDraft('description', event.target.value)
+              }
             />
             <small className="settings-v2-field-help">
               Keep it concise. This is shown as verified business information.
@@ -204,7 +223,10 @@ export function SettingsBusinessDetails({
           </label>
         </SettingsCard>
 
-        <SettingsCard title="Public contact" description="Only enter details you want to share with customers.">
+        <SettingsCard
+          title="Public contact"
+          description="Only enter details you want to share with customers."
+        >
           <div className="settings-v2-grid two-columns">
             <SettingsField
               label="Website (HTTPS)"
@@ -225,7 +247,9 @@ export function SettingsBusinessDetails({
               maxLength={254}
               type="email"
               value={draft.email ?? ''}
-              onChange={(value) => updateDraft('email', value.trim().toLowerCase() || null)}
+              onChange={(value) =>
+                updateDraft('email', value.trim().toLowerCase() || null)
+              }
             />
           </div>
         </SettingsCard>

@@ -154,7 +154,9 @@ describe('single-owner business profile', () => {
     const clinic = (await db.doc(`clinics/${owner.clinicId}`).get()).data();
     expect(clinic?.name).toBe('Test business');
     expect(clinic?.entitlementMode).toBe('LEGACY_FULL_ACCESS');
-    const audit = await db.collection(`clinics/${owner.clinicId}/auditLogs`).get();
+    const audit = await db
+      .collection(`clinics/${owner.clinicId}/auditLogs`)
+      .get();
     expect(audit.docs).toHaveLength(1);
     expect(audit.docs[0]?.data()).toMatchObject({
       action: 'BUSINESS_PROFILE_UPDATED',
@@ -171,12 +173,15 @@ describe('single-owner business profile', () => {
       { email: 'invalid' },
       { description: 'x'.repeat(1501) },
     ]) {
-      await expect(service.update(owner.actor, owner.clinicId, input)).rejects.toMatchObject({
+      await expect(
+        service.update(owner.actor, owner.clinicId, input),
+      ).rejects.toMatchObject({
         code: 'INVALID_BUSINESS_PROFILE',
       });
     }
     expect(
-      (await db.doc(`clinics/${owner.clinicId}/settings/business`).get()).exists,
+      (await db.doc(`clinics/${owner.clinicId}/settings/business`).get())
+        .exists,
     ).toBe(false);
   });
 
@@ -184,18 +189,24 @@ describe('single-owner business profile', () => {
     const owner = await fixture();
     const foreign = await fixture();
     const staff = await fixture('RECEPTIONIST');
-    await expect(service.get(owner.actor, foreign.clinicId)).rejects.toMatchObject({
+    await expect(
+      service.get(owner.actor, foreign.clinicId),
+    ).rejects.toMatchObject({
       code: 'TENANT_MISMATCH',
     });
-    await expect(service.update(staff.actor, staff.clinicId, {
-      name: 'Forbidden',
-    })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(
+      service.update(staff.actor, staff.clinicId, {
+        name: 'Forbidden',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await db.doc(`clinics/${owner.clinicId}/members/${owner.uid}`).update({
       status: 'DISABLED',
     });
-    await expect(service.update(owner.actor, owner.clinicId, {
-      name: 'Must not persist',
-    })).rejects.toMatchObject({ code: 'TENANT_MISMATCH' });
+    await expect(
+      service.update(owner.actor, owner.clinicId, {
+        name: 'Must not persist',
+      }),
+    ).rejects.toMatchObject({ code: 'TENANT_MISMATCH' });
   });
 
   it('exposes only authenticated scoped HTTP routes', async () => {
@@ -212,11 +223,16 @@ describe('single-owner business profile', () => {
         await db.doc('_health/readiness').get();
       },
     });
-    expect((await request(app).get('/api/v1/business/current')).status).toBe(401);
+    expect((await request(app).get('/api/v1/business/current')).status).toBe(
+      401,
+    );
     expect(
-      (await request(app).get('/api/v1/business/current')
-        .set('Authorization', `Bearer ${owner.token}`)
-        .set('X-Clinic-Id', foreign.clinicId)).status,
+      (
+        await request(app)
+          .get('/api/v1/business/current')
+          .set('Authorization', `Bearer ${owner.token}`)
+          .set('X-Clinic-Id', foreign.clinicId)
+      ).status,
     ).toBe(403);
     const result = await request(app)
       .patch('/api/v1/business/current')
@@ -224,6 +240,8 @@ describe('single-owner business profile', () => {
       .set('X-Clinic-Id', owner.clinicId)
       .send({ name: 'Updated private business' });
     expect(result.status).toBe(200);
-    expect(businessProfileSchema.parse(result.body).name).toBe('Updated private business');
+    expect(businessProfileSchema.parse(result.body).name).toBe(
+      'Updated private business',
+    );
   });
 });

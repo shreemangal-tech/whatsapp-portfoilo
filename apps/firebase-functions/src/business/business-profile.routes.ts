@@ -16,7 +16,11 @@ export function businessProfileRouter(
   router.patch('/api/v1/business/current', async (request, response) => {
     const actor = await access.authenticate(request.headers.authorization);
     response.json(
-      await profile.update(actor, request.get('x-clinic-id') ?? '', request.body),
+      await profile.update(
+        actor,
+        request.get('x-clinic-id') ?? '',
+        request.body,
+      ),
     );
   });
 
