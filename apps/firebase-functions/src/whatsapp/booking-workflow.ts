@@ -181,7 +181,9 @@ export class FirebaseBookingWorkflow {
             [{ title: 'Start again', action: this.grants.action('ROOT') }],
           );
         }
-        draft.doctorId = rows[0].id;
+        const owner = rows[0];
+        if (!owner) throw new Error('PORTFOLIO_OWNER_REQUIRED');
+        draft.doctorId = owner.id;
         return dates();
       }
       state.state = 'BOOK_DOCTOR';
