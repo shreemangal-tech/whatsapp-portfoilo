@@ -20,7 +20,10 @@ import {
   scopedMessageKey,
 } from './message-records.js';
 import { outboundJobSchema, type OutboundJob } from './outbound-records.js';
-import { handoffAcknowledgement } from './handoff.js';
+import {
+  businessHandoffAcknowledgement,
+  isHandoffAcknowledgement,
+} from './handoff.js';
 import {
   deliveryIdentitySchema,
   deliveryIdentityFromJob,
@@ -252,7 +255,7 @@ export class FirebaseBotReplyService {
     if (
       purpose === 'HANDOFF' &&
       (content.type !== 'TEXT' ||
-        content.text !== handoffAcknowledgement ||
+        !isHandoffAcknowledgement(content.text) ||
         content.previewUrl !== undefined ||
         content.replyToProviderMessageId !== undefined)
     )
@@ -482,15 +485,16 @@ export class FirebaseBotReplyService {
       (receipt.sourceAutomationEpoch !==
         (input.source.automationEpoch ?? null) ||
         receipt.automationEpoch === null ||
-        job.origin.contentHash !==
-          scopedMessageKey(
-            JSON.stringify(
-              sessionMessageContentSchema.parse({
-                type: 'TEXT',
-                text: handoffAcknowledgement,
-              }),
+        ![
+          businessHandoffAcknowledgement,
+          'Thanks — a receptionist has been requested. The automated assistant is now paused, and clinic staff can reply here.',
+        ].some(
+          (text) =>
+            job.origin.contentHash ===
+            scopedMessageKey(
+              JSON.stringify(sessionMessageContentSchema.parse({ type: 'TEXT', text })),
             ),
-          ))
+        )
     )
       throw failure('AUTOMATION_REPLY_INCONSISTENT', 503);
     const state = await this.current(
