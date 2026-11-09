@@ -87,9 +87,7 @@ export class FirebaseConversationWorkflow {
           context: createConversationContext(this.prompts.now()),
           selectedAppointmentVersion: null,
         },
-        business
-          ? businessHandoffAcknowledgement
-          : handoffAcknowledgement,
+        business ? businessHandoffAcknowledgement : handoffAcknowledgement,
         [],
       );
     }
