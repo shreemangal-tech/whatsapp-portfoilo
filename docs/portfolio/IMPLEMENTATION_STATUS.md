@@ -36,10 +36,11 @@ P-002 — Business profile foundation (Firebase-native). **In progress, not comp
 
 - Base source: imported code was tested historically in Receptionio; this is **not** a validation of the new product.
 - GitHub draft PR: #1.
-- Previous GitHub CI reported a formatting failure; the affected export script was adjusted in commit `2c268d7`.
-- Latest checked commit: `2c268d7` (2026-11-10 IST). GitHub Actions CI run `42679319081` and Firebase migration spike run `42679319071` were **in progress** at inspection time; no pass claim yet.
+- Earlier formatting failure was addressed in `76c12ef`; latest CI progressed past formatting to lint.
+- The `76c12ef` validation run completed with two blockers: admin strict ESLint errors and one business handoff emulator test failure (`AUTOMATION_REPLY_INVALID`; 856 of 857 tests passed). Browser jobs passed.
+- Corrected strict admin event-handler lint rules in `a0badf1` and centralized the business handoff acknowledgement with explicit, hash-checked provider authorization in `8679eaa`–`d57a320`. Fresh CI/emulator proof is pending; do not mark P-002 complete until green.
 - Firebase emulator-proof job passed its initial lint/typecheck/build/unit steps and was running emulator tests; backend integration and browser proof were still pending.
-- WhatsApp menu fixture assertion was corrected to compare against the provider-truncated 24-character label in commit `bc0f5dd`; it still requires CI verification.
+- WhatsApp menu fixture compares against the provider-truncated 24-character label (`bc0f5dd`). Business handoff now shares canonical text with strict reply authorization; integration recheck pending.
 - No independent local emulator or browser execution in this run; GitHub Actions is the source of validation evidence.
 - Live Meta and production Firebase: not tested. Never show CONNECTED based only on local fixture.
 
