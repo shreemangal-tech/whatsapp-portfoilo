@@ -7,6 +7,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 import { firebaseBackendConfig, firebaseMailConfiguration } from './config.js';
 import { FirebaseAccessService } from './identity/access.service.js';
+import { FirebaseBusinessProfileService } from './business/business-profile.service.js';
 import { createFirebaseApplication } from './app.js';
 import { AuthSessionService } from './identity/auth-session.service.js';
 import { FirebaseAuthTokenProvider } from './identity/auth-token-provider.js';
@@ -385,6 +386,7 @@ const application = createFirebaseApplication({
   },
   catalog: nativeCatalog,
   clinicSettings: new FirebaseClinicSettingsService(db, access),
+  businessProfile: new FirebaseBusinessProfileService(db, access),
   team: nativeTeam,
   billing: {
     access,
