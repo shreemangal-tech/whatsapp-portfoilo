@@ -1,185 +1,45 @@
-# AGENTS.md — Clinic WhatsApp Receptionist
+# AGENTS.md — WhatsApp Portfolio (no AI in V1)
 
 ## Mission
 
-Implement the product described in `MASTER_DEVELOPMENT_PLAN.md` as a production-quality, multi-tenant clinic WhatsApp receptionist.
+Build the **single-owner personal business WhatsApp receptionist** defined by:
+1. `docs/portfolio/PRODUCT_SCOPE.md`
+2. `docs/portfolio/IMPLEMENTATION_PLAN.md`
+3. `docs/portfolio/IMPLEMENTATION_STATUS.md` (once created)
+4. relevant existing architecture decisions under `docs/decisions/`
 
-Read these before coding:
+The legacy `MASTER_DEVELOPMENT_PLAN.md` and `CODEX_START_HERE.md` describe the imported *clinic* product, and are historical reference only. **Do not follow their clinic-specific feature scope over the new portfolio scope.**
 
-1. `MASTER_DEVELOPMENT_PLAN.md`
-2. `CODEX_START_HERE.md`
-3. `docs/IMPLEMENTATION_STATUS.md` if it exists
-4. relevant ADRs under `docs/decisions/`
+## Product invariants
 
-## Non-negotiable rules
+- **No AI, LLM, vector store, external AI API, generative replies or transcription in V1.**
+- One bookable owner/resource per business tenant; no selectable doctors/team calendars/token queue.
+- Many isolated businesses supported. Do not confuse one-to-one scheduling with single global tenant.
+- Reuse existing secure authentication, provider adapter, webhook ingestion, durable delivery, messaging policy and scheduling safety.
+- New application targets Firebase-native; do not destructively delete PostgreSQL or existing legacy behavior.
+- Client business/clinic ID is only a selector verified against authenticated membership.
+- Owner-only profile and booking controls enforce permissions server-side.
+- Inquiries are distinct from bookings, and never silently create an appointment.
+- Booking confirmation/approval always rechecks overlap in a transaction; concurrent duplicate bookings must be impossible.
 
-### Scope
+## Required engineering standards
 
-- Build the deterministic V1 first.
-- Do not add AI/LLM dependency to booking, availability, cancellation, rescheduling, fees, or appointment state.
-- Do not build diagnosis, prescriptions, EMR, labs, pharmacy, insurance, video consultation, or marketing campaigns unless scope is explicitly changed.
+- TypeScript strict; Zod at API boundaries; no production mocks/hardcoded business facts.
+- Keep controllers/routes thin, business rules in focused services.
+- Raw Meta webhooks remain signed, deduplicated and queued. No second ad hoc webhook.
+- Respect 24-hour messaging windows and approved templates, including consent requirements.
+- Secrets never logged or committed. Encrypt Meta credentials at rest.
+- Audit mutations, isolate tenant reads/writes, use UTC timestamps plus owner's IANA timezone.
+- Robust loading, error and empty states; responsive and accessible owner UI.
+- No unsolicited marketing broadcasts or hidden automations.
+- Add tests covering authorization, transactions, idempotency, concurrency, cancellation and live behavior.
+- Every code package must pass formatting, lint, typecheck, unit, emulator/integration, build and relevant browser journeys before completion is claimed.
+- No destructive migrations. Never change the original Receptionio repo.
 
-### Architecture
+## Work order
 
-- Use a modular monolith.
-- PostgreSQL is the source of truth.
-- Redis/BullMQ is for durable asynchronous work.
-- Business logic must not be implemented inside controllers or React components.
-- WhatsApp provider details must remain behind a provider adapter.
-
-### Multi-tenancy
-
-- Every tenant-owned operation must be clinic scoped.
-- Never trust clinic IDs supplied by the client for authorization.
-- Derive clinic access from the authenticated user/membership.
-- Webhooks resolve clinic from the stored WhatsApp connection.
-- Add tests for tenant isolation whenever a new tenant-owned resource is introduced.
-
-### Data
-
-- No production feature may depend on mock/sample/seed data.
-- No hardcoded doctor names, clinic names, fees, schedules, phone IDs, template names, or addresses.
-- IDs from user/button payloads must be revalidated server-side.
-- Store timestamps in UTC; present in clinic timezone.
-
-### Appointments
-
-- Never create an appointment from stale availability without a fresh transactional overlap check.
-- Prevent double-booking under concurrency.
-- Reschedule must be atomic from the user's perspective.
-- Cancellation/reschedule must update reminder jobs.
-
-### WhatsApp
-
-- Verify webhook subscription correctly.
-- Verify POST webhook authenticity/signature using the raw body.
-- Make inbound webhook processing idempotent.
-- Acknowledge valid webhook requests quickly and process business work asynchronously.
-- Persist provider message IDs.
-- Track sent/delivered/read/failed status.
-- Respect messaging-window/template requirements through a centralized policy service.
-- Do not scatter Graph API version literals throughout code.
-
-### Human takeover
-
-- In HUMAN mode, the bot must not keep sending automated workflow responses.
-- Manual staff messages must be audited and visible in the same conversation.
-- Live updates must be tenant scoped.
-
-### Secrets/security
-
-- Never commit secrets.
-- Never log access tokens, passwords, refresh tokens, or encryption keys.
-- Encrypt clinic WhatsApp access tokens at rest.
-- Enforce RBAC server-side.
-- Validate all API inputs.
-- Keep audit trails for sensitive operational changes.
-
-### V1 privacy boundary
-
-- Do not intentionally add fields for diagnosis, symptoms, prescriptions, reports, or clinical notes.
-- This is an appointment/communication system, not an EMR.
-
-## Engineering quality
-
-For every change:
-
-- keep TypeScript strict
-- prefer small focused modules
-- avoid `any` unless justified
-- avoid duplicated business rules
-- use stable domain error codes
-- include loading/empty/error UI states
-- preserve accessibility basics
-- use migrations, never destructive production schema push
-
-## Testing requirements
-
-Before declaring a work package complete:
-
-- run relevant unit tests
-- run integration tests for persistence/domain behavior
-- run lint
-- run typecheck
-- run build for affected apps
-- run E2E for critical user journey if affected
-
-Critical domains require tests:
-
-- scheduling
-- timezone behavior
-- concurrency/no double booking
-- state machine
-- webhook parsing/deduplication
-- tenant isolation
-- RBAC
-- reminders
-- human takeover
-
-## Working method
-
-Implement one coherent work package at a time using the order in the master plan.
-
-Before editing:
-
-1. inspect existing implementation
-2. identify affected modules/data contracts
-3. preserve existing working behavior
-4. state any necessary architectural deviation in an ADR
-
-After editing:
-
-1. run checks
-2. fix failures rather than ignoring them
-3. update OpenAPI/contracts
-4. update documentation
-5. update `docs/IMPLEMENTATION_STATUS.md`
-
-## Implementation status format
-
-Maintain:
-
-```md
-# Implementation Status
-
-## Current milestone
-
-...
-
-## Completed
-
-- [x] WP-...
-
-## In progress
-
-- [ ] WP-...
-
-## Blocked
-
-- none
-
-## Verification
-
-- lint: pass
-- typecheck: pass
-- unit: pass
-- integration: pass
-- e2e: pass/not-applicable
-
-## Next
-
-- WP-...
-```
+Complete `P-001` through `P-008` in `docs/portfolio/IMPLEMENTATION_PLAN.md`; track actual verification in `docs/portfolio/IMPLEMENTATION_STATUS.md`. If a work package is incomplete, report it as incomplete. External Meta/Firebase credentials are only needed for final live acceptance, not for implementing local deterministic behavior.
 
 ## Definition of done
 
-Do not mark work complete if:
-
-- code compiles but tests are absent for critical behavior
-- UI uses fake data
-- a backend authorization check is missing
-- a tenant query is unscoped
-- webhook duplication can repeat business actions
-- a double booking race remains
-- secrets are exposed
-- failure state is silent
+V1 can only be declared ready after login; business profile; single-owner calendar; inquiry flow; appointments; owner inbox; WhatsApp connection; reminders; tenant security; failure recovery; CI; emulator; browser E2E; and real pilot verification are each demonstrated. Do not equate an attractive UI, plan, partial PR or compiling code with a complete product.
