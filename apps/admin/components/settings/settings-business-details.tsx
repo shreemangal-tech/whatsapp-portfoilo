@@ -8,7 +8,7 @@ import {
   type BusinessProfile,
   type UpdateBusinessProfile,
 } from '@clinic/contracts';
-import { ApiRequestError, apiRequest, errorMessage } from '../../lib/api-client';
+import { ApiRequestError, apiRequest } from '../../lib/api-client';
 import {
   SettingsCard,
   SettingsField,
