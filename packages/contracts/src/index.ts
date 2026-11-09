@@ -370,3 +370,4 @@ export {
   isReadyConfirmationTemplate,
 } from './appointment-confirmation-template.js';
 export * from './business-profile.js';
+export * from './business-inquiry.js';
