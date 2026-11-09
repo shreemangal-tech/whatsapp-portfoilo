@@ -35,7 +35,9 @@ describe('business inquiries with genuine WhatsApp conversations', () => {
       limit: '10',
     });
     expect(result.some((entry) => entry.inquiry.id === id)).toBe(true);
-    expect(result.find((entry) => entry.inquiry.id === id)?.conversation.id).toBe(id);
+    expect(
+      result.find((entry) => entry.inquiry.id === id)?.conversation.id,
+    ).toBe(id);
     await expect(
       service.update(s.c.actor, s.c.clinicId, id, { notes: 'a'.repeat(2001) }),
     ).rejects.toMatchObject({ status: 400 });
@@ -51,13 +53,17 @@ describe('business inquiries with genuine WhatsApp conversations', () => {
       s.now,
     );
     const id = s.source.conversationId;
-    await expect(service.get(secondOwner.actor, s.c.clinicId, id)).rejects.toMatchObject({
+    await expect(
+      service.get(secondOwner.actor, s.c.clinicId, id),
+    ).rejects.toMatchObject({
       status: 403,
     });
     await expect(
       service.update(secondOwner.actor, s.c.clinicId, id, { status: 'WON' }),
     ).rejects.toMatchObject({ status: 403 });
-    await expect(service.get(secondOwner.actor, secondOwner.clinicId, id)).rejects.toMatchObject({
+    await expect(
+      service.get(secondOwner.actor, secondOwner.clinicId, id),
+    ).rejects.toMatchObject({
       status: 404,
     });
   });
