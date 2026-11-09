@@ -3,6 +3,7 @@ import { businessProfileSchema, createConversationContext } from '@clinic/contra
 import { parseStoredProviderEvent } from '@clinic/whatsapp';
 import type { FirebaseAppointmentWorkflow } from './appointment-workflow.js';
 import type { FirebaseBookingWorkflow } from './booking-workflow.js';
+import type { WorkflowState } from './workflow-grants.js';
 import {
   businessHandoffAcknowledgement,
   handoffAcknowledgement,
