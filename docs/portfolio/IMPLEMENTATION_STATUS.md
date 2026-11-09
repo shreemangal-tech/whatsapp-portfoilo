@@ -52,3 +52,9 @@ P-002 — Business profile foundation (Firebase-native). **In progress, not comp
 ## Next
 
 Finish P-002 verification. Then provision exactly one booking resource per tenant and convert deterministic menu to owner/business language before building the inquiry pipeline.
+
+## Latest run checkpoint (2026-11-10)
+
+- Checked PR head `0edf8f4`: CI `42701042539` failed formatting in `bot-reply.service.ts` and `conversation-workflow.ts`; Firebase `42701042517` failed typecheck because `job.origin.contentHash` was referenced inside a callback without a stable discriminated-union narrowing. Admin and hosting browser jobs passed.
+- Fixed callback authorization to compare the already-validated receipt hash in `be89778`, preserving strict matching to the two permitted handoff acknowledgement messages. Normalized the conversation contract import formatting in `202d835`.
+- Fresh CI and emulator proof for these corrections is pending. P-002 remains incomplete; do not start P-003 until all required checks pass.
