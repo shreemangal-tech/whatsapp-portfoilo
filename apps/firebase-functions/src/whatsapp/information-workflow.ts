@@ -3,6 +3,7 @@ import type { ConditionalTransaction } from '@clinic/firestore';
 import { z } from 'zod';
 import {
   createConversationContext,
+  businessProfileSchema,
   entitlementDenial,
   type ConversationState,
 } from '@clinic/contracts';
@@ -89,9 +90,45 @@ export class FirebaseInformationWorkflow {
     body?: string,
   ) {
     const clinic = await this.clinic(tx, input.job.clinicId);
+    const businessRecord = await tx.get(
+      this.db.doc(`clinics/${clinic.id}/settings/business`),
+    );
+    const business = businessRecord.exists
+      ? businessProfileSchema.parse(businessRecord.data())
+      : null;
+    if (business && business.id !== clinic.id)
+      throw new BackendError(503, 'BUSINESS_PROFILE_MISMATCH', 'Business profile is inconsistent.');
     const plan = await this.entitlements.get(tx, clinic.id);
     const allowed = (features: Parameters<typeof entitlementDenial>[1]) =>
       entitlementDenial(plan, features, this.now().getTime()) === null;
+    if (business) {
+      const choices: WorkflowChoice[] = [];
+      if (allowed(['appointments'])) {
+        choices.push(
+          { title: 'Book a meeting', action: this.prompts.grants.action('BOOK') },
+          { title: 'My bookings', action: this.prompts.grants.action('MY_APPOINTMENTS') },
+        );
+      }
+      choices.push({
+        title: 'Send an inquiry',
+        action: this.prompts.grants.action('HANDOFF'),
+      });
+      const intro = business.description
+        ? `\n${business.description.slice(0, 320)}`
+        : '';
+      return this.prompts.render(
+        {
+          ...state,
+          state: 'ROOT_MENU',
+          context: createConversationContext(this.now()),
+          selectedAppointmentVersion: null,
+        },
+        body
+          ? `${business.name}\n\n${body}`
+          : `Hello 👋 Welcome to ${business.name}.${intro}\n\nHow can we help you?`,
+        choices,
+      );
+    }
     const choices: WorkflowChoice[] = [];
     if (allowed(['appointments']))
       choices.push(
