@@ -31,7 +31,7 @@ describe('personal business WhatsApp flow', () => {
     const servicePrompt = await fixture.pick(menu.message, 'Book a meeting');
     expect(
       fixture.choices(servicePrompt.message).map((choice) => choice.title),
-    ).toContain(fixture.service.name);
+    ).toContain(Array.from(fixture.service.name).slice(0, 24).join(''));
     const dates = await fixture.pick(
       servicePrompt.message,
       fixture.service.name,
