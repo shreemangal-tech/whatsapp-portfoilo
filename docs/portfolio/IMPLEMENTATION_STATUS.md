@@ -116,3 +116,8 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 - Updated unexecuted service unit cases to cover no-op clinic writes, explicit shared-field writes and first-time owner-name defaults (commits `9c862b4`, `f960f23`).
 - Existing `packages/contracts/src/business-profile.spec.ts` already covers tenant override, partial updates, insecure websites and invalid email; no duplicate test file was added.
 - **Not verified**: latest-head CI, database migration, tenant-isolation integration tests, and browser proof. P-002 remains incomplete; P-003 must not be accepted. No deployment/merge.
+
+## P-002 code-only checkpoint — 2026-11-10
+
+- Added three PostgreSQL profile service unit cases covering authenticated-tenant reads, tenant-scoped writes and preservation of existing fields on partial update (`84e383e`).
+- Per owner instruction **do not execute tests, CI, emulator or database migrations in this pass**. Test files are written only; no passing status is claimed. P-002 code implementation is in place, but acceptance remains unverified. Existing Receptionio/Firebase remains unchanged. No merge or deployment.
