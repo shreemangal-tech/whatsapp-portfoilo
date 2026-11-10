@@ -127,3 +127,9 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 - Added PostgreSQL-backed meeting request/list/owner decision service and authenticated tenant-scoped endpoints at `/api/v1/business/current/meetings`, including request idempotency, weekly hours/break/closed-date validation, minimum notice/advance limits, buffers, owner approval/rejection/cancellation, and confirmed-slot overlap handling (`7e4064e`, `884a11a`, `d3e354f`).
 - Removed duplicate profile controller registration from booking module; profile has its own module. Added six meeting service unit cases (`23962a5`), **written but not executed**.
 - Outstanding before P-003 code-complete: calendar UI, broader scheduling edge-case tests (DST/concurrency), public customer identity/WhatsApp integration and availability listing. No tests, CI, emulator, migration, merge or deployment run per owner's code-first instruction. No acceptance claim.
+
+## P-003 availability code checkpoint — 2026-11-10
+
+- Added `GET /api/v1/business/current/meetings/slots?meetingTypeId=<uuid>&date=<YYYY-MM-DD>` (authenticated/tenant-scoped) and PostgreSQL-backed slot enumeration. UTC candidates are converted to the configured IANA timezone to handle DST transitions; working hours, breaks, closed dates, lead time, advance horizon and existing confirmed reservations filter results. Added three unexecuted slot tests.
+- Corrected meeting duration boundary comparison to use the exclusive end minute rather than incorrectly adding one minute.
+- **Code-only pass:** no tests, CI, emulator or migration executed. Calendar owner UI, additional concurrency/DST tests, and WhatsApp customer flow are not complete. P-003 is not verified or accepted. No merge/deployment.
