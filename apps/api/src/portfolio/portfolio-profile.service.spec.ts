@@ -150,4 +150,36 @@ describe('PostgreSQL business profile', () => {
       }),
     );
   });
+  it('explicitly clears a saved website without clearing unrelated fields', async () => {
+    const { service, tx } = setup();
+    tx.clinic.findUniqueOrThrow.mockResolvedValueOnce({
+      ...clinic,
+      portfolioProfile: {
+        ownerName: 'Existing Owner',
+        category: 'CONSULTANT',
+        description: 'Existing description',
+        website: 'https://example.com',
+      },
+    } as never);
+    await service.patch(clinicId, 'OWNER', { website: null });
+    expect(tx.portfolioProfile.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: { website: null },
+        create: expect.objectContaining({
+          ownerName: 'Existing Owner',
+          description: 'Existing description',
+          website: null,
+        }),
+      }),
+    );
+  });
+
+  it('rejects empty updates and unknown properties before any database work', async () => {
+    const { service, client } = setup();
+    await expect(service.patch(clinicId, 'OWNER', {}))
+      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.patch(clinicId, 'OWNER', { timezone: 'UTC' }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(client.$transaction).not.toHaveBeenCalled();
+  });
 });
