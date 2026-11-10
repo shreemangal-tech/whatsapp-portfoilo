@@ -421,6 +421,7 @@ enum MailDeliveryStatus {
 }
 
 model Clinic {
+  portfolioInquiries PortfolioInquiry[]
   portfolioCalendar PortfolioCalendar?
   portfolioProfile PortfolioProfile?
   purgedMessageReferences    PurgedMessageReference[]
@@ -1231,4 +1232,25 @@ model PortfolioProfile {
   clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 
   @@map("portfolio_profiles")
+}
+
+/** Phase 5: tenant-owned WhatsApp/customer inquiry. */
+model PortfolioInquiry {
+  id                String   @id @default(uuid()) @db.Uuid
+  clinicId          String   @map("clinic_id") @db.Uuid
+  customerPhone     String   @map("customer_phone")
+  customerName      String?  @map("customer_name")
+  subject           String   @default("")
+  status            String   @default("NEW")
+  notes             String   @default("")
+  lastMessageAt     DateTime? @map("last_message_at") @db.Timestamptz(3)
+  sourceMessageId   String?  @map("source_message_id")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  clinic            Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, customerPhone])
+  @@unique([clinicId, sourceMessageId])
+  @@index([clinicId, status, updatedAt])
+  @@map("portfolio_inquiries")
 }
