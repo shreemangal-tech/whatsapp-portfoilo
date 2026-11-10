@@ -100,4 +100,55 @@ describe('PostgreSQL business profile', () => {
     await service.patch(clinicId, 'OWNER', { description: 'Consultation services' });
     expect(tx.clinic.update).not.toHaveBeenCalled();
   });
+  it('reads only the authenticated tenant profile', async () => {
+    const { service, client } = setup();
+    const otherClinicId = 'b66c1172-46d1-42ba-a173-10407f9c44e4';
+    await service.get(otherClinicId);
+    expect(client.clinic.findUniqueOrThrow).toHaveBeenCalledWith({
+      where: { id: otherClinicId },
+      include: { portfolioProfile: true },
+    });
+  });
+
+  it('locks and writes only the authenticated tenant on updates', async () => {
+    const { service, tx } = setup();
+    const otherClinicId = 'b66c1172-46d1-42ba-a173-10407f9c44e4';
+    await service.patch(otherClinicId, 'OWNER', { description: 'Other business' });
+    expect(tx.clinic.findUniqueOrThrow).toHaveBeenCalledWith({
+      where: { id: otherClinicId },
+      include: { portfolioProfile: true },
+    });
+    expect(tx.portfolioProfile.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { clinicId: otherClinicId },
+        create: expect.objectContaining({ clinicId: otherClinicId }),
+      }),
+    );
+    expect(tx.clinic.update).not.toHaveBeenCalled();
+  });
+
+  it('preserves saved profile fields when patching a different field', async () => {
+    const { service, tx } = setup();
+    tx.clinic.findUniqueOrThrow.mockResolvedValueOnce({
+      ...clinic,
+      portfolioProfile: {
+        ownerName: 'Existing Owner',
+        category: 'CONSULTANT',
+        description: 'Existing description',
+        website: 'https://example.com',
+      },
+    } as never);
+    await service.patch(clinicId, 'OWNER', { description: 'New description' });
+    expect(tx.portfolioProfile.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: { description: 'New description' },
+        create: expect.objectContaining({
+          ownerName: 'Existing Owner',
+          category: 'CONSULTANT',
+          website: 'https://example.com',
+        }),
+      }),
+    );
+  });
+
 });
