@@ -56,3 +56,14 @@ Onboarding: profile → hours & booking policy → connect WhatsApp → test & a
 - P-001: scope and migration workplan created.
 - P-002–P-008: not yet implemented or verified in this branch.
 - Base application is a copied clinic product, not a production-ready business portfolio yet.
+
+## Architecture decision — PostgreSQL (2026-11-10)
+
+The owner explicitly chose **PostgreSQL, not Firebase**, for the new personal-business portfolio. Implement P-003 and subsequent new business-domain persistence in the existing `apps/api` NestJS + `packages/database` Prisma/PostgreSQL stack. Reuse `infra/docker/compose.yaml`, existing authentication and WhatsApp provider/webhook where compatible; do not introduce a second webhook or new AI dependency.
+
+- Keep existing Firebase/Receptionio code intact until equivalent PostgreSQL behavior has been verified; do not silently remove or migrate live records.
+- Create exactly one booking calendar per business with a unique database constraint; enforce business membership/OWNER authorization on every read and mutation.
+- Use PostgreSQL transactions and database-enforced collision protection for simultaneous requests; recheck availability when approving pending bookings. Never label pending requests confirmed.
+- Persist meeting types, weekly hours, breaks, exceptions and booking modes in PostgreSQL, with timezone-aware UTC timestamps for appointments.
+- Add Prisma migration, NestJS endpoints, owner UI, and PostgreSQL integration/concurrency/isolation tests before claiming P-003 complete.
+- Existing Firebase emulator checks remain regression checks for the legacy app during migration, not proof that the new PostgreSQL implementation works.
