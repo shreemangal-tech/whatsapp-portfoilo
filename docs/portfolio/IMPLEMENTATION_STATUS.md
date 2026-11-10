@@ -102,3 +102,9 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 - Added unit tests for existing tenant defaults, owner authorization, body-supplied tenant override rejection, HTTPS validation, tenant-scoped upsert and partial update behavior. These are **written but not executed** per the owner's code-first instruction.
 - P-002 is **not complete**: PostgreSQL migration and generated Prisma client have not been exercised, cross-tenant integration/browser proof is missing, and CI/security audit remains red. P-003 groundwork previously added remains unverified; do not advance phases on this basis.
 - No deployment, merge, or AI integration.
+
+## P-002 wiring correction — 2026-11-10
+
+- Found a concrete implementation gap at PR head `242b893`: PostgreSQL business profile controller/service existed but had no NestJS module and were not imported into `AppModule`, making their endpoints unavailable.
+- Added `PortfolioProfileModule` and registered it in `AppModule` (commits `0ecbf80`, `124f1ad`). Existing auth and tenancy guards remain on the endpoints. No legacy Firebase code was changed.
+- Code committed, **not tested**. PostgreSQL integration/tenant-isolation verification and CI/security audit remain required before P-002 acceptance.
