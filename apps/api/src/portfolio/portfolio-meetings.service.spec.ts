@@ -1,0 +1,77 @@
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
+import { PortfolioMeetingsService } from './portfolio-meetings.service.js';
+
+const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
+const meetingId = 'd8d68d8d-2a48-4f92-a36e-a71628a26061';
+const meeting = {
+  id: meetingId, clinicId, meetingTypeId: '9c67d993-332d-465d-85ae-9494e96bc983',
+  customerName: 'Client', customerPhone: '+919999999999',
+  startsAt: new Date('2026-12-01T10:00:00Z'),
+  endsAt: new Date('2026-12-01T10:30:00Z'),
+  reservedStartsAt: new Date('2026-12-01T10:00:00Z'),
+  reservedEndsAt: new Date('2026-12-01T10:30:00Z'),
+  status: 'PENDING',
+};
+const setup = () => {
+  const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    portfolioMeeting: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(meeting),
+      create: vi.fn().mockResolvedValue(meeting),
+      update: vi.fn().mockResolvedValue({ ...meeting, status: 'CONFIRMED' }),
+    },
+    portfolioCalendar: { findUnique: vi.fn().mockResolvedValue(null) },
+  };
+  const client = {
+    portfolioMeeting: { findMany: vi.fn().mockResolvedValue([]) },
+    $transaction: vi.fn(async (fn: (transaction: typeof tx) => Promise<unknown>) => fn(tx)),
+  };
+  return { service: new PortfolioMeetingsService({ client } as never), tx, client };
+};
+describe('Single-owner portfolio meetings (code-only tests)', () => {
+  it('lists meetings scoped to authenticated business', async () => {
+    const { service, client } = setup();
+    await service.list(clinicId);
+    expect(client.portfolioMeeting.findMany).toHaveBeenCalledWith({
+      where: { clinicId }, orderBy: { startsAt: 'asc' }, take: 100,
+    });
+  });
+  it('rejects non-owner decisions before database access', async () => {
+    const { service, client } = setup();
+    await expect(service.decide(clinicId, 'STAFF', meetingId, { status: 'CONFIRMED' }))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(client.$transaction).not.toHaveBeenCalled();
+  });
+  it('rejects a meeting from another tenant without updating', async () => {
+    const { service, tx } = setup();
+    tx.portfolioMeeting.findFirst.mockResolvedValueOnce(null);
+    await expect(service.decide(clinicId, 'OWNER', meetingId, { status: 'CANCELLED' }))
+      .rejects.toBeInstanceOf(NotFoundException);
+    expect(tx.portfolioMeeting.findFirst).toHaveBeenCalledWith({
+      where: { id: meetingId, clinicId },
+    });
+    expect(tx.portfolioMeeting.update).not.toHaveBeenCalled();
+  });
+  it('cancels an existing pending meeting', async () => {
+    const { service, tx } = setup();
+    await service.decide(clinicId, 'OWNER', meetingId, { status: 'CANCELLED' });
+    expect(tx.portfolioMeeting.update).toHaveBeenCalledWith({
+      where: { id: meetingId }, data: { status: 'CANCELLED' },
+    });
+  });
+  it('does not approve an already rejected meeting', async () => {
+    const { service, tx } = setup();
+    tx.portfolioMeeting.findFirst.mockResolvedValueOnce({ ...meeting, status: 'REJECTED' });
+    await expect(service.decide(clinicId, 'OWNER', meetingId, { status: 'CONFIRMED' }))
+      .rejects.toBeInstanceOf(ConflictException);
+    expect(tx.portfolioMeeting.update).not.toHaveBeenCalled();
+  });
+  it('rejects invalid request data without starting transaction', async () => {
+    const { service, client } = setup();
+    await expect(service.request(clinicId, { customerName: 'Client', clinicId }))
+      .rejects.toThrow();
+    expect(client.$transaction).not.toHaveBeenCalled();
+  });
+});
