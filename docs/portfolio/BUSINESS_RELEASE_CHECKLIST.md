@@ -13,6 +13,10 @@
 | P-007 notices | Durable, tenant-scoped status notices and reminders reuse the existing message identity. Worker validates meeting state, entitlement, template approval and the 24-hour window. | Queue recovery, provider delivery and crash acceptance pending |
 | P-008 release | Regression cases written and manual gates below recorded. | Open |
 
+The local Docker build, onboarding migration, and basic owner API checks passed on
+`ef0fc00`. See [the implementation status](IMPLEMENTATION_STATUS.md#local-docker-verification--2026-11-11)
+for the exact checks. Package and pilot acceptance remain open.
+
 ## P0/P1 findings fixed in code
 
 | Priority | Affected source | Root cause and change |

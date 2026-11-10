@@ -32,6 +32,18 @@ record older branch checkpoints and are not acceptance evidence for this branch.
   [BUSINESS_RELEASE_CHECKLIST.md](BUSINESS_RELEASE_CHECKLIST.md) for P0/P1
   evidence, unresolved scope, manual approval and deployment gates.
 
+## Local Docker verification — 2026-11-11
+
+Application commit `ef0fc00` built in Docker for the Next.js admin and Nest API.
+The local PostgreSQL preview was backed up and Prisma applied
+`20261110190000_business_self_signup`. The updated app and API readiness routes
+returned HTTP 200. Existing owner sign-in, membership lookup and authenticated
+business profile reads passed. Invalid registration returned 400 and unauthenticated
+workspace creation returned 401. The preview ran with message workers disabled.
+
+Full automated suites, browser journeys, live email verification and the separate
+number Meta pilot remain open on this commit. P-008 remains open.
+
 ## Current milestone
 
 P-002 — Business profile foundation. **Implemented and verified locally. Branch-wide CI acceptance remains open.**
