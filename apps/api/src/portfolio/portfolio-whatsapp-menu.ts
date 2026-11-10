@@ -40,7 +40,7 @@ const CHOICES = [
 
 const intents: Readonly<Record<string, PortfolioMenuIntent>> = {
   hi: 'WELCOME', hello: 'WELCOME', hey: 'WELCOME', menu: 'WELCOME',
-  start: 'WELCOME', '0': 'WELCOME',
+  start: 'WELCOME', 'portfolio:menu': 'WELCOME', '0': 'WELCOME',
   '1': 'BOOK', book: 'BOOK', appointment: 'BOOK',
   'portfolio:book': 'BOOK',
   '2': 'SERVICES', services: 'SERVICES', 'portfolio:services': 'SERVICES',
