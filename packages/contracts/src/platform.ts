@@ -14,7 +14,8 @@ export const provisionClinicSchema = z.object({
     slug: z
       .string()
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
-      .max(80),
+      .max(80)
+      .optional(),
     timezone: timezoneSchema,
     currency: currencySchema,
   }),
@@ -32,7 +33,7 @@ export const provisionedClinicSchema = z.object({
   ownerUserId: z.uuid(),
   ownerEmail: z.email(),
   activationEmailSent: z.boolean(),
-  activationEmailStatus: z.enum(['PENDING', 'SENT', 'FAILED']),
+  activationEmailStatus: z.enum(['PENDING', 'SENT', 'FAILED', 'NOT_REQUIRED']),
   activationEmailAttemptedAt: z.iso.datetime().nullable(),
 });
 

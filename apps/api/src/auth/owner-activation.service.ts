@@ -20,7 +20,7 @@ import { PasswordHasher } from './password-hasher.service.js';
 const ACTIVATION_TTL_MS = 24 * 60 * 60 * 1_000;
 const DUPLICATE_DELIVERY_WINDOW_MS = 60 * 1_000;
 const GENERIC_REQUEST_MESSAGE =
-  'If an eligible owner account exists, an activation email has been sent.';
+  'If the account is eligible, we will attempt to email an activation link. If it does not arrive, use Resend activation or try again later.';
 
 @Injectable()
 export class OwnerActivationService {
@@ -55,9 +55,13 @@ export class OwnerActivationService {
       });
       return created ?? null;
     });
-    if (owner) await this.issueForOwner(owner.id);
+    if (owner) {
+      // The delivery outcome is persisted by issueForOwner, including FAILED.
+      // Never reveal account existence or delivery outcome to an anonymous caller.
+      await this.issueForOwner(owner.id);
+    }
     return ownerActivationRequestResponseSchema.parse({
-      message: 'Check your email for a verification link. If you already have an account, sign in or reset your password.',
+      message: 'If the account is eligible, we will attempt to email a verification link. If it does not arrive, use Resend activation or try again later.',
     });
   }
 

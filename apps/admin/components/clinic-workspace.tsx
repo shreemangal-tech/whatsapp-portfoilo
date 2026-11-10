@@ -1511,7 +1511,8 @@ export function LoginPanel({
         method: 'POST', body: { name: signupName, email: identifier },
       });
       setNotice(result.message);
-      setMode('sign-in');
+      // Stay on the recovery path so a delivery failure never traps the owner.
+      setMode('resend');
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
