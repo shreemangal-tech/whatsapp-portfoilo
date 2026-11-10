@@ -1,0 +1,36 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentClinic } from '../tenancy/clinic-context.decorator.js';
+import type { ClinicContext } from '../tenancy/clinic-context.types.js';
+import { RequireClinicPermissions } from '../tenancy/required-permissions.decorator.js';
+import { PortfolioInquiryService } from './portfolio-inquiry.service.js';
+
+@ApiBearerAuth()
+@ApiTags('portfolio-inquiries')
+@Controller({ path: 'business/current/inquiries', version: '1' })
+export class PortfolioInquiryController {
+  constructor(private readonly inquiries: PortfolioInquiryService) {}
+
+  @Get()
+  @RequireClinicPermissions('CLINIC_READ')
+  @ApiOperation({ summary: 'List inquiries for the authenticated business' })
+  list(@CurrentClinic() clinic: ClinicContext, @Query() query: unknown) {
+    return this.inquiries.list(clinic.clinicId, query);
+  }
+
+  @Get(':id')
+  @RequireClinicPermissions('CLINIC_READ')
+  get(@CurrentClinic() clinic: ClinicContext, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.inquiries.get(clinic.clinicId, id);
+  }
+
+  @Patch(':id')
+  @RequireClinicPermissions('CLINIC_UPDATE')
+  update(
+    @CurrentClinic() clinic: ClinicContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() input: unknown,
+  ) {
+    return this.inquiries.update(clinic.clinicId, clinic.role, id, input);
+  }
+}
