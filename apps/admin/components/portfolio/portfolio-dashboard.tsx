@@ -14,6 +14,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import {
+  businessAssistantConfigSchema,
   businessBookingPolicySchema,
   whatsappConnectionSchema,
   type BusinessBookingPolicy,
@@ -175,6 +176,7 @@ export function PortfolioDashboard({
   const pendingMeetings = useBusinessData('/business/current/meetings?status=PENDING&limit=4', meetingsSchema, access, onUnauthorized);
   const inquiries = useBusinessData('/business/current/inquiries?limit=20', inquiriesSchema, access, onUnauthorized);
   const booking = useBusinessData('/business/current/booking-policy', businessBookingPolicySchema, access, onUnauthorized);
+  const assistant = useBusinessData('/business/current/assistant', businessAssistantConfigSchema, access, onUnauthorized);
   const connection = useBusinessData('/whatsapp/connection', connectionSchema, access, onUnauthorized, canManageWhatsApp);
 
   const pending = pendingMeetings.state.status === 'ready' ? pendingMeetings.state.data : [];
@@ -198,7 +200,8 @@ export function PortfolioDashboard({
     day: 'numeric',
     year: 'numeric',
   }).format(new Date());
-  const activeMeetingTypes = policy?.meetingTypes.filter((type) => type.active).length;
+  const publishedAnswers = assistant.state.status === 'ready'
+    ? assistant.state.data.items.filter((item) => item.enabled).length : null;
 
   return (
     <div className="workspace-content portfolio-page portfolio-dashboard" aria-label="Business dashboard">
@@ -206,16 +209,21 @@ export function PortfolioDashboard({
         <div className="portfolio-dash-hero-copy">
           <span className="portfolio-dash-kicker">BUSINESS OVERVIEW · {today}</span>
           <h1 id="business-dashboard-heading">Welcome to {businessName}</h1>
-          <p>Everything you need to manage customer conversations and your meeting calendar, in one place.</p>
+          <p>Customer questions, conversations and meeting requests — all organized around your business.</p>
           <div className="portfolio-dash-hero-actions">
-            {onOpenCalendar && (
-              <MaterialButton type="button" onClick={onOpenCalendar} className="portfolio-dash-primary-action">
-                <CalendarDays size={17} aria-hidden="true" /> View meetings
+            {onOpenSettings && (
+              <MaterialButton type="button" onClick={onOpenSettings} className="portfolio-dash-primary-action">
+                <Settings2 size={17} aria-hidden="true" /> Business settings
               </MaterialButton>
             )}
             {onOpenInbox && (
               <MaterialButton type="button" variant="outlined" onClick={onOpenInbox} className="portfolio-dash-secondary-action">
                 <MessageCircleMore size={17} aria-hidden="true" /> Open inbox
+              </MaterialButton>
+            )}
+            {onOpenCalendar && (
+              <MaterialButton type="button" variant="outlined" onClick={onOpenCalendar} className="portfolio-dash-secondary-action">
+                <CalendarDays size={17} aria-hidden="true" /> Meetings
               </MaterialButton>
             )}
           </div>
@@ -248,7 +256,7 @@ export function PortfolioDashboard({
         <div className="portfolio-dash-section-head">
           <div><span className="portfolio-dash-kicker">AT A GLANCE</span><h2 id="portfolio-dash-stats-title">Your business today</h2></div>
           <button type="button" className="portfolio-dash-icon-button" aria-label="Refresh dashboard"
-            onClick={() => { summary.reload(); upcomingMeetings.reload(); pendingMeetings.reload(); inquiries.reload(); booking.reload(); connection.reload(); }}>
+            onClick={() => { summary.reload(); upcomingMeetings.reload(); pendingMeetings.reload(); inquiries.reload(); booking.reload(); assistant.reload(); connection.reload(); }}>
             <RefreshCw size={17} aria-hidden="true" />
           </button>
         </div>
@@ -259,8 +267,8 @@ export function PortfolioDashboard({
             caption="Need your approval" icon={Clock3} tone="amber" onClick={onOpenCalendar} />
           <Metric title="New inquiries" value={summary.state.status === 'ready' ? summary.state.data.newInquiries : null}
             caption="Waiting to be reviewed" icon={Inbox} tone="blue" onClick={onOpenInbox} />
-          <Metric title="Meeting types" value={activeMeetingTypes ?? null}
-            caption="Active booking options" icon={CalendarDays} tone="purple" onClick={onOpenSettings} />
+          <Metric title="Answers ready" value={publishedAnswers}
+            caption="Customer questions covered" icon={MessageCircleMore} tone="purple" onClick={onOpenSettings} />
         </div>
         {summary.state.status === 'error' && <ErrorCard label="overview" message={summary.state.message} onRetry={summary.reload} />}
       </section>

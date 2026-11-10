@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import {
+  businessAssistantConfigSchema,
+  defaultBusinessAssistantText,
   businessBookingPolicySchema,
   formatBusinessMeetingNotice,
 } from '@clinic/contracts';
@@ -13,6 +15,7 @@ import { PortfolioMeetingsService } from '../portfolio/portfolio-meetings.servic
 import {
   buildPortfolioMenuReply,
   classifyPortfolioMenuInput,
+  findPortfolioAnswer,
 } from '../portfolio/portfolio-whatsapp-menu.js';
 import type { ProviderInboundContent } from '../whatsapp/provider/messaging-provider.js';
 import type { OutboundMessageContent } from '../whatsapp/outbound/outbound-message.types.js';
@@ -81,6 +84,9 @@ export class PortfolioAutomationService {
       tx.portfolioCalendar.findUnique({ where: { clinicId: conversation.clinicId } }),
     ]);
     if (!profile && !calendar) return null;
+    const assistantRow = await tx.portfolioAssistant.findUnique({
+      where: { clinicId: conversation.clinicId },
+    });
 
     const clinic = await tx.clinic.findUniqueOrThrow({
       where: { id: conversation.clinicId },
@@ -99,6 +105,19 @@ export class PortfolioAutomationService {
       phone: clinic.phone,
       email: clinic.email,
       bookingMode: policy?.mode ?? ('REQUEST_ONLY' as const),
+    };
+
+    // Corrupt saved configuration cannot block the verified inbound queue.
+    const parsedAssistant = businessAssistantConfigSchema.safeParse({
+      businessId: conversation.clinicId,
+      welcomeText: assistantRow?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
+      fallbackText: assistantRow?.fallbackText ?? defaultBusinessAssistantText.fallbackText,
+      items: assistantRow?.itemsJson ?? [],
+      updatedAt: (assistantRow?.updatedAt ?? occurredAt).toISOString(),
+    });
+    const assistant = parsedAssistant.success ? parsedAssistant.data : {
+      ...defaultBusinessAssistantText,
+      items: [],
     };
 
     const incoming = inputText(content);
@@ -121,7 +140,22 @@ export class PortfolioAutomationService {
     // A menu command is available from every step, including expired sessions.
     if (['menu', 'hi', 'hello', 'start', 'portfolio:menu', '0'].includes(normalized)) {
       next = initial;
-      reply = buildPortfolioMenuReply('menu', publicProfile, types).text;
+      reply = buildPortfolioMenuReply('menu', publicProfile, types, assistant).text;
+    } else if (findPortfolioAnswer(incoming, assistant)) {
+      // Free-text answers and configured choices work from any booking step.
+      next = initial;
+      reply = buildPortfolioMenuReply(incoming, publicProfile, types, assistant).text;
+    } else if (next.stage !== 'MENU' &&
+      ['SERVICES', 'BUSINESS_INFO', 'TALK_TO_OWNER'].includes(classifyPortfolioMenuInput(incoming))) {
+      // Public info and human support can interrupt the meeting flow safely.
+      next = initial;
+      const menu = buildPortfolioMenuReply(incoming, publicProfile, types, assistant);
+      reply = menu.text;
+      handoff = menu.handoff;
+    } else if (next.stage !== 'MENU' && next.stage !== 'NAME' && incoming.endsWith('?')) {
+      // Open-ended questions are never coerced into a date or slot number.
+      next = initial;
+      reply = buildPortfolioMenuReply(incoming, publicProfile, types, assistant).text;
     } else if (next.stage === 'TYPE') {
       const index = Number(incoming);
       const selected = types.find((type) =>
@@ -229,13 +263,13 @@ export class PortfolioAutomationService {
       const intent = classifyPortfolioMenuInput(incoming);
       if (intent === 'BOOK') {
         if (policy?.mode === 'REQUEST_ONLY' || types.length === 0) {
-          reply = buildPortfolioMenuReply(incoming, publicProfile, types).text;
+          reply = buildPortfolioMenuReply(incoming, publicProfile, types, assistant).text;
         } else {
           next = { ...initial, stage: 'TYPE' };
-          reply = buildPortfolioMenuReply('book', publicProfile, types).text;
+          reply = buildPortfolioMenuReply('book', publicProfile, types, assistant).text;
         }
       } else {
-        const menu = buildPortfolioMenuReply(incoming, publicProfile, types);
+        const menu = buildPortfolioMenuReply(incoming, publicProfile, types, assistant);
         handoff = menu.handoff;
         reply = menu.text;
       }

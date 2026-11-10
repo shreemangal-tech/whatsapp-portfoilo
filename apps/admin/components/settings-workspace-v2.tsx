@@ -38,6 +38,7 @@ import { clinicRoleLabel } from '../lib/clinic-role';
 import { SettingsBooking } from './settings/settings-booking';
 import { SettingsBusinessBooking } from './settings/settings-business-booking';
 import { SettingsBusinessDetails } from './settings/settings-business-details';
+import { SettingsBusinessAssistant } from './settings/settings-business-assistant';
 import { SettingsClinicDetails } from './settings/settings-clinic-details';
 import { SettingsClinicHours } from './settings/settings-clinic-hours';
 import { SettingsOverview } from './settings/settings-overview';
@@ -81,6 +82,13 @@ const navItems: readonly NavItem[] = [
     label: 'Business profile',
     requiredPermission: 'CLINIC_UPDATE',
     text: 'Your public identity',
+  },
+  {
+    icon: MessageSquareText,
+    id: 'assistant',
+    label: 'Questions & replies',
+    requiredPermission: 'CLINIC_UPDATE',
+    text: 'Your FAQs and menu options',
   },
   {
     icon: ShieldCheck,
@@ -311,8 +319,8 @@ export function SettingsWorkspace({
 
   const visibleNav = navItems.filter(
     ({ id, requiredFeature, requiredPermission }) =>
-      (!portfolio || id === 'business' || id === 'booking' || id === 'whatsapp') &&
-      (id !== 'business' || clinicRole === 'OWNER') &&
+      (!portfolio || id === 'business' || id === 'assistant' || id === 'booking' || id === 'whatsapp') &&
+      ((id !== 'business' && id !== 'assistant') || clinicRole === 'OWNER') &&
       (requiredPermission === undefined ||
         permissionSet.has(requiredPermission)) &&
       (requiredFeature === undefined || featureSet.has(requiredFeature)),
@@ -349,7 +357,7 @@ export function SettingsWorkspace({
           <h1>Settings</h1>
           <p>
             {portfolio
-              ? 'Manage your business profile, availability and WhatsApp connection.'
+              ? 'Manage business details, customer answers, meeting availability and WhatsApp.'
               : 'Manage the clinic rules your account is allowed to change.'}
           </p>
         </div>
@@ -375,7 +383,7 @@ export function SettingsWorkspace({
         <nav aria-label="Settings sections" className="settings-v2-nav">
           <div className="settings-v2-nav-heading">
             <strong>Settings</strong>
-            <span>{clinicRoleLabel(clinicRole)}</span>
+            <span>{portfolio ? (clinicRole === 'OWNER' ? 'Business owner' : 'Business team') : clinicRoleLabel(clinicRole)}</span>
           </div>
           {visibleNav.map(({ icon: Icon, id, label, text }) => (
             <MaterialButton
@@ -538,6 +546,9 @@ function SettingsContent({
       />
     );
   }
+  if (section === 'assistant' && portfolio && clinicRole === 'OWNER' && canUpdateClinic) {
+    return <SettingsBusinessAssistant key={access.clinicId} access={access} onSaved={onSaved} />;
+  }
   if (section === 'clinic' && canUpdateClinic) {
     return (
       <SettingsClinicDetails
@@ -614,6 +625,9 @@ function SettingsContent({
       </>
     );
   }
+  if (portfolio) {
+    return <SettingsSectionUnavailable title="Business settings unavailable" text="Your role does not include this business setting." />;
+  }
   return (
     <SettingsOverview
       clinicRole={clinicRole}
@@ -647,7 +661,7 @@ function SettingsLoading() {
     <div className="settings-v2-loading" role="status">
       <LoaderCircle aria-hidden="true" className="spin" size={24} />
       <strong>Loading settings…</strong>
-      <span>Getting the latest clinic setup.</span>
+      <span>Loading your workspace settings.</span>
     </div>
   );
 }

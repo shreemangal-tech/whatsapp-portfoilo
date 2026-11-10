@@ -36,6 +36,9 @@ const setup = () => {
     portfolioCalendar: {
       findUnique: vi.fn().mockResolvedValue({ policyJson: policy }),
     },
+    portfolioAssistant: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
     clinic: {
       findUniqueOrThrow: vi.fn().mockResolvedValue({ name: 'Solo Studio', phone: null, email: null }),
     },
@@ -65,6 +68,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     const result = await service.process(tx as never, conversation, { type: 'TEXT', text: 'Hi' }, now);
     expect(result).toBeNull();
     expect(tx.conversation.updateMany).not.toHaveBeenCalled();
+    expect(tx.portfolioAssistant.findUnique).not.toHaveBeenCalled();
   });
 
   it('shows the configured business menu without AI or a meeting link', async () => {
@@ -124,4 +128,34 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(audit.record).toHaveBeenCalled();
   });
+  it('answers a configured customer question through the existing outbound response', async () => {
+    const { service, tx, meetings } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      welcomeText: 'Welcome!',
+      fallbackText: 'We can reply in this chat.',
+      updatedAt: now,
+      itemsJson: [{
+        id: 'b4673da9-a756-428d-b385-5bfa36b33a90',
+        question: 'How much is delivery?',
+        answer: 'Delivery is free over ₹500.',
+        keywords: ['delivery cost'], enabled: true, showInMenu: true,
+      }],
+    });
+    const result = await service.process(tx as never, conversation, {
+      type: 'TEXT', text: 'Can you tell me the delivery cost?',
+    }, now);
+    expect(result?.response).toHaveProperty('text', 'Delivery is free over ₹500.');
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+  });
+  it('keeps an unknown business question in deterministic fallback mode', async () => {
+    const { service, tx } = setup();
+    const result = await service.process(tx as never, conversation, {
+      type: 'TEXT', text: 'Can you create a custom order for me?',
+    }, now);
+    expect(result?.response).toHaveProperty('text', expect.stringContaining('received your message'));
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.not.objectContaining({ mode: 'HUMAN' }) }),
+    );
+  });
+
 });

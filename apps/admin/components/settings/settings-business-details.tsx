@@ -32,7 +32,14 @@ const categories = {
   CONSULTANT: 'Consultant / Advisor',
   SALON: 'Solo salon professional',
   FREELANCER: 'Freelancer',
-  OTHER: 'Other business',
+  STARTUP: 'Startup / Founder',
+  RETAIL: 'Retail store',
+  ECOMMERCE: 'Online store',
+  AGENCY: 'Agency / Studio',
+  PROFESSIONAL: 'Professional services',
+  EDUCATION: 'Education / Coaching',
+  HOSPITALITY: 'Food / Hospitality',
+  OTHER: 'Startup / Any other business',
 } satisfies Record<BusinessProfile['category'], string>;
 
 function asDraft(profile: BusinessProfile) {

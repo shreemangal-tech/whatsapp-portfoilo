@@ -7,6 +7,13 @@ export const businessCategorySchema = z.enum([
   'CONSULTANT',
   'SALON',
   'FREELANCER',
+  'STARTUP',
+  'RETAIL',
+  'ECOMMERCE',
+  'AGENCY',
+  'PROFESSIONAL',
+  'EDUCATION',
+  'HOSPITALITY',
   'OTHER',
 ]);
 

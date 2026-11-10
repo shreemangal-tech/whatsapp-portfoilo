@@ -424,6 +424,7 @@ model Clinic {
   portfolioInquiries PortfolioInquiry[]
   portfolioCalendar PortfolioCalendar?
   portfolioProfile PortfolioProfile?
+  portfolioAssistant PortfolioAssistant?
   purgedMessageReferences    PurgedMessageReference[]
   deletedAt                  DateTime?                                @map("deleted_at") @db.Timestamptz(3)
   tokenQueueSessions         TokenQueueSession[]
@@ -1222,6 +1223,18 @@ model PortfolioMeeting {
 }
 
 /** PostgreSQL profile for the single-owner business, independent of legacy Firebase. */
+model PortfolioAssistant {
+  clinicId     String   @id @map("clinic_id") @db.Uuid
+  welcomeText  String   @map("welcome_text")
+  fallbackText String   @map("fallback_text")
+  itemsJson    Json     @default("[]") @map("items_json") @db.JsonB
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@map("portfolio_assistants")
+}
+
 model PortfolioProfile {
   clinicId     String   @id @map("clinic_id") @db.Uuid
   ownerName    String   @map("owner_name")
