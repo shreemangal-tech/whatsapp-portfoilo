@@ -1,0 +1,153 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { z } from 'zod';
+import { businessBookingPolicySchema, type BusinessBookingPolicy } from '@clinic/contracts';
+import { DatabaseService } from '../database/database.service.js';
+
+const requestSchema = z.object({
+  meetingTypeId: z.uuid(),
+  customerName: z.string().trim().min(1).max(120),
+  customerPhone: z.string().trim().min(5).max(30),
+  startsAt: z.iso.datetime({ offset: true }),
+  idempotencyKey: z.string().trim().min(8).max(128),
+}).strict();
+const decisionSchema = z.enum(['CONFIRMED', 'REJECTED', 'CANCELLED']);
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+function localParts(date: Date, timezone: string) {
+  let formatter = formatterCache.get(timezone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short',
+    });
+    formatterCache.set(timezone, formatter);
+  }
+  const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
+  const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.weekday ?? '');
+  return {
+    weekday,
+    minute: Number(parts.hour) * 60 + Number(parts.minute),
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+  };
+}
+function checkAvailability(policy: BusinessBookingPolicy, startsAt: Date, endsAt: Date, now: Date) {
+  if (startsAt.getTime() < now.getTime() + policy.minimumNoticeMinutes * 60_000 ||
+      startsAt.getTime() > now.getTime() + policy.maximumAdvanceDays * 86_400_000) {
+    throw new BadRequestException('Meeting is outside the booking window.');
+  }
+  const start = localParts(startsAt, policy.timezone);
+  // Checking the final millisecond ensures the appointment stays within one local day.
+  const end = localParts(new Date(endsAt.getTime() - 1), policy.timezone);
+  if (start.date !== end.date || policy.closedDates.includes(start.date)) {
+    throw new BadRequestException('Meeting falls on a closed date or crosses midnight.');
+  }
+  const day = policy.weeklyHours.find((item) => item.weekday === start.weekday);
+  const endMinute = end.minute + 1;
+  if (!day?.windows.some((window) => start.minute >= window.startMinute && endMinute <= window.endMinute) ||
+      day.breaks.some((pause) => start.minute < pause.endMinute && endMinute > pause.startMinute)) {
+    throw new BadRequestException('Meeting is outside available working hours.');
+  }
+}
+function isCollision(error: unknown): boolean {
+  const value = error as { code?: string; meta?: { code?: string }; message?: string };
+  return value?.code === 'P2002' || value?.code === '23P01' ||
+    value?.meta?.code === '23P01' || /exclusion constraint|portfolio_meetings_no_overlap/i.test(value?.message ?? '');
+}
+
+@Injectable()
+export class PortfolioMeetingsService {
+  constructor(private readonly database: DatabaseService) {}
+
+  async list(clinicId: string) {
+    return this.database.client.portfolioMeeting.findMany({
+      where: { clinicId }, orderBy: { startsAt: 'asc' }, take: 100,
+    });
+  }
+
+  async request(clinicId: string, raw: unknown) {
+    const parsed = requestSchema.safeParse(raw);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    const input = parsed.data;
+    try {
+      return await this.database.client.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+        const previous = await tx.portfolioMeeting.findUnique({
+          where: { clinicId_idempotencyKey: { clinicId, idempotencyKey: input.idempotencyKey } },
+        });
+        if (previous) {
+          if (previous.meetingTypeId !== input.meetingTypeId ||
+              previous.customerName !== input.customerName ||
+              previous.customerPhone !== input.customerPhone ||
+              previous.startsAt.getTime() !== new Date(input.startsAt).getTime()) {
+            throw new ConflictException('Idempotency key was already used for another request.');
+          }
+          return previous;
+        }
+        const calendar = await tx.portfolioCalendar.findUnique({ where: { clinicId } });
+        if (!calendar) throw new BadRequestException('Owner must configure the calendar first.');
+        const policy = businessBookingPolicySchema.parse(calendar.policyJson);
+        const type = policy.meetingTypes.find((item) => item.id === input.meetingTypeId && item.active);
+        if (!type) throw new BadRequestException('Meeting type is unavailable.');
+        const startsAt = new Date(input.startsAt);
+        const endsAt = new Date(startsAt.getTime() + type.durationMinutes * 60_000);
+        checkAvailability(policy, startsAt, endsAt, new Date());
+        const reservedStartsAt = new Date(startsAt.getTime() - policy.bufferBeforeMinutes * 60_000);
+        const reservedEndsAt = new Date(endsAt.getTime() + policy.bufferAfterMinutes * 60_000);
+        const status = policy.mode === 'INSTANT' ? 'CONFIRMED' : 'PENDING';
+        if (status === 'CONFIRMED') {
+          const collision = await tx.portfolioMeeting.findFirst({
+            where: { clinicId, status: 'CONFIRMED', reservedStartsAt: { lt: reservedEndsAt },
+              reservedEndsAt: { gt: reservedStartsAt } }, select: { id: true },
+          });
+          if (collision) throw new ConflictException('Slot is already booked.');
+        }
+        return tx.portfolioMeeting.create({ data: {
+          clinicId, calendarId: calendar.id, meetingTypeId: type.id,
+          customerName: input.customerName, customerPhone: input.customerPhone,
+          startsAt, endsAt, reservedStartsAt, reservedEndsAt, status,
+          idempotencyKey: input.idempotencyKey,
+        } });
+      });
+    } catch (error) {
+      if (isCollision(error)) throw new ConflictException('Slot or idempotency key is already taken.');
+      throw error;
+    }
+  }
+
+  async decide(clinicId: string, role: string, meetingId: string, raw: unknown) {
+    if (role !== 'OWNER') throw new ForbiddenException('Owner access required.');
+    const parsed = decisionSchema.safeParse((raw as { status?: unknown } | null)?.status);
+    if (!parsed.success) throw new BadRequestException('Invalid meeting decision.');
+    try {
+      return await this.database.client.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+        const meeting = await tx.portfolioMeeting.findFirst({ where: { id: meetingId, clinicId } });
+        if (!meeting) throw new NotFoundException('Meeting not found.');
+        if (meeting.status === parsed.data) return meeting;
+        if (parsed.data === 'CANCELLED' && !['PENDING', 'CONFIRMED'].includes(meeting.status)) {
+          throw new ConflictException('Meeting cannot be cancelled.');
+        }
+        if (parsed.data !== 'CANCELLED' && meeting.status !== 'PENDING') {
+          throw new ConflictException('Only pending meetings can be approved or rejected.');
+        }
+        if (parsed.data === 'CONFIRMED') {
+          const calendar = await tx.portfolioCalendar.findUnique({ where: { clinicId } });
+          if (!calendar) throw new BadRequestException('Calendar is unavailable.');
+          const policy = businessBookingPolicySchema.parse(calendar.policyJson);
+          checkAvailability(policy, meeting.startsAt, meeting.endsAt, new Date());
+          const collision = await tx.portfolioMeeting.findFirst({
+            where: { clinicId, status: 'CONFIRMED', id: { not: meetingId },
+              reservedStartsAt: { lt: meeting.reservedEndsAt },
+              reservedEndsAt: { gt: meeting.reservedStartsAt } }, select: { id: true },
+          });
+          if (collision) throw new ConflictException('Slot is already booked.');
+        }
+        return tx.portfolioMeeting.update({
+          where: { id: meetingId }, data: { status: parsed.data },
+        });
+      });
+    } catch (error) {
+      if (isCollision(error)) throw new ConflictException('Slot is already booked.');
+      throw error;
+    }
+  }
+}
