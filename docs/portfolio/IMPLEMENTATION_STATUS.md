@@ -75,3 +75,9 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 - User explicitly requested implementing P-003 code before running tests. Added the single-owner booking-policy Zod contract in `packages/contracts/src/business-booking.ts` and exported it from the contracts package (`927e41d`, `cabe403`). It defines three approval modes, meeting types, seven-day working hours, breaks, closed dates, buffers, and lead-time limits, with validation against overlaps and duplicate IDs.
 - This is **contract groundwork only**, not a completed scheduling feature. Booking-policy persistence, owner-only API, transaction-safe single-resource setup, calendar UI, collision/approval behavior, tests, and CI verification remain outstanding.
 - P-002 security audit is still unresolved; do not mark P-002 or P-003 complete. No merge, deployment, or AI integration.
+
+## Storage decision — 2026-11-10
+
+- Owner requested PostgreSQL instead of Firebase for new portfolio development. Confirmed the repo already has `apps/api` (NestJS), `packages/database` (Prisma/PostgreSQL) and Docker PostgreSQL infrastructure. Updated the implementation plan in `8216f26`.
+- The previously committed P-003 Zod booking-policy contract is database-neutral and remains reusable. **No PostgreSQL booking migration, API, or UI has been implemented or tested yet.** Existing Firebase functionality must remain intact until PostgreSQL replacement is verified.
+- P-002 and P-003 remain incomplete. No merge or deployment.
