@@ -58,6 +58,38 @@ export class PortfolioProfileService {
     private readonly audit: AuditService,
   ) {}
 
+  /** Explicit, idempotent opt-in when an owner opens the business workspace. */
+  async activate(clinicId: string, role: string, actorUserId: string): Promise<BusinessProfile> {
+    requireOwner(role);
+    return this.database.client.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+      const clinic = await tx.clinic.findUniqueOrThrow({
+        where: { id: clinicId }, include: { portfolioProfile: true },
+      });
+      if (clinic.portfolioProfile) return serializeProfile(clinic);
+      const profile = await tx.portfolioProfile.create({
+        data: {
+          clinicId,
+          ownerName: clinic.name.trim().slice(0, 120),
+          category: 'OTHER',
+          description: '',
+        },
+      });
+      const after = serializeProfile({ ...clinic, portfolioProfile: profile });
+      await this.audit.record(tx, {
+        action: 'BUSINESS_WORKSPACE_ACTIVATED',
+        actorUserId,
+        before: {},
+        after,
+        clinicId,
+        entityId: clinicId,
+        entityType: 'BusinessProfile',
+        requestId: currentRequestId(),
+      });
+      return after;
+    });
+  }
+
   async get(clinicId: string, role: string): Promise<BusinessProfile> {
     requireOwner(role);
     const clinic = await this.database.client.clinic.findUniqueOrThrow({

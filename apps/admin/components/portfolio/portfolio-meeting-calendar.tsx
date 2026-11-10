@@ -11,6 +11,7 @@ export interface PortfolioMeeting {
   startsAt: string;
   endsAt: string;
   status: 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CANCELLED';
+  notices?: { kind: string; status: string; lastError: string | null; scheduledFor: string }[];
 }
 
 export interface PortfolioMeetingCalendarProps {
@@ -158,6 +159,26 @@ export function PortfolioMeetingCalendar({
                   {meeting.status}
                 </span>
               </div>
+              {meeting.notices && meeting.notices.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2" aria-label="WhatsApp delivery updates">
+                  {meeting.notices.map((notice) => (
+                    <span
+                      key={notice.kind}
+                      className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-700"
+                      title={notice.lastError ?? undefined}
+                    >
+                      {notice.kind === 'DAY_BEFORE' ? '24-hour reminder' :
+                        notice.kind === 'HOUR_BEFORE' ? '1-hour reminder' :
+                          'Customer update'}: {notice.status === 'SENT' ? 'Sent' :
+                          notice.status === 'MANUAL_REQUIRED' ? 'Manual follow-up needed' :
+                            notice.status === 'QUEUED' ? 'Queued, not yet delivered' :
+                              notice.status === 'PENDING' ? 'Scheduled' :
+                                notice.status === 'FAILED' ? 'Needs attention' :
+                                  notice.status === 'CANCELLED' ? 'Cancelled' : notice.status}
+                    </span>
+                  ))}
+                </div>
+              )}
               <div className="mt-3 rounded-lg bg-slate-50 p-3">
                 <p className="text-sm text-slate-700">
                   {formatBusinessMeetingNotice(meeting, timezone)}

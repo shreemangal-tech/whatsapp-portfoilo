@@ -33,6 +33,7 @@ describe('PostgreSQL business profile', () => {
         update: vi.fn().mockResolvedValue({}),
       },
       portfolioProfile: {
+        create: vi.fn().mockImplementation(async ({ data }: { data: object }) => ({ ...data, updatedAt: clinic.updatedAt })),
         upsert: vi
           .fn()
           .mockImplementation(async ({ create }: { create: object }) =>
@@ -55,6 +56,38 @@ describe('PostgreSQL business profile', () => {
       audit,
     };
   };
+
+  it('idempotently activates only an explicitly opened owner business workspace', async () => {
+    const { service, tx, audit } = setup();
+    const result = await service.activate(clinicId, 'OWNER', actorUserId);
+    expect(result).toMatchObject({ id: clinicId, name: 'Example Studio' });
+    expect(tx.portfolioProfile.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ clinicId, category: 'OTHER' }),
+    });
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+      action: 'BUSINESS_WORKSPACE_ACTIVATED', clinicId, actorUserId,
+    }));
+  });
+
+  it('preserves an existing business profile without duplicating setup', async () => {
+    const { service, tx } = setup();
+    tx.clinic.findUniqueOrThrow.mockResolvedValueOnce({
+      ...clinic,
+      portfolioProfile: {
+        ownerName: 'Existing Owner', category: 'AGENCY',
+        description: 'Existing description', website: null, address: null,
+        updatedAt: clinic.updatedAt,
+      },
+    });
+    await service.activate(clinicId, 'OWNER', actorUserId);
+    expect(tx.portfolioProfile.create).not.toHaveBeenCalled();
+  });
+
+  it('forbids non-owner business activation', async () => {
+    const { service, client } = setup();
+    await expect(service.activate(clinicId, 'STAFF', actorUserId)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(client.$transaction).not.toHaveBeenCalled();
+  });
 
   it('returns safe defaults for existing tenants without portfolio profile rows', async () => {
     const { service } = setup();

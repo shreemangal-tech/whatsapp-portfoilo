@@ -20,9 +20,11 @@ const setup = () => {
       findUnique: vi.fn().mockResolvedValue(null),
       findFirst: vi.fn().mockResolvedValue(meeting),
       create: vi.fn().mockResolvedValue(meeting),
-      update: vi.fn().mockResolvedValue({ ...meeting, status: 'CONFIRMED' }),
+      update: vi.fn().mockImplementation(async (input: { data: { status: string } }) => ({ ...meeting, status: input.data.status })),
     },
     portfolioCalendar: { findUnique: vi.fn().mockResolvedValue(null) },
+    portfolioMeetingNotice: { create: vi.fn().mockResolvedValue({}), updateMany: vi.fn().mockResolvedValue({ count: 0 }), findMany: vi.fn().mockResolvedValue([]), update: vi.fn().mockResolvedValue({}) },
+    message: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
   };
   const client = {
     portfolioMeeting: { findMany: vi.fn().mockResolvedValue([]) },
@@ -36,7 +38,11 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
     const { service, client } = setup();
     await service.list(clinicId);
     expect(client.portfolioMeeting.findMany).toHaveBeenCalledWith({
-      where: { clinicId }, orderBy: { startsAt: 'asc' }, take: 100,
+      where: { clinicId }, orderBy: { startsAt: 'asc' },
+      include: { notices: {
+        select: { kind: true, status: true, lastError: true, scheduledFor: true },
+        orderBy: { scheduledFor: 'asc' },
+      } }, take: 100,
     });
   });
   it('limits upcoming confirmed meetings to the current business', async () => {
@@ -51,6 +57,10 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
         startsAt: { gte: expect.any(Date) },
       },
       orderBy: { startsAt: 'asc' },
+      include: { notices: {
+        select: { kind: true, status: true, lastError: true, scheduledFor: true },
+        orderBy: { scheduledFor: 'asc' },
+      } },
       take: 5,
     });
   });
@@ -85,6 +95,9 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
     await service.decide(clinicId, 'OWNER', meetingId, { status: 'CANCELLED' });
     expect(tx.portfolioMeeting.update).toHaveBeenCalledWith({
       where: { id: meetingId }, data: { status: 'CANCELLED' },
+    });
+    expect(tx.portfolioMeetingNotice.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ clinicId, meetingId, kind: 'CANCELLED' }),
     });
   });
   it('reports an unchanged decision so customer messages are not duplicated', async () => {

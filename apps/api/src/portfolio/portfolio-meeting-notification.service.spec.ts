@@ -1,65 +1,141 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PortfolioMeetingNotificationService } from './portfolio-meeting-notification.service.js';
 import { MessagingWindowClosedError } from '../whatsapp/outbound/messaging-policy.service.js';
+import { PortfolioMeetingNotificationService } from './portfolio-meeting-notification.service.js';
 
 const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
+const meetingId = 'd8d68d8d-2a48-4f92-a36e-a71628a26061';
+const noticeId = 'd6e583cd-977e-456e-8a21-c7ef1b2e2c4f';
 const meeting = {
-  clinicId,
+  id: meetingId, clinicId, customerName: 'Business client',
   customerPhone: '+919999999999',
-  startsAt: new Date('2026-12-01T10:00:00Z'),
-  endsAt: new Date('2026-12-01T10:30:00Z'),
-  status: 'CONFIRMED',
+  startsAt: new Date('2099-12-01T10:00:00Z'),
+  endsAt: new Date('2099-12-01T10:30:00Z'), status: 'CONFIRMED',
 };
 
-const setup = () => {
-  const client = {
-    portfolioCalendar: { findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }) },
-    clinic: { findUniqueOrThrow: vi.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }) },
+function setup() {
+  const notice = {
+    id: noticeId, clinicId, meetingId, kind: 'CONFIRMED',
+    status: 'PENDING', messageId: null,
+    scheduledFor: new Date('2020-01-01T00:00:00Z'),
+    nextAttemptAt: new Date('2020-01-01T00:00:00Z'),
+    attempts: 0, meeting,
+  };
+  const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    portfolioMeetingNotice: {
+      findFirst: vi.fn().mockResolvedValue(notice),
+      update: vi.fn().mockResolvedValue({}),
+    },
     patient: { findFirst: vi.fn().mockResolvedValue({ id: 'patient-id' }) },
     conversation: { findFirst: vi.fn().mockResolvedValue({ id: 'conversation-id' }) },
+    clinic: { findUniqueOrThrow: vi.fn().mockResolvedValue({ timezone: 'Asia/Kolkata', name: 'Sample Business' }) },
+    portfolioCalendar: { findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }) },
+    messageTemplate: { findFirst: vi.fn().mockResolvedValue(null) },
+    message: { findFirst: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    whatsAppConnection: { findFirst: vi.fn().mockResolvedValue({ id: 'connection-id' }) },
+  };
+  const client = {
+    portfolioMeeting: { findMany: vi.fn().mockResolvedValue([]) },
+    portfolioMeetingNotice: {
+      findFirst: vi.fn().mockResolvedValue({ id: noticeId }),
+      findMany: vi.fn().mockResolvedValue([]),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
+    $transaction: vi.fn(async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)),
   };
   const outbound = {
-    queueMessage: vi.fn().mockResolvedValue({ id: 'message-id', status: 'QUEUED' }),
+    stageMessage: vi.fn().mockResolvedValue({ clinicId, messageId: 'message-id', whatsappConnectionId: 'connection-id' }),
+    enqueueStaged: vi.fn().mockResolvedValue(undefined),
   };
   const service = new PortfolioMeetingNotificationService(
     { client } as never, outbound as never,
+    { get: vi.fn().mockReturnValue('false') } as never,
   );
-  return { service, client, outbound };
-};
+  return { service, tx, client, outbound, notice };
+}
 
-describe('Existing WhatsApp outbound for business meetings (tests written only)', () => {
-  it('queues only a date/time confirmation and never a meeting URL', async () => {
-    const { service, outbound } = setup();
-    await expect(service.notify(meeting)).resolves.toEqual({
-      state: 'QUEUED', messageId: 'message-id',
+describe('Durable business WhatsApp notices (code-only tests)', () => {
+  it('stages the original WhatsApp pipeline with time only; never a meeting link', async () => {
+    const { service, outbound, tx } = setup();
+    await expect(service.notify(meeting)).resolves.toEqual({ state: 'QUEUED', messageId: 'message-id' });
+    expect(outbound.stageMessage).toHaveBeenCalledWith(tx, expect.objectContaining({
+      clinicId, conversationId: 'conversation-id', senderType: 'SYSTEM',
+      content: expect.objectContaining({ type: 'TEXT', text: expect.stringContaining('3:30 PM') }),
+    }));
+    const text = outbound.stageMessage.mock.calls[0]?.[1]?.content.text as string;
+    expect(text).not.toMatch(/https?:\/\/|zoom|meet\.google|teams\.microsoft/i);
+    expect(tx.portfolioMeetingNotice.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'QUEUED', messageId: 'message-id' }),
+    }));
+    expect(outbound.enqueueStaged).toHaveBeenCalledWith({
+      clinicId, messageId: 'message-id', whatsappConnectionId: 'connection-id',
     });
-    expect(outbound.queueMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        clinicId,
-        conversationId: 'conversation-id',
-        senderType: 'SYSTEM',
-        content: expect.objectContaining({
-          type: 'TEXT', text: expect.stringContaining('3:30 PM'),
-        }),
-      }),
-    );
-    const content = outbound.queueMessage.mock.calls[0]?.[0]?.content;
-    expect(content.text).not.toMatch(/https?:\/\/|zoom|meet\.google/i);
   });
 
-  it('respects the existing 24-hour messaging policy and requests a template', async () => {
-    const { service, outbound } = setup();
-    outbound.queueMessage.mockRejectedValueOnce(new MessagingWindowClosedError());
-    const result = await service.notify(meeting);
-    expect(result).toMatchObject({ state: 'MANUAL_REQUIRED' });
+  it('does not send outside the 24h session without an approved Meta utility template', async () => {
+    const { service, outbound, tx } = setup();
+    outbound.stageMessage.mockRejectedValueOnce(new MessagingWindowClosedError());
+    await expect(service.notify(meeting)).resolves.toMatchObject({ state: 'MANUAL_REQUIRED' });
+    expect(tx.messageTemplate.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ approvalStatus: 'APPROVED', category: 'UTILITY', purpose: 'BUSINESS_MEETING_STATUS' }),
+    }));
+    expect(outbound.enqueueStaged).not.toHaveBeenCalled();
   });
 
-  it('does not claim the customer received a message when no conversation exists', async () => {
-    const { service, client, outbound } = setup();
-    client.patient.findFirst.mockResolvedValueOnce(null);
-    await expect(service.notify(meeting)).resolves.toMatchObject({
-      state: 'MANUAL_REQUIRED',
+  it('uses the approved template and maps date/time without any link', async () => {
+    const { service, outbound, tx } = setup();
+    outbound.stageMessage.mockRejectedValueOnce(new MessagingWindowClosedError());
+    tx.messageTemplate.findFirst.mockResolvedValueOnce({
+      providerTemplateName: 'business_meeting_update', languageCode: 'en',
+      componentsJson: [{ type: 'BODY', text: 'Meeting {{1}} at {{2}}' }],
+      parameterMappingJson: ['MEETING_STATUS', 'MEETING_DATETIME'],
     });
-    expect(outbound.queueMessage).not.toHaveBeenCalled();
+    await expect(service.notify(meeting)).resolves.toMatchObject({ state: 'QUEUED' });
+    expect(outbound.stageMessage).toHaveBeenLastCalledWith(tx, expect.objectContaining({
+      content: expect.objectContaining({ type: 'TEMPLATE', templateName: 'business_meeting_update' }),
+    }));
+  });
+
+  it('records a manual follow-up if no WhatsApp customer exists', async () => {
+    const { service, outbound, tx } = setup();
+    tx.patient.findFirst.mockResolvedValueOnce(null);
+    await expect(service.notify(meeting)).resolves.toMatchObject({ state: 'MANUAL_REQUIRED' });
+    expect(outbound.stageMessage).not.toHaveBeenCalled();
+    expect(outbound.enqueueStaged).not.toHaveBeenCalled();
+  });
+
+  it('recovers a staged message by requeueing its original ID without creating another', async () => {
+    const { service, outbound, tx, notice } = setup();
+    tx.portfolioMeetingNotice.findFirst.mockResolvedValueOnce({ ...notice, status: 'QUEUED', messageId: 'message-id' });
+    tx.message.findFirst.mockResolvedValueOnce({ id: 'message-id', conversationId: 'conversation-id', status: 'QUEUED', outboundSendState: 'NOT_STARTED' });
+    await expect(service.notify(meeting)).resolves.toMatchObject({ state: 'QUEUED', messageId: 'message-id' });
+    expect(outbound.stageMessage).not.toHaveBeenCalled();
+    expect(outbound.enqueueStaged).toHaveBeenCalledWith({ clinicId, messageId: 'message-id', whatsappConnectionId: 'connection-id' });
+  });
+
+  it('does not stage a reminder after the meeting has been cancelled', async () => {
+    const { service, outbound, tx, client, notice } = setup();
+    tx.portfolioMeetingNotice.findFirst.mockResolvedValueOnce({
+      ...notice, kind: 'HOUR_BEFORE', meeting: { ...meeting, status: 'CANCELLED' },
+    });
+    client.portfolioMeetingNotice.findMany.mockResolvedValueOnce([{ id: noticeId, clinicId }]);
+    await service.reconcile();
+    expect(outbound.stageMessage).not.toHaveBeenCalled();
+    expect(tx.portfolioMeetingNotice.update).toHaveBeenCalledWith({
+      where: { id: noticeId }, data: { status: 'CANCELLED' },
+    });
+  });
+
+  it('backfills missing reminders for previously confirmed upcoming meetings', async () => {
+    const { service, client } = setup();
+    client.portfolioMeeting.findMany.mockResolvedValueOnce([{ ...meeting, updatedAt: new Date() }]);
+    await service.reconcile();
+    expect(client.portfolioMeetingNotice.createMany).toHaveBeenCalledWith(expect.objectContaining({
+      skipDuplicates: true,
+      data: expect.arrayContaining([
+        expect.objectContaining({ kind: 'DAY_BEFORE', clinicId, meetingId }),
+        expect.objectContaining({ kind: 'HOUR_BEFORE', clinicId, meetingId }),
+      ]),
+    }));
   });
 });

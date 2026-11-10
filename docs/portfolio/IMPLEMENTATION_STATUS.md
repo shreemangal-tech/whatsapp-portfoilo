@@ -2,6 +2,27 @@
 
 Updated: 2026-11-10. Branch: `feature/personal-business-portfolio-v1`.
 
+## Current branch snapshot (write-only, 2026-11-10)
+
+Branch: `feature/portfolio-profile-p0-p1-hardening`. The historical milestones
+below describe earlier branch checkpoints and are **not** the latest status.
+
+- P-001–P-006: Core business profile, deterministic WhatsApp menus and custom
+  FAQ/replies, one-owner meeting policy, inquiries, and business-only dashboard
+  code are present. Legacy clinic/doctor dashboards remain isolated.
+- P-007: Added durable meeting status notice outbox, 24-hour/1-hour reminder
+  scheduling, cancellation of unsent work, restart reconciliation, and a
+  tenant-scoped WhatsApp message staging path. The same message ID is replayed.
+- Owner business onboarding: explicit idempotent activation, audited and
+  triggered from the business workspace (not the clinic workspace).
+- Meta setup: code supports approved UTILITY templates for out-of-session
+  status updates/reminders. Meta approval and per-business template setup are
+  **external tasks**, not code completion.
+- P-008: Production acceptance remains open. No tests, CI, builds, migrations,
+  external sends or deployment were executed during this code-only pass.
+- See [BUSINESS_RELEASE_CHECKLIST.md](BUSINESS_RELEASE_CHECKLIST.md) for
+  approved template mapping and release gates.
+
 ## Current milestone
 
 P-002 — Business profile foundation. **Implemented and verified locally. Branch-wide CI acceptance remains open.**

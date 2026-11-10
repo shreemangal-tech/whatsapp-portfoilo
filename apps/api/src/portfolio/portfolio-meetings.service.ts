@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { businessBookingPolicySchema, type BusinessBookingPolicy } from '@clinic/contracts';
 import type { Prisma } from '@clinic/database';
 import { DatabaseService } from '../database/database.service.js';
+import { recordPortfolioMeetingTransition } from './portfolio-meeting-outbox.js';
 
 const requestSchema = z.object({
   meetingTypeId: z.uuid(),
@@ -74,6 +75,10 @@ export class PortfolioMeetingsService {
         ...(parsed.data.upcoming ? { startsAt: { gte: new Date() } } : {}),
       },
       orderBy: { startsAt: 'asc' },
+      include: { notices: {
+        select: { kind: true, status: true, lastError: true, scheduledFor: true },
+        orderBy: { scheduledFor: 'asc' },
+      } },
       take: parsed.data.limit,
     });
   }
@@ -139,7 +144,12 @@ export class PortfolioMeetingsService {
   }
 
   /** Reused by the verified WhatsApp webhook transaction; no nested transaction. */
-  async requestInTransaction(tx: Prisma.TransactionClient, clinicId: string, raw: unknown) {
+  async requestInTransaction(
+    tx: Prisma.TransactionClient,
+    clinicId: string,
+    raw: unknown,
+    options: { customerAlreadyNotified?: boolean } = {},
+  ) {
     const parsed = requestSchema.safeParse(raw);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     const input = parsed.data;
@@ -177,12 +187,16 @@ export class PortfolioMeetingsService {
       });
       if (collision) throw new ConflictException('Slot is already booked.');
     }
-    return tx.portfolioMeeting.create({ data: {
+    const created = await tx.portfolioMeeting.create({ data: {
       clinicId, calendarId: calendar.id, meetingTypeId: type.id,
       customerName: input.customerName, customerPhone: input.customerPhone,
       startsAt, endsAt, reservedStartsAt, reservedEndsAt, status,
       idempotencyKey: input.idempotencyKey,
     } });
+    if (status === 'CONFIRMED') {
+      await recordPortfolioMeetingTransition(tx, created, options);
+    }
+    return created;
   }
 
   async decide(clinicId: string, role: string, meetingId: string, raw: unknown) {
@@ -222,6 +236,7 @@ export class PortfolioMeetingsService {
         const updated = await tx.portfolioMeeting.update({
           where: { id: meetingId }, data: { status: parsed.data },
         });
+        await recordPortfolioMeetingTransition(tx, updated);
         return { meeting: updated, changed: true as const };
       });
     } catch (error) {

@@ -425,6 +425,7 @@ model Clinic {
   portfolioCalendar PortfolioCalendar?
   portfolioProfile PortfolioProfile?
   portfolioAssistant PortfolioAssistant?
+  portfolioMeetingNotices PortfolioMeetingNotice[]
   purgedMessageReferences    PurgedMessageReference[]
   deletedAt                  DateTime?                                @map("deleted_at") @db.Timestamptz(3)
   tokenQueueSessions         TokenQueueSession[]
@@ -1215,7 +1216,9 @@ model PortfolioMeeting {
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
   calendar         PortfolioCalendar @relation(fields: [clinicId, calendarId], references: [clinicId, id], onDelete: Cascade)
+  notices          PortfolioMeetingNotice[]
 
+  @@unique([clinicId, id])
   @@unique([clinicId, idempotencyKey])
   @@index([clinicId, startsAt])
   @@index([clinicId, status, startsAt])
@@ -1233,6 +1236,28 @@ model PortfolioAssistant {
   clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 
   @@map("portfolio_assistants")
+}
+
+model PortfolioMeetingNotice {
+  id            String           @id @default(uuid()) @db.Uuid
+  clinicId      String           @map("clinic_id") @db.Uuid
+  meetingId     String           @map("meeting_id") @db.Uuid
+  kind          String
+  scheduledFor  DateTime         @map("scheduled_for") @db.Timestamptz(3)
+  nextAttemptAt DateTime         @map("next_attempt_at") @db.Timestamptz(3)
+  status        String           @default("PENDING")
+  attempts      Int              @default(0)
+  messageId     String?          @unique @map("message_id") @db.Uuid
+  lastError     String?          @map("last_error")
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  clinic        Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  meeting       PortfolioMeeting @relation(fields: [clinicId, meetingId], references: [clinicId, id], onDelete: Cascade)
+
+  @@unique([clinicId, meetingId, kind])
+  @@index([status, scheduledFor, nextAttemptAt])
+  @@index([clinicId, status])
+  @@map("portfolio_meeting_notices")
 }
 
 model PortfolioProfile {

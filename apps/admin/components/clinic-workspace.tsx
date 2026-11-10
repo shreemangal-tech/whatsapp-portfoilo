@@ -9,6 +9,7 @@ import {
 import { clinicAccess } from '../lib/clinic-access';
 
 import type { SyntheticEvent } from 'react';
+import { z } from 'zod';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -508,6 +509,21 @@ export function ClinicWorkspace({
   // Every business member stays in the business shell; inherited clinic views
   // must never leak through a URL, role, plan change or navigation fallback.
   const portfolioOwner = portfolio && !platformOwner;
+  const [businessActivationError, setBusinessActivationError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!portfolioOwner || clinic?.role !== 'OWNER' || !authenticatedSession) return;
+    const controller = new AbortController();
+    setBusinessActivationError(null);
+    void apiRequest('/business/current/activate', z.object({ id: z.uuid() }), {
+      method: 'POST',
+      clinicId: clinic.clinic.id,
+      token: authenticatedSession.accessToken,
+      signal: controller.signal,
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setBusinessActivationError(errorMessage(error));
+    });
+    return () => controller.abort();
+  }, [portfolioOwner, clinic?.clinic.id, clinic?.role, authenticatedSession?.accessToken]);
   const permissions =
     clinicContextState.status === 'ready'
       ? clinicContextState.context.permissions
@@ -964,6 +980,12 @@ export function ClinicWorkspace({
           </div>
         </header>
 
+        {portfolioOwner && businessActivationError && (
+          <div role="alert" className="mx-4 mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            Business WhatsApp setup could not be activated: {businessActivationError}.
+            Please refresh or contact support before accepting messages.
+          </div>
+        )}
         {platformOwner && (isPlatformView || platformClinic === null) ? (
           activeView === 'Billing' ? (
             <PlatformBillingWorkspace

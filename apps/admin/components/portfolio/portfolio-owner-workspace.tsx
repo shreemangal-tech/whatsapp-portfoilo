@@ -20,10 +20,15 @@ const meetingSchema = z.object({
   startsAt: z.iso.datetime(),
   endsAt: z.iso.datetime(),
   status: z.enum(['PENDING', 'CONFIRMED', 'REJECTED', 'CANCELLED']),
+  notices: z.array(z.object({
+    kind: z.string(), status: z.string(),
+    lastError: z.string().nullable(), scheduledFor: z.iso.datetime(),
+  })).optional(),
   customerNotification: z.discriminatedUnion('state', [
     z.object({ state: z.literal('QUEUED'), messageId: z.uuid() }),
     z.object({ state: z.literal('MANUAL_REQUIRED'), reason: z.string() }),
     z.object({ state: z.literal('FAILED'), reason: z.string() }),
+    z.object({ state: z.literal('PENDING'), reason: z.string() }),
     z.object({ state: z.literal('UNCHANGED') }),
   ]).optional(),
 });
@@ -225,6 +230,8 @@ export function PortfolioCalendar({
       const notification = updated.customerNotification;
       if (notification?.state === 'QUEUED') {
         setCustomerNotice('The customer WhatsApp message has been queued. Delivery is not yet confirmed.');
+      } else if (notification?.state === 'PENDING') {
+        setCustomerNotice(notification.reason);
       } else if (notification?.state === 'MANUAL_REQUIRED' || notification?.state === 'FAILED') {
         setCustomerNotice(`${notification.reason} You can copy the customer message below.`);
       }

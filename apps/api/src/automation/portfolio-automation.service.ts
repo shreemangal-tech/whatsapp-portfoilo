@@ -244,7 +244,7 @@ export class PortfolioAutomationService {
             customerPhone: patient.whatsappE164,
             startsAt: next.slot,
             idempotencyKey,
-          });
+          }, { customerAlreadyNotified: true });
           next = initial;
           reply = formatBusinessMeetingNotice({
             startsAt: meeting.startsAt,
