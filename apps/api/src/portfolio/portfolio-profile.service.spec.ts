@@ -76,12 +76,28 @@ describe('PostgreSQL business profile', () => {
     );
   });
 
+  it('uses the new business name for first-time owner defaults', async () => {
+    const { service, tx } = setup();
+    await service.patch(clinicId, 'OWNER', { name: 'New Business' });
+    expect(tx.portfolioProfile.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ ownerName: 'New Business' }),
+      }),
+    );
+  });
+
+  it('updates only explicitly provided shared clinic fields', async () => {
+    const { service, tx } = setup();
+    await service.patch(clinicId, 'OWNER', { phone: '+919999999999' });
+    expect(tx.clinic.update).toHaveBeenCalledWith({
+      where: { id: clinicId },
+      data: { phone: '+919999999999' },
+    });
+  });
+
   it('does not overwrite unrelated clinic fields', async () => {
     const { service, tx } = setup();
     await service.patch(clinicId, 'OWNER', { description: 'Consultation services' });
-    expect(tx.clinic.update).toHaveBeenCalledWith({
-      where: { id: clinicId },
-      data: {},
-    });
+    expect(tx.clinic.update).not.toHaveBeenCalled();
   });
 });
