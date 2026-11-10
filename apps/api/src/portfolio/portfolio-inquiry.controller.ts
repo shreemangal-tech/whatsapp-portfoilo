@@ -1,5 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { AuthenticatedUser } from '@clinic/contracts';
+import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CurrentClinic } from '../tenancy/clinic-context.decorator.js';
 import type { ClinicContext } from '../tenancy/clinic-context.types.js';
 import { RequireClinicPermissions } from '../tenancy/required-permissions.decorator.js';
@@ -28,9 +30,10 @@ export class PortfolioInquiryController {
   @RequireClinicPermissions('CLINIC_UPDATE')
   update(
     @CurrentClinic() clinic: ClinicContext,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() input: unknown,
   ) {
-    return this.inquiries.update(clinic.clinicId, clinic.role, id, input);
+    return this.inquiries.update(clinic.clinicId, clinic.role, id, input, user.id);
   }
 }

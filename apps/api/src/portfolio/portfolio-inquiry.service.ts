@@ -11,6 +11,8 @@ import {
 import { z } from 'zod';
 import type { Prisma } from '@clinic/database';
 import { DatabaseService } from '../database/database.service.js';
+import { AuditService } from '../audit/audit.service.js';
+import { currentRequestId } from '../common/request-context.js';
 
 const inboundSchema = z.strictObject({
   customerPhone: z.string().trim().min(5).max(30),
@@ -35,7 +37,7 @@ function whatsappPhone(raw: string): string {
  */
 @Injectable()
 export class PortfolioInquiryService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(private readonly database: DatabaseService, private readonly audit: AuditService) {}
 
   async list(clinicId: string, rawQuery: unknown) {
     const parsed = listBusinessInquiriesQuerySchema.safeParse(rawQuery);
@@ -83,7 +85,9 @@ export class PortfolioInquiryService {
     return { ...inquiry, conversationId: message?.conversationId ?? null };
   }
 
-  async update(clinicId: string, role: string, id: string, raw: unknown) {
+  async update(
+    clinicId: string, role: string, id: string, raw: unknown, actorUserId: string,
+  ) {
     if (role !== 'OWNER') {
       throw new ForbiddenException('Only the owner can update inquiries.');
     }
@@ -91,18 +95,32 @@ export class PortfolioInquiryService {
     if (!parsed.success) {
       throw new BadRequestException(z.treeifyError(parsed.error));
     }
-    const updated = await this.database.client.portfolioInquiry.updateMany({
-      where: { clinicId, id },
-      data: {
-        ...(parsed.data.status !== undefined
-          ? { status: parsed.data.status }
-          : {}),
-        ...(parsed.data.notes !== undefined
-          ? { notes: parsed.data.notes }
-          : {}),
-      },
+    await this.database.client.$transaction(async (tx) => {
+      // All owner edits for this tenant are ordered with incoming WhatsApp events.
+      await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+      const before = await tx.portfolioInquiry.findFirst({
+        where: { clinicId, id }, select: { status: true, notes: true },
+      });
+      if (!before) throw new NotFoundException('Inquiry not found.');
+      const updated = await tx.portfolioInquiry.updateMany({
+        where: { clinicId, id },
+        data: {
+          ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
+          ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
+        },
+      });
+      if (updated.count !== 1) throw new NotFoundException('Inquiry not found.');
+      await this.audit.record(tx, {
+        action: 'BUSINESS_INQUIRY_UPDATED',
+        actorUserId,
+        before,
+        after: { status: parsed.data.status ?? before.status, notes: parsed.data.notes ?? before.notes },
+        clinicId,
+        entityId: id,
+        entityType: 'BusinessInquiry',
+        requestId: currentRequestId(),
+      });
     });
-    if (updated.count !== 1) throw new NotFoundException('Inquiry not found.');
     return this.get(clinicId, id);
   }
 
