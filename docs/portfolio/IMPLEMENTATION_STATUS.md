@@ -145,3 +145,10 @@ Per owner request, independent foundations are now being developed in parallel w
 - **P-008:** acceptance criteria already documented; verification intentionally deferred.
 
 **Owner instruction:** write code and test cases only. No tests, CI, emulator, migrations, deployment or merge were executed in this pass. None of these workstreams is verified or complete.
+
+## Additional parallel code checkpoint — 2026-11-10
+
+- P-006 started: responsive four-tab React owner shell, authenticated PostgreSQL dashboard summary endpoint, tenant-scoped query service, and two unit cases. The shell is **not yet connected** to existing authenticated navigation.
+- P-004: fixed main-menu interactive reply identifier.
+- P-008: added `PARALLEL_PHASE_ACCEPTANCE.md` with explicit pending integration/security criteria.
+- P-003, P-004, P-005, P-006, P-007 remain incomplete; code and test cases have not been executed or verified.
