@@ -1,3 +1,4 @@
+import { LegacyClinicOnly } from '../tenancy/legacy-clinic-only.decorator.js';
 import {
   Body,
   Controller,
@@ -33,6 +34,7 @@ import { TokenQueueService } from './token-queue.service.js';
 
 @ApiBearerAuth()
 @ApiTags('token queue')
+@LegacyClinicOnly()
 @Controller({ path: 'token-queue', version: '1' })
 export class TokenQueueController {
   constructor(private readonly queue: TokenQueueService) {}

@@ -1,3 +1,4 @@
+import { LegacyClinicOnly } from '../tenancy/legacy-clinic-only.decorator.js';
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
@@ -17,6 +18,7 @@ import {
 
 @ApiBearerAuth()
 @ApiTags('availability')
+@LegacyClinicOnly()
 @Controller({ path: 'availability', version: '1' })
 export class AvailabilityController {
   constructor(private readonly availability: AvailabilityService) {}

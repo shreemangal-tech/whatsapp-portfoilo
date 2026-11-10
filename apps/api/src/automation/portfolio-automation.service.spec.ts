@@ -40,7 +40,7 @@ const setup = () => {
       findUnique: vi.fn().mockResolvedValue(null),
     },
     clinic: {
-      findUniqueOrThrow: vi.fn().mockResolvedValue({ name: 'Solo Studio', phone: null, email: null }),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ name: 'Solo Studio', phone: null, email: null, portfolioActivatedAt: now }),
     },
     conversation: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     patient: {
@@ -63,7 +63,9 @@ const setup = () => {
 describe('Verified business WhatsApp flow (tests written only)', () => {
   it('leaves non-portfolio clinic tenants on the existing automation path', async () => {
     const { service, tx } = setup();
-    tx.portfolioProfile.findUnique.mockResolvedValue(null);
+    tx.clinic.findUniqueOrThrow.mockResolvedValue({
+      name: 'Legacy Clinic', phone: null, email: null, portfolioActivatedAt: null,
+    });
     tx.portfolioCalendar.findUnique.mockResolvedValue(null);
     const result = await service.process(tx as never, conversation, { type: 'TEXT', text: 'Hi' }, now);
     expect(result).toBeNull();
@@ -104,10 +106,30 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         customerName: 'Customer Name', customerPhone: '+919999999999',
         meetingTypeId: typeId,
         idempotencyKey: expect.stringMatching(/^[a-f0-9]{64}$/),
-      }),
+      }), { customerAlreadyNotified: true },
     );
     expect(last?.response).toHaveProperty('text', expect.stringContaining('3:30 PM'));
     expect(last?.response).toHaveProperty('text', expect.not.stringContaining('http'));
+  });
+
+  it('uses the second displayed slot instead of interpreting 2 as Services or selecting a refreshed time', async () => {
+    const { service, tx, meetings } = setup();
+    const second = '2026-12-01T10:15:00.000Z';
+    const result = await service.process(tx as never, {
+      ...conversation,
+      botContextJson: {
+        flow: 'BUSINESS_WHATSAPP_V1', stage: 'SLOT', meetingTypeId: typeId,
+        date: '2026-12-01', page: 0, updatedAt: now.toISOString(),
+        slotChoices: ['2026-12-01T10:00:00.000Z', second],
+      },
+    }, { type: 'TEXT', text: '2' }, now);
+    expect(result?.response).toHaveProperty('text', expect.stringContaining('3:45 PM'));
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        botContextJson: expect.objectContaining({ stage: 'NAME', slot: second }),
+      }),
+    }));
+    expect(meetings.slots).not.toHaveBeenCalled();
   });
 
   it('does not advertise bookable slots in inquiry-only mode', async () => {

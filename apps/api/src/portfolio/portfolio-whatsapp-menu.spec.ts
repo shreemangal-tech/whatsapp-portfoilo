@@ -13,7 +13,8 @@ describe('Phase 4 deterministic WhatsApp menu (tests written, not run)', () => {
     expect(classifyPortfolioMenuInput(' HI ')).toBe('WELCOME');
     expect(classifyPortfolioMenuInput('1')).toBe('BOOK');
     expect(classifyPortfolioMenuInput('book a meeting')).toBe('BOOK');
-    expect(classifyPortfolioMenuInput('where are you located')).toBe('BUSINESS_INFO');
+    expect(classifyPortfolioMenuInput('Where are you located?')).toBe('BUSINESS_INFO');
+    expect(classifyPortfolioMenuInput('constructor')).toBe('UNKNOWN');
     expect(classifyPortfolioMenuInput('4')).toBe('TALK_TO_OWNER');
   });
   it('recognizes interactive reply identifiers', () => {

@@ -31,3 +31,21 @@ export function planPortfolioReminders(
     .map(([kind, offset]) => ({ kind, scheduledFor: new Date(meeting.startsAt.getTime() - offset) }))
     .filter((item) => item.scheduledFor.getTime() > now.getTime());
 }
+
+export function isPortfolioReminder(kind: string): boolean {
+  return kind === 'DAY_BEFORE' || kind === 'HOUR_BEFORE';
+}
+
+export function isPortfolioNoticeCurrent(
+  kind: string,
+  meeting: { status: string; startsAt: Date },
+  now: Date,
+  scheduledFor: Date,
+): boolean {
+  if (isPortfolioReminder(kind)) {
+    const graceMs = kind === 'DAY_BEFORE' ? HOUR : 15 * 60_000;
+    return meeting.status === 'CONFIRMED' && meeting.startsAt > now &&
+      now.getTime() <= scheduledFor.getTime() + graceMs;
+  }
+  return meeting.status === kind && (kind !== 'CONFIRMED' || meeting.startsAt > now);
+}

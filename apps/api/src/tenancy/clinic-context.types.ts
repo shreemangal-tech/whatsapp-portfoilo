@@ -4,6 +4,7 @@ import type { AuthenticatedRequest } from '../auth/current-user.decorator.js';
 
 export interface ClinicContext {
   clinicId: string;
+  portfolioActive?: boolean;
   membershipId: string;
   permissions: ClinicPermission[];
   role: ClinicRole;

@@ -12,7 +12,7 @@ describe('Plain-text business meeting confirmation (code-only tests)', () => {
       ...meeting,
       status: 'CONFIRMED',
     }, 'Asia/Kolkata');
-    expect(result).toContain('3:30 PM–4:00 PM');
+    expect(result).toContain('3:30 PM GMT+5:30–4:00 PM GMT+5:30');
     expect(result).toContain('Asia/Kolkata');
     expect(result).not.toMatch(/https?:\/\/|zoom|meet\.google|teams\.microsoft/i);
   });

@@ -25,6 +25,7 @@ import type {
 } from '@clinic/contracts';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import { LegacyClinicOnly } from '../tenancy/legacy-clinic-only.decorator.js';
 import { CurrentClinic } from '../tenancy/clinic-context.decorator.js';
 import type { ClinicContext } from '../tenancy/clinic-context.types.js';
 import { RequireClinicPermissions } from '../tenancy/required-permissions.decorator.js';
@@ -80,7 +81,7 @@ export class ConversationsController {
     @CurrentClinic() clinic: ClinicContext,
     @Param('id', new ParseUUIDPipe()) conversationId: string,
   ): Promise<ConversationDetail> {
-    return this.conversations.get(clinic.clinicId, conversationId);
+    return this.conversations.get(clinic.clinicId, conversationId, clinic.portfolioActive);
   }
 
   @Get(':id/messages')
@@ -134,6 +135,7 @@ export class ConversationsController {
   }
 
   @Get(':id/templates')
+  @LegacyClinicOnly()
   @RequireClinicPermissions('CONVERSATION_READ')
   templates(
     @CurrentClinic() clinic: ClinicContext,
@@ -143,6 +145,7 @@ export class ConversationsController {
   }
 
   @Post(':id/template-messages')
+  @LegacyClinicOnly()
   @RequireClinicPermissions('CONVERSATION_WRITE')
   sendTemplate(
     @CurrentClinic() clinic: ClinicContext,

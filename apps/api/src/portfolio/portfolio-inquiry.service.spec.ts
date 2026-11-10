@@ -26,6 +26,7 @@ const setup = () => {
     },
   };
   const client = {
+    message: { findFirst: vi.fn().mockResolvedValue(null) },
     portfolioInquiry: {
       findMany: vi.fn().mockResolvedValue([]),
       findFirst: vi.fn().mockResolvedValue(null),
@@ -54,7 +55,18 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
     await expect(service.get(clinicId, id)).rejects.toBeInstanceOf(NotFoundException);
     expect(client.portfolioInquiry.findFirst).toHaveBeenCalledWith({
       where: { clinicId, id },
-      include: { events: { orderBy: { receivedAt: 'asc' }, take: 100 } },
+      include: { events: { orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }], take: 100 } },
+    });
+  });
+
+  it('opens only the tenant-scoped WhatsApp conversation that created the inquiry', async () => {
+    const { service, client } = setup();
+    client.portfolioInquiry.findFirst.mockResolvedValueOnce({ ...base, sourceMessageId: 'wamid.origin' });
+    client.message.findFirst.mockResolvedValueOnce({ conversationId: 'conversation' });
+    await expect(service.get(clinicId, id)).resolves.toMatchObject({ conversationId: 'conversation' });
+    expect(client.message.findFirst).toHaveBeenCalledWith({
+      where: { clinicId, providerMessageId: 'wamid.origin', direction: 'INBOUND' },
+      select: { conversationId: true },
     });
   });
 

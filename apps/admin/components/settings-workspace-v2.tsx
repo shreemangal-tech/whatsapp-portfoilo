@@ -60,7 +60,7 @@ type SettingsState =
       doctors: Doctor[];
       failedAreas: string[];
       messageCapabilities: ClinicMessageCapabilities;
-      profile: ClinicProfile;
+      profile: ClinicProfile | null;
       services: Service[];
       status: 'ready';
       team: TeamMember[];
@@ -217,7 +217,7 @@ export function SettingsWorkspace({
     const access = { clinicId, signal: controller.signal, token };
 
     void Promise.all([
-      apiRequest('/clinics/current', clinicProfileSchema, access),
+      portfolio ? Promise.resolve(null) : apiRequest('/clinics/current', clinicProfileSchema, access),
       optionalRequest(
         canManageWhatsApp
           ? apiRequest('/whatsapp/connection', whatsappConnectionSchema, access)
@@ -233,7 +233,7 @@ export function SettingsWorkspace({
         'Staff access',
       ),
       optionalRequest(
-        canManageWhatsApp
+        canManageWhatsApp && !portfolio
           ? apiRequest(
               '/whatsapp/templates/capabilities',
               clinicMessageCapabilitiesSchema,
@@ -313,13 +313,17 @@ export function SettingsWorkspace({
     clinicId,
     onUnauthorized,
     planFeatures,
+    portfolio,
     reload,
     token,
   ]);
 
   const visibleNav = navItems.filter(
     ({ id, requiredFeature, requiredPermission }) =>
-      (!portfolio || id === 'business' || id === 'assistant' || id === 'booking' || id === 'whatsapp') &&
+      (portfolio
+        ? id === 'business' || id === 'assistant' || id === 'booking' || id === 'whatsapp'
+        : id !== 'business' && id !== 'assistant') &&
+      (!portfolio || id !== 'booking' || clinicRole === 'OWNER') &&
       ((id !== 'business' && id !== 'assistant') || clinicRole === 'OWNER') &&
       (requiredPermission === undefined ||
         permissionSet.has(requiredPermission)) &&
@@ -531,7 +535,7 @@ function SettingsContent({
   onOpenCatalog: (view: 'Doctors' | 'Services') => void;
   onSaved: () => void;
   portfolio: boolean;
-  profile: ClinicProfile;
+  profile: ClinicProfile | null;
   remindersEnabled: boolean;
   section: SettingsSection;
   services: Service[];
@@ -549,7 +553,7 @@ function SettingsContent({
   if (section === 'assistant' && portfolio && clinicRole === 'OWNER' && canUpdateClinic) {
     return <SettingsBusinessAssistant key={access.clinicId} access={access} onSaved={onSaved} />;
   }
-  if (section === 'clinic' && canUpdateClinic) {
+  if (section === 'clinic' && canUpdateClinic && profile) {
     return (
       <SettingsClinicDetails
         access={access}
@@ -558,7 +562,7 @@ function SettingsContent({
       />
     );
   }
-  if (section === 'hours' && canUpdateClinic) {
+  if (section === 'hours' && canUpdateClinic && profile) {
     return (
       <SettingsClinicHours
         access={access}
@@ -567,10 +571,10 @@ function SettingsContent({
       />
     );
   }
-  if (section === 'booking' && canUpdateClinic && portfolio) {
+  if (section === 'booking' && canUpdateClinic && portfolio && clinicRole === 'OWNER') {
     return <SettingsBusinessBooking access={access} onSaved={onSaved} />;
   }
-  if (section === 'booking' && canUpdateClinic) {
+  if (section === 'booking' && canUpdateClinic && profile) {
     return (
       <SettingsBooking
         access={access}
@@ -595,13 +599,14 @@ function SettingsContent({
     return (
       <SettingsWhatsapp
         portfolio={portfolio}
+        canConfigureBusinessTemplates={portfolio && clinicRole === 'OWNER'}
         access={access}
         connection={connection}
         onSaved={onSaved}
       />
     );
   }
-  if (section === 'staff' && canManageTeam) {
+  if (section === 'staff' && canManageTeam && profile) {
     if (failedAreas.includes('Staff access')) {
       return (
         <SettingsSectionUnavailable
@@ -625,7 +630,7 @@ function SettingsContent({
       </>
     );
   }
-  if (portfolio) {
+  if (!profile) {
     return <SettingsSectionUnavailable title="Business settings unavailable" text="Your role does not include this business setting." />;
   }
   return (

@@ -159,6 +159,26 @@ export function SettingsBusinessDetails({
   const [state, setState] = useState<State>({ status: 'loading' });
   const [reload, setReload] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [activating, setActivating] = useState(false);
+  const [activationError, setActivationError] = useState<string | null>(null);
+
+  async function activate() {
+    setActivating(true);
+    setActivationError(null);
+    try {
+      const profile = await apiRequest('/business/current/activate', businessProfileSchema, {
+        clinicId, token, method: 'POST',
+      });
+      setState((current) => current.status === 'ready'
+        ? { ...current, saved: profile }
+        : current);
+      onSaved();
+    } catch (error) {
+      setActivationError(errorMessage(error));
+    } finally {
+      setActivating(false);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -222,6 +242,21 @@ export function SettingsBusinessDetails({
           >
             Try again
           </MaterialButton>
+        </SettingsCard>
+      )}
+      {state.status === 'ready' && state.saved.assistantActive !== undefined && (
+        <SettingsCard title="Business WhatsApp assistant">
+          {state.saved.assistantActive ? (
+            <p role="status">Business replies are active for this workspace.</p>
+          ) : (
+            <>
+              <p>Activate after you have configured your replies and connected WhatsApp.</p>
+              <MaterialButton type="button" disabled={activating || saving} onClick={() => void activate()}>
+                {activating ? 'Activating…' : 'Activate business replies'}
+              </MaterialButton>
+            </>
+          )}
+          {activationError && <p role="alert">{activationError}</p>}
         </SettingsCard>
       )}
       {state.status === 'ready' &&

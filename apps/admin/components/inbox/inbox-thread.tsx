@@ -340,6 +340,13 @@ export function InboxConversationThread({
             </div>
           </form>
         </div>
+      ) : portfolio ? (
+        <div className="inbox-v2-starting-message">
+          <p><strong>24-hour reply window closed.</strong> You can reply when the customer messages again.</p>
+          <MaterialButton variant="outlined" disabled={busy} onClick={() => onModeChange('BOT')} type="button">
+            Return to bot
+          </MaterialButton>
+        </div>
       ) : (
         <StartingMessageComposer
           busy={busy}

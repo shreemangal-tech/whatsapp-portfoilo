@@ -64,6 +64,25 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
       take: 5,
     });
   });
+  it('returns the newest historical meetings first without hiding the future schedule', async () => {
+    const { service, client } = setup();
+    await service.list(clinicId, { upcoming: 'false' });
+    expect(client.portfolioMeeting.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { clinicId, startsAt: { lt: expect.any(Date) } },
+      orderBy: { startsAt: 'desc' },
+    }));
+  });
+
+  it('rejects rescheduling another tenant’s meeting before writing a replacement', async () => {
+    const { service, tx } = setup();
+    tx.portfolioMeeting.findFirst.mockResolvedValueOnce(null);
+    await expect(service.reschedule(clinicId, 'OWNER', meetingId, {
+      startsAt: '2099-12-01T10:30:00.000Z', idempotencyKey: 'reschedule-1',
+    })).rejects.toBeInstanceOf(NotFoundException);
+    expect(tx.portfolioMeeting.update).not.toHaveBeenCalled();
+    expect(tx.portfolioMeeting.create).not.toHaveBeenCalled();
+  });
+
   it('rejects malformed dashboard meeting filters before querying data', async () => {
     const { service, client } = setup();
     await expect(service.list(clinicId, { status: 'DOCTOR', limit: 5 }))

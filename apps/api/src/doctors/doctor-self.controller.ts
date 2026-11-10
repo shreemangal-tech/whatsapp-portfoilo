@@ -1,3 +1,4 @@
+import { LegacyClinicOnly } from '../tenancy/legacy-clinic-only.decorator.js';
 import {
   Body,
   Controller,
@@ -46,6 +47,7 @@ import { RequireDoctorContext } from './required-doctor-context.decorator.js';
 
 @ApiBearerAuth()
 @ApiTags('doctor self-service')
+@LegacyClinicOnly()
 @Controller({ path: 'doctor/me', version: '1' })
 @RequireDoctorContext()
 export class DoctorSelfController {

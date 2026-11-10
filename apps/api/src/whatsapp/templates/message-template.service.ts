@@ -1,6 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import {
+  businessMeetingTemplateMappings,
+  businessMeetingTemplatePurposeSchema,
+  templateParameterSourceSchema,
   providerTemplateApproval,
   templateOptionReadiness,
   linkedTemplateMatchesBlueprint,
@@ -40,6 +43,17 @@ import {
   templateSyncUnavailable,
 } from './template.errors.js';
 import { isReadyConfirmationTemplate } from './appointment-confirmation-template.js';
+
+export function isBusinessTemplateCandidate(template: {
+  category: string | null;
+  provider: string;
+  purpose: string;
+}): boolean {
+  return template.provider === META_PROVIDER_NAME &&
+    template.category === 'UTILITY' &&
+    (template.purpose === 'UNASSIGNED' ||
+      businessMeetingTemplatePurposeSchema.safeParse(template.purpose).success);
+}
 
 @Injectable()
 export class MessageTemplateService {
@@ -367,6 +381,7 @@ export class MessageTemplateService {
   async sync(
     clinicId: string,
     actorUserId: string,
+    businessOnly = false,
   ): Promise<TemplateSyncResult> {
     const connection = await this.database.client.whatsAppConnection.findFirst({
       where: {
@@ -436,15 +451,19 @@ export class MessageTemplateService {
     const synchronizedAt = new Date();
     return this.database.client.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
-      await transaction.whatsAppConnection.updateMany({
+      const current = await transaction.whatsAppConnection.updateMany({
         data: {
           credentialsStatus: 'VALIDATED',
           credentialsValidatedAt: synchronizedAt,
           lastErrorAt: null,
           lastErrorCode: null,
         },
-        where: { connectionStatus: 'CONNECTED', id: connection.id },
+        where: {
+          clinicId, connectionStatus: 'CONNECTED', id: connection.id,
+          wabaId: connection.wabaId, accessTokenCiphertext: connection.accessTokenCiphertext,
+        },
       });
+      if (current.count !== 1) throw templateSyncUnavailable('WHATSAPP_CONNECTION_UNAVAILABLE');
       const before = await transaction.messageTemplate.findMany({
         where: { clinicId, provider: META_PROVIDER_NAME },
       });
@@ -479,7 +498,7 @@ export class MessageTemplateService {
         // normalizes component representation. Strict matching is only used to
         // adopt templates that have never been assigned to a blueprint.
         const blueprint =
-          previous?.blueprintId == null
+          !businessOnly && previous?.blueprintId == null
             ? blueprints.find((candidate) =>
                 this.providerTemplateMatchesBlueprint(template, candidate),
               )
@@ -560,6 +579,7 @@ export class MessageTemplateService {
     templateId: string,
     actorUserId: string,
     rawInput: UpdateMessageTemplate,
+    businessOnly = false,
   ): Promise<MessageTemplate> {
     const parsed = updateMessageTemplateSchema.safeParse(rawInput);
     if (!parsed.success) {
@@ -572,10 +592,16 @@ export class MessageTemplateService {
       );
     }
     return this.database.client.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
       const before = await transaction.messageTemplate.findFirst({
         where: { clinicId, id: templateId },
       });
       if (before === null) throw templateNotFound();
+      if (businessOnly && (!isBusinessTemplateCandidate(before) ||
+          before.approvalStatus !== 'APPROVED' ||
+          !businessMeetingTemplatePurposeSchema.safeParse(parsed.data.purpose).success)) {
+        throw invalidTemplateSettings();
+      }
       const effectiveMappings =
         parsed.data.parameterMappings ??
         this.parseParameterMappings(before.parameterMappingJson);
@@ -789,6 +815,16 @@ export class MessageTemplateService {
     mappings: readonly string[],
     purpose: string,
   ): void {
+    const businessPurpose = businessMeetingTemplatePurposeSchema.safeParse(purpose);
+    if (businessPurpose.success) {
+      if (!businessMeetingTemplateMappings(components, mappings, businessPurpose.data)) {
+        throw invalidTemplateSettings();
+      }
+      return;
+    }
+    if (mappings.some((source) => !templateParameterSourceSchema.safeParse(source).success)) {
+      throw invalidTemplateSettings();
+    }
     if (purpose === 'APPOINTMENT_REMINDER') {
       if (mappings.length === 0) throw invalidTemplateSettings();
       this.assertParameterMapping(components, mappings);

@@ -315,6 +315,8 @@ export {
   providerMessageRefreshSchema,
   providerMessageOptionStatusSchema,
   templateApprovalStatusSchema,
+  businessMeetingTemplateMappings,
+  businessMeetingTemplatePurposeSchema,
   templateParameterSourceSchema,
   templatePurposeSchema,
   templateSyncResultSchema,

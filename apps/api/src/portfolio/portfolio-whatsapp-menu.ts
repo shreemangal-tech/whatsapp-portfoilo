@@ -65,7 +65,9 @@ const intents: Readonly<Record<string, PortfolioMenuIntent>> = {
 
 export function classifyPortfolioMenuInput(input: unknown): PortfolioMenuIntent {
   if (typeof input !== 'string' || input.length > 256) return 'UNKNOWN';
-  return intents[input.trim().toLowerCase()] ?? 'UNKNOWN';
+  const key = input.trim().toLowerCase();
+  const command = Object.hasOwn(intents, key) ? key : normalizedQuestion(key);
+  return Object.hasOwn(intents, command) ? intents[command] ?? 'UNKNOWN' : 'UNKNOWN';
 }
 
 function clean(value: string | null | undefined, maxLength: number): string | null {
@@ -109,6 +111,7 @@ export function findPortfolioAnswer(
   if (question.length < 3) return null;
   let winner: BusinessAssistantItem | null = null;
   let bestScore = 0;
+  let ambiguous = false;
   for (const item of enabled) {
     for (const raw of [item.question, ...item.keywords]) {
       const trigger = normalizedQuestion(raw);
@@ -116,10 +119,16 @@ export function findPortfolioAnswer(
       const phrase = trigger.length >= 4 &&
         (' ' + question + ' ').includes(' ' + trigger + ' ');
       const score = exact ? 10000 + trigger.length : phrase ? trigger.length : 0;
-      if (score > bestScore) { winner = item; bestScore = score; }
+      if (score > bestScore) {
+        winner = item;
+        bestScore = score;
+        ambiguous = false;
+      } else if (score > 0 && score === bestScore && winner?.id !== item.id) {
+        ambiguous = true;
+      }
     }
   }
-  return winner;
+  return ambiguous ? null : winner;
 }
 
 /** Call only for a verified inbound text or verified interactive reply ID. */

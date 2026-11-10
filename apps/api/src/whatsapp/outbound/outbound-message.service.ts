@@ -179,9 +179,10 @@ export class OutboundMessageService {
     };
   }
 
-  async enqueueStaged(job: OutboundMessageJobData): Promise<void> {
+  async enqueueStaged(job: OutboundMessageJobData, recover = false): Promise<void> {
     try {
-      await this.queue.enqueue(job);
+      if (recover && this.queue.replay) await this.queue.replay(job);
+      else await this.queue.enqueue(job);
     } catch {
       await this.database.client.message.updateMany({
         data: {

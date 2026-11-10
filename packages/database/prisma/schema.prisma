@@ -421,7 +421,9 @@ enum MailDeliveryStatus {
 }
 
 model Clinic {
+  portfolioActivatedAt DateTime? @map("portfolio_activated_at") @db.Timestamptz(3)
   portfolioInquiries PortfolioInquiry[]
+  portfolioInquiryEvents PortfolioInquiryEvent[]
   portfolioCalendar PortfolioCalendar?
   portfolioProfile PortfolioProfile?
   portfolioAssistant PortfolioAssistant?
@@ -1192,7 +1194,7 @@ model PortfolioCalendar {
   policyJson     Json                  @map("policy_json") @db.JsonB
   createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
-  clinic         Clinic                @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinic         Clinic                @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   meetings       PortfolioMeeting[]
 
   @@unique([clinicId, id])
@@ -1215,13 +1217,13 @@ model PortfolioMeeting {
   idempotencyKey   String            @map("idempotency_key")
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
-  calendar         PortfolioCalendar @relation(fields: [clinicId, calendarId], references: [clinicId, id], onDelete: Cascade)
+  calendar         PortfolioCalendar @relation(fields: [clinicId, calendarId], references: [clinicId, id], onDelete: Cascade, onUpdate: NoAction, map: "portfolio_meetings_calendar_fk")
   notices          PortfolioMeetingNotice[]
 
   @@unique([clinicId, id])
-  @@unique([clinicId, idempotencyKey])
-  @@index([clinicId, startsAt])
-  @@index([clinicId, status, startsAt])
+  @@unique([clinicId, idempotencyKey], map: "portfolio_meetings_idempotent")
+  @@index([clinicId, startsAt], map: "portfolio_meetings_clinic_start_idx")
+  @@index([clinicId, status, startsAt], map: "portfolio_meetings_clinic_status_start_idx")
   @@map("portfolio_meetings")
 }
 
@@ -1252,11 +1254,11 @@ model PortfolioMeetingNotice {
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
   clinic        Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  meeting       PortfolioMeeting @relation(fields: [clinicId, meetingId], references: [clinicId, id], onDelete: Cascade)
+  meeting       PortfolioMeeting @relation(fields: [clinicId, meetingId], references: [clinicId, id], onDelete: Cascade, map: "portfolio_meeting_notices_tenant_meeting_fkey")
 
-  @@unique([clinicId, meetingId, kind])
-  @@index([status, scheduledFor, nextAttemptAt])
-  @@index([clinicId, status])
+  @@unique([clinicId, meetingId, kind], map: "portfolio_meeting_notices_clinic_meeting_kind_key")
+  @@index([status, scheduledFor, nextAttemptAt], map: "portfolio_meeting_notices_pending_idx")
+  @@index([clinicId, status], map: "portfolio_meeting_notices_clinic_status_idx")
   @@map("portfolio_meeting_notices")
 }
 
@@ -1269,7 +1271,7 @@ model PortfolioProfile {
   address      String?
   timezone     String?
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-  clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@map("portfolio_profiles")
 }
@@ -1287,13 +1289,13 @@ model PortfolioInquiry {
   sourceMessageId   String?  @map("source_message_id")
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-  clinic            Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinic            Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   events            PortfolioInquiryEvent[]
 
-  @@unique([clinicId, id])
-  @@unique([clinicId, sourceMessageId])
-  @@index([clinicId, customerPhone, status])
-  @@index([clinicId, status, updatedAt])
+  @@unique([clinicId, id], map: "portfolio_inquiries_tenant_id_unique")
+  @@unique([clinicId, sourceMessageId], map: "portfolio_inquiries_source_unique")
+  @@index([clinicId, customerPhone, status], map: "portfolio_inquiries_customer_status_idx")
+  @@index([clinicId, status, updatedAt(sort: Desc)], map: "portfolio_inquiries_clinic_status_updated_idx")
   @@map("portfolio_inquiries")
 }
 
@@ -1303,12 +1305,13 @@ model PortfolioInquiryEvent {
   clinicId        String   @map("clinic_id") @db.Uuid
   inquiryId       String   @map("inquiry_id") @db.Uuid
   sourceMessageId String   @map("source_message_id")
-  content         String
+  content         String @default("")
   receivedAt      DateTime @map("received_at") @db.Timestamptz(3)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  inquiry         PortfolioInquiry @relation(fields: [clinicId, inquiryId], references: [clinicId, id], onDelete: Cascade)
+  clinic          Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  inquiry         PortfolioInquiry @relation(fields: [clinicId, inquiryId], references: [clinicId, id], onDelete: Cascade, onUpdate: NoAction, map: "portfolio_inquiry_events_tenant_case_fk")
 
-  @@unique([clinicId, sourceMessageId])
-  @@index([clinicId, inquiryId, receivedAt])
+  @@unique([clinicId, sourceMessageId], map: "portfolio_inquiry_events_provider_unique")
+  @@index([clinicId, inquiryId, receivedAt], map: "portfolio_inquiry_events_case_time_idx")
   @@map("portfolio_inquiry_events")
 }

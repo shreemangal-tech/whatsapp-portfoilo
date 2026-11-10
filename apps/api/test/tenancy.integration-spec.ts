@@ -16,6 +16,7 @@ import { AppModule } from '../src/app.module.js';
 import { configureApplication } from '../src/app.setup.js';
 import { PasswordHasher } from '../src/auth/password-hasher.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { PortfolioMeetingsService } from '../src/portfolio/portfolio-meetings.service.js';
 
 if (process.env.DATABASE_URL === undefined) {
   throw new Error('DATABASE_URL is required for tenancy integration tests.');
@@ -105,7 +106,7 @@ describe('tenant context isolation', () => {
     await database.client.auditLog.deleteMany({
       where: {
         clinicId: { in: createdClinicIds },
-        action: 'BUSINESS_PROFILE_UPDATED',
+        action: { in: ['BUSINESS_PROFILE_UPDATED', 'BUSINESS_WORKSPACE_ACTIVATED'] },
       },
     });
     await database.client.user.deleteMany({
@@ -164,6 +165,79 @@ describe('tenant context isolation', () => {
     expect(response.body).toMatchObject({ code: 'CLINIC_CONTEXT_REQUIRED' });
   });
 
+  it('keeps legacy routes available until explicit owner activation and scopes activation to the tenant', async () => {
+    const api = request(app.getHttpServer());
+    const owner = { Authorization: `Bearer ${ownerToken}`, 'X-Clinic-Id': otherClinicId };
+    const staff = { Authorization: `Bearer ${accessToken}`, 'X-Clinic-Id': ownClinicId };
+    const path = '/api/v1/business/current/activate';
+    await api.get('/api/v1/clinics/current').set(owner).expect(200);
+    await api.post(path).set(staff).expect(403);
+    await api.post(path).set({ ...owner, 'X-Clinic-Id': ownClinicId }).expect(403);
+    try {
+      const response = await api.post(path).set(owner).expect(201);
+      expect(businessProfileSchema.parse(response.body).assistantActive).toBe(true);
+      await api.post(path).set(owner).expect(201);
+      await api.get('/api/v1/clinics/current').set(owner).expect(404);
+      await api.get('/api/v1/clinics/current').set(staff).expect(200);
+      await api.get('/api/v1/business/current').set(owner).expect(200);
+      expect(await database.client.auditLog.count({
+        where: { clinicId: otherClinicId, action: 'BUSINESS_WORKSPACE_ACTIVATED' },
+      })).toBe(1);
+    } finally {
+      await database.client.clinic.update({
+        where: { id: otherClinicId }, data: { portfolioActivatedAt: null },
+      });
+    }
+  });
+
+  it('replaces a meeting exactly once during concurrent reschedule requests', async () => {
+    const service = app.get(PortfolioMeetingsService);
+    const meetingTypeId = randomUUID();
+    const initial = new Date(Date.now() + 3 * 86_400_000);
+    initial.setUTCHours(10, 0, 0, 0);
+    const replacement = new Date(initial.getTime() + 3_600_000);
+    const calendar = await database.client.portfolioCalendar.create({
+      data: {
+        clinicId: otherClinicId,
+        timezone: 'UTC',
+        mode: 'INSTANT',
+        policyJson: {
+          businessId: otherClinicId, timezone: 'UTC', mode: 'INSTANT',
+          bufferBeforeMinutes: 0, bufferAfterMinutes: 0, minimumNoticeMinutes: 0,
+          maximumAdvanceDays: 60, closedDates: [], updatedAt: new Date().toISOString(),
+          meetingTypes: [{ id: meetingTypeId, name: 'Consultation', durationMinutes: 30, active: true }],
+          weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+            weekday, windows: [{ startMinute: 0, endMinute: 1440 }], breaks: [],
+          })),
+        },
+      },
+    });
+    try {
+      const meeting = await service.request(otherClinicId, {
+        meetingTypeId, customerName: 'Customer', customerPhone: '+14155550100',
+        startsAt: initial.toISOString(), idempotencyKey: randomUUID(),
+      });
+      const body = { startsAt: replacement.toISOString(), idempotencyKey: randomUUID() };
+      const results = await Promise.all([
+        service.reschedule(otherClinicId, 'OWNER', meeting.id, body),
+        service.reschedule(otherClinicId, 'OWNER', meeting.id, body),
+      ]);
+      expect(results[0]?.id).toBe(results[1]?.id);
+      expect(results[0]).toMatchObject({ status: 'CONFIRMED', startsAt: replacement });
+      const old = await database.client.portfolioMeeting.findUniqueOrThrow({
+        where: { id: meeting.id }, include: { notices: true },
+      });
+      expect(old.status).toBe('CANCELLED');
+      expect(old.notices).toHaveLength(3);
+      expect(old.notices.every((notice) => notice.status === 'CANCELLED')).toBe(true);
+      expect(await database.client.portfolioMeeting.count({
+        where: { clinicId: otherClinicId, status: 'CONFIRMED' },
+      })).toBe(1);
+    } finally {
+      await database.client.portfolioCalendar.delete({ where: { id: calendar.id } });
+    }
+  });
+
   it('saves and audits a profile while blocking staff and cross-tenant access', async () => {
     const path = '/api/v1/business/current';
     const api = request(app.getHttpServer());
@@ -202,7 +276,7 @@ describe('tenant context isolation', () => {
       api
         .patch(path)
         .set(owner)
-        .send({ ownerName: 'Owner B', website: 'https://example.test' })
+        .send({ ownerName: 'Owner B', category: 'AGENCY', website: 'https://example.test' })
         .expect(200),
     ]);
     await api.patch(path).set(owner).send({ website: null }).expect(200);
@@ -212,6 +286,7 @@ describe('tenant context isolation', () => {
       description: 'Independent consultancy',
       address: 'Suite 3',
       ownerName: 'Owner B',
+      category: 'AGENCY',
       website: null,
     });
     expect(

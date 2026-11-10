@@ -9,11 +9,25 @@ export const templateApprovalStatusSchema = z.enum([
   'UNKNOWN',
 ]);
 
-export const templatePurposeSchema = z.enum([
+export const businessMeetingTemplatePurposeSchema = z.enum([
+  'BUSINESS_MEETING_STATUS',
+  'BUSINESS_MEETING_REMINDER',
+]);
+export const businessMeetingTemplateParameterSchema = z.enum([
+  'MEETING_DATETIME',
+  'MEETING_STATUS',
+]);
+
+const legacyTemplatePurposeSchema = z.enum([
   'UNASSIGNED',
   'APPOINTMENT_REMINDER',
   'APPOINTMENT_CONFIRMATION',
   'PATIENT_CONTACT',
+]);
+
+export const templatePurposeSchema = z.enum([
+  ...legacyTemplatePurposeSchema.options,
+  ...businessMeetingTemplatePurposeSchema.options,
 ]);
 
 export const templateParameterSourceSchema = z.enum([
@@ -27,6 +41,11 @@ export const templateParameterSourceSchema = z.enum([
   'QUEUE_SESSION_LOCAL_RANGE',
 ]);
 
+export const messageTemplateParameterSourceSchema = z.enum([
+  ...templateParameterSourceSchema.options,
+  ...businessMeetingTemplateParameterSchema.options,
+]);
+
 export const messageTemplateSchema = z.object({
   approvalStatus: templateApprovalStatusSchema,
   category: z.string().nullable(),
@@ -35,7 +54,7 @@ export const messageTemplateSchema = z.object({
   id: z.uuid(),
   isActive: z.boolean(),
   languageCode: z.string().min(1),
-  parameterMappings: z.array(templateParameterSourceSchema).max(10),
+  parameterMappings: z.array(messageTemplateParameterSourceSchema).max(10),
   provider: z.string().min(1),
   providerTemplateName: z.string().min(1),
   purpose: templatePurposeSchema,
@@ -115,7 +134,7 @@ export const createMessageTemplateSchema = z
       .array(templateParameterSourceSchema)
       .max(10)
       .default([]),
-    purpose: templatePurposeSchema.default('UNASSIGNED'),
+    purpose: legacyTemplatePurposeSchema.default('UNASSIGNED'),
   })
   .superRefine((value, context) => {
     const placeholders = [
@@ -199,7 +218,7 @@ export const updateMessageTemplateSchema = z
   .object({
     isActive: z.boolean().optional(),
     parameterMappings: z
-      .array(templateParameterSourceSchema)
+      .array(messageTemplateParameterSourceSchema)
       .max(10)
       .optional(),
     purpose: templatePurposeSchema.optional(),
@@ -213,7 +232,8 @@ export const updateMessageTemplateSchema = z
       value.parameterMappings.length === 0 ||
       value.purpose === undefined ||
       value.purpose === 'APPOINTMENT_REMINDER' ||
-      value.purpose === 'APPOINTMENT_CONFIRMATION',
+      value.purpose === 'APPOINTMENT_CONFIRMATION' ||
+      businessMeetingTemplatePurposeSchema.safeParse(value.purpose).success,
     {
       message: 'Only automatic reminders can use appointment-data mappings.',
       path: ['parameterMappings'],
@@ -230,6 +250,30 @@ export const updateMessageTemplateSchema = z
       path: ['parameterMappings'],
     },
   );
+
+export function businessMeetingTemplateMappings(
+  components: unknown,
+  mappings: unknown,
+  purpose: z.infer<typeof businessMeetingTemplatePurposeSchema>,
+) {
+  const parsed = businessMeetingTemplateParameterSchema.array().safeParse(mappings);
+  const expectedLength = purpose === 'BUSINESS_MEETING_STATUS' ? 2 : 1;
+  if (!parsed.success || parsed.data.length !== expectedLength ||
+      !Array.isArray(components) || components.length !== 1) return null;
+  const body = z.object({ type: z.string(), text: z.string() }).safeParse(components[0]);
+  if (!body.success || body.data.type.toUpperCase() !== 'BODY' ||
+      /https?:|www\.|zoom\.|meet\.google|teams\.microsoft/i.test(body.data.text)) return null;
+
+  const text = body.data.text;
+  const positions = new Set([...text.matchAll(/\{\{([1-9]\d*)\}\}/g)].map((match) => Number(match[1])));
+  if (/\{\{|\}\}/.test(text.replaceAll(/\{\{[1-9]\d*\}\}/g, '')) ||
+      positions.size !== parsed.data.length ||
+      !parsed.data.every((_, index) => positions.has(index + 1)) ||
+      !parsed.data.includes('MEETING_DATETIME') ||
+      (purpose === 'BUSINESS_MEETING_STATUS' && !parsed.data.includes('MEETING_STATUS')) ||
+      (purpose === 'BUSINESS_MEETING_REMINDER' && parsed.data.includes('MEETING_STATUS'))) return null;
+  return parsed.data;
+}
 
 export const templateSyncResultSchema = z.object({
   disabled: z.number().int().min(0),

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { businessBookingPolicySchema, type BusinessBookingPolicy } from '@clinic/contracts';
@@ -8,15 +9,16 @@ import { recordPortfolioMeetingTransition } from './portfolio-meeting-outbox.js'
 const requestSchema = z.object({
   meetingTypeId: z.uuid(),
   customerName: z.string().trim().min(1).max(120),
-  customerPhone: z.string().trim().min(5).max(30),
+  customerPhone: z.string().trim().regex(/^\+[1-9]\d{6,14}$/, 'Use an international number such as +14155550100.'),
   startsAt: z.iso.datetime({ offset: true }),
   idempotencyKey: z.string().trim().min(8).max(128),
 }).strict();
+const rescheduleSchema = requestSchema.pick({ startsAt: true, idempotencyKey: true });
 const decisionSchema = z.enum(['CONFIRMED', 'REJECTED', 'CANCELLED']);
 const slotsQuerySchema = z.object({ meetingTypeId: z.uuid(), date: z.iso.date() }).strict();
 const listQuerySchema = z.strictObject({
   status: z.enum(['PENDING', 'CONFIRMED', 'REJECTED', 'CANCELLED']).optional(),
-  upcoming: z.literal('true').optional(),
+  upcoming: z.enum(['true', 'false']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(100),
 });
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
@@ -38,7 +40,8 @@ function localParts(date: Date, timezone: string) {
   };
 }
 function checkAvailability(policy: BusinessBookingPolicy, startsAt: Date, endsAt: Date, now: Date) {
-  if (startsAt.getTime() < now.getTime() + policy.minimumNoticeMinutes * 60_000 ||
+  if (startsAt.getTime() % 60_000 !== 0 || startsAt <= now ||
+      startsAt.getTime() < now.getTime() + policy.minimumNoticeMinutes * 60_000 ||
       startsAt.getTime() > now.getTime() + policy.maximumAdvanceDays * 86_400_000) {
     throw new BadRequestException('Meeting is outside the booking window.');
   }
@@ -46,8 +49,9 @@ function checkAvailability(policy: BusinessBookingPolicy, startsAt: Date, endsAt
   // The end is exclusive; a meeting may finish exactly at midnight.
   const end = localParts(new Date(endsAt.getTime() - 1), policy.timezone);
   const endMinute = end.minute + 1;
-  if (start.date !== end.date || endMinute <= start.minute || policy.closedDates.includes(start.date)) {
-    throw new BadRequestException('Meeting falls on a closed date or crosses midnight.');
+  if (start.date !== end.date || policy.closedDates.includes(start.date) ||
+      endMinute - start.minute !== (endsAt.getTime() - startsAt.getTime()) / 60_000) {
+    throw new BadRequestException('Meeting crosses a local clock change or falls outside the booking day.');
   }
   const day = policy.weeklyHours.find((item) => item.weekday === start.weekday);
   if (!day?.windows.some((window) => start.minute >= window.startMinute && endMinute <= window.endMinute) ||
@@ -72,9 +76,11 @@ export class PortfolioMeetingsService {
       where: {
         clinicId,
         ...(parsed.data.status ? { status: parsed.data.status } : {}),
-        ...(parsed.data.upcoming ? { startsAt: { gte: new Date() } } : {}),
+        ...(parsed.data.upcoming === undefined ? {} : {
+          startsAt: parsed.data.upcoming === 'true' ? { gte: new Date() } : { lt: new Date() },
+        }),
       },
-      orderBy: { startsAt: 'asc' },
+      orderBy: { startsAt: parsed.data.upcoming === 'false' ? 'desc' : 'asc' },
       include: { notices: {
         select: { kind: true, status: true, lastError: true, scheduledFor: true },
         orderBy: { scheduledFor: 'asc' },
@@ -102,7 +108,8 @@ export class PortfolioMeetingsService {
     const busy = await client.portfolioMeeting.findMany({
       where: {
         clinicId, status: 'CONFIRMED',
-        reservedStartsAt: { lt: until }, reservedEndsAt: { gt: from },
+        reservedStartsAt: { lt: new Date(until.getTime() + (type.durationMinutes + policy.bufferAfterMinutes) * 60_000) },
+        reservedEndsAt: { gt: new Date(from.getTime() - policy.bufferBeforeMinutes * 60_000) },
       },
       select: { reservedStartsAt: true, reservedEndsAt: true },
     });
@@ -133,6 +140,9 @@ export class PortfolioMeetingsService {
   async request(clinicId: string, raw: unknown) {
     const parsed = requestSchema.safeParse(raw);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    if (parsed.data.idempotencyKey.startsWith('reschedule:')) {
+      throw new BadRequestException('Invalid booking idempotency key.');
+    }
     try {
       return await this.database.client.$transaction((tx) =>
         this.requestInTransaction(tx, clinicId, raw),
@@ -148,7 +158,7 @@ export class PortfolioMeetingsService {
     tx: Prisma.TransactionClient,
     clinicId: string,
     raw: unknown,
-    options: { customerAlreadyNotified?: boolean } = {},
+    options: { customerAlreadyNotified?: boolean; ownerConfirmed?: boolean } = {},
   ) {
     const parsed = requestSchema.safeParse(raw);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
@@ -179,7 +189,7 @@ export class PortfolioMeetingsService {
     checkAvailability(policy, startsAt, endsAt, new Date());
     const reservedStartsAt = new Date(startsAt.getTime() - policy.bufferBeforeMinutes * 60_000);
     const reservedEndsAt = new Date(endsAt.getTime() + policy.bufferAfterMinutes * 60_000);
-    const status = policy.mode === 'INSTANT' ? 'CONFIRMED' : 'PENDING';
+    const status = policy.mode === 'INSTANT' || options.ownerConfirmed ? 'CONFIRMED' : 'PENDING';
     if (status === 'CONFIRMED') {
       const collision = await tx.portfolioMeeting.findFirst({
         where: { clinicId, status: 'CONFIRMED', reservedStartsAt: { lt: reservedEndsAt },
@@ -197,6 +207,58 @@ export class PortfolioMeetingsService {
       await recordPortfolioMeetingTransition(tx, created, options);
     }
     return created;
+  }
+
+  async reschedule(clinicId: string, role: string, meetingId: string, raw: unknown) {
+    if (role !== 'OWNER') throw new ForbiddenException('Owner access required.');
+    const parsed = rescheduleSchema.safeParse(raw);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+
+    try {
+      return await this.database.client.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+        const previous = await tx.portfolioMeeting.findFirst({ where: { id: meetingId, clinicId } });
+        if (!previous) throw new NotFoundException('Meeting not found.');
+
+        const idempotencyKey = 'reschedule:' + createHash('sha256')
+          .update(JSON.stringify([meetingId, parsed.data.idempotencyKey]))
+          .digest('hex');
+        const existing = await tx.portfolioMeeting.findUnique({
+          where: { clinicId_idempotencyKey: { clinicId, idempotencyKey } },
+        });
+        const startsAt = new Date(parsed.data.startsAt);
+        if (existing) {
+          if (existing.startsAt.getTime() !== startsAt.getTime() ||
+              existing.meetingTypeId !== previous.meetingTypeId ||
+              existing.customerPhone !== previous.customerPhone ||
+              existing.customerName !== previous.customerName) {
+            throw new ConflictException('Idempotency key was already used for another time.');
+          }
+          return existing;
+        }
+        if (!['PENDING', 'CONFIRMED'].includes(previous.status) || previous.startsAt <= new Date()) {
+          throw new ConflictException('Only future pending or confirmed meetings can be rescheduled.');
+        }
+        if (previous.startsAt.getTime() === startsAt.getTime()) {
+          throw new BadRequestException('Choose a different meeting time.');
+        }
+
+        const retired = await tx.portfolioMeeting.update({
+          where: { id: previous.id }, data: { status: 'CANCELLED' },
+        });
+        await recordPortfolioMeetingTransition(tx, retired, { suppressCancellationNotice: true });
+        return this.requestInTransaction(tx, clinicId, {
+          idempotencyKey,
+          startsAt: parsed.data.startsAt,
+          meetingTypeId: previous.meetingTypeId,
+          customerName: previous.customerName,
+          customerPhone: previous.customerPhone,
+        }, { ownerConfirmed: true });
+      });
+    } catch (error) {
+      if (isCollision(error)) throw new ConflictException('Slot is already booked.');
+      throw error;
+    }
   }
 
   async decide(clinicId: string, role: string, meetingId: string, raw: unknown) {
@@ -221,20 +283,29 @@ export class PortfolioMeetingsService {
         if (parsed.data !== 'CANCELLED' && meeting.status !== 'PENDING') {
           throw new ConflictException('Only pending meetings can be approved or rejected.');
         }
+        let reservation = {};
         if (parsed.data === 'CONFIRMED') {
           const calendar = await tx.portfolioCalendar.findUnique({ where: { clinicId } });
           if (!calendar) throw new BadRequestException('Calendar is unavailable.');
           const policy = businessBookingPolicySchema.parse(calendar.policyJson);
+          const type = policy.meetingTypes.find((item) => item.id === meeting.meetingTypeId && item.active);
+          if (policy.mode === 'REQUEST_ONLY' || !type ||
+              meeting.endsAt.getTime() - meeting.startsAt.getTime() !== type.durationMinutes * 60_000) {
+            throw new ConflictException('Meeting options changed. Ask the customer to request a new time.');
+          }
           checkAvailability(policy, meeting.startsAt, meeting.endsAt, new Date());
+          const reservedStartsAt = new Date(meeting.startsAt.getTime() - policy.bufferBeforeMinutes * 60_000);
+          const reservedEndsAt = new Date(meeting.endsAt.getTime() + policy.bufferAfterMinutes * 60_000);
+          reservation = { reservedStartsAt, reservedEndsAt };
           const collision = await tx.portfolioMeeting.findFirst({
             where: { clinicId, status: 'CONFIRMED', id: { not: meetingId },
-              reservedStartsAt: { lt: meeting.reservedEndsAt },
-              reservedEndsAt: { gt: meeting.reservedStartsAt } }, select: { id: true },
+              reservedStartsAt: { lt: reservedEndsAt },
+              reservedEndsAt: { gt: reservedStartsAt } }, select: { id: true },
           });
           if (collision) throw new ConflictException('Slot is already booked.');
         }
         const updated = await tx.portfolioMeeting.update({
-          where: { id: meetingId }, data: { status: parsed.data },
+          where: { id: meetingId }, data: { ...reservation, status: parsed.data },
         });
         await recordPortfolioMeetingTransition(tx, updated);
         return { meeting: updated, changed: true as const };

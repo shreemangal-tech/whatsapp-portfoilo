@@ -1,5 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
+  customerServiceWindowClosed,
   nextDeliveryStatus,
   inboundMessageType,
   inboundInboxText,
@@ -294,6 +295,10 @@ export class WebhookEventProcessor {
       },
     });
     if (existingMessage !== null) return { ignored: true };
+    // Acquire the tenant lock before contact and conversation rows. Portfolio
+    // inquiry/booking writes take this same lock, and outbound staging locks
+    // the tenant before the contact.
+    await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
     const occurredAt = new Date(event.occurredAt);
     const patient = await transaction.patient.upsert({
       create: {
@@ -397,15 +402,11 @@ export class WebhookEventProcessor {
     // Capture every business inbound event, including human-handoff messages,
     // using the same transaction as the legacy inbox message.
     if (clinicIsActive && patient.deletedAt == null && this.portfolioInquiries) {
-      const [profile, calendar] = await Promise.all([
-        transaction.portfolioProfile.findUnique({
-          where: { clinicId }, select: { clinicId: true },
-        }),
-        transaction.portfolioCalendar.findUnique({
-          where: { clinicId }, select: { clinicId: true },
-        }),
-      ]);
-      if (profile || calendar) {
+      const clinic = await transaction.clinic.findUnique({
+        where: { id: clinicId },
+        select: { portfolioActivatedAt: true },
+      });
+      if (clinic?.portfolioActivatedAt) {
         await this.portfolioInquiries.recordInboundInTransaction(transaction, clinicId, {
           customerPhone: event.fromE164,
           subject: (this.inboxText(event.content) ??
@@ -419,6 +420,7 @@ export class WebhookEventProcessor {
       !clinicIsActive ||
       !automationAllowed ||
       isLateInbound ||
+      customerServiceWindowClosed(occurredAt) ||
       patient.deletedAt != null
     ) {
       return { ignored: true };
@@ -478,6 +480,14 @@ export class WebhookEventProcessor {
     if (message.direction !== 'OUTBOUND') {
       throw new WebhookProcessingError('MESSAGE_DIRECTION_INVALID');
     }
+    await transaction.$queryRaw`
+      SELECT id FROM messages
+      WHERE clinic_id = ${clinicId}::uuid AND id = ${message.id}::uuid
+      FOR UPDATE
+    `;
+    message = await transaction.message.findFirstOrThrow({
+      where: { clinicId, id: message.id },
+    });
     const firstAcknowledgement =
       message.outboundSendState !== 'ACKNOWLEDGED' &&
       message.providerMessageId === null;
@@ -523,6 +533,12 @@ export class WebhookEventProcessor {
             }
           : { lastError: null, status: 'SENT' },
       where: { messageId: message.id },
+    });
+    await transaction.portfolioMeetingNotice.updateMany({
+      where: { clinicId, messageId: message.id, status: { not: 'CANCELLED' } },
+      data: status === 'FAILED'
+        ? { status: 'FAILED', lastError: event.failure?.code ?? 'PROVIDER_DELIVERY_FAILED' }
+        : { status: 'SENT', lastError: null },
     });
     if (firstAcknowledgement) {
       const occurredAt = new Date(event.occurredAt);

@@ -22,8 +22,11 @@ import {
 export class EntitlementService {
   constructor(private readonly database: DatabaseService) {}
 
-  async getEntitlement(clinicId: string): Promise<PlanEntitlement> {
-    const clinic = await this.database.client.clinic.findUnique({
+  async getEntitlement(
+    clinicId: string,
+    client: Prisma.TransactionClient = this.database.client,
+  ): Promise<PlanEntitlement> {
+    const clinic = await client.clinic.findUnique({
       select: {
         entitlementMode: true,
         subscriptions: {
@@ -124,8 +127,9 @@ export class EntitlementService {
   async hasActiveFeatures(
     clinicId: string,
     features: readonly PlanFeatureKey[],
+    client?: Prisma.TransactionClient,
   ): Promise<boolean> {
-    const entitlement = await this.getEntitlement(clinicId);
+    const entitlement = await this.getEntitlement(clinicId, client);
     return entitlementDenial(entitlement, features) === null;
   }
 

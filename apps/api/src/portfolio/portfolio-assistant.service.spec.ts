@@ -66,10 +66,7 @@ describe('Business assistant owner isolation (code-only tests)', () => {
       where: { clinicId },
       create: expect.objectContaining({ clinicId }),
     }));
-    expect(tx.portfolioProfile.upsert).toHaveBeenCalledWith(expect.objectContaining({
-      where: { clinicId },
-      update: {},
-    }));
+    expect(tx.portfolioProfile.upsert).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
       clinicId, actorUserId: 'user-1', action: 'BUSINESS_ASSISTANT_UPDATED',
     }));

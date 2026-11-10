@@ -248,13 +248,14 @@ export function InboxWorkspace({
                 : messages.length === MESSAGE_PAGE_SIZE,
             messages: [...retainedEarlier, ...messages],
             status: 'ready',
-            templates: sameConversation ? current.templates : [],
-            templateStatus: 'loading',
+            templates: !portfolio && sameConversation ? current.templates : [],
+            templateStatus: portfolio ? 'ready' : 'loading',
           };
         });
         if (canWrite && detail.unreadCount > 0)
           void markConversationRead(detail.id);
 
+        if (portfolio) return;
         void apiRequest(
           `/conversations/${detail.id}/templates`,
           conversationTemplateOptionSchema.array(),
@@ -291,7 +292,7 @@ export function InboxWorkspace({
     return () => {
       controller.abort();
     };
-  }, [canWrite, clinicId, onUnauthorized, selectedId, threadReload, token]);
+  }, [canWrite, clinicId, onUnauthorized, portfolio, selectedId, threadReload, token]);
 
   useEffect(() => {
     if (clinicId === '') return;

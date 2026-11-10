@@ -2,26 +2,27 @@
 
 Updated: 2026-11-10. Branch: `feature/personal-business-portfolio-v1`.
 
-## Current branch snapshot (write-only, 2026-11-10)
+## Current branch snapshot — 2026-11-10
 
-Branch: `feature/portfolio-profile-p0-p1-hardening`. The historical milestones
-below describe earlier branch checkpoints and are **not** the latest status.
+Branch `feature/portfolio-release-hardening`, based on fetched head
+`835a5d9fc44cd86c20119afcb60ceec6ae034d84`. Historical milestones below
+record older branch checkpoints and are not acceptance evidence for this branch.
 
-- P-001–P-006: Core business profile, deterministic WhatsApp menus and custom
-  FAQ/replies, one-owner meeting policy, inquiries, and business-only dashboard
-  code are present. Legacy clinic/doctor dashboards remain isolated.
-- P-007: Added durable meeting status notice outbox, 24-hour/1-hour reminder
-  scheduling, cancellation of unsent work, restart reconciliation, and a
-  tenant-scoped WhatsApp message staging path. The same message ID is replayed.
-- Owner business onboarding: explicit idempotent activation, audited and
-  triggered from the business workspace (not the clinic workspace).
-- Meta setup: code supports approved UTILITY templates for out-of-session
-  status updates/reminders. Meta approval and per-business template setup are
-  **external tasks**, not code completion.
-- P-008: Production acceptance remains open. No tests, CI, builds, migrations,
-  external sends or deployment were executed during this code-only pass.
-- See [BUSINESS_RELEASE_CHECKLIST.md](BUSINESS_RELEASE_CHECKLIST.md) for
-  approved template mapping and release gates.
+- P-001/P-002: Business shell, profile and explicit owner activation. The new
+  additive activation migration preserves previous routing for existing portfolio
+  tenants. Tenant-facing legacy controllers reject activated business tenants.
+- P-003/P-004: One-owner booking and approval, stable WhatsApp selections,
+  current-policy overlap checks, atomic owner rescheduling, FAQ ordering and
+  deterministic matching. Business confirmation uses date and time.
+- P-005/P-006: Owner dashboard, inbox, agenda and settings. Inquiries have
+  status, notes, inbound history and a tenant-scoped link to the source thread.
+- P-007: Outbox staging and worker claim are serialized with meeting changes.
+  Approval and window checks use the existing outbound path. Replay uses the
+  linked message ID and provider evidence controls delivery state. The owner can
+  sync and assign Meta-approved utility templates in WhatsApp settings.
+- P-008: Open. Static review and regression case authoring only. See
+  [BUSINESS_RELEASE_CHECKLIST.md](BUSINESS_RELEASE_CHECKLIST.md) for P0/P1
+  evidence, unresolved scope, manual approval and deployment gates.
 
 ## Current milestone
 

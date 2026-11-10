@@ -28,7 +28,7 @@ function setup() {
     },
     patient: { findFirst: vi.fn().mockResolvedValue({ id: 'patient-id' }) },
     conversation: { findFirst: vi.fn().mockResolvedValue({ id: 'conversation-id' }) },
-    clinic: { findUniqueOrThrow: vi.fn().mockResolvedValue({ timezone: 'Asia/Kolkata', name: 'Sample Business' }) },
+    clinic: { findUniqueOrThrow: vi.fn().mockResolvedValue({ timezone: 'Asia/Kolkata', portfolioActivatedAt: new Date() }) },
     portfolioCalendar: { findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }) },
     messageTemplate: { findFirst: vi.fn().mockResolvedValue(null) },
     message: { findFirst: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
@@ -110,7 +110,40 @@ describe('Durable business WhatsApp notices (code-only tests)', () => {
     tx.message.findFirst.mockResolvedValueOnce({ id: 'message-id', conversationId: 'conversation-id', status: 'QUEUED', outboundSendState: 'NOT_STARTED' });
     await expect(service.notify(meeting)).resolves.toMatchObject({ state: 'QUEUED', messageId: 'message-id' });
     expect(outbound.stageMessage).not.toHaveBeenCalled();
-    expect(outbound.enqueueStaged).toHaveBeenCalledWith({ clinicId, messageId: 'message-id', whatsappConnectionId: 'connection-id' });
+    expect(outbound.enqueueStaged).toHaveBeenCalledWith({ clinicId, messageId: 'message-id', whatsappConnectionId: 'connection-id' }, true);
+  });
+
+  it('replays the same known-rejected message after credentials are validated', async () => {
+    const { service, tx, outbound, notice } = setup();
+    tx.portfolioMeetingNotice.findFirst.mockResolvedValueOnce({ ...notice, status: 'QUEUED', messageId: 'message-id' });
+    tx.message.findFirst.mockResolvedValueOnce({
+      id: 'message-id', conversationId: 'conversation-id', status: 'FAILED',
+      outboundSendState: 'REJECTED', providerMessageId: null, failureCode: 'PROVIDER_AUTHENTICATION_FAILED',
+    });
+    tx.whatsAppConnection.findFirst.mockResolvedValueOnce({ id: 'connection-id', credentialsStatus: 'VALIDATED' });
+
+    await expect(service.notify(meeting)).resolves.toEqual({ state: 'QUEUED', messageId: 'message-id' });
+    expect(tx.message.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        clinicId, id: 'message-id', outboundSendState: 'REJECTED', providerMessageId: null,
+      }),
+      data: expect.objectContaining({ status: 'QUEUED', outboundSendState: 'NOT_STARTED' }),
+    }));
+    expect(outbound.stageMessage).not.toHaveBeenCalled();
+    expect(outbound.enqueueStaged).toHaveBeenCalledWith({
+      clinicId, messageId: 'message-id', whatsappConnectionId: 'connection-id',
+    }, true);
+  });
+
+  it('keeps an ambiguous provider send pending without automatically re-sending', async () => {
+    const { service, tx, outbound, notice } = setup();
+    tx.portfolioMeetingNotice.findFirst.mockResolvedValueOnce({ ...notice, status: 'QUEUED', messageId: 'message-id' });
+    tx.message.findFirst.mockResolvedValueOnce({
+      id: 'message-id', status: 'QUEUED', outboundSendState: 'UNCERTAIN',
+    });
+    await expect(service.notify(meeting)).resolves.toMatchObject({ state: 'PENDING' });
+    expect(outbound.enqueueStaged).not.toHaveBeenCalled();
+    expect(outbound.stageMessage).not.toHaveBeenCalled();
   });
 
   it('does not stage a reminder after the meeting has been cancelled', async () => {

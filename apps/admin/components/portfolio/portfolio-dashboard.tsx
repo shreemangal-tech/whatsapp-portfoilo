@@ -47,6 +47,11 @@ const inquirySchema = z.object({
   lastMessageAt: z.iso.datetime().nullable().optional(),
   updatedAt: z.iso.datetime(),
 });
+const inquiryDetailSchema = inquirySchema.extend({
+  notes: z.string(),
+  conversationId: z.uuid().nullable(),
+  events: z.array(z.object({ id: z.uuid(), content: z.string(), receivedAt: z.iso.datetime() })),
+});
 const meetingsSchema = meetingSchema.array();
 const inquiriesSchema = inquirySchema.array();
 const connectionSchema = whatsappConnectionSchema.nullable();
@@ -165,24 +170,48 @@ export function PortfolioDashboard({
 }: Access & {
   businessName: string;
   timezone: string;
-  onOpenCalendar?: () => void;
-  onOpenInbox?: () => void;
-  onOpenSettings?: () => void;
+  onOpenCalendar?: (() => void) | undefined;
+  onOpenInbox?: ((conversationId?: string) => void) | undefined;
+  onOpenSettings?: (() => void) | undefined;
   canManageWhatsApp: boolean;
   onUnauthorized: () => void;
 }) {
   const summary = useBusinessData('/business/current/summary', summarySchema, access, onUnauthorized);
   const upcomingMeetings = useBusinessData('/business/current/meetings?status=CONFIRMED&upcoming=true&limit=5', meetingsSchema, access, onUnauthorized);
-  const pendingMeetings = useBusinessData('/business/current/meetings?status=PENDING&limit=4', meetingsSchema, access, onUnauthorized);
+  const pendingMeetings = useBusinessData('/business/current/meetings?status=PENDING&upcoming=true&limit=4', meetingsSchema, access, onUnauthorized);
   const inquiries = useBusinessData('/business/current/inquiries?limit=20', inquiriesSchema, access, onUnauthorized);
   const booking = useBusinessData('/business/current/booking-policy', businessBookingPolicySchema, access, onUnauthorized);
   const assistant = useBusinessData('/business/current/assistant', businessAssistantConfigSchema, access, onUnauthorized);
   const connection = useBusinessData('/whatsapp/connection', connectionSchema, access, onUnauthorized, canManageWhatsApp);
 
+  const [showClosed, setShowClosed] = useState(false);
+  const [selectedInquiry, setSelectedInquiry] = useState<string | null>(null);
+  const [inquiryPending, setInquiryPending] = useState(false);
+  const [inquiryMessage, setInquiryMessage] = useState<{ text: string; error: boolean } | null>(null);
+
+  async function updateInquiry(id: string, status: 'NEW' | 'FOLLOW_UP' | 'WON' | 'LOST') {
+    setInquiryPending(true);
+    setInquiryMessage(null);
+    try {
+      await apiRequest(`/business/current/inquiries/${id}`, inquirySchema, {
+        ...access, method: 'PATCH', body: { status },
+      });
+      setInquiryMessage({ text: 'Inquiry updated.', error: false });
+      inquiries.reload();
+      summary.reload();
+    } catch (reason) {
+      setInquiryMessage({ text: businessErrorMessage(reason), error: true });
+    } finally {
+      setInquiryPending(false);
+    }
+  }
+
   const pending = pendingMeetings.state.status === 'ready' ? pendingMeetings.state.data : [];
   const upcoming = upcomingMeetings.state.status === 'ready' ? upcomingMeetings.state.data : [];
   const recentInquiries = inquiries.state.status === 'ready'
-    ? inquiries.state.data.filter((item) => item.status === 'NEW' || item.status === 'FOLLOW_UP')
+    ? inquiries.state.data.filter((item) => showClosed
+      ? item.status === 'WON' || item.status === 'LOST'
+      : item.status === 'NEW' || item.status === 'FOLLOW_UP')
       .sort((a, b) => Date.parse(b.lastMessageAt ?? b.updatedAt) -
         Date.parse(a.lastMessageAt ?? a.updatedAt)).slice(0, 4)
     : [];
@@ -217,7 +246,7 @@ export function PortfolioDashboard({
               </MaterialButton>
             )}
             {onOpenInbox && (
-              <MaterialButton type="button" variant="outlined" onClick={onOpenInbox} className="portfolio-dash-secondary-action">
+              <MaterialButton type="button" variant="outlined" onClick={() => onOpenInbox()} className="portfolio-dash-secondary-action">
                 <MessageCircleMore size={17} aria-hidden="true" /> Open inbox
               </MaterialButton>
             )}
@@ -317,21 +346,56 @@ export function PortfolioDashboard({
         <section className="portfolio-dash-panel" aria-labelledby="portfolio-dash-inquiries-title">
           <div className="portfolio-dash-panel-head">
             <div><span className="portfolio-dash-kicker">CUSTOMERS</span><h2 id="portfolio-dash-inquiries-title">Recent inquiries</h2></div>
-            {onOpenInbox && <button className="portfolio-dash-text-link" type="button" onClick={onOpenInbox}>Open inbox <ArrowUpRight size={16} aria-hidden="true" /></button>}
+            {onOpenInbox && <button className="portfolio-dash-text-link" type="button" onClick={() => onOpenInbox()}>Open inbox <ArrowUpRight size={16} aria-hidden="true" /></button>}
           </div>
+          <label className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" checked={showClosed} onChange={(event) => {
+              setShowClosed(event.target.checked);
+              setSelectedInquiry(null);
+            }} />
+            Show closed inquiries
+          </label>
+          {inquiryMessage && <p role={inquiryMessage.error ? 'alert' : 'status'}>{inquiryMessage.text}</p>}
           {inquiries.state.status === 'loading' ? <LoadingCard label="inquiries" /> :
             inquiries.state.status === 'error' ? <ErrorCard label="inquiries" message={inquiries.state.message} onRetry={inquiries.reload} /> :
-            recentInquiries.length === 0 ? <Empty>No open inquiries. New customer messages will appear here.</Empty> : (
+            recentInquiries.length === 0 ? <Empty>{showClosed ? 'No recently closed inquiries.' : 'No open inquiries. New customer messages will appear here.'}</Empty> : (
               <ul className="portfolio-dash-rows">
                 {recentInquiries.map((inquiry) => (
                   <li className="portfolio-dash-meeting" key={inquiry.id}>
                     <span className="portfolio-dash-avatar message" aria-hidden="true"><MessageCircleMore size={18} /></span>
-                    <div className="portfolio-dash-row-content"><strong>{inquiry.customerName || inquiry.customerPhone}</strong><span>{inquiry.subject || 'Customer inquiry'}</span></div>
-                    <span className={`portfolio-dash-status ${inquiry.status === 'NEW' ? 'new' : 'follow-up'}`}>{inquiry.status === 'NEW' ? 'New' : 'Follow-up'}</span>
+                    <div className="portfolio-dash-row-content">
+                      <button type="button" className="min-h-11 text-left font-semibold underline focus-visible:outline-2"
+                        aria-expanded={selectedInquiry === inquiry.id}
+                        onClick={() => setSelectedInquiry(selectedInquiry === inquiry.id ? null : inquiry.id)}>
+                        {inquiry.customerName || inquiry.customerPhone}
+                      </button>
+                      <span>{inquiry.subject || 'Customer inquiry'}</span>
+                    </div>
+                    <select
+                      aria-label={`Status for ${inquiry.customerName || inquiry.customerPhone}`}
+                      className="min-h-11 rounded-md border border-slate-300 bg-white px-2 text-sm"
+                      disabled={inquiryPending}
+                      value={inquiry.status}
+                      onChange={(event) => {
+                        const status = event.target.value;
+                        if (status === 'NEW' || status === 'FOLLOW_UP' || status === 'WON' || status === 'LOST') {
+                          void updateInquiry(inquiry.id, status);
+                        }
+                      }}
+                    >
+                      <option value="NEW">New</option>
+                      <option value="FOLLOW_UP">Follow-up</option>
+                      <option value="WON">Won</option>
+                      <option value="LOST">Closed</option>
+                    </select>
                   </li>
                 ))}
               </ul>
             )}
+          {selectedInquiry && (
+            <InquiryDetails key={selectedInquiry} {...access} id={selectedInquiry}
+              onUnauthorized={onUnauthorized} onOpenInbox={onOpenInbox} />
+          )}
         </section>
 
         <section className="portfolio-dash-panel portfolio-dash-setup" aria-labelledby="portfolio-dash-setup-title">
@@ -390,7 +454,7 @@ function Metric({
   caption: string;
   icon: LucideIcon;
   tone: MetricTone;
-  onClick?: () => void;
+  onClick?: (() => void) | undefined;
 }) {
   const body = (
     <>
@@ -405,4 +469,68 @@ function Metric({
       {body}<ArrowUpRight className="portfolio-dash-metric-arrow" size={16} aria-hidden="true" />
     </button>
   ) : <div className="portfolio-dash-metric">{body}</div>;
+}
+
+
+function InquiryDetails({
+  id, onUnauthorized, onOpenInbox, ...access
+}: Access & {
+  id: string;
+  onUnauthorized: () => void;
+  onOpenInbox: ((conversationId?: string) => void) | undefined;
+}) {
+  const path = `/business/current/inquiries/${id}`;
+  const details = useBusinessData(path, inquiryDetailSchema, access, onUnauthorized);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+
+  async function save() {
+    if (draft === null) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await apiRequest(path, inquiryDetailSchema, {
+        ...access, method: 'PATCH', body: { notes: draft },
+      });
+      setDraft(result.notes);
+      setNotice({ text: 'Private note saved.', error: false });
+    } catch (error) {
+      setNotice({ text: businessErrorMessage(error), error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (details.state.status === 'loading') return <LoadingCard label="inquiry details" />;
+  if (details.state.status === 'error') {
+    return <ErrorCard label="inquiry details" message={details.state.message} onRetry={details.reload} />;
+  }
+  const inquiry = details.state.data;
+  return (
+    <section aria-label="Inquiry details" className="mt-3 grid gap-3 rounded-lg border p-3">
+      <h3>Inquiry details</h3>
+      {inquiry.events.length > 0 && (
+        <ul className="grid max-h-48 gap-2 overflow-auto">
+          {inquiry.events.map((event) => <li key={event.id} className="break-words">{event.content}</li>)}
+        </ul>
+      )}
+      {inquiry.conversationId && onOpenInbox && (
+        <MaterialButton type="button" variant="outlined" onClick={() => onOpenInbox(inquiry.conversationId ?? undefined)}>
+          Open conversation
+        </MaterialButton>
+      )}
+      <form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <label>
+          Private note
+          <textarea className="block w-full rounded border p-2" maxLength={2000}
+            value={draft ?? inquiry.notes} onChange={(event) => setDraft(event.target.value)} disabled={busy} />
+        </label>
+        <MaterialButton type="submit" disabled={busy || draft === null}>
+          {busy ? 'Saving…' : 'Save note'}
+        </MaterialButton>
+        {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+      </form>
+    </section>
+  );
 }

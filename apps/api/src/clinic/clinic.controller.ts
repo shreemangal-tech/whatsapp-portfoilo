@@ -1,3 +1,4 @@
+import { LegacyClinicOnly } from '../tenancy/legacy-clinic-only.decorator.js';
 import { Body, Controller, Get, Patch, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
@@ -13,6 +14,7 @@ import { UpdateOpeningHoursDto } from './dto/update-opening-hours.dto.js';
 
 @ApiBearerAuth()
 @ApiTags('clinic')
+@LegacyClinicOnly()
 @Controller({ path: 'clinics/current', version: '1' })
 export class ClinicController {
   constructor(private readonly clinicService: ClinicService) {}

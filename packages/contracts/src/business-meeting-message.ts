@@ -29,6 +29,7 @@ export function formatBusinessMeetingNotice(
     timeZone: timezone,
     hour: 'numeric',
     minute: '2-digit',
+    timeZoneName: 'shortOffset',
   });
   const time = `${clock.format(startsAt)}–${clock.format(endsAt)} (${timezone})`;
   const when = `${date}, ${time}`;

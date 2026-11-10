@@ -172,6 +172,7 @@ export class WhatsappConnectionService {
     const verify = this.cipher.encrypt(input.verifyToken);
     try {
       await this.database.client.$transaction(async (transaction) => {
+        await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
         const before = await transaction.whatsAppConnection.findUnique({
           where: { clinicId },
         });
@@ -221,6 +222,12 @@ export class WhatsappConnectionService {
           },
           where: { clinicId },
         });
+        if (before && before.wabaId !== input.wabaId) {
+          await transaction.messageTemplate.updateMany({
+            where: { clinicId, provider: 'META' },
+            data: { approvalStatus: 'UNKNOWN' },
+          });
+        }
         await this.audit.record(transaction, {
           action:
             before === null

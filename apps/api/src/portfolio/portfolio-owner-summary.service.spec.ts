@@ -21,7 +21,7 @@ describe('Portfolio owner summary (code-only tests)', () => {
       newInquiries: 3,
     });
     expect(client.portfolioMeeting.count).toHaveBeenCalledWith({
-      where: { clinicId: businessId, status: 'PENDING' },
+      where: { clinicId: businessId, status: 'PENDING', startsAt: { gte: expect.any(Date) } },
     });
     expect(client.portfolioMeeting.findMany).toHaveBeenCalledWith({
       where: {

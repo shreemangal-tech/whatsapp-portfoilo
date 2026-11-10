@@ -26,6 +26,8 @@ const stateSchema = z.strictObject({
   meetingTypeId: z.uuid().optional(),
   date: z.iso.date().optional(),
   page: z.number().int().min(0).max(100).optional(),
+  typeChoices: z.array(z.uuid()).max(20).optional(),
+  slotChoices: z.array(z.iso.datetime()).max(10).optional(),
   slot: z.iso.datetime().optional(),
   updatedAt: z.iso.datetime(),
 });
@@ -55,6 +57,7 @@ function meetingLocalTime(instant: string, timezone: string): string {
     timeZone: timezone,
     hour: 'numeric',
     minute: '2-digit',
+    timeZoneName: 'shortOffset',
   }).format(new Date(instant));
 }
 
@@ -77,21 +80,17 @@ export class PortfolioAutomationService {
     occurredAt: Date,
     sourceMessageId?: string,
   ): Promise<{ response: OutboundMessageContent; status: 'PROCESSED' } | null> {
-    // A portfolio row or calendar explicitly opts into business automation.
-    // Imported clinic tenants with neither are never redirected to this flow.
-    const [profile, calendar] = await Promise.all([
-      tx.portfolioProfile.findUnique({ where: { clinicId: conversation.clinicId } }),
-      tx.portfolioCalendar.findUnique({ where: { clinicId: conversation.clinicId } }),
-    ]);
-    if (!profile && !calendar) return null;
-    const assistantRow = await tx.portfolioAssistant.findUnique({
-      where: { clinicId: conversation.clinicId },
-    });
-
     const clinic = await tx.clinic.findUniqueOrThrow({
       where: { id: conversation.clinicId },
-      select: { name: true, email: true, phone: true },
+      select: { name: true, email: true, phone: true, portfolioActivatedAt: true },
     });
+    if (!clinic.portfolioActivatedAt) return null;
+
+    const [profile, calendar, assistantRow] = await Promise.all([
+      tx.portfolioProfile.findUnique({ where: { clinicId: conversation.clinicId } }),
+      tx.portfolioCalendar.findUnique({ where: { clinicId: conversation.clinicId } }),
+      tx.portfolioAssistant.findUnique({ where: { clinicId: conversation.clinicId } }),
+    ]);
     const policy = calendar
       ? businessBookingPolicySchema.parse(calendar.policyJson)
       : null;
@@ -122,6 +121,8 @@ export class PortfolioAutomationService {
 
     const incoming = inputText(content);
     const normalized = incoming.toLowerCase();
+    const intent = classifyPortfolioMenuInput(incoming);
+    const numberReply = /^(\d+)[.)]?$/.exec(incoming)?.[1];
     const previous = stateSchema.safeParse(conversation.botContextJson);
     const activeState = previous.success &&
       occurredAt.getTime() - Date.parse(previous.data.updatedAt) < SESSION_MS &&
@@ -138,15 +139,16 @@ export class PortfolioAutomationService {
     let handoff = false;
 
     // A menu command is available from every step, including expired sessions.
-    if (['menu', 'hi', 'hello', 'start', 'portfolio:menu', '0'].includes(normalized)) {
+    if (intent === 'WELCOME') {
       next = initial;
       reply = buildPortfolioMenuReply('menu', publicProfile, types, assistant).text;
-    } else if (findPortfolioAnswer(incoming, assistant)) {
+    } else if ((next.stage === 'MENU' || numberReply === undefined) && findPortfolioAnswer(incoming, assistant)) {
       // Free-text answers and configured choices work from any booking step.
       next = initial;
       reply = buildPortfolioMenuReply(incoming, publicProfile, types, assistant).text;
     } else if (next.stage !== 'MENU' &&
-      ['SERVICES', 'BUSINESS_INFO', 'TALK_TO_OWNER'].includes(classifyPortfolioMenuInput(incoming))) {
+      numberReply === undefined &&
+      ['SERVICES', 'BUSINESS_INFO', 'TALK_TO_OWNER'].includes(intent)) {
       // Public info and human support can interrupt the meeting flow safely.
       next = initial;
       const menu = buildPortfolioMenuReply(incoming, publicProfile, types, assistant);
@@ -157,19 +159,18 @@ export class PortfolioAutomationService {
       next = initial;
       reply = buildPortfolioMenuReply(incoming, publicProfile, types, assistant).text;
     } else if (next.stage === 'TYPE') {
-      const index = Number(incoming);
-      const selected = types.find((type) =>
-        type.id === incoming.replace(/^portfolio:type:/, ''),
-      ) ?? (Number.isInteger(index) && index > 0 ? types[index - 1] : undefined);
+      const choice = next.typeChoices?.[Number(numberReply) - 1];
+      const selected = types.find((type) => type.id === choice);
       if (!selected) {
-        reply = 'Please choose a meeting type number from the list, or reply MENU.';
+        next = { ...initial, stage: 'TYPE', typeChoices: types.slice(0, 20).map((type) => type.id) };
+        reply = buildPortfolioMenuReply('book', publicProfile, types, assistant).text;
       } else {
         next = { ...initial, stage: 'DATE', meetingTypeId: selected.id };
         reply = `You selected ${selected.name}. Send a date in YYYY-MM-DD format (for example 2026-12-15).`;
       }
     } else if (next.stage === 'DATE') {
       const type = types.find((item) => item.id === next.meetingTypeId);
-      if (!type || policy?.mode === 'REQUEST_ONLY') {
+      if (!type || !policy || policy.mode === 'REQUEST_ONLY') {
         next = initial;
         reply = 'Online booking is unavailable. Reply 4 to talk to the owner.';
       } else if (!z.iso.date().safeParse(incoming).success) {
@@ -182,8 +183,12 @@ export class PortfolioAutomationService {
         if (slots.length === 0) {
           reply = 'No available times on that date. Please choose another date (YYYY-MM-DD).';
         } else {
-          next = { ...initial, stage: 'SLOT', meetingTypeId: type.id, date: incoming, page: 0 };
-          reply = this.slotList(slots, policy!.timezone, 0);
+          const listing = this.slotList(slots, policy.timezone, 0);
+          next = {
+            ...initial, stage: 'SLOT', meetingTypeId: type.id, date: incoming,
+            page: listing.page, slotChoices: listing.choices,
+          };
+          reply = listing.text;
         }
       }
     } else if (next.stage === 'SLOT') {
@@ -192,30 +197,22 @@ export class PortfolioAutomationService {
         next = initial;
         reply = 'Availability changed. Reply 1 to start a new meeting request.';
       } else {
-        const slots = await this.meetings.slots(conversation.clinicId, {
-          meetingTypeId: type.id,
-          date: next.date,
-        }, tx);
-        const page = next.page ?? 0;
-        if (normalized === 'more' || normalized === 'next') {
-          const nextPage = (page + 1) * MAX_PAGE_SIZE < slots.length ? page + 1 : page;
-          next = { ...next, page: nextPage };
-          reply = this.slotList(slots, policy.timezone, nextPage);
-        } else if (normalized === 'previous' || normalized === 'back') {
-          const previousPage = Math.max(0, page - 1);
-          next = { ...next, page: previousPage };
-          reply = this.slotList(slots, policy.timezone, previousPage);
+        const selected = next.slotChoices?.[Number(numberReply) - 1];
+        if (selected) {
+          next = { ...next, stage: 'NAME', slot: selected };
+          reply = `Selected ${meetingLocalTime(selected, policy.timezone)}. Please reply with your name to request this meeting.`;
         } else {
-          const index = Number(incoming);
-          const selected = Number.isInteger(index) && index >= 1 && index <= MAX_PAGE_SIZE
-            ? slots[page * MAX_PAGE_SIZE + index - 1]
-            : undefined;
-          if (!selected) {
-            reply = this.slotList(slots, policy.timezone, page);
-          } else {
-            next = { ...next, stage: 'NAME', slot: selected };
-            reply = `Selected ${meetingLocalTime(selected, policy.timezone)}. Please reply with your name to request this meeting.`;
-          }
+          const slots = await this.meetings.slots(conversation.clinicId, {
+            meetingTypeId: type.id,
+            date: next.date,
+          }, tx);
+          const direction = ['more', 'next'].includes(normalized) ? 1
+            : ['previous', 'back'].includes(normalized) ? -1 : 0;
+          const listing = this.slotList(slots, policy.timezone, (next.page ?? 0) + direction);
+          next = listing.choices.length
+            ? { ...next, page: listing.page, slotChoices: listing.choices }
+            : { ...initial, stage: 'DATE', meetingTypeId: type.id };
+          reply = listing.text;
         }
       }
     } else if (next.stage === 'NAME') {
@@ -224,7 +221,7 @@ export class PortfolioAutomationService {
       if (!policy || policy.mode === 'REQUEST_ONLY' || !type || !next.slot) {
         next = initial;
         reply = 'Availability changed. Reply 1 to start again.';
-      } else if (name.length < 1 || name.length > 120) {
+      } else if (!/\p{L}/u.test(name) || name.length > 120) {
         reply = 'Please reply with your name (1–120 characters), or reply MENU.';
       } else if (!sourceMessageId) {
         // The webhook provider message ID is mandatory for idempotent writes.
@@ -260,12 +257,11 @@ export class PortfolioAutomationService {
         }
       }
     } else {
-      const intent = classifyPortfolioMenuInput(incoming);
       if (intent === 'BOOK') {
         if (policy?.mode === 'REQUEST_ONLY' || types.length === 0) {
           reply = buildPortfolioMenuReply(incoming, publicProfile, types, assistant).text;
         } else {
-          next = { ...initial, stage: 'TYPE' };
+          next = { ...initial, stage: 'TYPE', typeChoices: types.slice(0, 20).map((type) => type.id) };
           reply = buildPortfolioMenuReply('book', publicProfile, types, assistant).text;
         }
       } else {
@@ -299,15 +295,20 @@ export class PortfolioAutomationService {
     return { response: { type: 'TEXT', text: reply }, status: 'PROCESSED' };
   }
 
-  private slotList(slots: string[], timezone: string, page: number): string {
-    if (slots.length === 0) return 'No available times. Reply MENU to start again.';
+  private slotList(slots: string[], timezone: string, requestedPage: number) {
+    const lastPage = Math.max(0, Math.ceil(slots.length / MAX_PAGE_SIZE) - 1);
+    const page = Math.min(lastPage, Math.max(0, requestedPage));
     const offset = page * MAX_PAGE_SIZE;
-    const visible = slots.slice(offset, offset + MAX_PAGE_SIZE);
-    const lines = visible.map((slot, index) =>
+    const choices = slots.slice(offset, offset + MAX_PAGE_SIZE);
+    if (choices.length === 0) {
+      return { page, choices, text: 'No available times. Send another date in YYYY-MM-DD format.' };
+    }
+    const lines = choices.map((slot, index) =>
       `${index + 1}. ${meetingLocalTime(slot, timezone)}`,
     );
-    return `Available times (${timezone}):\n${lines.join('\n')}\nReply with a number.` +
-      (offset + MAX_PAGE_SIZE < slots.length ? '\nReply MORE for later times.' : '') +
+    const text = `Available times (${timezone}):\n${lines.join('\n')}\nReply with a number.` +
+      (page < lastPage ? '\nReply MORE for later times.' : '') +
       (page > 0 ? '\nReply BACK for earlier times.' : '');
+    return { page, choices, text };
   }
 }

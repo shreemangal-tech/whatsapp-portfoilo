@@ -57,13 +57,19 @@ export class PortfolioInquiryService {
       where: { clinicId, id },
       include: {
         events: {
-          orderBy: { receivedAt: 'asc' },
+          orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
           take: 100,
         },
       },
     });
     if (!inquiry) throw new NotFoundException('Inquiry not found.');
-    return inquiry;
+    const message = inquiry.sourceMessageId
+      ? await this.database.client.message.findFirst({
+          where: { clinicId, providerMessageId: inquiry.sourceMessageId, direction: 'INBOUND' },
+          select: { conversationId: true },
+        })
+      : null;
+    return { ...inquiry, conversationId: message?.conversationId ?? null };
   }
 
   async update(clinicId: string, role: string, id: string, raw: unknown) {

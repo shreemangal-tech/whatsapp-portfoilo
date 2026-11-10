@@ -1,3 +1,4 @@
+import { LegacyClinicOnly } from '../tenancy/legacy-clinic-only.decorator.js';
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
@@ -18,6 +19,7 @@ import {
 
 @ApiBearerAuth()
 @ApiTags('analytics')
+@LegacyClinicOnly()
 @Controller({ path: 'analytics', version: '1' })
 export class AnalyticsController {
   constructor(private readonly analytics: AnalyticsService) {}

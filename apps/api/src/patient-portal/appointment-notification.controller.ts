@@ -1,3 +1,4 @@
+import { LegacyClinicOnly } from '../tenancy/legacy-clinic-only.decorator.js';
 import { Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
@@ -15,6 +16,7 @@ import { AppointmentNotificationService } from './appointment-notification.servi
 
 @ApiBearerAuth()
 @ApiTags('appointment notifications')
+@LegacyClinicOnly()
 @Controller({ path: 'appointments', version: '1' })
 export class AppointmentNotificationController {
   constructor(private readonly notifications: AppointmentNotificationService) {}

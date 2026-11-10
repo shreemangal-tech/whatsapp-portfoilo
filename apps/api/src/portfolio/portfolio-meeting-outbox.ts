@@ -13,7 +13,7 @@ type Meeting = {
 export async function recordPortfolioMeetingTransition(
   tx: Prisma.TransactionClient,
   meeting: Meeting,
-  options: { customerAlreadyNotified?: boolean } = {},
+  options: { customerAlreadyNotified?: boolean; suppressCancellationNotice?: boolean } = {},
 ): Promise<void> {
   if (meeting.status === 'CONFIRMED') {
     // The WhatsApp bot already answers the user's instant booking in its
@@ -83,6 +83,7 @@ export async function recordPortfolioMeetingTransition(
       });
     }
   }
+  if (options.suppressCancellationNotice) return;
   await tx.portfolioMeetingNotice.create({
     data: {
       clinicId: meeting.clinicId,

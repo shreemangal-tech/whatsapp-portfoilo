@@ -16,6 +16,7 @@ import type {
 import { CurrentUser } from '../../auth/current-user.decorator.js';
 import { CurrentClinic } from '../../tenancy/clinic-context.decorator.js';
 import type { ClinicContext } from '../../tenancy/clinic-context.types.js';
+import { LegacyClinicOnly } from '../../tenancy/legacy-clinic-only.decorator.js';
 import { RequireClinicPermissions } from '../../tenancy/required-permissions.decorator.js';
 import { SaveWhatsappConnectionDto } from './dto/save-whatsapp-connection.dto.js';
 import { TestWhatsappConnectionDto } from './dto/test-whatsapp-connection.dto.js';
@@ -55,6 +56,7 @@ export class WhatsappConnectionController {
   }
 
   @Post('test')
+  @LegacyClinicOnly()
   @RequireClinicPermissions('WHATSAPP_MANAGE')
   test(
     @CurrentClinic() clinic: ClinicContext,

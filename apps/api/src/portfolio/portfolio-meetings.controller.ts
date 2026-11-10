@@ -43,6 +43,18 @@ export class PortfolioMeetingsController {
     return this.meetings.request(clinic.clinicId, input);
   }
 
+  @Post(':id/reschedule')
+  @RequireClinicPermissions('CLINIC_UPDATE')
+  @ApiOperation({ summary: 'Replace a future meeting with a confirmed time and invalidate its previous reminders' })
+  async reschedule(
+    @CurrentClinic() clinic: ClinicContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() input: unknown,
+  ) {
+    const meeting = await this.meetings.reschedule(clinic.clinicId, clinic.role, id, input);
+    return { ...meeting, customerNotification: await this.notifications.notify(meeting) };
+  }
+
   @Patch(':id/decision')
   @RequireClinicPermissions('CLINIC_UPDATE')
   @ApiOperation({ summary: 'Owner approves, rejects or cancels a meeting' })

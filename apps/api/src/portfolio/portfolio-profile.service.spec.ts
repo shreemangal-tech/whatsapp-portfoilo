@@ -15,6 +15,7 @@ const clinic = {
   timezone: 'Asia/Kolkata',
   updatedAt: new Date('2026-11-10T00:00:00.000Z'),
   portfolioProfile: null,
+  portfolioActivatedAt: null,
 };
 
 describe('PostgreSQL business profile', () => {
@@ -25,6 +26,7 @@ describe('PostgreSQL business profile', () => {
         findUniqueOrThrow: vi.fn().mockResolvedValue(clinic),
         update: vi.fn().mockImplementation(async ({ data }: { data: object }) => ({ ...clinic, ...data })),
       },
+      appointment: { findFirst: vi.fn().mockResolvedValue(null) },
       portfolioMeeting: {
         findFirst: vi.fn().mockResolvedValue(null),
       },
@@ -57,13 +59,16 @@ describe('PostgreSQL business profile', () => {
     };
   };
 
-  it('idempotently activates only an explicitly opened owner business workspace', async () => {
+  it('activates business routing only on an explicit owner request', async () => {
     const { service, tx, audit } = setup();
     const result = await service.activate(clinicId, 'OWNER', actorUserId);
     expect(result).toMatchObject({ id: clinicId, name: 'Example Studio' });
-    expect(tx.portfolioProfile.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ clinicId, category: 'OTHER' }),
+    expect(result.assistantActive).toBe(true);
+    expect(tx.clinic.update).toHaveBeenCalledWith({
+      where: { id: clinicId },
+      data: { portfolioActivatedAt: expect.any(Date) },
     });
+    expect(tx.portfolioProfile.create).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
       action: 'BUSINESS_WORKSPACE_ACTIVATED', clinicId, actorUserId,
     }));
@@ -73,6 +78,7 @@ describe('PostgreSQL business profile', () => {
     const { service, tx } = setup();
     tx.clinic.findUniqueOrThrow.mockResolvedValueOnce({
       ...clinic,
+      portfolioActivatedAt: clinic.updatedAt,
       portfolioProfile: {
         ownerName: 'Existing Owner', category: 'AGENCY',
         description: 'Existing description', website: null, address: null,
@@ -80,7 +86,16 @@ describe('PostgreSQL business profile', () => {
       },
     });
     await service.activate(clinicId, 'OWNER', actorUserId);
+    expect(tx.clinic.update).not.toHaveBeenCalled();
     expect(tx.portfolioProfile.create).not.toHaveBeenCalled();
+  });
+
+  it('does not switch a legacy tenant with active scheduled work', async () => {
+    const { service, tx, audit } = setup();
+    tx.appointment.findFirst.mockResolvedValueOnce({ id: 'legacy-booking' });
+    await expect(service.activate(clinicId, 'OWNER', actorUserId)).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.clinic.update).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
   });
 
   it('forbids non-owner business activation', async () => {

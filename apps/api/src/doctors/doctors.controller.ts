@@ -1,3 +1,4 @@
+import { LegacyClinicOnly } from '../tenancy/legacy-clinic-only.decorator.js';
 import {
   Body,
   Controller,
@@ -33,6 +34,7 @@ import { UpdateDoctorBookingModeDto } from './dto/update-doctor-booking-mode.dto
 
 @ApiBearerAuth()
 @ApiTags('doctors')
+@LegacyClinicOnly()
 @Controller({ path: 'doctors', version: '1' })
 export class DoctorsController {
   constructor(private readonly doctors: DoctorsService) {}

@@ -49,21 +49,6 @@ export class PortfolioAssistantService {
     if (!parsed.success) throw new BadRequestException(z.treeifyError(parsed.error));
     return this.database.client.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${businessId}::uuid FOR UPDATE`;
-      // Publishing answers also opts a new business into the portfolio flow.
-      // An existing business profile is preserved without changing its data.
-      const clinic = await tx.clinic.findUniqueOrThrow({
-        where: { id: businessId }, select: { name: true },
-      });
-      await tx.portfolioProfile.upsert({
-        where: { clinicId: businessId },
-        create: {
-          clinicId: businessId,
-          ownerName: clinic.name.trim().slice(0, 120),
-          category: 'OTHER',
-          description: '',
-        },
-        update: {},
-      });
       const previous = await tx.portfolioAssistant.findUnique({ where: { clinicId: businessId } });
       const saved = await tx.portfolioAssistant.upsert({
         where: { clinicId: businessId },

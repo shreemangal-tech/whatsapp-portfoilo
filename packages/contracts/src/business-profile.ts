@@ -36,10 +36,11 @@ export const businessProfileSchema = z.object({
   address: z.string().trim().min(1).max(300).nullable().optional(),
   timezone: timezoneSchema.optional(),
   updatedAt: z.iso.datetime(),
+  assistantActive: z.boolean().optional(),
 });
 
 export const updateBusinessProfileSchema = businessProfileSchema
-  .omit({ id: true, updatedAt: true })
+  .omit({ id: true, updatedAt: true, assistantActive: true })
   .partial()
   .strict()
   .refine((value) => Object.keys(value).length > 0, {

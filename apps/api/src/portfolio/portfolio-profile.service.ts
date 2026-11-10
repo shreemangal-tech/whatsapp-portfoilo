@@ -37,6 +37,7 @@ function serializeProfile(clinic: ClinicWithProfile): BusinessProfile {
     email: legacyEmail.success ? legacyEmail.data : null,
     address: profile?.address ?? null,
     timezone: clinic.timezone,
+    assistantActive: clinic.portfolioActivatedAt != null,
     updatedAt: (profile && profile.updatedAt > clinic.updatedAt
       ? profile.updatedAt
       : clinic.updatedAt
@@ -58,7 +59,7 @@ export class PortfolioProfileService {
     private readonly audit: AuditService,
   ) {}
 
-  /** Explicit, idempotent opt-in when an owner opens the business workspace. */
+  /** Explicit, idempotent owner opt-in to business routing. */
   async activate(clinicId: string, role: string, actorUserId: string): Promise<BusinessProfile> {
     requireOwner(role);
     return this.database.client.$transaction(async (tx) => {
@@ -66,16 +67,22 @@ export class PortfolioProfileService {
       const clinic = await tx.clinic.findUniqueOrThrow({
         where: { id: clinicId }, include: { portfolioProfile: true },
       });
-      if (clinic.portfolioProfile) return serializeProfile(clinic);
-      const profile = await tx.portfolioProfile.create({
-        data: {
-          clinicId,
-          ownerName: clinic.name.trim().slice(0, 120),
-          category: 'OTHER',
-          description: '',
+      if (clinic.portfolioActivatedAt) return serializeProfile(clinic);
+      const legacyBooking = await tx.appointment.findFirst({
+        where: {
+          clinicId, status: { in: ['HELD', 'CONFIRMED'] },
+          endAt: { gt: new Date() },
         },
+        select: { id: true },
       });
-      const after = serializeProfile({ ...clinic, portfolioProfile: profile });
+      if (legacyBooking) {
+        throw new BadRequestException('Finish or migrate existing scheduled work before activating business replies.');
+      }
+      const activated = await tx.clinic.update({
+        where: { id: clinicId },
+        data: { portfolioActivatedAt: new Date() },
+      });
+      const after = serializeProfile({ ...activated, portfolioProfile: clinic.portfolioProfile });
       await this.audit.record(tx, {
         action: 'BUSINESS_WORKSPACE_ACTIVATED',
         actorUserId,

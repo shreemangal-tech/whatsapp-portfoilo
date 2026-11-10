@@ -185,6 +185,20 @@ export function SettingsBusinessAssistant({
                   <div className={styles.questionActions}>
                     <label><input type="checkbox" checked={item.enabled} onChange={(event) => updateItem(item.id, { enabled: event.target.checked })} /> Answer automatically</label>
                     <label><input type="checkbox" checked={item.showInMenu} onChange={(event) => updateItem(item.id, { showInMenu: event.target.checked })} /> Show in menu</label>
+                    <MaterialButton type="button" variant="outlined" disabled={index === 0}
+                      aria-label={`Move question ${index + 1} up`}
+                      onClick={() => {
+                        const items = draft.items.filter((entry) => entry.id !== item.id);
+                        items.splice(index - 1, 0, item);
+                        updateDraft({ items });
+                      }}>Move up</MaterialButton>
+                    <MaterialButton type="button" variant="outlined" disabled={index === draft.items.length - 1}
+                      aria-label={`Move question ${index + 1} down`}
+                      onClick={() => {
+                        const items = draft.items.filter((entry) => entry.id !== item.id);
+                        items.splice(index + 1, 0, item);
+                        updateDraft({ items });
+                      }}>Move down</MaterialButton>
                     <MaterialButton type="button" variant="outlined" className={styles.removeButton}
                       onClick={() => updateDraft({ items: draft.items.filter((entry) => entry.id !== item.id) })}>
                       <Trash2 size={15} aria-hidden="true" /> Remove

@@ -26,7 +26,7 @@ export class PortfolioOwnerSummaryService {
     const [pendingMeetings, confirmedCandidates, newInquiries] =
       await Promise.all([
         this.database.client.portfolioMeeting.count({
-          where: { clinicId, status: 'PENDING' },
+          where: { clinicId, status: 'PENDING', startsAt: { gte: now } },
         }),
         this.database.client.portfolioMeeting.findMany({
           where: {

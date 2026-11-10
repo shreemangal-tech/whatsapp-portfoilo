@@ -16,6 +16,7 @@ import {
   type WhatsappConnection,
 } from '@clinic/contracts';
 
+import { SettingsBusinessTemplates } from './settings-business-templates';
 import { apiRequest, errorMessage } from '../../lib/api-client';
 import {
   formatSettingsTimestamp,
@@ -35,11 +36,13 @@ export function SettingsWhatsapp({
   connection,
   onSaved,
   portfolio = false,
+  canConfigureBusinessTemplates = false,
 }: {
   access: { clinicId: string; token: string };
   connection: WhatsappConnection | null;
   onSaved: () => void;
   portfolio?: boolean;
+  canConfigureBusinessTemplates?: boolean;
 }) {
   const summary = whatsappOwnerState(connection, portfolio);
   const isDevelopment = process.env.NODE_ENV !== 'production';
@@ -162,7 +165,7 @@ export function SettingsWhatsapp({
         <SettingsNotice title="WhatsApp has not been connected yet">
           <p>
             Your setup provider needs to connect your WhatsApp Business number.
-            Clinic staff do not need to enter Meta IDs or access tokens.
+            {!portfolio && ' Clinic staff do not need to enter Meta IDs or access tokens.'}
           </p>
         </SettingsNotice>
       )}
@@ -182,12 +185,12 @@ export function SettingsWhatsapp({
                     : 'Not ready'
               }
               tone={connection.ready ? 'success' : 'attention'}
-              label="Receive patient messages"
+              label={portfolio ? "Receive customer messages" : "Receive patient messages"}
               text={
                 connection.hasRecentWebhook
-                  ? `Recent patient-message activity · ${formatSettingsTimestamp(connection.lastWebhookAt)}`
+                  ? `Recent message activity · ${formatSettingsTimestamp(connection.lastWebhookAt)}`
                   : connection.ready
-                    ? 'The connection is ready. No patient message has been received in the last 24 hours.'
+                    ? 'The connection is ready. No incoming message has been received in the last 24 hours.'
                     : 'Incoming messages are not ready yet.'
               }
             />
@@ -236,7 +239,11 @@ export function SettingsWhatsapp({
         </SettingsNotice>
       )}
 
-      {isDevelopment && (
+      {canConfigureBusinessTemplates && connection?.ready && (
+        <SettingsBusinessTemplates key={access.clinicId} access={access} />
+      )}
+
+      {isDevelopment && !portfolio && (
         <DeveloperWhatsappTools
           access={access}
           connection={connection}

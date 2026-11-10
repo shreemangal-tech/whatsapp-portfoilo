@@ -140,13 +140,14 @@ export class ConversationsService {
   async get(
     clinicId: string,
     conversationId: string,
+    portfolioActive = false,
   ): Promise<ConversationDetail> {
     const conversation = await this.database.client.conversation.findFirst({
       include: conversationInclude,
       where: { clinicId, id: conversationId },
     });
     if (conversation === null) throw conversationNotFound();
-    const upcomingAppointment = await this.appointments.getUpcomingForPatient(
+    const upcomingAppointment = portfolioActive ? null : await this.appointments.getUpcomingForPatient(
       clinicId,
       conversation.patientId,
     );

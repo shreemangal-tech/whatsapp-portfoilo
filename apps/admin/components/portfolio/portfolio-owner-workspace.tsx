@@ -17,6 +17,7 @@ const summarySchema = z.object({
 const meetingSchema = z.object({
   id: z.uuid(),
   customerName: z.string(),
+  meetingTypeId: z.uuid().optional(),
   startsAt: z.iso.datetime(),
   endsAt: z.iso.datetime(),
   status: z.enum(['PENDING', 'CONFIRMED', 'REJECTED', 'CANCELLED']),
@@ -26,6 +27,7 @@ const meetingSchema = z.object({
   })).optional(),
   customerNotification: z.discriminatedUnion('state', [
     z.object({ state: z.literal('QUEUED'), messageId: z.uuid() }),
+    z.object({ state: z.literal('SENT'), messageId: z.uuid() }),
     z.object({ state: z.literal('MANUAL_REQUIRED'), reason: z.string() }),
     z.object({ state: z.literal('FAILED'), reason: z.string() }),
     z.object({ state: z.literal('PENDING'), reason: z.string() }),
@@ -203,13 +205,38 @@ export function PortfolioCalendar({
   timezone: string;
   canDecide: boolean;
 }) {
+  const [showPast, setShowPast] = useState(false);
   const { state, reload, setState } = usePortfolioResource(
-    '/business/current/meetings',
+    `/business/current/meetings?upcoming=${String(!showPast)}`,
     meetingsSchema,
     access,
   );
   const [busyMeetingId, setBusyMeetingId] = useState<string | null>(null);
   const [customerNotice, setCustomerNotice] = useState<string | null>(null);
+  const [reschedule, setReschedule] = useState<{ id: string; meetingTypeId: string } | null>(null);
+
+  async function changeTime(startsAt: string, idempotencyKey: string) {
+    if (!reschedule) return;
+    setBusyMeetingId(reschedule.id);
+    try {
+      const updated = await apiRequest(
+        `/business/current/meetings/${reschedule.id}/reschedule`,
+        meetingSchema,
+        { ...access, method: 'POST', body: { startsAt, idempotencyKey } },
+      );
+      const notification = updated.customerNotification;
+      const detail = notification && 'reason' in notification
+        ? notification.reason
+        : notification?.state === 'QUEUED'
+          ? 'The WhatsApp update is queued.'
+          : notification?.state === 'SENT' ? 'WhatsApp accepted the customer update.' : '';
+      setCustomerNotice(['Meeting rescheduled.', detail].filter(Boolean).join(' '));
+      setReschedule(null);
+      reload();
+    } finally {
+      setBusyMeetingId(null);
+    }
+  }
 
   async function decide(
     id: string,
@@ -230,6 +257,8 @@ export function PortfolioCalendar({
       const notification = updated.customerNotification;
       if (notification?.state === 'QUEUED') {
         setCustomerNotice('The customer WhatsApp message has been queued. Delivery is not yet confirmed.');
+      } else if (notification?.state === 'SENT') {
+        setCustomerNotice('WhatsApp accepted the customer update.');
       } else if (notification?.state === 'PENDING') {
         setCustomerNotice(notification.reason);
       } else if (notification?.state === 'MANUAL_REQUIRED' || notification?.state === 'FAILED') {
@@ -245,6 +274,7 @@ export function PortfolioCalendar({
             }
           : current,
       );
+      reload();
     } finally {
       setBusyMeetingId(null);
     }
@@ -257,10 +287,28 @@ export function PortfolioCalendar({
         <h1>Calendar</h1>
         <p>See confirmed meetings and review new requests.</p>
       </header>
+      <div className="flex flex-wrap gap-3">
+        <MaterialButton type="button" variant="outlined" aria-pressed={!showPast}
+          onClick={() => { if (showPast) { setState({ status: 'loading' }); setShowPast(false); } }}>
+          Upcoming
+        </MaterialButton>
+        <MaterialButton type="button" variant="outlined" aria-pressed={showPast}
+          onClick={() => { if (!showPast) { setState({ status: 'loading' }); setReschedule(null); setShowPast(true); } }}>
+          History
+        </MaterialButton>
+        <MaterialButton type="button" variant="outlined" onClick={reload}>Refresh status</MaterialButton>
+      </div>
       {customerNotice && (
         <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
           {customerNotice}
         </p>
+      )}
+      {reschedule && (
+        <RescheduleMeeting key={reschedule.id} {...access}
+          meetingTypeId={reschedule.meetingTypeId} timezone={timezone}
+          onSubmit={changeTime} onClose={() => setReschedule(null)}
+          busy={busyMeetingId !== null}
+        />
       )}
       <PortfolioMeetingCalendar
         meetings={state.status === 'ready' ? state.data : []}
@@ -268,9 +316,89 @@ export function PortfolioCalendar({
         loading={state.status === 'loading'}
         error={state.status === 'error' ? state.message : null}
         busyMeetingId={busyMeetingId}
-        {...(canDecide ? { onDecision: decide } : {})}
+        {...(canDecide && !showPast ? { onDecision: decide, onReschedule: setReschedule } : {})}
         onRetry={reload}
       />
     </div>
+  );
+}
+
+
+const slotsSchema = z.array(z.iso.datetime());
+
+function RescheduleMeeting({
+  meetingTypeId, timezone, onSubmit, onClose, busy, ...access
+}: Access & {
+  meetingTypeId: string;
+  timezone: string;
+  onSubmit: (startsAt: string, idempotencyKey: string) => Promise<void>;
+  onClose: () => void;
+  busy: boolean;
+}) {
+  const [date, setDate] = useState('');
+  const [selection, setSelection] = useState<{ startsAt: string; key: string } | null>(null);
+  const [error, setError] = useState('');
+  const [slots, setSlots] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    if (!date) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ meetingTypeId, date });
+    void apiRequest(`/business/current/meetings/slots?${query.toString()}`, slotsSchema, {
+      clinicId: access.clinicId, token: access.token, signal: controller.signal,
+    }).then((data) => {
+      if (!controller.signal.aborted) setSlots(data);
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) setError(errorMessage(reason));
+    });
+    return () => controller.abort();
+  }, [access.clinicId, access.token, date, meetingTypeId]);
+
+  const time = new Intl.DateTimeFormat('en', {
+    timeZone: timezone, hour: 'numeric', minute: '2-digit', timeZoneName: 'shortOffset',
+  });
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4" aria-labelledby="reschedule-title">
+      <h2 id="reschedule-title">Reschedule meeting</h2>
+      <p>Choose a new time to confirm and update the customer. Times use {timezone}.</p>
+      <form className="grid gap-3" onSubmit={(event) => {
+        event.preventDefault();
+        if (!selection) return;
+        setError('');
+        void onSubmit(selection.startsAt, selection.key).catch((reason: unknown) => setError(errorMessage(reason)));
+      }}>
+        <label>
+          New meeting date
+          <input className="block min-h-11 rounded border px-2" type="date" required disabled={busy}
+            value={date} onChange={(event) => {
+              setDate(event.target.value);
+              setSelection(null);
+              setSlots(null);
+              setError('');
+            }} />
+        </label>
+        {date && slots === null && !error && <p role="status">Loading available times…</p>}
+        {slots?.length === 0 && <p>No times are available on this date.</p>}
+        {slots && slots.length > 0 && (
+          <label>
+            New meeting time
+            <select className="block min-h-11 rounded border px-2" required disabled={busy}
+              value={selection?.startsAt ?? ''} onChange={(event) => {
+                const startsAt = event.target.value;
+                setSelection(startsAt ? { startsAt, key: crypto.randomUUID() } : null);
+              }}>
+              <option value="">Choose a time</option>
+              {slots.map((slot) => <option key={slot} value={slot}>{time.format(new Date(slot))}</option>)}
+            </select>
+          </label>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <MaterialButton type="submit" disabled={busy || !selection}>{busy ? 'Rescheduling…' : 'Confirm new time'}</MaterialButton>
+          <MaterialButton type="button" variant="outlined" disabled={busy} onClick={onClose}>Close</MaterialButton>
+        </div>
+      </form>
+    </section>
   );
 }

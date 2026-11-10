@@ -8,6 +8,7 @@ import { errorMessage } from '../../lib/api-client';
 export interface PortfolioMeeting {
   id: string;
   customerName: string;
+  meetingTypeId?: string | undefined;
   startsAt: string;
   endsAt: string;
   status: 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CANCELLED';
@@ -25,6 +26,7 @@ export interface PortfolioMeetingCalendarProps {
     status: 'CONFIRMED' | 'REJECTED' | 'CANCELLED',
   ) => Promise<void>;
   onRetry?: () => void;
+  onReschedule?: (meeting: { id: string; meetingTypeId: string }) => void;
 }
 
 /** Owner calendar view. All writes go through the existing authenticated API caller. */
@@ -36,6 +38,7 @@ export function PortfolioMeetingCalendar({
   busyMeetingId,
   onDecision,
   onRetry,
+  onReschedule,
 }: PortfolioMeetingCalendarProps) {
   const [selectedDay, setSelectedDay] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
@@ -55,6 +58,7 @@ export function PortfolioMeetingCalendar({
         timeZone: timezone,
         hour: 'numeric',
         minute: '2-digit',
+        timeZoneName: 'shortOffset',
       }),
     [timezone],
   );
@@ -171,7 +175,7 @@ export function PortfolioMeetingCalendar({
                         notice.kind === 'HOUR_BEFORE' ? '1-hour reminder' :
                           'Customer update'}: {notice.status === 'SENT' ? 'Sent' :
                           notice.status === 'MANUAL_REQUIRED' ? 'Manual follow-up needed' :
-                            notice.status === 'QUEUED' ? 'Queued, not yet delivered' :
+                            notice.status === 'QUEUED' ? (notice.lastError === 'OUTBOUND_DELIVERY_UNCERTAIN' ? 'Awaiting provider status' : 'Queued') :
                               notice.status === 'PENDING' ? 'Scheduled' :
                                 notice.status === 'FAILED' ? 'Needs attention' :
                                   notice.status === 'CANCELLED' ? 'Cancelled' : notice.status}
@@ -224,6 +228,15 @@ export function PortfolioMeetingCalendar({
                           Reject
                         </button>
                       </>
+                    )}
+                    {onReschedule && meeting.meetingTypeId && (
+                      <button type="button" disabled={Boolean(busyMeetingId)}
+                        onClick={() => {
+                          if (meeting.meetingTypeId) onReschedule({ id: meeting.id, meetingTypeId: meeting.meetingTypeId });
+                        }}
+                        className="min-h-11 rounded-lg border px-4 text-sm font-medium disabled:opacity-50">
+                        Reschedule
+                      </button>
                     )}
                     <button
                       type="button"

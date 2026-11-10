@@ -241,6 +241,73 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     await app.close();
   });
 
+  it('rechecks the 24-hour window after queueing and prevents a late provider send', async () => {
+    const queued = await service.queueMessage({
+      clinicId,
+      content: { text: 'Queued before the window ended', type: 'TEXT' },
+      conversationId,
+      senderType: 'SYSTEM',
+    });
+    const job = queue.jobs.get(queued.id);
+    if (!job) throw new Error('Expected a queued message.');
+    const previous = await database.client.conversation.findUniqueOrThrow({
+      where: { id: conversationId }, select: { lastInboundAt: true },
+    });
+    const requestCount = http.requests.length;
+    await database.client.conversation.update({
+      where: { id: conversationId },
+      data: { lastInboundAt: new Date(Date.now() - 25 * 60 * 60_000) },
+    });
+    try {
+      await expect(processor.process(job)).rejects.toThrow('MESSAGING_WINDOW_CLOSED');
+      expect(http.requests).toHaveLength(requestCount);
+      await expect(database.client.message.findUniqueOrThrow({ where: { id: queued.id } }))
+        .resolves.toMatchObject({ status: 'FAILED', failureCode: 'MESSAGING_WINDOW_CLOSED' });
+    } finally {
+      await database.client.conversation.update({
+        where: { id: conversationId }, data: { lastInboundAt: previous.lastInboundAt },
+      });
+    }
+  });
+
+  it('refuses to claim a queued notice for a cancelled business meeting', async () => {
+    const startsAt = new Date(Date.now() + 3_600_000);
+    const endsAt = new Date(startsAt.getTime() + 1_800_000);
+    const calendar = await database.client.portfolioCalendar.create({
+      data: { clinicId, timezone: 'UTC', mode: 'INSTANT', policyJson: {} },
+    });
+    try {
+      const meeting = await database.client.portfolioMeeting.create({
+        data: {
+          clinicId, calendarId: calendar.id, meetingTypeId: randomUUID(),
+          customerName: 'Fixture Customer', customerPhone: '+14155550100',
+          startsAt, endsAt, reservedStartsAt: startsAt, reservedEndsAt: endsAt,
+          status: 'CANCELLED', idempotencyKey: randomUUID(),
+        },
+      });
+      const queued = await service.queueMessage({
+        clinicId, conversationId, senderType: 'SYSTEM',
+        content: { type: 'TEXT', text: 'Reminder for a cancelled booking' },
+      });
+      const job = queue.jobs.get(queued.id);
+      if (!job) throw new Error('Expected a queued message.');
+      await database.client.portfolioMeetingNotice.create({
+        data: {
+          clinicId, meetingId: meeting.id, kind: 'HOUR_BEFORE', status: 'QUEUED',
+          messageId: queued.id, scheduledFor: new Date(), nextAttemptAt: new Date(),
+        },
+      });
+
+      const requestCount = http.requests.length;
+      await processor.process(job);
+      expect(http.requests).toHaveLength(requestCount);
+      await expect(database.client.message.findUniqueOrThrow({ where: { id: queued.id } }))
+        .resolves.toMatchObject({ status: 'FAILED', failureCode: 'BUSINESS_MEETING_CHANGED' });
+    } finally {
+      await database.client.portfolioCalendar.delete({ where: { id: calendar.id } });
+    }
+  });
+
   it('allows a platform owner to send for an explicitly selected clinic without a membership row', async () => {
     const queued = await service.queueMessage({
       clinicId,
