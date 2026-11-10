@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { PortfolioAutomationService } from './portfolio-automation.service.js';
 
 const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
+const bookingId = '84d0150a-359f-40ac-91c4-154937e6c287';
+const customerMeeting = {
+  id: bookingId,
+  meetingTypeId: '9c67d993-332d-465d-85ae-9494e96bc983',
+  status: 'CONFIRMED',
+  startsAt: new Date('2099-12-01T10:00:00.000Z'),
+  endsAt: new Date('2099-12-01T10:30:00.000Z'),
+};
 const typeId = '9c67d993-332d-465d-85ae-9494e96bc983';
 const conversation = {
   clinicId,
@@ -48,6 +56,12 @@ const setup = () => {
     },
   };
   const meetings = {
+    customerBookings: vi.fn().mockResolvedValue([customerMeeting]),
+    customerBooking: vi.fn().mockResolvedValue(customerMeeting),
+    cancelForCustomer: vi.fn().mockResolvedValue({
+      meeting: { ...customerMeeting, status: 'CANCELLED' }, changed: true,
+    }),
+    rescheduleInTransaction: vi.fn(),
     slots: vi.fn().mockResolvedValue(['2026-12-01T10:00:00.000Z']),
     requestInTransaction: vi.fn().mockResolvedValue({
       status: 'CONFIRMED',
@@ -56,8 +70,9 @@ const setup = () => {
     }),
   };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
-  const service = new PortfolioAutomationService(meetings as never, audit as never);
-  return { service, tx, meetings, audit };
+  const inquiries = { completeGuidedInquiry: vi.fn().mockResolvedValue('inquiry-id') };
+  const service = new PortfolioAutomationService(meetings as never, audit as never, inquiries as never);
+  return { service, tx, meetings, audit, inquiries };
 };
 
 describe('Verified business WhatsApp flow (tests written only)', () => {
@@ -130,6 +145,97 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       }),
     }));
     expect(meetings.slots).not.toHaveBeenCalled();
+  });
+
+  it('lists the verified contact’s bookings and confirms cancellation only after YES', async () => {
+    const { service, tx, meetings, audit } = setup();
+    let snapshot = { ...conversation };
+    let result;
+    for (const [index, value] of ['MY BOOKINGS', '1', 'CANCEL', 'YES'].entries()) {
+      result = await service.process(
+        tx as never, snapshot, { type: 'TEXT', text: value },
+        new Date(now.getTime() + index * 1000), `wamid.cancel.${index}`,
+      );
+      const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
+        data: { botContextJson: typeof snapshot.botContextJson };
+      };
+      snapshot = { ...snapshot, botContextJson: update.data.botContextJson };
+      if (value !== 'YES') expect(meetings.cancelForCustomer).not.toHaveBeenCalled();
+    }
+    expect(meetings.customerBookings).toHaveBeenCalledWith(tx, clinicId, '+919999999999');
+    expect(meetings.cancelForCustomer).toHaveBeenCalledTimes(1);
+    expect(meetings.cancelForCustomer).toHaveBeenCalledWith(tx, clinicId, '+919999999999', bookingId);
+    expect(result?.response).toHaveProperty('text', expect.stringContaining('cancelled'));
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+      action: 'BUSINESS_MEETING_CUSTOMER_CANCELLED', actorType: 'PATIENT',
+    }));
+  });
+
+  it('reschedules an instant booking only after confirming the displayed replacement time', async () => {
+    const { service, tx, meetings } = setup();
+    const slot = '2099-12-01T11:00:00.000Z';
+    meetings.rescheduleInTransaction.mockResolvedValue({
+      meeting: {
+        ...customerMeeting,
+        startsAt: new Date(slot),
+        endsAt: new Date('2099-12-01T11:30:00.000Z'),
+      },
+      changed: true,
+    });
+    const snapshot = {
+      ...conversation,
+      botContextJson: {
+        flow: 'BUSINESS_WHATSAPP_V1', stage: 'CHANGE_CONFIRM', bookingId, slot,
+        updatedAt: now.toISOString(),
+      },
+    };
+    await service.process(tx as never, snapshot, { type: 'TEXT', text: 'no' }, now, 'wamid.no');
+    expect(meetings.rescheduleInTransaction).not.toHaveBeenCalled();
+    const result = await service.process(tx as never, snapshot, { type: 'TEXT', text: 'YES' }, now, 'wamid.yes');
+    expect(meetings.rescheduleInTransaction).toHaveBeenCalledWith(
+      tx, clinicId, bookingId,
+      { startsAt: slot, idempotencyKey: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      { kind: 'CUSTOMER', phone: '+919999999999' },
+    );
+    expect(result?.response).toHaveProperty('text', expect.stringContaining('4:30 PM'));
+  });
+
+  it('hands an owner-approved change to the owner without cancelling the booking', async () => {
+    const { service, tx, meetings } = setup();
+    tx.portfolioCalendar.findUnique.mockResolvedValue({ policyJson: { ...policy, mode: 'OWNER_APPROVAL' } });
+    const result = await service.process(tx as never, {
+      ...conversation,
+      botContextJson: {
+        flow: 'BUSINESS_WHATSAPP_V1', stage: 'BOOKING_ACTION', bookingId,
+        updatedAt: now.toISOString(),
+      },
+    }, { type: 'TEXT', text: 'CHANGE' }, now, 'wamid.change');
+    expect(result?.response).toHaveProperty('text', expect.stringContaining('current booking is unchanged'));
+    expect(meetings.cancelForCustomer).not.toHaveBeenCalled();
+    expect(meetings.rescheduleInTransaction).not.toHaveBeenCalled();
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ mode: 'HUMAN' }),
+    }));
+  });
+
+  it('completes a guided inquiry using the persisted inbound event, without booking a meeting', async () => {
+    const { service, tx, inquiries, meetings } = setup();
+    let snapshot = { ...conversation };
+    for (const [index, value] of ['INQUIRY', 'Customer Name', 'Delivery', 'Do you deliver on weekends?'].entries()) {
+      await service.process(
+        tx as never, snapshot, { type: 'TEXT', text: value },
+        new Date(now.getTime() + index * 1000), `wamid.inquiry.${index}`,
+      );
+      const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
+        data: { botContextJson: typeof snapshot.botContextJson };
+      };
+      snapshot = { ...snapshot, botContextJson: update.data.botContextJson };
+    }
+    expect(inquiries.completeGuidedInquiry).toHaveBeenCalledTimes(1);
+    expect(inquiries.completeGuidedInquiry).toHaveBeenCalledWith(
+      tx, clinicId, 'wamid.inquiry.3', 'Customer Name', 'Delivery',
+    );
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
 
   it('does not advertise bookable slots in inquiry-only mode', async () => {

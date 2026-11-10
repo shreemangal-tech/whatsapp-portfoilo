@@ -218,6 +218,22 @@ describe('tenant context isolation', () => {
         startsAt: initial.toISOString(), idempotencyKey: randomUUID(),
       });
       const body = { startsAt: replacement.toISOString(), idempotencyKey: randomUUID() };
+      await database.client.$transaction(async (tx) => {
+        await expect(service.cancelForCustomer(tx, otherClinicId, '+14155550199', meeting.id))
+          .rejects.toThrow('Meeting not found');
+        await expect(service.rescheduleInTransaction(
+          tx, ownClinicId, meeting.id, body, { kind: 'CUSTOMER', phone: '+14155550100' },
+        )).rejects.toThrow('Meeting not found');
+        await expect(service.rescheduleInTransaction(
+          tx, otherClinicId, meeting.id,
+          { startsAt: '2000-01-01T10:00:00.000Z', idempotencyKey: randomUUID() },
+          { kind: 'CUSTOMER', phone: '+14155550100' },
+        )).rejects.toThrow('outside the booking window');
+      });
+      const beforeReplacement = await database.client.portfolioMeeting.findUniqueOrThrow({
+        where: { id: meeting.id },
+      });
+      expect(beforeReplacement.status).toBe('CONFIRMED');
       const results = await Promise.all([
         service.reschedule(otherClinicId, 'OWNER', meeting.id, body),
         service.reschedule(otherClinicId, 'OWNER', meeting.id, body),

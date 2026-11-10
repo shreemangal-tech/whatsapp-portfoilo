@@ -27,7 +27,15 @@ export const updateBusinessInquirySchema = z
 
 export const listBusinessInquiriesQuerySchema = z.strictObject({
   status: businessInquiryStatusSchema.optional(),
+  group: z.enum(['OPEN', 'CLOSED']).optional(),
+  beforeUpdatedAt: z.iso.datetime().optional(),
+  beforeId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
+}).refine((value) =>
+  (value.beforeUpdatedAt === undefined) === (value.beforeId === undefined),
+  { message: 'Provide both fields for an inquiry cursor.' },
+).refine((value) => !(value.status && value.group), {
+  message: 'Filter by one status or one group.',
 });
 
 export type BusinessInquiry = z.infer<typeof businessInquirySchema>;

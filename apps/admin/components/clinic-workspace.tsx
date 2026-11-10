@@ -61,7 +61,7 @@ import {
 } from '../lib/api-client';
 import { clinicRoleLabel } from '../lib/clinic-role';
 import { PortfolioCalendar } from './portfolio/portfolio-owner-workspace';
-import { PortfolioDashboard } from './portfolio/portfolio-dashboard';
+import { PortfolioDashboard, PortfolioInquiryAlert } from './portfolio/portfolio-dashboard';
 import { AppVersion } from './app-version';
 import { SettingsConfirmDialog } from './settings/settings-ui';
 
@@ -964,6 +964,15 @@ export function ClinicWorkspace({
           </div>
         </header>
 
+        {portfolioOwner && activeView !== 'Dashboard' && operationItems.includes(dashboardItem) && (
+          <PortfolioInquiryAlert
+            key={clinicId}
+            clinicId={clinicId}
+            token={session.session.accessToken}
+            onReview={() => requestViewChange('Dashboard')}
+            onUnauthorized={handleUnauthorized}
+          />
+        )}
         {platformOwner && (isPlatformView || platformClinic === null) ? (
           activeView === 'Billing' ? (
             <PlatformBillingWorkspace

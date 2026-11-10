@@ -42,13 +42,24 @@ export class PortfolioInquiryService {
     if (!parsed.success) {
       throw new BadRequestException(z.treeifyError(parsed.error));
     }
+    const { status, group, beforeUpdatedAt, beforeId, limit } = parsed.data;
+    const statuses = group === 'OPEN' ? ['NEW', 'FOLLOW_UP'] : ['WON', 'LOST'];
+    const before = beforeUpdatedAt && beforeId
+      ? { updatedAt: new Date(beforeUpdatedAt), id: beforeId }
+      : null;
     return this.database.client.portfolioInquiry.findMany({
       where: {
         clinicId,
-        ...(parsed.data.status ? { status: parsed.data.status } : {}),
+        ...(status ? { status } : group ? { status: { in: statuses } } : {}),
+        ...(before ? {
+          OR: [
+            { updatedAt: { lt: before.updatedAt } },
+            { updatedAt: before.updatedAt, id: { lt: before.id } },
+          ],
+        } : {}),
       },
-      orderBy: { updatedAt: 'desc' },
-      take: parsed.data.limit,
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      take: limit,
     });
   }
 
@@ -93,6 +104,25 @@ export class PortfolioInquiryService {
     });
     if (updated.count !== 1) throw new NotFoundException('Inquiry not found.');
     return this.get(clinicId, id);
+  }
+
+  async completeGuidedInquiry(
+    tx: Prisma.TransactionClient,
+    clinicId: string,
+    sourceMessageId: string,
+    customerName: string,
+    subject: string,
+  ): Promise<string> {
+    const event = await tx.portfolioInquiryEvent.findUniqueOrThrow({
+      where: { clinicId_sourceMessageId: { clinicId, sourceMessageId } },
+      select: { inquiryId: true },
+    });
+    const updated = await tx.portfolioInquiry.updateMany({
+      where: { clinicId, id: event.inquiryId },
+      data: { customerName, subject },
+    });
+    if (updated.count !== 1) throw new NotFoundException('Inquiry not found.');
+    return event.inquiryId;
   }
 
   async recordInbound(clinicId: string, raw: unknown) {

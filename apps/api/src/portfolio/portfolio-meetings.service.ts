@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { businessBookingPolicySchema, type BusinessBookingPolicy } from '@clinic/contracts';
-import type { Prisma } from '@clinic/database';
+import type { PortfolioMeetingModel, Prisma } from '@clinic/database';
 import { DatabaseService } from '../database/database.service.js';
 import { recordPortfolioMeetingTransition } from './portfolio-meeting-outbox.js';
 
@@ -160,6 +160,19 @@ export class PortfolioMeetingsService {
     raw: unknown,
     options: { customerAlreadyNotified?: boolean; ownerConfirmed?: boolean } = {},
   ) {
+    return this.createInTransaction(tx, clinicId, raw, options);
+  }
+
+  private async createInTransaction(
+    tx: Prisma.TransactionClient,
+    clinicId: string,
+    raw: unknown,
+    options: {
+      customerAlreadyNotified?: boolean;
+      ownerConfirmed?: boolean;
+      replaces?: PortfolioMeetingModel;
+    },
+  ) {
     const parsed = requestSchema.safeParse(raw);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     const input = parsed.data;
@@ -182,6 +195,9 @@ export class PortfolioMeetingsService {
     if (policy.mode === 'REQUEST_ONLY') {
       throw new BadRequestException('This business accepts inquiries only. Booking is disabled.');
     }
+    if (options.replaces && !options.ownerConfirmed && policy.mode !== 'INSTANT') {
+      throw new BadRequestException('The business owner must approve changes to this meeting.');
+    }
     const type = policy.meetingTypes.find((item) => item.id === input.meetingTypeId && item.active);
     if (!type) throw new BadRequestException('Meeting type is unavailable.');
     const startsAt = new Date(input.startsAt);
@@ -192,10 +208,22 @@ export class PortfolioMeetingsService {
     const status = policy.mode === 'INSTANT' || options.ownerConfirmed ? 'CONFIRMED' : 'PENDING';
     if (status === 'CONFIRMED') {
       const collision = await tx.portfolioMeeting.findFirst({
-        where: { clinicId, status: 'CONFIRMED', reservedStartsAt: { lt: reservedEndsAt },
-          reservedEndsAt: { gt: reservedStartsAt } }, select: { id: true },
+        where: {
+          clinicId, status: 'CONFIRMED',
+          ...(options.replaces ? { id: { not: options.replaces.id } } : {}),
+          reservedStartsAt: { lt: reservedEndsAt }, reservedEndsAt: { gt: reservedStartsAt },
+        },
+        select: { id: true },
       });
       if (collision) throw new ConflictException('Slot is already booked.');
+    }
+    // Validate the new slot before retiring the old booking. The WhatsApp
+    // caller can safely catch validation errors and keep its transaction open.
+    if (options.replaces) {
+      const retired = await tx.portfolioMeeting.update({
+        where: { id: options.replaces.id }, data: { status: 'CANCELLED' },
+      });
+      await recordPortfolioMeetingTransition(tx, retired, { suppressCancellationNotice: true });
     }
     const created = await tx.portfolioMeeting.create({ data: {
       clinicId, calendarId: calendar.id, meetingTypeId: type.id,
@@ -209,55 +237,113 @@ export class PortfolioMeetingsService {
     return created;
   }
 
+  /** The contact number comes from the verified WhatsApp conversation. */
+  async customerBookings(tx: Prisma.TransactionClient, clinicId: string, customerPhone: string) {
+    return tx.portfolioMeeting.findMany({
+      where: {
+        clinicId, customerPhone, startsAt: { gt: new Date() },
+        status: { in: ['PENDING', 'CONFIRMED'] },
+      },
+      select: { id: true, startsAt: true, endsAt: true, status: true },
+      orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+      take: 10,
+    });
+  }
+
+  async cancelForCustomer(
+    tx: Prisma.TransactionClient,
+    clinicId: string,
+    customerPhone: string,
+    meetingId: string,
+  ) {
+    await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+    const meeting = await this.customerBooking(tx, clinicId, customerPhone, meetingId);
+    if (!meeting) throw new NotFoundException('Meeting not found.');
+    if (meeting.status === 'CANCELLED') return { meeting, changed: false };
+    this.assertCanReplace(meeting);
+
+    const cancelled = await tx.portfolioMeeting.update({
+      where: { id: meeting.id }, data: { status: 'CANCELLED' },
+    });
+    await recordPortfolioMeetingTransition(tx, cancelled, { suppressCancellationNotice: true });
+    return { meeting: cancelled, changed: true };
+  }
+
+  customerBooking(
+    tx: Prisma.TransactionClient,
+    clinicId: string,
+    customerPhone: string,
+    meetingId: string,
+  ) {
+    return tx.portfolioMeeting.findFirst({ where: { id: meetingId, clinicId, customerPhone } });
+  }
+
   async reschedule(clinicId: string, role: string, meetingId: string, raw: unknown) {
     if (role !== 'OWNER') throw new ForbiddenException('Owner access required.');
-    const parsed = rescheduleSchema.safeParse(raw);
-    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
-
     try {
-      return await this.database.client.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
-        const previous = await tx.portfolioMeeting.findFirst({ where: { id: meetingId, clinicId } });
-        if (!previous) throw new NotFoundException('Meeting not found.');
-
-        const idempotencyKey = 'reschedule:' + createHash('sha256')
-          .update(JSON.stringify([meetingId, parsed.data.idempotencyKey]))
-          .digest('hex');
-        const existing = await tx.portfolioMeeting.findUnique({
-          where: { clinicId_idempotencyKey: { clinicId, idempotencyKey } },
-        });
-        const startsAt = new Date(parsed.data.startsAt);
-        if (existing) {
-          if (existing.startsAt.getTime() !== startsAt.getTime() ||
-              existing.meetingTypeId !== previous.meetingTypeId ||
-              existing.customerPhone !== previous.customerPhone ||
-              existing.customerName !== previous.customerName) {
-            throw new ConflictException('Idempotency key was already used for another time.');
-          }
-          return existing;
-        }
-        if (!['PENDING', 'CONFIRMED'].includes(previous.status) || previous.startsAt <= new Date()) {
-          throw new ConflictException('Only future pending or confirmed meetings can be rescheduled.');
-        }
-        if (previous.startsAt.getTime() === startsAt.getTime()) {
-          throw new BadRequestException('Choose a different meeting time.');
-        }
-
-        const retired = await tx.portfolioMeeting.update({
-          where: { id: previous.id }, data: { status: 'CANCELLED' },
-        });
-        await recordPortfolioMeetingTransition(tx, retired, { suppressCancellationNotice: true });
-        return this.requestInTransaction(tx, clinicId, {
-          idempotencyKey,
-          startsAt: parsed.data.startsAt,
-          meetingTypeId: previous.meetingTypeId,
-          customerName: previous.customerName,
-          customerPhone: previous.customerPhone,
-        }, { ownerConfirmed: true });
-      });
+      const result = await this.database.client.$transaction((tx) =>
+        this.rescheduleInTransaction(tx, clinicId, meetingId, raw, { kind: 'OWNER' }),
+      );
+      return result.meeting;
     } catch (error) {
       if (isCollision(error)) throw new ConflictException('Slot is already booked.');
       throw error;
+    }
+  }
+
+  async rescheduleInTransaction(
+    tx: Prisma.TransactionClient,
+    clinicId: string,
+    meetingId: string,
+    raw: unknown,
+    actor: { kind: 'OWNER' } | { kind: 'CUSTOMER'; phone: string },
+  ) {
+    const parsed = rescheduleSchema.safeParse(raw);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+    const previous = actor.kind === 'CUSTOMER'
+      ? await this.customerBooking(tx, clinicId, actor.phone, meetingId)
+      : await tx.portfolioMeeting.findFirst({ where: { id: meetingId, clinicId } });
+    if (!previous) throw new NotFoundException('Meeting not found.');
+
+    const idempotencyKey = 'reschedule:' + createHash('sha256')
+      .update(JSON.stringify([meetingId, parsed.data.idempotencyKey]))
+      .digest('hex');
+    const existing = await tx.portfolioMeeting.findUnique({
+      where: { clinicId_idempotencyKey: { clinicId, idempotencyKey } },
+    });
+    const startsAt = new Date(parsed.data.startsAt);
+    if (existing) {
+      if (existing.startsAt.getTime() !== startsAt.getTime() ||
+          existing.meetingTypeId !== previous.meetingTypeId ||
+          existing.customerPhone !== previous.customerPhone ||
+          existing.customerName !== previous.customerName) {
+        throw new ConflictException('Idempotency key was already used for another time.');
+      }
+      return { meeting: existing, changed: false };
+    }
+    this.assertCanReplace(previous);
+    if (previous.startsAt.getTime() === startsAt.getTime()) {
+      throw new BadRequestException('Choose a different meeting time.');
+    }
+
+    const meeting = await this.createInTransaction(tx, clinicId, {
+      idempotencyKey,
+      startsAt: parsed.data.startsAt,
+      meetingTypeId: previous.meetingTypeId,
+      customerName: previous.customerName,
+      customerPhone: previous.customerPhone,
+    }, {
+      replaces: previous,
+      ownerConfirmed: actor.kind === 'OWNER',
+      customerAlreadyNotified: actor.kind === 'CUSTOMER',
+    });
+    return { meeting, changed: true };
+  }
+
+  private assertCanReplace(meeting: { status: string; startsAt: Date }): void {
+    if (!['PENDING', 'CONFIRMED'].includes(meeting.status) || meeting.startsAt <= new Date()) {
+      throw new ConflictException('Only future pending or confirmed meetings can be changed.');
     }
   }
 

@@ -20,6 +20,10 @@ record older branch checkpoints and are not acceptance evidence for this branch.
   Approval and window checks use the existing outbound path. Replay uses the
   linked message ID and provider evidence controls delivery state. The owner can
   sync and assign Meta-approved utility templates in WhatsApp settings.
+- Follow-up in the main D: checkout adds customer booking lookup,
+  cancellation and instant rescheduling, owner handoff for approval-mode
+  changes, guided inquiry intake, keyset pagination and in-app owner alerts.
+  Regression cases are written and execution remains pending.
 - P-008: Open. Static review and regression case authoring only. See
   [BUSINESS_RELEASE_CHECKLIST.md](BUSINESS_RELEASE_CHECKLIST.md) for P0/P1
   evidence, unresolved scope, manual approval and deployment gates.

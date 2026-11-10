@@ -19,9 +19,11 @@ const setup = () => {
       findFirstOrThrow: vi.fn().mockResolvedValue(base),
       create: vi.fn().mockResolvedValue(base),
       update: vi.fn().mockResolvedValue(base),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     portfolioInquiryEvent: {
       findUnique: vi.fn().mockResolvedValue(null),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ inquiryId: id }),
       create: vi.fn().mockResolvedValue({ id: 'event' }),
     },
   };
@@ -48,6 +50,38 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
     expect(client.portfolioInquiry.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { clinicId }, take: 20 }),
     );
+  });
+
+  it('filters closed leads and pages on the tenant-scoped timestamp and ID', async () => {
+    const { service, client } = setup();
+    const beforeUpdatedAt = '2026-11-10T10:00:00.000Z';
+    await service.list(clinicId, { group: 'CLOSED', beforeUpdatedAt, beforeId: id, limit: '6' });
+    expect(client.portfolioInquiry.findMany).toHaveBeenCalledWith({
+      where: {
+        clinicId, status: { in: ['WON', 'LOST'] },
+        OR: [
+          { updatedAt: { lt: new Date(beforeUpdatedAt) } },
+          { updatedAt: new Date(beforeUpdatedAt), id: { lt: id } },
+        ],
+      },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      take: 6,
+    });
+  });
+
+  it('completes intake against the existing inbound event and tenant', async () => {
+    const { service, tx } = setup();
+    await expect(service.completeGuidedInquiry(tx as never, clinicId, 'wamid.final', 'Customer', 'Delivery'))
+      .resolves.toBe(id);
+    expect(tx.portfolioInquiryEvent.findUniqueOrThrow).toHaveBeenCalledWith({
+      where: { clinicId_sourceMessageId: { clinicId, sourceMessageId: 'wamid.final' } },
+      select: { inquiryId: true },
+    });
+    expect(tx.portfolioInquiry.updateMany).toHaveBeenCalledWith({
+      where: { clinicId, id },
+      data: { customerName: 'Customer', subject: 'Delivery' },
+    });
+    expect(tx.portfolioInquiry.create).not.toHaveBeenCalled();
   });
 
   it('scopes detail and event history to the authenticated tenant', async () => {

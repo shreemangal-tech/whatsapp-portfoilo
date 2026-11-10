@@ -1223,6 +1223,7 @@ model PortfolioMeeting {
   @@unique([clinicId, id])
   @@unique([clinicId, idempotencyKey], map: "portfolio_meetings_idempotent")
   @@index([clinicId, startsAt], map: "portfolio_meetings_clinic_start_idx")
+  @@index([clinicId, customerPhone, startsAt], map: "portfolio_meetings_customer_start_idx")
   @@index([clinicId, status, startsAt], map: "portfolio_meetings_clinic_status_start_idx")
   @@map("portfolio_meetings")
 }
@@ -1296,6 +1297,7 @@ model PortfolioInquiry {
   @@unique([clinicId, sourceMessageId], map: "portfolio_inquiries_source_unique")
   @@index([clinicId, customerPhone, status], map: "portfolio_inquiries_customer_status_idx")
   @@index([clinicId, status, updatedAt(sort: Desc)], map: "portfolio_inquiries_clinic_status_updated_idx")
+  @@index([clinicId, updatedAt(sort: Desc), id(sort: Desc)], map: "portfolio_inquiries_clinic_page_idx")
   @@map("portfolio_inquiries")
 }
 

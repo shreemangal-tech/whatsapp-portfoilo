@@ -54,6 +54,8 @@ const inquiryDetailSchema = inquirySchema.extend({
 });
 const meetingsSchema = meetingSchema.array();
 const inquiriesSchema = inquirySchema.array();
+const INQUIRY_PAGE_SIZE = 5;
+type InquiryCursor = Pick<z.infer<typeof inquirySchema>, 'id' | 'updatedAt'>;
 const connectionSchema = whatsappConnectionSchema.nullable();
 
 type Resource<T> =
@@ -84,6 +86,7 @@ function useBusinessData<T>(
   access: Access,
   onUnauthorized: () => void,
   enabled = true,
+  refreshMs?: number,
 ) {
   const [state, setState] = useState<Resource<T>>({ status: 'loading' });
   const [revision, setRevision] = useState(0);
@@ -92,24 +95,53 @@ function useBusinessData<T>(
     if (!enabled) return;
     const controller = new AbortController();
     setState({ status: 'loading' });
-    void apiRequest(path, schema, {
-      clinicId: access.clinicId,
-      token: access.token,
-      signal: controller.signal,
-    }).then((data) => {
-      if (!controller.signal.aborted) setState({ status: 'ready', data });
-    }).catch((reason: unknown) => {
-      if (controller.signal.aborted) return;
-      if (typeof reason === 'object' && reason !== null &&
-        'status' in reason && reason.status === 401) {
-        onUnauthorized();
+    let pending = false;
+    async function load() {
+      if (pending) return;
+      pending = true;
+      try {
+        const data = await apiRequest(path, schema, {
+          clinicId: access.clinicId, token: access.token, signal: controller.signal,
+        });
+        if (!controller.signal.aborted) setState({ status: 'ready', data });
+      } catch (reason) {
+        if (controller.signal.aborted) return;
+        if (reason instanceof ApiRequestError && reason.status === 401) onUnauthorized();
+        setState({ status: 'error', message: businessErrorMessage(reason) });
+      } finally {
+        pending = false;
       }
-      setState({ status: 'error', message: businessErrorMessage(reason) });
-    });
-    return () => controller.abort();
-  }, [access.clinicId, access.token, enabled, onUnauthorized, path, revision, schema]);
+    }
+
+    void load();
+    const interval = refreshMs === undefined ? undefined : window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, refreshMs);
+    return () => {
+      controller.abort();
+      if (interval !== undefined) window.clearInterval(interval);
+    };
+  }, [access.clinicId, access.token, enabled, onUnauthorized, path, refreshMs, revision, schema]);
 
   return { state, reload: () => setRevision((value) => value + 1) };
+}
+
+export function PortfolioInquiryAlert({
+  onReview, onUnauthorized, ...access
+}: Access & { onReview: () => void; onUnauthorized: () => void }) {
+  const { state } = useBusinessData(
+    '/business/current/summary', summarySchema, access, onUnauthorized, true, 60_000,
+  );
+  const count = state.status === 'ready' ? state.data.newInquiries : 0;
+  return (
+    <div aria-live="polite">
+      {count > 0 && (
+        <MaterialButton className="m-3" type="button" variant="outlined" onClick={onReview}>
+          {count} new {count === 1 ? 'inquiry' : 'inquiries'} · Review
+        </MaterialButton>
+      )}
+    </div>
+  );
 }
 
 function localDate(date: string | Date, timezone: string): string {
@@ -176,15 +208,22 @@ export function PortfolioDashboard({
   canManageWhatsApp: boolean;
   onUnauthorized: () => void;
 }) {
-  const summary = useBusinessData('/business/current/summary', summarySchema, access, onUnauthorized);
+  const [showClosed, setShowClosed] = useState(false);
+  const [inquiryPages, setInquiryPages] = useState<InquiryCursor[]>([]);
+  const cursor = inquiryPages.at(-1);
+  const inquiryQuery = new URLSearchParams({
+    group: showClosed ? 'CLOSED' : 'OPEN',
+    limit: String(INQUIRY_PAGE_SIZE + 1),
+    ...(cursor ? { beforeUpdatedAt: cursor.updatedAt, beforeId: cursor.id } : {}),
+  });
+  const summary = useBusinessData('/business/current/summary', summarySchema, access, onUnauthorized, true, 60_000);
   const upcomingMeetings = useBusinessData('/business/current/meetings?status=CONFIRMED&upcoming=true&limit=5', meetingsSchema, access, onUnauthorized);
   const pendingMeetings = useBusinessData('/business/current/meetings?status=PENDING&upcoming=true&limit=4', meetingsSchema, access, onUnauthorized);
-  const inquiries = useBusinessData('/business/current/inquiries?limit=20', inquiriesSchema, access, onUnauthorized);
+  const inquiries = useBusinessData(`/business/current/inquiries?${inquiryQuery.toString()}`, inquiriesSchema, access, onUnauthorized);
   const booking = useBusinessData('/business/current/booking-policy', businessBookingPolicySchema, access, onUnauthorized);
   const assistant = useBusinessData('/business/current/assistant', businessAssistantConfigSchema, access, onUnauthorized);
   const connection = useBusinessData('/whatsapp/connection', connectionSchema, access, onUnauthorized, canManageWhatsApp);
 
-  const [showClosed, setShowClosed] = useState(false);
   const [selectedInquiry, setSelectedInquiry] = useState<string | null>(null);
   const [inquiryPending, setInquiryPending] = useState(false);
   const [inquiryMessage, setInquiryMessage] = useState<{ text: string; error: boolean } | null>(null);
@@ -197,6 +236,8 @@ export function PortfolioDashboard({
         ...access, method: 'PATCH', body: { status },
       });
       setInquiryMessage({ text: 'Inquiry updated.', error: false });
+      setInquiryPages([]);
+      setSelectedInquiry(null);
       inquiries.reload();
       summary.reload();
     } catch (reason) {
@@ -208,13 +249,9 @@ export function PortfolioDashboard({
 
   const pending = pendingMeetings.state.status === 'ready' ? pendingMeetings.state.data : [];
   const upcoming = upcomingMeetings.state.status === 'ready' ? upcomingMeetings.state.data : [];
-  const recentInquiries = inquiries.state.status === 'ready'
-    ? inquiries.state.data.filter((item) => showClosed
-      ? item.status === 'WON' || item.status === 'LOST'
-      : item.status === 'NEW' || item.status === 'FOLLOW_UP')
-      .sort((a, b) => Date.parse(b.lastMessageAt ?? b.updatedAt) -
-        Date.parse(a.lastMessageAt ?? a.updatedAt)).slice(0, 4)
-    : [];
+  const inquiryRows = inquiries.state.status === 'ready' ? inquiries.state.data : [];
+  const recentInquiries = inquiryRows.slice(0, INQUIRY_PAGE_SIZE);
+  const nextCursor = inquiryRows.length > INQUIRY_PAGE_SIZE ? recentInquiries.at(-1) : undefined;
   const policy: BusinessBookingPolicy | null = booking.state.status === 'ready'
     ? booking.state.data : null;
   const whatsApp: WhatsappConnection | null = connection.state.status === 'ready'
@@ -351,6 +388,7 @@ export function PortfolioDashboard({
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={showClosed} onChange={(event) => {
               setShowClosed(event.target.checked);
+              setInquiryPages([]);
               setSelectedInquiry(null);
             }} />
             Show closed inquiries
@@ -392,6 +430,27 @@ export function PortfolioDashboard({
                 ))}
               </ul>
             )}
+          {(inquiryPages.length > 0 || nextCursor) && (
+            <nav className="flex flex-wrap gap-2" aria-label="Inquiry pages">
+              <MaterialButton type="button" variant="outlined"
+                disabled={inquiryPages.length === 0 || inquiryPending}
+                onClick={() => {
+                  setSelectedInquiry(null);
+                  setInquiryPages((pages) => pages.slice(0, -1));
+                }}>
+                Previous
+              </MaterialButton>
+              <MaterialButton type="button" variant="outlined"
+                disabled={!nextCursor || inquiryPending}
+                onClick={() => {
+                  if (!nextCursor) return;
+                  setSelectedInquiry(null);
+                  setInquiryPages((pages) => [...pages, nextCursor]);
+                }}>
+                Next
+              </MaterialButton>
+            </nav>
+          )}
           {selectedInquiry && (
             <InquiryDetails key={selectedInquiry} {...access} id={selectedInquiry}
               onUnauthorized={onUnauthorized} onOpenInbox={onOpenInbox} />

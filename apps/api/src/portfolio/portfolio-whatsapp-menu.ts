@@ -8,6 +8,8 @@ import { defaultBusinessAssistantText, type BusinessAssistantItem } from '@clini
 export type PortfolioMenuIntent =
   | 'WELCOME'
   | 'BOOK'
+  | 'MY_BOOKINGS'
+  | 'INQUIRY'
   | 'SERVICES'
   | 'BUSINESS_INFO'
   | 'TALK_TO_OWNER'
@@ -51,6 +53,8 @@ const intents: Readonly<Record<string, PortfolioMenuIntent>> = {
   meeting: 'BOOK', meetings: 'BOOK', 'book a meeting': 'BOOK',
   'schedule a meeting': 'BOOK',
   'portfolio:book': 'BOOK',
+  'my bookings': 'MY_BOOKINGS', 'my meetings': 'MY_BOOKINGS',
+  'inquiry': 'INQUIRY', 'new inquiry': 'INQUIRY',
   '2': 'SERVICES', services: 'SERVICES', 'portfolio:services': 'SERVICES',
   'what services do you offer': 'SERVICES', 'what do you do': 'SERVICES',
   '3': 'BUSINESS_INFO', info: 'BUSINESS_INFO',
@@ -220,7 +224,7 @@ export function buildPortfolioMenuReply(
     return number + '. ' + choice.title;
   }).join('\n');
   const footer = optionsText
-    ? '\n' + optionsText + '\n\nOr type any question in your own words.'
+    ? '\n' + optionsText + '\n\nReply MY BOOKINGS to manage a meeting or INQUIRY to contact the business. You can also type a question.'
     : '\nType your question in your own words.';
   return {
     intent, handoff: false, choices,

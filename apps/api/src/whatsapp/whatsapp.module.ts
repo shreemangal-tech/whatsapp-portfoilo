@@ -6,7 +6,7 @@ import { AuditModule } from '../audit/audit.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { LiveEventsModule } from '../live-events/live-events.module.js';
 import { TenancyModule } from '../tenancy/tenancy.module.js';
-import { PortfolioInquiryService } from '../portfolio/portfolio-inquiry.service.js';
+import { PortfolioInquiryModule } from '../portfolio/portfolio-inquiry.module.js';
 
 import {
   FetchMetaHttpClient,
@@ -50,6 +50,7 @@ import { ReadReceiptWorker } from './read-receipts/read-receipt.worker.js';
     AuthModule,
     AutomationModule,
     LiveEventsModule,
+    PortfolioInquiryModule,
     TenancyModule,
   ],
   controllers: [
@@ -82,7 +83,6 @@ import { ReadReceiptWorker } from './read-receipts/read-receipt.worker.js';
     { provide: WEBHOOK_QUEUE, useExisting: BullMqWebhookQueue },
     WebhookIngestionService,
     WebhookEventProcessor,
-    PortfolioInquiryService,
     WebhookWorker,
     WhatsAppMessagingPolicy,
     BullMqOutboundMessageQueue,

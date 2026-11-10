@@ -28,6 +28,17 @@
 | P1 | `portfolio-meetings.service.ts`, `portfolio-meeting-calendar.tsx`, `portfolio-owner-workspace.tsx` | Old meetings could occupy the entire calendar limit, the owner could not replace a booking, and repeated wall times were ambiguous. Upcoming/history views, atomic replacement and numeric time offsets address these cases. |
 | P1 | `portfolio-whatsapp-menu.ts`, `settings-business-assistant.tsx`, `portfolio-inquiry.service.ts`, `portfolio-dashboard.tsx` | Tied FAQ aliases could select an arbitrary answer. Ambiguous matches now fall back. Owners can reorder FAQs and manage inquiry status, history and notes from the dashboard. |
 
+## Follow-up on customer and inquiry workflows
+
+- Customer booking mutations use the WhatsApp contact from the verified,
+  tenant-scoped conversation and require explicit confirmation. The previous
+  booking is retired only after replacement validation. Unit and database
+  integration cases cover the prompts, wrong-contact and wrong-tenant denial,
+  and a caught validation error leaving the original booking intact.
+- Guided intake binds the completed form to the persisted provider event.
+  The owner sees inbox handoff, paginated leads, and an in-app new inquiry
+  alert that refreshes once a minute while the workspace is visible.
+
 ## Meta and deployment gates
 
 1. Review the existing portfolio migrations and the new additive
@@ -35,7 +46,9 @@
    approved deployment process. Confirm the backfill tenant list. A tenant with
    a pre-existing portfolio profile or calendar keeps its former routing. Review
    queued legacy messages and future clinic work for those tenants before rollout.
-   Generate the Prisma client and deploy API and workers against the same schema.
+   Apply the follow-up `20261110180000_portfolio_customer_workflows` index
+   migration. Generate the Prisma client and deploy API and workers against
+   the same schema.
 2. For a new business, configure public details, FAQs, and optional calendar
    availability. Connect the business's own WhatsApp number through the existing
    Meta setup, verify readiness, then activate business replies in Settings.
@@ -61,12 +74,17 @@
 
 ## Open scope and verification
 
-- Customer self-service booking lookup/cancellation/rescheduling and a guided
-  inquiry questionnaire are described in the historical plan. The implemented
-  flow supports owner decisions, owner rescheduling, inbound capture and handoff.
-- The owner dashboard shows recent inquiries. Full lead pagination and standalone
-  owner alerts are open. Manual business inbox replies use the open customer
-  service window. Approved utility templates cover automated meeting notices.
+- Customers can view and cancel their own upcoming meetings with MY BOOKINGS.
+  Instant changes use the same transaction and overlap checks as owner changes.
+  In approval mode, the owner handles change requests in Inbox while the
+  original meeting stays booked.
+- INQUIRY collects the customer name, topic and details in the existing
+  conversation. Details and optional contact preferences stay in its inbound
+  history. The completion step updates the existing lead and hands off to the
+  owner without creating a meeting.
+- The dashboard pages open and closed leads. A signed-in owner sees new inquiries
+  in the workspace alert. Out-of-session manual inbox replies and external
+  owner alerts remain open. Approved utility templates cover automated notices.
 - Existing legacy code and documents were inventoried. The detailed static
   review focused on the active PostgreSQL portfolio, shared authorization and
   WhatsApp paths. A complete line-level audit of the imported Firebase and
@@ -75,7 +93,7 @@
   lint, E2E, browser automation, CI, migrations, deployment and real WhatsApp
   sends were not executed. No live Meta or production readiness is established.
 
-## Files changed in this pass
+## Files changed in the initial hardening commit
 
 - `apps/admin/components/clinic-workspace.tsx`
 - `apps/admin/components/inbox-workspace-v2.tsx`
