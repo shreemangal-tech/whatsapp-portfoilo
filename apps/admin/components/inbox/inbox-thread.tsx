@@ -65,7 +65,7 @@ export function InboxConversationThread({
   onModeChange: (mode: 'BOT' | 'HUMAN') => void;
   onReply: (event: SyntheticEvent<HTMLFormElement>) => void;
   onShowAll: () => void;
-  onTemplateSend: (templateId: string) => Promise<boolean>;
+  onTemplateSend: (templateId: string, customerConsentConfirmed?: boolean) => Promise<boolean>;
   outsideCurrentView: boolean;
   pendingAction: PendingInboxAction;
   reply: string;
@@ -340,15 +340,10 @@ export function InboxConversationThread({
             </div>
           </form>
         </div>
-      ) : portfolio ? (
-        <div className="inbox-v2-starting-message">
-          <p><strong>24-hour reply window closed.</strong> You can reply when the customer messages again.</p>
-          <MaterialButton variant="outlined" disabled={busy} onClick={() => onModeChange('BOT')} type="button">
-            Return to bot
-          </MaterialButton>
-        </div>
       ) : (
         <StartingMessageComposer
+          key={conversationId}
+          portfolio={portfolio}
           busy={busy}
           pendingAction={pendingAction}
           selectedTemplate={selectedTemplate}
@@ -357,8 +352,8 @@ export function InboxConversationThread({
           templates={templates}
           onModeChange={onModeChange}
           onSelect={setSelectedTemplateId}
-          onSend={async (templateId) => {
-            const sent = await onTemplateSend(templateId);
+          onSend={async (templateId, consent) => {
+            const sent = await onTemplateSend(templateId, consent);
             if (sent) setSelectedTemplateId('');
             return sent;
           }}
@@ -370,6 +365,7 @@ export function InboxConversationThread({
 
 function StartingMessageComposer({
   busy,
+  portfolio,
   onModeChange,
   onSelect,
   onSend,
@@ -382,13 +378,15 @@ function StartingMessageComposer({
   busy: boolean;
   onModeChange: (mode: 'BOT' | 'HUMAN') => void;
   onSelect: (templateId: string) => void;
-  onSend: (templateId: string) => Promise<boolean>;
+  onSend: (templateId: string, consent?: boolean) => Promise<boolean>;
+  portfolio: boolean;
   pendingAction: PendingInboxAction;
   selectedTemplate: ConversationTemplateOption | null;
   selectedTemplateId: string;
   templateStatus: 'error' | 'loading' | 'ready';
   templates: ConversationTemplateOption[];
 }) {
+  const [consent, setConsent] = useState(false);
   return (
     <div className="inbox-v2-starting-message">
       <div className="inbox-v2-starting-message-heading">
@@ -435,7 +433,7 @@ function StartingMessageComposer({
           <div>
             <strong>No approved starting message is ready</strong>
             <span>
-              Ask the Clinic Owner to finish Staff follow-up in WhatsApp setup.
+              {portfolio ? 'For open inquiries, assign an approved inquiry follow-up template in WhatsApp settings.' : 'Ask the Clinic Owner to finish Staff follow-up in WhatsApp setup.'}
             </span>
           </div>
         </div>
@@ -467,14 +465,21 @@ function StartingMessageComposer({
               <q>{selectedTemplate.preview}</q>
             </div>
           )}
+          {portfolio && (
+            <label>
+              <input type="checkbox" checked={consent} disabled={busy}
+                onChange={(event) => setConsent(event.target.checked)} />
+              I have the customer’s permission to follow up about this inquiry.
+            </label>
+          )}
           <MaterialButton
             variant="contained"
             color="primary"
             className="primary-action-button"
-            disabled={busy || selectedTemplate === null}
+            disabled={busy || selectedTemplate === null || (portfolio && !consent)}
             onClick={() => {
               if (selectedTemplate !== null) {
-                void onSend(selectedTemplate.id);
+                void onSend(selectedTemplate.id, consent).then((sent) => { if (sent) setConsent(false); });
               }
             }}
             type="button"

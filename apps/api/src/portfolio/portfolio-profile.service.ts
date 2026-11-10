@@ -1,3 +1,4 @@
+import { whatsappConnectionReadiness } from '@clinic/whatsapp';
 import {
   BadRequestException,
   ForbiddenException,
@@ -78,9 +79,13 @@ export class PortfolioProfileService {
       if (legacyBooking) {
         throw new BadRequestException('Finish or migrate existing scheduled work before activating business replies.');
       }
+      const connection = await tx.whatsAppConnection.findUnique({ where: { clinicId } });
+      if (connection?.connectionStatus !== 'CONNECTED' || whatsappConnectionReadiness(connection).length > 0) {
+        throw new BadRequestException('Finish WhatsApp connection and verification before activating business replies.');
+      }
       const activated = await tx.clinic.update({
         where: { id: clinicId },
-        data: { portfolioActivatedAt: new Date() },
+        data: { portfolioActivatedAt: new Date(), businessWorkspace: true },
       });
       const after = serializeProfile({ ...activated, portfolioProfile: clinic.portfolioProfile });
       await this.audit.record(tx, {

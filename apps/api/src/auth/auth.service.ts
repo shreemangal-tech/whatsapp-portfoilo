@@ -358,23 +358,26 @@ export class AuthService {
 
   private isUnverifiedOwner(user: {
     emailVerifiedAt: Date | null;
+    businessSignupAt?: Date | null;
     memberships: { role: string; status: string }[];
   }): boolean {
     return (
       user.emailVerifiedAt === null &&
-      user.memberships.some(
+      (user.businessSignupAt != null || user.memberships.some(
         (membership) =>
           membership.role === 'OWNER' && membership.status === 'ACTIVE',
-      )
+      ))
     );
   }
 
   private hasLoginAccess(user: {
+    businessSignupAt?: Date | null;
     memberships: { status: string }[];
     platformRole: string | null;
   }): boolean {
     return (
       user.platformRole !== null ||
+      (user.businessSignupAt != null && user.memberships.length === 0) ||
       user.memberships.some(
         (membership) => membership.status === MembershipStatus.ACTIVE,
       )

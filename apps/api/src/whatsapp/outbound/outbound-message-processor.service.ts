@@ -2,8 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { UnrecoverableError } from 'bullmq';
 import { DateTime } from 'luxon';
-import { businessMeetingTemplateMappings } from '@clinic/contracts';
-import { providerInteractiveAction } from '@clinic/whatsapp';
+import { businessInquiryFollowUpPreview, businessInquiryFollowUpPurpose, businessMeetingTemplateMappings } from '@clinic/contracts';
+import { customerServiceWindowClosed, providerInteractiveAction } from '@clinic/whatsapp';
 
 import { isPortfolioNoticeCurrent, isPortfolioReminder } from '../../portfolio/portfolio-reminder-policy.js';
 import { WhatsAppMessagingPolicy } from './messaging-policy.service.js';
@@ -143,6 +143,50 @@ export class OutboundMessageProcessor {
                 status: 'QUEUED', outboundSendState: 'NOT_STARTED',
               },
               data: { status: 'FAILED', outboundSendState: 'REJECTED', failureCode },
+            });
+            return { count: 0 };
+          }
+        }
+      }
+      if (message.senderType === 'USER' && parsed.success && parsed.data.type === 'TEMPLATE') {
+        await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${data.clinicId}::uuid FOR SHARE`;
+        const clinic = await transaction.clinic.findUnique({
+          where: { id: data.clinicId }, select: { portfolioActivatedAt: true, businessWorkspace: true },
+        });
+        if (clinic?.portfolioActivatedAt || clinic?.businessWorkspace) {
+          const conversation = await transaction.conversation.findFirst({
+            where: { clinicId: data.clinicId, id: message.conversationId },
+            select: { lastInboundAt: true, mode: true, patient: { select: { whatsappE164: true } } },
+          });
+          const openInquiry = conversation?.lastInboundAt && conversation.mode === 'HUMAN' &&
+            customerServiceWindowClosed(conversation.lastInboundAt, new Date()) &&
+            await transaction.portfolioInquiry.findFirst({
+              where: {
+                clinicId: data.clinicId, customerPhone: conversation.patient.whatsappE164,
+                status: { in: ['NEW', 'FOLLOW_UP'] },
+              },
+              select: { id: true },
+            });
+          if (!openInquiry) {
+            await transaction.message.updateMany({
+              where: { clinicId: data.clinicId, id: message.id, status: 'QUEUED', outboundSendState: 'NOT_STARTED' },
+              data: { status: 'FAILED', outboundSendState: 'REJECTED', failureCode: 'BUSINESS_INQUIRY_CHANGED' },
+            });
+            return { count: 0 };
+          }
+          const template = await transaction.messageTemplate.findFirst({
+            where: {
+              clinicId: data.clinicId, provider: 'META', category: 'UTILITY',
+              approvalStatus: 'APPROVED', isActive: true, purpose: businessInquiryFollowUpPurpose,
+              providerTemplateName: parsed.data.templateName, languageCode: parsed.data.languageCode,
+              updatedAt: { lte: message.createdAt },
+            },
+            select: { componentsJson: true, parameterMappingJson: true },
+          });
+          if (!template || !businessInquiryFollowUpPreview(template.componentsJson, template.parameterMappingJson)) {
+            await transaction.message.updateMany({
+              where: { clinicId: data.clinicId, id: message.id, status: 'QUEUED', outboundSendState: 'NOT_STARTED' },
+              data: { status: 'FAILED', outboundSendState: 'REJECTED', failureCode: 'BUSINESS_TEMPLATE_UNAVAILABLE' },
             });
             return { count: 0 };
           }

@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 
 import {
+  businessSignupSchema,
   ownerActivationConfirmResponseSchema,
   ownerActivationRequestResponseSchema,
   type OwnerActivationConfirmResponse,
@@ -32,13 +33,44 @@ export class OwnerActivationService {
     private readonly audit: AuditService,
   ) {}
 
+  async register(raw: unknown): Promise<OwnerActivationRequestResponse> {
+    const parsed = businessSignupSchema.safeParse(raw);
+    if (!parsed.success) throw new BadRequestException('Enter a valid name and email address.');
+    const { email, name } = parsed.data;
+    const owner = await this.database.client.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'business-signup:' + email}, 0))::text`;
+      const existing = await tx.user.findFirst({
+        where: { OR: [{ email }, { loginId: email }] },
+        select: { id: true, status: true, businessSignupAt: true },
+      });
+      if (existing) {
+        return existing.status === 'PENDING_VERIFICATION' && existing.businessSignupAt ? existing : null;
+      }
+      // A simultaneous provider invitation can claim the same email. The
+      // unique constraint preserves one account and no signup data overwrites it.
+      const [created] = await tx.user.createManyAndReturn({
+        data: { email, name, status: 'PENDING_VERIFICATION', businessSignupAt: new Date() },
+        select: { id: true },
+        skipDuplicates: true,
+      });
+      return created ?? null;
+    });
+    if (owner) await this.issueForOwner(owner.id);
+    return ownerActivationRequestResponseSchema.parse({
+      message: 'Check your email for a verification link. If you already have an account, sign in or reset your password.',
+    });
+  }
+
   async request(email: string): Promise<OwnerActivationRequestResponse> {
     const owner = await this.database.client.user.findFirst({
       select: { id: true },
       where: {
         email: email.trim().toLowerCase(),
         status: 'PENDING_VERIFICATION',
-        memberships: { some: { role: 'OWNER', status: 'ACTIVE' } },
+        OR: [
+          { businessSignupAt: { not: null } },
+          { memberships: { some: { role: 'OWNER', status: 'ACTIVE' } } },
+        ],
       },
     });
     if (owner !== null) await this.issueForOwner(owner.id);
@@ -54,6 +86,7 @@ export class OwnerActivationService {
     const owner = await this.database.client.user.findFirst({
       select: {
         email: true,
+        businessSignupAt: true,
         id: true,
         name: true,
         memberships: {
@@ -65,7 +98,7 @@ export class OwnerActivationService {
       where: { id: userId, status: 'PENDING_VERIFICATION' },
     });
     const membership = owner?.memberships[0];
-    if (owner?.email === null || owner === null || membership === undefined) {
+    if (!owner?.email || (!membership && !owner.businessSignupAt)) {
       return { attemptedAt: null, status: 'FAILED' };
     }
     const token = randomBytes(32).toString('base64url');
@@ -111,7 +144,7 @@ export class OwnerActivationService {
     const record = prepared.record;
     try {
       await this.mail.sendOwnerActivation({
-        clinicName: membership.clinic.name,
+        ...(membership ? { clinicName: membership.clinic.name } : {}),
         email: owner.email,
         idempotencyKey: `owner-activation-${record.id}`,
         name: owner.name,
@@ -181,7 +214,7 @@ export class OwnerActivationService {
           record.expiresAt <= now ||
           record.user.status !== 'PENDING_VERIFICATION' ||
           record.user.email === null ||
-          membership === undefined
+          (membership === undefined && !record.user.businessSignupAt)
         ) {
           return false;
         }
@@ -204,7 +237,7 @@ export class OwnerActivationService {
           actorUserId: record.userId,
           after: { emailVerified: true, status: 'ACTIVE' },
           before: { emailVerified: false, status: 'PENDING_VERIFICATION' },
-          clinicId: membership.clinicId,
+          ...(membership ? { clinicId: membership.clinicId } : {}),
           entityId: record.userId,
           entityType: 'USER',
           requestId: currentRequestId(),

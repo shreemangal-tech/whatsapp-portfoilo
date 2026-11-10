@@ -112,13 +112,20 @@ export class PlatformService {
   async provisionClinic(
     actorUserId: string,
     rawInput: ProvisionClinic,
+    portfolioWorkspace = false,
   ): Promise<ProvisionedClinic> {
     const input = provisionClinicSchema.parse(rawInput);
     try {
       const provisioned = await this.database.client.$transaction(
         async (transaction) => {
           const clinic = await transaction.clinic.create({
-            data: input.clinic,
+            data: {
+              ...input.clinic,
+              ...(portfolioWorkspace ? {
+                businessWorkspace: true,
+                portfolioProfile: { create: { category: 'OTHER', ownerName: input.owner.name } },
+              } : {}),
+            },
           });
           const owner = await transaction.user.create({
             data: {
@@ -873,12 +880,15 @@ export class PlatformService {
       };
     }[];
     whatsappConnections: { connectionStatus: string }[];
+    businessWorkspace?: boolean;
+    portfolioActivatedAt?: Date | null;
   }): PlatformClinic {
     const owner = clinic.memberships[0]?.user;
     const invitation = owner?.emailVerificationTokens[0];
     return platformClinicSchema.parse({
       id: clinic.id,
       name: clinic.name,
+      portfolioWorkspace: clinic.portfolioActivatedAt != null || clinic.businessWorkspace === true,
       ownerCount: clinic.memberships.length,
       ownerEmail: owner?.email ?? null,
       ownerStatus: owner?.status ?? null,

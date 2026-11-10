@@ -29,10 +29,12 @@ type SignupPhase = 'idle' | 'preparing' | 'opening' | 'connecting';
 
 export function WhatsAppEmbeddedSignup({
   clinic,
+  businessOwner = false,
   onStatusRefresh,
   token,
 }: {
-  clinic: PlatformClinic;
+  clinic: Pick<PlatformClinic, 'id' | 'whatsappStatus'>;
+  businessOwner?: boolean;
   onStatusRefresh: () => void;
   token: string;
 }) {
@@ -70,7 +72,7 @@ export function WhatsAppEmbeddedSignup({
       attemptRef.current?.abort();
       attemptRef.current = null;
     };
-  }, [clinic.id, clinic.whatsappStatus, token]);
+  }, [businessOwner, clinic.id, clinic.whatsappStatus, token]);
 
   async function prepare(
     clinicId: string,
@@ -79,9 +81,9 @@ export function WhatsAppEmbeddedSignup({
   ): Promise<void> {
     try {
       const session = await apiRequest(
-        `/platform/clinics/${clinicId}/whatsapp/signup-session`,
+        businessOwner ? '/whatsapp/connection/signup-session' : `/platform/clinics/${clinicId}/whatsapp/signup-session`,
         embeddedSignupSessionSchema,
-        { method: 'POST', signal: controller.signal, token: accessToken },
+        { method: 'POST', signal: controller.signal, token: accessToken, ...(businessOwner ? { clinicId } : {}) },
       );
       assertCurrentAttempt(clinicId, currentClinicIdRef.current, controller);
       const nextPrepared = await prepareEmbeddedSignup(session);
@@ -149,7 +151,7 @@ export function WhatsAppEmbeddedSignup({
           );
           setPhase('connecting');
           const connection = await apiRequest(
-            `/platform/clinics/${clinicId}/whatsapp/complete-signup`,
+            businessOwner ? '/whatsapp/connection/complete-signup' : `/platform/clinics/${clinicId}/whatsapp/complete-signup`,
             whatsappConnectionSchema,
             {
               body: {
@@ -158,6 +160,7 @@ export function WhatsAppEmbeddedSignup({
                 state: currentPrepared.session.state,
                 wabaId: result.wabaId,
               },
+              ...(businessOwner ? { clinicId } : {}),
               method: 'POST',
               signal: controller.signal,
               token,
@@ -229,7 +232,7 @@ export function WhatsAppEmbeddedSignup({
             <h2>WhatsApp connection</h2>
             <p>
               {connected
-                ? 'WhatsApp is connected for this clinic.'
+                ? businessOwner ? 'WhatsApp is connected for this business.' : 'WhatsApp is connected for this clinic.'
                 : pending
                   ? 'Meta setup has started but is not connected yet.'
                   : 'Connect this clinic securely through Meta.'}

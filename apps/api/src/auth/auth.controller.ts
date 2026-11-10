@@ -72,6 +72,13 @@ export class AuthController {
     return this.publicResult(result);
   }
 
+  @Post('business/register')
+  @HttpCode(202)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  registerBusinessOwner(@Body() input: unknown) {
+    return this.ownerActivation.register(input);
+  }
+
   @Post('owner/activate/request')
   @HttpCode(202)
   @Throttle({ default: { limit: 3, ttl: 60_000 } })

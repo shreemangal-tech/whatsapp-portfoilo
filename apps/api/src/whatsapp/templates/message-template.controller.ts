@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, 
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import {
-  businessMeetingTemplatePurposeSchema,
+  businessTemplatePurposeSchema,
   updateMessageTemplateSchema,
   type ClinicMessageCapabilities,
 } from '@clinic/contracts';
@@ -49,8 +49,8 @@ export class MessageTemplateController {
   ) {
     this.requireOwner(clinic);
     const parsed = updateMessageTemplateSchema.safeParse(input);
-    if (!parsed.success || !businessMeetingTemplatePurposeSchema.safeParse(parsed.data.purpose).success) {
-      throw new BadRequestException('Choose a business meeting template purpose and parameter order.');
+    if (!parsed.success || !businessTemplatePurposeSchema.safeParse(parsed.data.purpose).success) {
+      throw new BadRequestException('Choose a business template purpose and matching parameters.');
     }
     return this.templates.update(clinic.clinicId, id, user.id, parsed.data, true);
   }

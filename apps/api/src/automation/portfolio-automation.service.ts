@@ -275,7 +275,7 @@ export class PortfolioAutomationService {
         reply = buildPortfolioMenuReply('book', publicProfile, types, assistant).text;
       } else {
         next = { ...initial, stage: 'DATE', meetingTypeId: selected.id };
-        reply = `You selected ${selected.name}. Send a date in YYYY-MM-DD format (for example 2026-12-15).`;
+        reply = `You selected ${selected.name}. Send a date in YYYY-MM-DD format.`;
       }
     } else if (next.stage === 'DATE') {
       const type = types.find((item) => item.id === next.meetingTypeId);

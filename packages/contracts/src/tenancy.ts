@@ -75,6 +75,7 @@ export const clinicMembershipSchema = z.object({
 });
 
 export const clinicContextSchema = z.object({
+  readOnlySupport: z.boolean().optional(),
   clinicId: z.uuid(),
   membershipId: z.uuid(),
   permissions: z.array(clinicPermissionSchema),

@@ -11,7 +11,7 @@ export class MailService {
   ) {}
 
   sendOwnerActivation(input: {
-    clinicName: string;
+    clinicName?: string;
     email: string;
     idempotencyKey: string;
     name: string;
@@ -20,13 +20,15 @@ export class MailService {
     const baseUrl = this.config.getOrThrow<string>('ADMIN_BASE_URL');
     const activationUrl = `${baseUrl.replace(/\/$/, '')}/#owner-activate=${encodeURIComponent(input.token)}`;
     const safeName = this.escapeHtml(input.name);
-    const safeClinic = this.escapeHtml(input.clinicName);
+    const introduction = input.clinicName
+      ? `You have been invited to manage ${input.clinicName}.`
+      : 'Thank you for registering for a business workspace.';
     const safeUrl = this.escapeHtml(activationUrl);
     return this.provider.send({
-      html: `<p>Hello ${safeName},</p><p>You have been invited to manage ${safeClinic}.</p><p><a href="${safeUrl}">Verify your email and create your password</a></p><p>This secure link expires in 24 hours and can be used once.</p>`,
+      html: `<p>Hello ${safeName},</p><p>${this.escapeHtml(introduction)}</p><p><a href="${safeUrl}">Verify your email and create your password</a></p><p>This secure link expires in 24 hours and can be used once.</p>`,
       idempotencyKey: input.idempotencyKey,
-      subject: 'Activate your clinic owner account',
-      text: `Hello ${input.name},\n\nYou have been invited to manage ${input.clinicName}. Verify your email and create your password:\n${activationUrl}\n\nThis secure link expires in 24 hours and can be used once.`,
+      subject: input.clinicName ? 'Activate your clinic owner account' : 'Verify your owner email address',
+      text: `Hello ${input.name},\n\n${introduction} Verify your email and create your password:\n${activationUrl}\n\nThis secure link expires in 24 hours and can be used once.`,
       to: input.email,
     });
   }

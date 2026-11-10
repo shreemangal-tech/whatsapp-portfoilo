@@ -197,6 +197,7 @@ export function PortfolioDashboard({
   onOpenInbox,
   onOpenSettings,
   canManageWhatsApp,
+  readOnly = false,
   onUnauthorized,
   ...access
 }: Access & {
@@ -206,6 +207,7 @@ export function PortfolioDashboard({
   onOpenInbox?: ((conversationId?: string) => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
   canManageWhatsApp: boolean;
+  readOnly?: boolean;
   onUnauthorized: () => void;
 }) {
   const [showClosed, setShowClosed] = useState(false);
@@ -412,7 +414,7 @@ export function PortfolioDashboard({
                     <select
                       aria-label={`Status for ${inquiry.customerName || inquiry.customerPhone}`}
                       className="min-h-11 rounded-md border border-slate-300 bg-white px-2 text-sm"
-                      disabled={inquiryPending}
+                      disabled={readOnly || inquiryPending}
                       value={inquiry.status}
                       onChange={(event) => {
                         const status = event.target.value;
@@ -453,7 +455,7 @@ export function PortfolioDashboard({
           )}
           {selectedInquiry && (
             <InquiryDetails key={selectedInquiry} {...access} id={selectedInquiry}
-              onUnauthorized={onUnauthorized} onOpenInbox={onOpenInbox} />
+              onUnauthorized={onUnauthorized} onOpenInbox={onOpenInbox} readOnly={readOnly} />
           )}
         </section>
 
@@ -532,9 +534,10 @@ function Metric({
 
 
 function InquiryDetails({
-  id, onUnauthorized, onOpenInbox, ...access
+  id, onUnauthorized, onOpenInbox, readOnly, ...access
 }: Access & {
   id: string;
+  readOnly: boolean;
   onUnauthorized: () => void;
   onOpenInbox: ((conversationId?: string) => void) | undefined;
 }) {
@@ -583,9 +586,9 @@ function InquiryDetails({
         <label>
           Private note
           <textarea className="block w-full rounded border p-2" maxLength={2000}
-            value={draft ?? inquiry.notes} onChange={(event) => setDraft(event.target.value)} disabled={busy} />
+            value={draft ?? inquiry.notes} onChange={(event) => setDraft(event.target.value)} readOnly={readOnly} disabled={busy} />
         </label>
-        <MaterialButton type="submit" disabled={busy || draft === null}>
+        <MaterialButton type="submit" disabled={readOnly || busy || draft === null}>
           {busy ? 'Saving…' : 'Save note'}
         </MaterialButton>
         {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}

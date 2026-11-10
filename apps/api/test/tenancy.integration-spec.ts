@@ -15,6 +15,7 @@ import {
 import { AppModule } from '../src/app.module.js';
 import { configureApplication } from '../src/app.setup.js';
 import { PasswordHasher } from '../src/auth/password-hasher.service.js';
+import { MailService } from '../src/mail/mail.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { PortfolioMeetingsService } from '../src/portfolio/portfolio-meetings.service.js';
 
@@ -36,10 +37,16 @@ describe('tenant context isolation', () => {
   const password = 'correct horse battery staple';
   const createdUserIds: string[] = [];
   const createdClinicIds: string[] = [];
+  const verificationTokens = new Map<string, string>();
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
+    }).overrideProvider(MailService).useValue({
+      sendOwnerActivation: ({ email, token }: { email: string; token: string }) => {
+        verificationTokens.set(email, token);
+        return Promise.resolve();
+      },
     }).compile();
     app = moduleRef.createNestApplication();
     configureApplication(app);
@@ -105,8 +112,10 @@ describe('tenant context isolation', () => {
   afterAll(async () => {
     await database.client.auditLog.deleteMany({
       where: {
-        clinicId: { in: createdClinicIds },
-        action: { in: ['BUSINESS_PROFILE_UPDATED', 'BUSINESS_WORKSPACE_ACTIVATED'] },
+        OR: [
+          { clinicId: { in: createdClinicIds } },
+          { actorUserId: { in: createdUserIds } },
+        ],
       },
     });
     await database.client.user.deleteMany({
@@ -165,6 +174,46 @@ describe('tenant context isolation', () => {
     expect(response.body).toMatchObject({ code: 'CLINIC_CONTEXT_REQUIRED' });
   });
 
+  it('registers without an invitation, requires verification and allows one business per account', async () => {
+    const api = request(app.getHttpServer());
+    const email = `self-${suffix}@example.test`;
+    const registration = { name: 'Independent Owner', email };
+    await api.post('/api/v1/auth/business/register').send(registration).expect(202);
+    const pending = await database.client.user.findUniqueOrThrow({ where: { email } });
+    createdUserIds.push(pending.id);
+    expect(pending.status).toBe('PENDING_VERIFICATION');
+    await api.post('/api/v1/auth/login').send({ identifier: email, password }).expect(401);
+    await api.post('/api/v1/auth/owner/activate/confirm').send({
+      token: verificationTokens.get(email), password,
+    }).expect(200);
+    const signedIn = await api.post('/api/v1/auth/login').send({ identifier: email, password }).expect(200);
+    const { accessToken: token } = authResponseSchema.parse(signedIn.body);
+    const headers = { Authorization: `Bearer ${token}` };
+    const body = { name: 'Independent Studio', timezone: 'America/New_York', currency: 'USD' };
+    const created = await api.post('/api/v1/business/workspaces').set(headers).send(body).expect(201);
+    const membership = clinicMembershipSchema.parse(created.body);
+    createdClinicIds.push(membership.clinic.id);
+    expect(membership.role).toBe('OWNER');
+    await api.post('/api/v1/business/workspaces').set(headers).send(body).expect(409);
+
+    const adminEmail = `platform-${suffix}@example.test`;
+    const admin = await database.client.user.create({
+      data: {
+        email: adminEmail, name: 'Platform Admin',
+        passwordHash: await new PasswordHasher().hash(password), platformRole: 'PLATFORM_OWNER',
+      },
+    });
+    createdUserIds.push(admin.id);
+    const adminLogin = await api.post('/api/v1/auth/login').send({ identifier: adminEmail, password }).expect(200);
+    const supportHeaders = {
+      Authorization: `Bearer ${authResponseSchema.parse(adminLogin.body).accessToken}`,
+      'X-Clinic-Id': membership.clinic.id,
+    };
+    await api.get('/api/v1/business/current').set(supportHeaders).expect(200);
+    await api.get('/api/v1/conversations').set(supportHeaders).expect(200);
+    await api.patch('/api/v1/business/current').set(supportHeaders).send({ name: 'Forbidden change' }).expect(403);
+  });
+
   it('keeps legacy routes available until explicit owner activation and scopes activation to the tenant', async () => {
     const api = request(app.getHttpServer());
     const owner = { Authorization: `Bearer ${ownerToken}`, 'X-Clinic-Id': otherClinicId };
@@ -173,6 +222,16 @@ describe('tenant context isolation', () => {
     await api.get('/api/v1/clinics/current').set(owner).expect(200);
     await api.post(path).set(staff).expect(403);
     await api.post(path).set({ ...owner, 'X-Clinic-Id': ownClinicId }).expect(403);
+    await api.post(path).set(owner).expect(400);
+    await database.client.whatsAppConnection.create({
+      data: {
+        clinicId: otherClinicId, provider: 'META', wabaId: suffix, phoneNumberId: suffix,
+        displayPhoneNumber: '+14155550101', tokenKeyVersion: 1,
+        accessTokenCiphertext: 'test-only', verifyTokenCiphertext: 'test-only',
+        connectionStatus: 'CONNECTED', credentialsStatus: 'VALIDATED', assetsStatus: 'VALIDATED',
+        subscriptionStatus: 'SUBSCRIBED', phoneRegistrationStatus: 'REGISTERED', callbackVerifiedAt: new Date(),
+      },
+    });
     try {
       const response = await api.post(path).set(owner).expect(201);
       expect(businessProfileSchema.parse(response.body).assistantActive).toBe(true);
@@ -185,7 +244,7 @@ describe('tenant context isolation', () => {
       })).toBe(1);
     } finally {
       await database.client.clinic.update({
-        where: { id: otherClinicId }, data: { portfolioActivatedAt: null },
+        where: { id: otherClinicId }, data: { portfolioActivatedAt: null, businessWorkspace: false },
       });
     }
   });

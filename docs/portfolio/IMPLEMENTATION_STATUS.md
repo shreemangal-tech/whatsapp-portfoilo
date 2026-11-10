@@ -24,7 +24,11 @@ record older branch checkpoints and are not acceptance evidence for this branch.
   cancellation and instant rescheduling, owner handoff for approval-mode
   changes, guided inquiry intake, keyset pagination and in-app owner alerts.
   Regression cases are written and execution remains pending.
-- P-008: Open. Static review and regression case authoring only. See
+- Owner onboarding now supports verified self-registration, owner-created
+  workspaces, provider provisioning and read-only platform support. Owner Meta
+  signup reuses the platform service with tenant authorization. Inbox adds
+  approved inquiry follow-up with owner-confirmed consent.
+- P-008: Open. Production acceptance still requires live mail and Meta verification. See
   [BUSINESS_RELEASE_CHECKLIST.md](BUSINESS_RELEASE_CHECKLIST.md) for P0/P1
   evidence, unresolved scope, manual approval and deployment gates.
 

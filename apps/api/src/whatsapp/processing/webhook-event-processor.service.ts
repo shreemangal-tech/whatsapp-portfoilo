@@ -401,23 +401,23 @@ export class WebhookEventProcessor {
     // The existing signed webhook is the single entry point for both products.
     // Capture every business inbound event, including human-handoff messages,
     // using the same transaction as the legacy inbox message.
-    if (clinicIsActive && patient.deletedAt == null && this.portfolioInquiries) {
-      const clinic = await transaction.clinic.findUnique({
-        where: { id: clinicId },
-        select: { portfolioActivatedAt: true },
+    const clinic = await transaction.clinic.findUnique({
+      where: { id: clinicId },
+      select: { businessWorkspace: true, portfolioActivatedAt: true },
+    });
+    const isBusiness = clinic?.businessWorkspace || clinic?.portfolioActivatedAt;
+    if (clinicIsActive && patient.deletedAt == null && isBusiness && this.portfolioInquiries) {
+      await this.portfolioInquiries.recordInboundInTransaction(transaction, clinicId, {
+        customerPhone: event.fromE164,
+        subject: (this.inboxText(event.content) ??
+          `[${event.content.type} message]`).slice(0, 500),
+        sourceMessageId: event.providerEventId,
+        receivedAt: event.occurredAt,
       });
-      if (clinic?.portfolioActivatedAt) {
-        await this.portfolioInquiries.recordInboundInTransaction(transaction, clinicId, {
-          customerPhone: event.fromE164,
-          subject: (this.inboxText(event.content) ??
-            `[${event.content.type} message]`).slice(0, 500),
-          sourceMessageId: event.providerEventId,
-          receivedAt: event.occurredAt,
-        });
-      }
     }
     if (
       !clinicIsActive ||
+      (isBusiness && !clinic?.portfolioActivatedAt) ||
       !automationAllowed ||
       isLateInbound ||
       customerServiceWindowClosed(occurredAt, new Date()) ||

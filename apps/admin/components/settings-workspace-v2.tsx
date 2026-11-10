@@ -150,6 +150,7 @@ export function SettingsWorkspace({
   permissions,
   planFeatures = planFeatureKeyValues,
   portfolio = false,
+  readOnly = false,
   token,
 }: {
   clinicId: string;
@@ -160,6 +161,7 @@ export function SettingsWorkspace({
   permissions: readonly ClinicPermission[];
   planFeatures?: readonly PlanFeatureKey[];
   portfolio?: boolean;
+  readOnly?: boolean;
   token: string;
 }) {
   const [section, setSection] = useState<SettingsSection>(
@@ -448,7 +450,10 @@ export function SettingsWorkspace({
                 </SettingsNotice>
               )}
               <SettingsDirtyProvider onDirtyChange={setHasUnsavedChanges}>
+                {readOnly && <p role="status">Read-only platform support view</p>}
+                <fieldset className="min-w-0 border-0 p-0" disabled={readOnly}>
                 <SettingsContent
+                  readOnly={readOnly}
                   access={{ clinicId, token }}
                   canManagePermissions={canManagePermissions}
                   canManageTeam={canManageTeam}
@@ -473,6 +478,7 @@ export function SettingsWorkspace({
                   services={state.services}
                   team={state.team}
                 />
+                </fieldset>
               </SettingsDirtyProvider>
             </>
           )}
@@ -516,6 +522,7 @@ function SettingsContent({
   onSaved,
   portfolio,
   profile,
+  readOnly,
   remindersEnabled,
   section,
   services,
@@ -536,6 +543,7 @@ function SettingsContent({
   onSaved: () => void;
   portfolio: boolean;
   profile: ClinicProfile | null;
+  readOnly: boolean;
   remindersEnabled: boolean;
   section: SettingsSection;
   services: Service[];
@@ -599,6 +607,7 @@ function SettingsContent({
     return (
       <SettingsWhatsapp
         portfolio={portfolio}
+        readOnly={readOnly}
         canConfigureBusinessTemplates={portfolio && clinicRole === 'OWNER'}
         access={access}
         connection={connection}

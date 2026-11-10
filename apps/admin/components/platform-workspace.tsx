@@ -40,19 +40,21 @@ import { ProviderMessageSetup } from './provider-message-setup';
 import { WhatsAppEmbeddedSignup } from './whatsapp-embedded-signup';
 import { SettingsConfirmDialog } from './settings/settings-ui';
 
-const emptyForm = () => ({
+const emptyForm = (portfolio = false) => ({
   clinicName: '',
   ownerEmail: '',
   ownerName: '',
-  timezone: INDIA_TIMEZONE,
-  currency: INDIA_CURRENCY,
+  timezone: portfolio ? '' : INDIA_TIMEZONE,
+  currency: portfolio ? '' : INDIA_CURRENCY,
 });
 
 export function PlatformWorkspace({
   onOpenClinic,
+  portfolio = false,
   token,
 }: {
   onOpenClinic: (clinic: PlatformClinic) => void;
+  portfolio?: boolean;
   token: string;
 }) {
   const [clinics, setClinics] = useState<PlatformClinic[]>([]);
@@ -70,7 +72,7 @@ export function PlatformWorkspace({
   const [pendingLifecycleStatus, setPendingLifecycleStatus] = useState<
     PlatformClinic['status'] | null
   >(null);
-  const [form, setForm] = useState(emptyForm);
+  const [form, setForm] = useState(() => emptyForm(portfolio));
 
   function load(): void {
     setLoading(true);
@@ -153,7 +155,7 @@ export function PlatformWorkspace({
     setSubmitting(true);
     setError('');
     setNotice('');
-    void apiRequest('/platform/clinics', provisionedClinicSchema, {
+    void apiRequest(portfolio ? '/platform/businesses' : '/platform/clinics', provisionedClinicSchema, {
       body: {
         clinic: {
           currency: form.currency,
@@ -176,7 +178,7 @@ export function PlatformWorkspace({
             : `${created.clinicName} was created, but activation email delivery failed. Ask the owner to use Resend owner activation.`,
         );
         setSelectedClinicId(created.clinicId);
-        setForm(emptyForm());
+        setForm(emptyForm(portfolio));
         setShowCreate(false);
         load();
       })
@@ -308,7 +310,7 @@ export function PlatformWorkspace({
             type="button"
           >
             {showCreate ? <X size={18} /> : <CirclePlus size={18} />}
-            {showCreate ? 'Close' : 'Add clinic'}
+            {showCreate ? 'Close' : portfolio ? 'Add business' : 'Add clinic'}
           </MaterialButton>
         </div>
       </section>
@@ -321,14 +323,14 @@ export function PlatformWorkspace({
                 <Building2 aria-hidden="true" size={20} />
               </span>
               <div>
-                <h2>Add a clinic</h2>
-                <p>Create the clinic and its first owner login together.</p>
+                <h2>{portfolio ? 'Add a business' : 'Add a clinic'}</h2>
+                <p>Create the workspace and its owner login together.</p>
               </div>
             </div>
           </div>
           <div className="form-grid">
             <label>
-              <span>Clinic name</span>
+              <span>{portfolio ? 'Business name' : 'Clinic name'}</span>
               <MaterialInput
                 required
                 value={form.clinicName}
@@ -349,12 +351,14 @@ export function PlatformWorkspace({
               />
             </label>
             <TimezoneSelect
+              {...(portfolio ? { label: 'Business timezone', helpText: 'Meetings use this timezone.' } : {})}
               value={form.timezone}
               onChange={(timezone) => {
                 setForm({ ...form, timezone });
               }}
             />
             <CurrencySelect
+              {...(portfolio ? { label: 'Business currency', helpText: 'Choose the currency for this business.' } : {})}
               value={form.currency}
               onChange={(currency) => {
                 setForm({ ...form, currency });
@@ -389,7 +393,7 @@ export function PlatformWorkspace({
             ) : (
               <CirclePlus size={17} />
             )}{' '}
-            {submitting ? 'Creating…' : 'Create clinic'}
+            {submitting ? 'Creating…' : portfolio ? 'Create business' : 'Create clinic'}
           </MaterialButton>
         </form>
       )}

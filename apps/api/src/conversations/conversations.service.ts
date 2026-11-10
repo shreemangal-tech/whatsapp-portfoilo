@@ -1,3 +1,6 @@
+import { BadRequestException } from '@nestjs/common';
+import { businessInquiryFollowUpPreview, businessInquiryFollowUpPurpose } from '@clinic/contracts';
+import { customerServiceWindowClosed } from '@clinic/whatsapp';
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 
 import {
@@ -279,12 +282,16 @@ export class ConversationsService {
   async templates(
     clinicId: string,
     conversationId: string,
+    portfolioActive = false,
   ): Promise<ConversationTemplateOption[]> {
     const conversation = await this.database.client.conversation.findFirst({
-      select: { id: true },
+      select: { id: true, lastInboundAt: true, patient: { select: { whatsappE164: true } } },
       where: { clinicId, id: conversationId },
     });
     if (conversation === null) throw conversationNotFound();
+    if (portfolioActive && !(await this.hasOpenInquiry(this.database.client, clinicId, conversation))) {
+      return [];
+    }
     const templates = await this.database.client.messageTemplate.findMany({
       orderBy: [
         { providerTemplateName: 'asc' },
@@ -297,14 +304,13 @@ export class ConversationsService {
         clinicId,
         isActive: true,
         provider: 'META',
-        purpose: 'PATIENT_CONTACT',
+        purpose: portfolioActive ? businessInquiryFollowUpPurpose : 'PATIENT_CONTACT',
       },
     });
     return templates.flatMap((template) => {
-      const preview = this.zeroParameterTemplatePreview(
-        template.componentsJson,
-        template.parameterMappingJson,
-      );
+      const preview = portfolioActive
+        ? businessInquiryFollowUpPreview(template.componentsJson, template.parameterMappingJson)
+        : this.zeroParameterTemplatePreview(template.componentsJson, template.parameterMappingJson);
       return preview === null
         ? []
         : [
@@ -323,17 +329,37 @@ export class ConversationsService {
     conversationId: string,
     actorUserId: string,
     templateId: string,
+    portfolioActive = false,
+    customerConsentConfirmed = false,
   ): Promise<QueuedManualMessage> {
     let job: OutboundMessageJobData;
     try {
       job = await this.database.client.$transaction(async (transaction) => {
+        if (portfolioActive) {
+          await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR SHARE`;
+        }
         await this.lockConversation(transaction, conversationId);
         const conversation = await transaction.conversation.findFirst({
-          select: { id: true, mode: true },
+          select: { id: true, mode: true, lastInboundAt: true, patient: { select: { whatsappE164: true } } },
           where: { clinicId, id: conversationId },
         });
         if (conversation === null) throw conversationNotFound();
         if (conversation.mode !== 'HUMAN') throw conversationModeConflict();
+        if (portfolioActive && (!customerConsentConfirmed ||
+            !(await this.hasOpenInquiry(transaction, clinicId, conversation)))) {
+          throw new BadRequestException('An open inquiry, a closed reply window, and customer consent are required.');
+        }
+        if (portfolioActive && conversation.lastInboundAt) {
+          const previous = await transaction.message.findFirst({
+            where: {
+              clinicId, conversationId, direction: 'OUTBOUND', senderType: 'USER',
+              messageType: 'TEMPLATE', createdAt: { gt: conversation.lastInboundAt },
+              status: { in: ['QUEUED', 'SENT', 'DELIVERED', 'READ'] },
+            },
+            select: { id: true },
+          });
+          if (previous) throw new ConflictException('A follow-up is already queued or sent. Wait for the customer to reply.');
+        }
         const template = await transaction.messageTemplate.findFirst({
           where: {
             approvalStatus: 'APPROVED',
@@ -342,15 +368,14 @@ export class ConversationsService {
             id: templateId,
             isActive: true,
             provider: 'META',
-            purpose: 'PATIENT_CONTACT',
+            purpose: portfolioActive ? businessInquiryFollowUpPurpose : 'PATIENT_CONTACT',
           },
         });
         if (
           template === null ||
-          this.zeroParameterTemplatePreview(
-            template.componentsJson,
-            template.parameterMappingJson,
-          ) === null
+          (portfolioActive
+            ? businessInquiryFollowUpPreview(template.componentsJson, template.parameterMappingJson)
+            : this.zeroParameterTemplatePreview(template.componentsJson, template.parameterMappingJson)) === null
         ) {
           throw conversationTemplateNotFound();
         }
@@ -368,7 +393,7 @@ export class ConversationsService {
         await this.audit.record(transaction, {
           action: 'CONVERSATION_TEMPLATE_MESSAGE_QUEUED',
           actorUserId,
-          after: { messageId: staged.messageId, templateId: template.id },
+          after: { messageId: staged.messageId, templateId: template.id, ...(portfolioActive ? { customerConsentConfirmed } : {}) },
           before: {},
           clinicId,
           entityId: conversationId,
@@ -543,6 +568,19 @@ export class ConversationsService {
       }
       throw error;
     }
+  }
+
+  private async hasOpenInquiry(
+    client: Prisma.TransactionClient,
+    clinicId: string,
+    conversation: { lastInboundAt: Date | null; patient: { whatsappE164: string } },
+  ): Promise<boolean> {
+    if (conversation.lastInboundAt === null ||
+        !customerServiceWindowClosed(conversation.lastInboundAt, new Date())) return false;
+    return (await client.portfolioInquiry.findFirst({
+      where: { clinicId, customerPhone: conversation.patient.whatsappE164, status: { in: ['NEW', 'FOLLOW_UP'] } },
+      select: { id: true },
+    })) !== null;
   }
 
   private zeroParameterTemplatePreview(

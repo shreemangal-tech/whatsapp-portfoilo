@@ -18,6 +18,10 @@ const assignments = {
     purpose: 'BUSINESS_MEETING_STATUS',
     parameterMappings: ['MEETING_DATETIME', 'MEETING_STATUS'],
   },
+  'inquiry-follow-up': {
+    purpose: 'BUSINESS_INQUIRY_FOLLOW_UP',
+    parameterMappings: [],
+  },
   reminder: {
     purpose: 'BUSINESS_MEETING_REMINDER',
     parameterMappings: ['MEETING_DATETIME'],
@@ -78,7 +82,7 @@ export function SettingsBusinessTemplates({
         body: { ...assignments[assignment as keyof typeof assignments], isActive: true },
       });
       setTemplates((current) => current?.map((item) => item.id === template.id ? template : item) ?? []);
-      setMessage({ text: 'Meeting template saved.', error: false });
+      setMessage({ text: 'Template assignment saved.', error: false });
     } catch (error) {
       setMessage({ text: errorMessage(error), error: true });
     } finally {
@@ -96,7 +100,7 @@ export function SettingsBusinessTemplates({
 
   return (
     <SettingsCard
-      title="Meeting message templates"
+      title="WhatsApp message templates"
       description="Use approved Meta utility templates when the 24-hour reply window is closed."
     >
       <p>Create the templates in WhatsApp Manager and request Meta approval. Refresh status here once they are approved.</p>
@@ -131,6 +135,7 @@ export function SettingsBusinessTemplates({
               <option value="status-first">Status update · status, then date and time</option>
               <option value="time-first">Status update · date and time, then status</option>
               <option value="reminder">Reminder · date and time</option>
+              <option value="inquiry-follow-up">Inquiry follow-up · no placeholders</option>
             </select>
           </label>
           <MaterialButton type="submit" disabled={busy || !selected || !assignment}>

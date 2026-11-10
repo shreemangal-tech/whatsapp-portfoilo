@@ -6,6 +6,7 @@ import {
   providerMessageOptionSchema,
   providerTemplateEvidenceSchema,
   templatePurposeSchema,
+  businessInquiryFollowUpPreview,
   businessMeetingTemplateMappings,
   updateMessageTemplateSchema,
 } from './whatsapp-template.js';
@@ -177,5 +178,19 @@ describe('business utility template mapping', () => {
       [{ type: 'BODY', text: 'Meeting {{1}}' }, { type: 'BUTTONS' }],
       ['MEETING_DATETIME'], 'BUSINESS_MEETING_REMINDER',
     )).toBeNull();
+  });
+});
+
+
+describe('business inquiry follow-up templates', () => {
+  it('uses the approved static body verbatim', () => {
+    const body = 'Following up on the inquiry you sent.';
+    expect(businessInquiryFollowUpPreview([{ type: 'BODY', text: body }], [])).toBe(body);
+  });
+
+  it('rejects placeholders, links, and extra components', () => {
+    expect(businessInquiryFollowUpPreview([{ type: 'BODY', text: 'Hi {{1}}' }], [])).toBeNull();
+    expect(businessInquiryFollowUpPreview([{ type: 'BODY', text: 'https://example.test' }], [])).toBeNull();
+    expect(businessInquiryFollowUpPreview([{ type: 'BODY', text: 'Follow-up' }, { type: 'BUTTONS' }], [])).toBeNull();
   });
 });

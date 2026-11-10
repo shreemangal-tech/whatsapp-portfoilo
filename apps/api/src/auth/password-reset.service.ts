@@ -37,7 +37,10 @@ export class PasswordResetService {
         email: email.trim().toLowerCase(),
         emailVerifiedAt: { not: null },
         status: 'ACTIVE',
-        memberships: { some: { role: 'OWNER', status: 'ACTIVE' } },
+        OR: [
+          { businessSignupAt: { not: null }, memberships: { none: {} } },
+          { memberships: { some: { role: 'OWNER', status: 'ACTIVE' } } },
+        ],
       },
     });
     if (owner?.email) {
@@ -74,7 +77,7 @@ export class PasswordResetService {
           record.user.status !== 'ACTIVE' ||
           record.user.email === null ||
           record.user.emailVerifiedAt === null ||
-          record.user.memberships.length === 0
+          (record.user.memberships.length === 0 && !record.user.businessSignupAt)
         ) {
           return false;
         }
@@ -95,13 +98,13 @@ export class PasswordResetService {
           data: { revokedAt: now },
           where: { revokedAt: null, userId: record.userId },
         });
-        for (const membership of record.user.memberships) {
+        for (const membership of record.user.memberships.length ? record.user.memberships : [undefined]) {
           await this.audit.record(transaction, {
             action: 'OWNER_PASSWORD_RESET',
             actorUserId: record.userId,
             after: { activeSessionsRevoked: true, passwordChanged: true },
             before: { activeSessionsRevoked: false, passwordChanged: false },
-            clinicId: membership.clinicId,
+            ...(membership ? { clinicId: membership.clinicId } : {}),
             entityId: record.userId,
             entityType: 'USER',
             requestId: currentRequestId(),

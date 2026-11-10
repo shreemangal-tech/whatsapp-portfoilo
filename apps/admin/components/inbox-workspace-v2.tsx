@@ -248,14 +248,13 @@ export function InboxWorkspace({
                 : messages.length === MESSAGE_PAGE_SIZE,
             messages: [...retainedEarlier, ...messages],
             status: 'ready',
-            templates: !portfolio && sameConversation ? current.templates : [],
-            templateStatus: portfolio ? 'ready' : 'loading',
+            templates: sameConversation ? current.templates : [],
+            templateStatus: 'loading',
           };
         });
         if (canWrite && detail.unreadCount > 0)
           void markConversationRead(detail.id);
 
-        if (portfolio) return;
         void apiRequest(
           `/conversations/${detail.id}/templates`,
           conversationTemplateOptionSchema.array(),
@@ -292,7 +291,7 @@ export function InboxWorkspace({
     return () => {
       controller.abort();
     };
-  }, [canWrite, clinicId, onUnauthorized, portfolio, selectedId, threadReload, token]);
+  }, [canWrite, clinicId, onUnauthorized, selectedId, threadReload, token]);
 
   useEffect(() => {
     if (clinicId === '') return;
@@ -571,7 +570,7 @@ export function InboxWorkspace({
     }
   }
 
-  async function sendTemplate(templateId: string): Promise<boolean> {
+  async function sendTemplate(templateId: string, customerConsentConfirmed?: boolean): Promise<boolean> {
     if (!canWrite || selectedId === '' || templateId === '') return false;
     setPendingAction('template');
     setActionError('');
@@ -580,7 +579,7 @@ export function InboxWorkspace({
         `/conversations/${selectedId}/template-messages`,
         queuedManualMessageSchema,
         {
-          body: { templateId },
+          body: { templateId, ...(portfolio ? { customerConsentConfirmed } : {}) },
           clinicId,
           method: 'POST',
           token,

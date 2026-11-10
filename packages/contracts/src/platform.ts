@@ -24,6 +24,8 @@ export const provisionClinicSchema = z.object({
   }),
 });
 
+export const createBusinessWorkspaceSchema = provisionClinicSchema.shape.clinic.omit({ slug: true }).strict();
+
 export const provisionedClinicSchema = z.object({
   clinicId: z.uuid(),
   clinicName: z.string(),
@@ -66,6 +68,7 @@ export const platformClinicSchema = z.object({
   status: platformClinicStatusSchema,
   timezone: z.string(),
   currency: currencySchema,
+  portfolioWorkspace: z.boolean().optional(),
   ownerCount: z.number().int().nonnegative(),
   ownerEmail: z.email().nullable(),
   ownerStatus: z

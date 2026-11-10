@@ -25,9 +25,15 @@ const legacyTemplatePurposeSchema = z.enum([
   'PATIENT_CONTACT',
 ]);
 
+export const businessInquiryFollowUpPurpose = 'BUSINESS_INQUIRY_FOLLOW_UP' as const;
+export const businessTemplatePurposeSchema = z.enum([
+  ...businessMeetingTemplatePurposeSchema.options,
+  businessInquiryFollowUpPurpose,
+]);
+
 export const templatePurposeSchema = z.enum([
   ...legacyTemplatePurposeSchema.options,
-  ...businessMeetingTemplatePurposeSchema.options,
+  ...businessTemplatePurposeSchema.options,
 ]);
 
 export const templateParameterSourceSchema = z.enum([
@@ -273,6 +279,15 @@ export function businessMeetingTemplateMappings(
       (purpose === 'BUSINESS_MEETING_STATUS' && !parsed.data.includes('MEETING_STATUS')) ||
       (purpose === 'BUSINESS_MEETING_REMINDER' && parsed.data.includes('MEETING_STATUS'))) return null;
   return parsed.data;
+}
+
+export function businessInquiryFollowUpPreview(components: unknown, mappings: unknown): string | null {
+  if (!Array.isArray(components) || components.length !== 1 ||
+      !Array.isArray(mappings) || mappings.length !== 0) return null;
+  const body = z.object({ type: z.string(), text: z.string().trim().min(1) }).safeParse(components[0]);
+  if (!body.success || body.data.type.toUpperCase() !== 'BODY' ||
+      /\{\{|\}\}|https?:|www\./i.test(body.data.text)) return null;
+  return body.data.text;
 }
 
 export const templateSyncResultSchema = z.object({

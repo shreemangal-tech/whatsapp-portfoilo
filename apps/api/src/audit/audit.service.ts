@@ -8,7 +8,7 @@ export interface AuditEvent {
   actorUserId?: string;
   after: Prisma.InputJsonValue;
   before: Prisma.InputJsonValue;
-  clinicId: string;
+  clinicId?: string;
   entityId: string;
   entityType: string;
   requestId: string;
@@ -27,7 +27,7 @@ export class AuditService {
         actorUserId: event.actorUserId ?? null,
         afterJson: event.after,
         beforeJson: event.before,
-        clinicId: event.clinicId,
+        clinicId: event.clinicId ?? null,
         entityId: event.entityId,
         entityType: event.entityType,
         requestId: event.requestId,

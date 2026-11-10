@@ -39,6 +39,26 @@
   The owner sees inbox handoff, paginated leads, and an in-app new inquiry
   alert that refreshes once a minute while the workspace is visible.
 
+## Owner onboarding and inquiry follow-up
+
+- A business owner can register with an email address, use the existing
+  verification link to set a password, then create one workspace with explicit
+  business name, timezone and currency. A platform admin can still provision a
+  workspace for a new owner. The existing plan assignment controls paid access.
+- Platform admins can inspect portfolio dashboards, settings, calendars and
+  inboxes. Portfolio support requests cannot change owner data or send messages.
+  Provisioning, plan assignment and provider setup remain platform operations.
+- Either the owner or the platform admin can start the existing Meta Embedded
+  Signup flow. Use a separate WhatsApp number for this app. Keep the working
+  reference connection and credentials in their current environment.
+- Obtain Meta approval for a body-only utility template with no placeholders,
+  then sync and assign **Inquiry follow-up** in WhatsApp settings. Inbox permits
+  one follow-up per closed reply window on an open inquiry after the owner
+  confirms the customer's permission. Reopening the window or closing the
+  inquiry before dispatch suppresses the queued follow-up.
+- Real verification email and Meta onboarding require the deployment's
+  mail sender, Meta configuration, verified callback, and workers.
+
 ## Meta and deployment gates
 
 1. Review the existing portfolio migrations and the new additive
@@ -47,7 +67,7 @@
    a pre-existing portfolio profile or calendar keeps its former routing. Review
    queued legacy messages and future clinic work for those tenants before rollout.
    Apply the follow-up `20261110180000_portfolio_customer_workflows` index
-   migration. Generate the Prisma client and deploy API and workers against
+   migration and `20261110190000_business_self_signup`. Generate the Prisma client and deploy API and workers against
    the same schema.
 2. For a new business, configure public details, FAQs, and optional calendar
    availability. Connect the business's own WhatsApp number through the existing
@@ -83,8 +103,8 @@
   history. The completion step updates the existing lead and hands off to the
   owner without creating a meeting.
 - The dashboard pages open and closed leads. A signed-in owner sees new inquiries
-  in the workspace alert. Out-of-session manual inbox replies and external
-  owner alerts remain open. Approved utility templates cover automated notices.
+  in the workspace alert. Approved utility templates cover owner-initiated
+  inquiry follow-up and automated meeting notices. External owner alerts remain open.
 - Existing legacy code and documents were inventoried. The detailed static
   review focused on the active PostgreSQL portfolio, shared authorization and
   WhatsApp paths. A complete line-level audit of the imported Firebase and

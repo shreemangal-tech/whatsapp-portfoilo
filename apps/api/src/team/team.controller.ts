@@ -1,3 +1,4 @@
+import { LegacyClinicOnly } from '../tenancy/legacy-clinic-only.decorator.js';
 import {
   Body,
   Controller,
@@ -32,6 +33,7 @@ import { TeamService } from './team.service.js';
 
 @ApiBearerAuth()
 @ApiTags('team')
+@LegacyClinicOnly()
 @Controller({ path: 'team', version: '1' })
 export class TeamController {
   constructor(private readonly team: TeamService) {}

@@ -6,10 +6,12 @@ import {
 
 export function TimezoneSelect({
   label = 'Clinic timezone',
+  helpText = 'Doctor schedules and appointment times use this timezone.',
   onChange,
   value,
 }: {
   label?: string;
+  helpText?: string;
   onChange: (value: string) => void;
   value: string;
 }) {
@@ -36,7 +38,7 @@ export function TimezoneSelect({
         ))}
       </MaterialSelect>
       <small className="field-help" id="clinic-timezone-help">
-        Doctor schedules and appointment times use this timezone.
+        {helpText}
       </small>
     </label>
   );

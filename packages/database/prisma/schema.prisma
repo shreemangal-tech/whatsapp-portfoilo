@@ -421,6 +421,7 @@ enum MailDeliveryStatus {
 }
 
 model Clinic {
+  businessWorkspace Boolean @default(false) @map("business_workspace")
   portfolioActivatedAt DateTime? @map("portfolio_activated_at") @db.Timestamptz(3)
   portfolioInquiries PortfolioInquiry[]
   portfolioInquiryEvents PortfolioInquiryEvent[]
@@ -502,6 +503,7 @@ model ClinicOpeningHour {
 }
 
 model User {
+  businessSignupAt           DateTime?                   @map("business_signup_at") @db.Timestamptz(3)
   id                         String                      @id @default(uuid()) @db.Uuid
   name                       String
   email                      String?                     @unique

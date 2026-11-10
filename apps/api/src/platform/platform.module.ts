@@ -6,6 +6,8 @@ import { PaymentsModule } from '../payments/payments.module.js';
 import { PlansModule } from '../plans/plans.module.js';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module.js';
 import { WhatsAppModule } from '../whatsapp/whatsapp.module.js';
+import { TenancyModule } from '../tenancy/tenancy.module.js';
+import { BusinessWhatsAppSignupController } from './business-whatsapp-signup.controller.js';
 import { PlatformController } from './platform.controller.js';
 import { PlatformOwnerGuard } from './platform-owner.guard.js';
 import { PlatformPaymentsController } from './platform-payments.controller.js';
@@ -16,6 +18,7 @@ import { ProviderTemplateReviewController } from './provider-template-review.con
 
 @Module({
   controllers: [
+    BusinessWhatsAppSignupController,
     PlatformController,
     PlatformPaymentsController,
     PlatformPlansController,
@@ -28,6 +31,7 @@ import { ProviderTemplateReviewController } from './provider-template-review.con
     PaymentsModule,
     PlansModule,
     SubscriptionsModule,
+    TenancyModule,
     WhatsAppModule,
   ],
   providers: [PlatformOwnerGuard, PlatformService],

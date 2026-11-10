@@ -73,6 +73,15 @@ export class PlatformController {
     return this.platform.provisionClinic(user.id, input);
   }
 
+  @Post('businesses')
+  @RequirePlatformOwner()
+  provisionBusiness(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() input: ProvisionClinicDto,
+  ): Promise<ProvisionedClinic> {
+    return this.platform.provisionClinic(user.id, input, true);
+  }
+
   @Post('clinics/:clinicId/owner-invitation/resend')
   @ApiBearerAuth()
   @RequirePlatformOwner()

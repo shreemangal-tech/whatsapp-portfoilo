@@ -63,6 +63,7 @@ export class FeatureEntitlementGuard implements CanActivate {
         'FeatureEntitlementGuard requires ClinicContextGuard first.',
       );
     }
+    if (request.clinicContext.readOnlySupport) return true;
     await this.entitlements.assertFeatures(
       request.clinicContext.clinicId,
       requiredFeatures,

@@ -16,6 +16,7 @@ import {
   type WhatsappConnection,
 } from '@clinic/contracts';
 
+import { WhatsAppEmbeddedSignup } from '../whatsapp-embedded-signup';
 import { SettingsBusinessTemplates } from './settings-business-templates';
 import { apiRequest, errorMessage } from '../../lib/api-client';
 import {
@@ -37,12 +38,14 @@ export function SettingsWhatsapp({
   onSaved,
   portfolio = false,
   canConfigureBusinessTemplates = false,
+  readOnly = false,
 }: {
   access: { clinicId: string; token: string };
   connection: WhatsappConnection | null;
   onSaved: () => void;
   portfolio?: boolean;
   canConfigureBusinessTemplates?: boolean;
+  readOnly?: boolean;
 }) {
   const summary = whatsappOwnerState(connection, portfolio);
   const isDevelopment = process.env.NODE_ENV !== 'production';
@@ -78,7 +81,7 @@ export function SettingsWhatsapp({
     <div className="settings-v2-section">
       <SettingsSectionHeader
         action={
-          connection?.configured === true ? (
+          !readOnly && connection?.configured === true ? (
             <MaterialButton
               variant="outlined"
               color="secondary"
@@ -164,7 +167,9 @@ export function SettingsWhatsapp({
       {summary.key === 'not_connected' && (
         <SettingsNotice title="WhatsApp has not been connected yet">
           <p>
-            Your setup provider needs to connect your WhatsApp Business number.
+            {portfolio
+              ? 'Connect your WhatsApp Business number through Meta, or ask your setup provider for help.'
+              : 'Your setup provider needs to connect your WhatsApp Business number.'}
             {!portfolio && ' Clinic staff do not need to enter Meta IDs or access tokens.'}
           </p>
         </SettingsNotice>
@@ -239,6 +244,11 @@ export function SettingsWhatsapp({
         </SettingsNotice>
       )}
 
+      {canConfigureBusinessTemplates && !readOnly && !connection?.ready && (
+        <WhatsAppEmbeddedSignup businessOwner
+          clinic={{ id: access.clinicId, whatsappStatus: connection?.connectionStatus ?? null }}
+          onStatusRefresh={onSaved} token={access.token} />
+      )}
       {canConfigureBusinessTemplates && connection?.ready && (
         <SettingsBusinessTemplates key={access.clinicId} access={access} />
       )}

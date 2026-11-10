@@ -1,6 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import {
+  businessInquiryFollowUpPreview,
+  businessInquiryFollowUpPurpose,
+  businessTemplatePurposeSchema,
   businessMeetingTemplateMappings,
   businessMeetingTemplatePurposeSchema,
   templateParameterSourceSchema,
@@ -52,7 +55,7 @@ export function isBusinessTemplateCandidate(template: {
   return template.provider === META_PROVIDER_NAME &&
     template.category === 'UTILITY' &&
     (template.purpose === 'UNASSIGNED' ||
-      businessMeetingTemplatePurposeSchema.safeParse(template.purpose).success);
+      businessTemplatePurposeSchema.safeParse(template.purpose).success);
 }
 
 @Injectable()
@@ -599,7 +602,7 @@ export class MessageTemplateService {
       if (before === null) throw templateNotFound();
       if (businessOnly && (!isBusinessTemplateCandidate(before) ||
           before.approvalStatus !== 'APPROVED' ||
-          !businessMeetingTemplatePurposeSchema.safeParse(parsed.data.purpose).success)) {
+          !businessTemplatePurposeSchema.safeParse(parsed.data.purpose).success)) {
         throw invalidTemplateSettings();
       }
       const effectiveMappings =
@@ -815,6 +818,10 @@ export class MessageTemplateService {
     mappings: readonly string[],
     purpose: string,
   ): void {
+    if (purpose === businessInquiryFollowUpPurpose) {
+      if (!businessInquiryFollowUpPreview(components, mappings)) throw invalidTemplateSettings();
+      return;
+    }
     const businessPurpose = businessMeetingTemplatePurposeSchema.safeParse(purpose);
     if (businessPurpose.success) {
       if (!businessMeetingTemplateMappings(components, mappings, businessPurpose.data)) {

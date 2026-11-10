@@ -27,6 +27,12 @@ describe('PostgreSQL business profile', () => {
         update: vi.fn().mockImplementation(async ({ data }: { data: object }) => ({ ...clinic, ...data })),
       },
       appointment: { findFirst: vi.fn().mockResolvedValue(null) },
+      whatsAppConnection: {
+        findUnique: vi.fn().mockResolvedValue({
+          connectionStatus: 'CONNECTED', credentialsStatus: 'VALIDATED', assetsStatus: 'VALIDATED',
+          callbackVerifiedAt: clinic.updatedAt, subscriptionStatus: 'SUBSCRIBED', phoneRegistrationStatus: 'REGISTERED',
+        }),
+      },
       portfolioMeeting: {
         findFirst: vi.fn().mockResolvedValue(null),
       },
@@ -66,7 +72,7 @@ describe('PostgreSQL business profile', () => {
     expect(result.assistantActive).toBe(true);
     expect(tx.clinic.update).toHaveBeenCalledWith({
       where: { id: clinicId },
-      data: { portfolioActivatedAt: expect.any(Date) },
+      data: { portfolioActivatedAt: expect.any(Date), businessWorkspace: true },
     });
     expect(tx.portfolioProfile.create).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
@@ -93,6 +99,14 @@ describe('PostgreSQL business profile', () => {
   it('does not switch a legacy tenant with active scheduled work', async () => {
     const { service, tx, audit } = setup();
     tx.appointment.findFirst.mockResolvedValueOnce({ id: 'legacy-booking' });
+    await expect(service.activate(clinicId, 'OWNER', actorUserId)).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.clinic.update).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('waits for the verified Meta connection before changing routing', async () => {
+    const { service, tx, audit } = setup();
+    tx.whatsAppConnection.findUnique.mockResolvedValueOnce(null);
     await expect(service.activate(clinicId, 'OWNER', actorUserId)).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.clinic.update).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
