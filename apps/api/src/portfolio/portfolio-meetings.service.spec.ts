@@ -26,6 +26,7 @@ const setup = () => {
   };
   const client = {
     portfolioMeeting: { findMany: vi.fn().mockResolvedValue([]) },
+    portfolioCalendar: { findUnique: vi.fn().mockResolvedValue(null) },
     $transaction: vi.fn(async (fn: (transaction: typeof tx) => Promise<unknown>) => fn(tx)),
   };
   return { service: new PortfolioMeetingsService({ client } as never), tx, client };
@@ -74,4 +75,31 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
       .rejects.toThrow();
     expect(client.$transaction).not.toHaveBeenCalled();
   });
+  it('returns no available slots until a calendar is configured', async () => {
+    const { service, client } = setup();
+    const result = await service.slots(clinicId, {
+      meetingTypeId: meeting.meetingTypeId,
+      date: '2026-12-01',
+    });
+    expect(result).toEqual([]);
+    expect(client.portfolioCalendar.findUnique).toHaveBeenCalledWith({ where: { clinicId } });
+  });
+
+  it('rejects malformed slot queries before database access', async () => {
+    const { service, client } = setup();
+    await expect(service.slots(clinicId, { meetingTypeId: 'not-a-uuid', date: '2026-12-01' }))
+      .rejects.toThrow();
+    expect(client.portfolioCalendar.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('rejects slot queries with caller-provided tenant identity', async () => {
+    const { service, client } = setup();
+    await expect(service.slots(clinicId, {
+      meetingTypeId: meeting.meetingTypeId,
+      date: '2026-12-01',
+      clinicId: 'different',
+    })).rejects.toThrow();
+    expect(client.portfolioCalendar.findUnique).not.toHaveBeenCalled();
+  });
+
 });
