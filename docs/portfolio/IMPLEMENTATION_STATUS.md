@@ -108,3 +108,11 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 - Found a concrete implementation gap at PR head `242b893`: PostgreSQL business profile controller/service existed but had no NestJS module and were not imported into `AppModule`, making their endpoints unavailable.
 - Added `PortfolioProfileModule` and registered it in `AppModule` (commits `0ecbf80`, `124f1ad`). Existing auth and tenancy guards remain on the endpoints. No legacy Firebase code was changed.
 - Code committed, **not tested**. PostgreSQL integration/tenant-isolation verification and CI/security audit remain required before P-002 acceptance.
+
+## P-002 code-first correction — 2026-11-10 10:18 IST
+
+- Checked draft PR #1 head `1bbfe10` and changed-file list. GitHub Actions CI `42757576643` and Firebase migration spike `42757576687` both failed; their jobs report failure but step summaries were unavailable, so the exact cause is **not established**.
+- Corrected PostgreSQL profile PATCH to avoid writing an empty `clinics` update when only portfolio-specific fields change. First-time profile setup now uses a newly supplied business name as the owner-name default rather than the stale clinic name.
+- Updated unexecuted service unit cases to cover no-op clinic writes, explicit shared-field writes and first-time owner-name defaults (commits `9c862b4`, `f960f23`).
+- Existing `packages/contracts/src/business-profile.spec.ts` already covers tenant override, partial updates, insecure websites and invalid email; no duplicate test file was added.
+- **Not verified**: latest-head CI, database migration, tenant-isolation integration tests, and browser proof. P-002 remains incomplete; P-003 must not be accepted. No deployment/merge.
