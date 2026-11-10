@@ -152,3 +152,10 @@ Per owner request, independent foundations are now being developed in parallel w
 - P-004: fixed main-menu interactive reply identifier.
 - P-008: added `PARALLEL_PHASE_ACCEPTANCE.md` with explicit pending integration/security criteria.
 - P-003, P-004, P-005, P-006, P-007 remain incomplete; code and test cases have not been executed or verified.
+
+## P-002 earliest-incomplete-phase checkpoint — 2026-11-10 11:15 IST
+
+- Confirmed draft PR #1 head `42acab4` before changes. Latest-head GitHub Actions: main CI run `42763288329` **failed** (validate and admin-browser); Firebase migration spike `42763288278` **failed** (emulator-proof and hosting-browser). The GitHub job-step endpoint returned no steps, so the failing commands and root causes are not yet established. These are **not** passing verification results.
+- Followed the plan's earliest-incomplete-phase dependency rule: resumed **P-002**, rather than adding more unverified P-003–P-008 functionality. Added profile PATCH unit cases for explicit website clearing and strict rejection of empty/unknown-field requests; normalized the unit suite formatting.
+- The owner previously instructed **write code and tests but do not run tests/CI/emulators/migrations**. No validation was initiated in this run. Existing CI results above were read only. P-002 is **not accepted** until migration, isolation, formatting, security audit and browser/emulator checks are green on the same head.
+- No merge, deployment or AI integration.
