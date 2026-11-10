@@ -55,7 +55,7 @@ export class PortfolioProfileService {
           ownerName: input.ownerName ?? clinic.portfolioProfile?.ownerName ?? clinic.name,
           category: input.category ?? clinic.portfolioProfile?.category ?? 'OTHER',
           description: input.description ?? clinic.portfolioProfile?.description ?? '',
-          website: input.website ?? clinic.portfolioProfile?.website ?? null,
+          website: input.website !== undefined ? input.website : (clinic.portfolioProfile?.website ?? null),
         },
         update: {
           ...(input.ownerName !== undefined ? { ownerName: input.ownerName } : {}),
