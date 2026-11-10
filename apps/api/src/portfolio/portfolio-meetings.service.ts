@@ -36,13 +36,13 @@ function checkAvailability(policy: BusinessBookingPolicy, startsAt: Date, endsAt
     throw new BadRequestException('Meeting is outside the booking window.');
   }
   const start = localParts(startsAt, policy.timezone);
-  // Checking the final millisecond ensures the appointment stays within one local day.
-  const end = localParts(endsAt, policy.timezone);
+  // The end is exclusive; a meeting may finish exactly at midnight.
+  const end = localParts(new Date(endsAt.getTime() - 1), policy.timezone);
+  const endMinute = end.minute + 1;
   if (start.date !== end.date || endMinute <= start.minute || policy.closedDates.includes(start.date)) {
     throw new BadRequestException('Meeting falls on a closed date or crosses midnight.');
   }
   const day = policy.weeklyHours.find((item) => item.weekday === start.weekday);
-  const endMinute = end.minute;
   if (!day?.windows.some((window) => start.minute >= window.startMinute && endMinute <= window.endMinute) ||
       day.breaks.some((pause) => start.minute < pause.endMinute && endMinute > pause.startMinute)) {
     throw new BadRequestException('Meeting is outside available working hours.');
