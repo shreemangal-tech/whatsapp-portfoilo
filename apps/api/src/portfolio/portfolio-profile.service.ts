@@ -22,8 +22,9 @@ export class PortfolioProfileService {
       category: clinic.portfolioProfile?.category ?? 'OTHER',
       description: clinic.portfolioProfile?.description ?? '',
       website: clinic.portfolioProfile?.website ?? null,
-      phone: clinic.phone,
-      email: clinic.email,
+      // Legacy clinic records may store blank contact values; the public contract uses null.
+      phone: clinic.phone?.trim() || null,
+      email: clinic.email?.trim() || null,
       updatedAt: (clinic.portfolioProfile?.updatedAt ?? clinic.updatedAt).toISOString(),
     });
   }
