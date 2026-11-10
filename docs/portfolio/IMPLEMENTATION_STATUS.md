@@ -88,3 +88,9 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 - Added additive Prisma `PortfolioCalendar` (one row per tenant) and `PortfolioMeeting` models, and a PostgreSQL migration using a tenant-scoped foreign key, unique idempotency key, and GiST exclusion constraint preventing overlapping **confirmed** meeting intervals even under concurrent writes. Pending meetings do not reserve confirmed slots.
 - Still missing: authenticated NestJS booking endpoints, business policy persistence services, calendar UI, timezone-aware slot generation, booking state transitions and executable PostgreSQL integration/E2E tests. This is partial implementation, not phase acceptance.
 - Per user instruction, no CI, Firebase emulator, or PostgreSQL tests were run in this code-first pass. Do not merge or deploy.
+
+## PostgreSQL API code-first checkpoint — 2026-11-10
+
+- Added NestJS `PortfolioBookingModule`, authenticated `GET/PUT /api/v1/business/current/booking-policy`, and `PortfolioBookingService` backed by Prisma/PostgreSQL. The service enforces owner-only writes, ignores caller-selected business identity, validates IANA timezone, locks the clinic row during upsert, and refuses policy replacement with future confirmed portfolio meetings.
+- Added unexecuted service unit cases for defaults, non-owner rejection, malformed timezone, identity override, upsert and confirmed-booking protection.
+- Still incomplete: meeting creation/approval/rejection/cancellation APIs, timezone-aware slot computation, dashboard calendar UI, PostgreSQL integration/E2E and test execution. Do not claim acceptance; per owner request, CI and tests were not run.
