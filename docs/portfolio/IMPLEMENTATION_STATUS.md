@@ -133,3 +133,15 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 - Added `GET /api/v1/business/current/meetings/slots?meetingTypeId=<uuid>&date=<YYYY-MM-DD>` (authenticated/tenant-scoped) and PostgreSQL-backed slot enumeration. UTC candidates are converted to the configured IANA timezone to handle DST transitions; working hours, breaks, closed dates, lead time, advance horizon and existing confirmed reservations filter results. Added three unexecuted slot tests.
 - Corrected meeting duration boundary comparison to use the exclusive end minute rather than incorrectly adding one minute.
 - **Code-only pass:** no tests, CI, emulator or migration executed. Calendar owner UI, additional concurrency/DST tests, and WhatsApp customer flow are not complete. P-003 is not verified or accepted. No merge/deployment.
+
+## Parallel independent workstreams — 2026-11-10
+
+Per owner request, independent foundations are now being developed in parallel while P-003 booking remains unfinished.
+
+- **P-004:** pure deterministic WhatsApp business menu and unit cases (not wired to existing verified webhook yet).
+- **P-005:** added PostgreSQL tenant-scoped inquiry model and additive migration, authenticated owner inquiry list/detail/update APIs, inbound persistence adapter and six unit cases. Existing WhatsApp webhook integration and durable per-message dedup are still pending; no new webhook was created.
+- **P-007:** added standalone reminder eligibility/schedule planning and four unit cases; outbound queue and persisted reminder delivery are pending.
+- **P-006:** UI work awaits inspection of existing design system and app routes; not claimed started.
+- **P-008:** acceptance criteria already documented; verification intentionally deferred.
+
+**Owner instruction:** write code and test cases only. No tests, CI, emulator, migrations, deployment or merge were executed in this pass. None of these workstreams is verified or complete.
