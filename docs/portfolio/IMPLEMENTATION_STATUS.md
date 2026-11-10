@@ -94,3 +94,11 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 - Added NestJS `PortfolioBookingModule`, authenticated `GET/PUT /api/v1/business/current/booking-policy`, and `PortfolioBookingService` backed by Prisma/PostgreSQL. The service enforces owner-only writes, ignores caller-selected business identity, validates IANA timezone, locks the clinic row during upsert, and refuses policy replacement with future confirmed portfolio meetings.
 - Added unexecuted service unit cases for defaults, non-owner rejection, malformed timezone, identity override, upsert and confirmed-booking protection.
 - Still incomplete: meeting creation/approval/rejection/cancellation APIs, timezone-aware slot computation, dashboard calendar UI, PostgreSQL integration/E2E and test execution. Do not claim acceptance; per owner request, CI and tests were not run.
+
+## P-002 PostgreSQL implementation checkpoint — 2026-11-10 09:05 IST
+
+- Checked draft PR #1 at `6f2caa5`. CI run `42748231185` and Firebase migration spike `42748230996` both report failure; individual validation, browser and emulator jobs all failed. GitHub job log download returned `BlobNotFound`, so root cause cannot be reliably asserted from available logs.
+- Per the owner's newer explicit architecture decision, added a PostgreSQL `PortfolioProfile` model and additive migration, NestJS `GET/PATCH /api/v1/business/current` endpoints, owner-only updates and tenant-scoped profile service. Legacy Firebase implementation remains untouched.
+- Added unit tests for existing tenant defaults, owner authorization, body-supplied tenant override rejection, HTTPS validation, tenant-scoped upsert and partial update behavior. These are **written but not executed** per the owner's code-first instruction.
+- P-002 is **not complete**: PostgreSQL migration and generated Prisma client have not been exercised, cross-tenant integration/browser proof is missing, and CI/security audit remains red. P-003 groundwork previously added remains unverified; do not advance phases on this basis.
+- No deployment, merge, or AI integration.
