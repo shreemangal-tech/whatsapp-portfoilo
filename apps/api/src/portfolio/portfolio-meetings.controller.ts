@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentClinic } from '../tenancy/clinic-context.decorator.js';
 import type { ClinicContext } from '../tenancy/clinic-context.types.js';
@@ -16,6 +16,17 @@ export class PortfolioMeetingsController {
   @ApiOperation({ summary: 'List meetings for the authenticated business only' })
   list(@CurrentClinic() clinic: ClinicContext) {
     return this.meetings.list(clinic.clinicId);
+  }
+
+  @Get('slots')
+  @RequireClinicPermissions('CLINIC_READ')
+  @ApiOperation({ summary: 'Get available UTC start times for a meeting type and local date' })
+  slots(
+    @CurrentClinic() clinic: ClinicContext,
+    @Query('meetingTypeId') meetingTypeId: string,
+    @Query('date') date: string,
+  ) {
+    return this.meetings.slots(clinic.clinicId, { meetingTypeId, date });
   }
 
   @Post()
