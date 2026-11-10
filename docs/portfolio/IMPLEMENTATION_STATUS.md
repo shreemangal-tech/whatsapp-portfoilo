@@ -159,3 +159,10 @@ Per owner request, independent foundations are now being developed in parallel w
 - Followed the plan's earliest-incomplete-phase dependency rule: resumed **P-002**, rather than adding more unverified P-003–P-008 functionality. Added profile PATCH unit cases for explicit website clearing and strict rejection of empty/unknown-field requests; normalized the unit suite formatting.
 - The owner previously instructed **write code and tests but do not run tests/CI/emulators/migrations**. No validation was initiated in this run. Existing CI results above were read only. P-002 is **not accepted** until migration, isolation, formatting, security audit and browser/emulator checks are green on the same head.
 - No merge, deployment or AI integration.
+
+## P-002 legacy profile compatibility — 2026-11-10
+
+- Reviewed draft PR #1 changed files, implementation plan, PostgreSQL profile service and existing profile tests. The last inspected CI run `42763288329` and Firebase migration spike `42763288278` both failed; GitHub's step-summary API returned empty step arrays, so failure causes are still unconfirmed. These are historical runs, not fresh proof on this commit.
+- Fixed a concrete PostgreSQL profile read compatibility edge case: existing clinic rows containing empty/whitespace-only phone or email values now return `null` to satisfy the business-profile contract (`b210958`).
+- Added a unit regression case for those legacy values (`c1a7d21`). **Written only; not executed**, following the owner's latest explicit code-only/no-test instruction.
+- P-002 remains incomplete until dependency audit, migrations, tenant-isolation, and CI/browser/emulator verification pass on the same head. P-003 is partially coded but cannot be accepted or advanced under the dependency plan. No merge, deployment, AI, or changes to legacy Firebase behavior.
