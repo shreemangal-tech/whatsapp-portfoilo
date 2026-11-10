@@ -121,3 +121,9 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 
 - Added three PostgreSQL profile service unit cases covering authenticated-tenant reads, tenant-scoped writes and preservation of existing fields on partial update (`84e383e`).
 - Per owner instruction **do not execute tests, CI, emulator or database migrations in this pass**. Test files are written only; no passing status is claimed. P-002 code implementation is in place, but acceptance remains unverified. Existing Receptionio/Firebase remains unchanged. No merge or deployment.
+
+## P-003 code-only meeting API checkpoint — 2026-11-10
+
+- Added PostgreSQL-backed meeting request/list/owner decision service and authenticated tenant-scoped endpoints at `/api/v1/business/current/meetings`, including request idempotency, weekly hours/break/closed-date validation, minimum notice/advance limits, buffers, owner approval/rejection/cancellation, and confirmed-slot overlap handling (`7e4064e`, `884a11a`, `d3e354f`).
+- Removed duplicate profile controller registration from booking module; profile has its own module. Added six meeting service unit cases (`23962a5`), **written but not executed**.
+- Outstanding before P-003 code-complete: calendar UI, broader scheduling edge-case tests (DST/concurrency), public customer identity/WhatsApp integration and availability listing. No tests, CI, emulator, migration, merge or deployment run per owner's code-first instruction. No acceptance claim.
