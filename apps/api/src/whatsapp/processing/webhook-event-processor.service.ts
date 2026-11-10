@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   nextDeliveryStatus,
   inboundMessageType,
@@ -9,6 +9,7 @@ import { Prisma } from '@clinic/database';
 
 import { ConversationAutomationService } from '../../automation/conversation-automation.service.js';
 import { DatabaseService } from '../../database/database.service.js';
+import { PortfolioInquiryService } from '../../portfolio/portfolio-inquiry.service.js';
 import { EntitlementService } from '../../entitlements/entitlement.service.js';
 import { restorePriorGrantForFailedMessage } from '../../patient-portal/appointment-link-rotation.js';
 import {
@@ -52,6 +53,7 @@ export class WebhookEventProcessor {
     private readonly liveEvents: ConversationLiveEventBus,
     @Inject(READ_RECEIPT_QUEUE)
     private readonly readReceipts: ReadReceiptQueue,
+    @Optional() private readonly portfolioInquiries?: PortfolioInquiryService,
   ) {}
 
   async process(data: WebhookJobData): Promise<void> {
@@ -391,6 +393,28 @@ export class WebhookEventProcessor {
         OR: [{ lastMessageAt: null }, { lastMessageAt: { lt: occurredAt } }],
       },
     });
+    // The existing signed webhook is the single entry point for both products.
+    // Capture every business inbound event, including human-handoff messages,
+    // using the same transaction as the legacy inbox message.
+    if (clinicIsActive && patient.deletedAt == null && this.portfolioInquiries) {
+      const [profile, calendar] = await Promise.all([
+        transaction.portfolioProfile.findUnique({
+          where: { clinicId }, select: { clinicId: true },
+        }),
+        transaction.portfolioCalendar.findUnique({
+          where: { clinicId }, select: { clinicId: true },
+        }),
+      ]);
+      if (profile || calendar) {
+        await this.portfolioInquiries.recordInboundInTransaction(transaction, clinicId, {
+          customerPhone: event.fromE164,
+          subject: (this.inboxText(event.content) ??
+            `[${event.content.type} message]`).slice(0, 500),
+          sourceMessageId: event.providerEventId,
+          receivedAt: event.occurredAt,
+        });
+      }
+    }
     if (
       !clinicIsActive ||
       !automationAllowed ||
@@ -404,6 +428,7 @@ export class WebhookEventProcessor {
       lockedConversation,
       event.content,
       occurredAt,
+      event.providerEventId,
     );
     return {
       ignored: false,

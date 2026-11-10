@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { PortfolioMeetingsService } from './portfolio-meetings.service.js';
 
@@ -62,6 +62,18 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
       where: { id: meetingId }, data: { status: 'CANCELLED' },
     });
   });
+  it('reports an unchanged decision so customer messages are not duplicated', async () => {
+    const { service, tx } = setup();
+    tx.portfolioMeeting.findFirst.mockResolvedValueOnce({
+      ...meeting, status: 'CONFIRMED',
+    });
+    const result = await service.decideWithTransition(clinicId, 'OWNER', meetingId, {
+      status: 'CONFIRMED',
+    });
+    expect(result.changed).toBe(false);
+    expect(tx.portfolioMeeting.update).not.toHaveBeenCalled();
+  });
+
   it('does not approve an already rejected meeting', async () => {
     const { service, tx } = setup();
     tx.portfolioMeeting.findFirst.mockResolvedValueOnce({ ...meeting, status: 'REJECTED' });
@@ -75,6 +87,28 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
       .rejects.toThrow();
     expect(client.$transaction).not.toHaveBeenCalled();
   });
+  it('does not create a meeting in inquiry-only mode', async () => {
+    const { service, tx } = setup();
+    tx.portfolioCalendar.findUnique.mockResolvedValueOnce({
+      policyJson: {
+        businessId: clinicId, mode: 'REQUEST_ONLY', timezone: 'Asia/Kolkata',
+        bufferBeforeMinutes: 0, bufferAfterMinutes: 0,
+        minimumNoticeMinutes: 0, maximumAdvanceDays: 60,
+        meetingTypes: [],
+        weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+          weekday, windows: [], breaks: [],
+        })),
+        closedDates: [], updatedAt: new Date().toISOString(),
+      },
+    });
+    await expect(service.request(clinicId, {
+      meetingTypeId: meeting.meetingTypeId,
+      customerName: 'Client', customerPhone: '+919999999999',
+      startsAt: '2026-12-01T10:00:00Z', idempotencyKey: 'booking-001',
+    })).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.portfolioMeeting.create).not.toHaveBeenCalled();
+  });
+
   it('returns no available slots until a calendar is configured', async () => {
     const { service, client } = setup();
     const result = await service.slots(clinicId, {

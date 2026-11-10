@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { businessBookingPolicySchema, type BusinessBookingPolicy } from '@clinic/contracts';
+import type { Prisma } from '@clinic/database';
 import { DatabaseService } from '../database/database.service.js';
 
 const requestSchema = z.object({
@@ -65,11 +66,12 @@ export class PortfolioMeetingsService {
   }
 
 
-  async slots(clinicId: string, raw: unknown) {
+  async slots(clinicId: string, raw: unknown, transaction?: Prisma.TransactionClient) {
+    const client = transaction ?? this.database.client;
     const parsed = slotsQuerySchema.safeParse(raw);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     const { meetingTypeId, date } = parsed.data;
-    const calendar = await this.database.client.portfolioCalendar.findUnique({ where: { clinicId } });
+    const calendar = await client.portfolioCalendar.findUnique({ where: { clinicId } });
     if (!calendar) return [];
     const policy = businessBookingPolicySchema.parse(calendar.policyJson);
     const type = policy.meetingTypes.find((item) => item.id === meetingTypeId && item.active);
@@ -79,7 +81,7 @@ export class PortfolioMeetingsService {
     // Search the full possible timezone-offset envelope; localParts filters the requested date.
     const from = new Date(startUtc.getTime() - 14 * 3_600_000);
     const until = new Date(startUtc.getTime() + 38 * 3_600_000);
-    const busy = await this.database.client.portfolioMeeting.findMany({
+    const busy = await client.portfolioMeeting.findMany({
       where: {
         clinicId, status: 'CONFIRMED',
         reservedStartsAt: { lt: until }, reservedEndsAt: { gt: from },
@@ -113,57 +115,70 @@ export class PortfolioMeetingsService {
   async request(clinicId: string, raw: unknown) {
     const parsed = requestSchema.safeParse(raw);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
-    const input = parsed.data;
     try {
-      return await this.database.client.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
-        const previous = await tx.portfolioMeeting.findUnique({
-          where: { clinicId_idempotencyKey: { clinicId, idempotencyKey: input.idempotencyKey } },
-        });
-        if (previous) {
-          if (previous.meetingTypeId !== input.meetingTypeId ||
-              previous.customerName !== input.customerName ||
-              previous.customerPhone !== input.customerPhone ||
-              previous.startsAt.getTime() !== new Date(input.startsAt).getTime()) {
-            throw new ConflictException('Idempotency key was already used for another request.');
-          }
-          return previous;
-        }
-        const calendar = await tx.portfolioCalendar.findUnique({ where: { clinicId } });
-        if (!calendar) throw new BadRequestException('Owner must configure the calendar first.');
-        const policy = businessBookingPolicySchema.parse(calendar.policyJson);
-        if (policy.mode === 'REQUEST_ONLY') {
-          throw new BadRequestException('This business accepts inquiries only. Booking is disabled.');
-        }
-        const type = policy.meetingTypes.find((item) => item.id === input.meetingTypeId && item.active);
-        if (!type) throw new BadRequestException('Meeting type is unavailable.');
-        const startsAt = new Date(input.startsAt);
-        const endsAt = new Date(startsAt.getTime() + type.durationMinutes * 60_000);
-        checkAvailability(policy, startsAt, endsAt, new Date());
-        const reservedStartsAt = new Date(startsAt.getTime() - policy.bufferBeforeMinutes * 60_000);
-        const reservedEndsAt = new Date(endsAt.getTime() + policy.bufferAfterMinutes * 60_000);
-        const status = policy.mode === 'INSTANT' ? 'CONFIRMED' : 'PENDING';
-        if (status === 'CONFIRMED') {
-          const collision = await tx.portfolioMeeting.findFirst({
-            where: { clinicId, status: 'CONFIRMED', reservedStartsAt: { lt: reservedEndsAt },
-              reservedEndsAt: { gt: reservedStartsAt } }, select: { id: true },
-          });
-          if (collision) throw new ConflictException('Slot is already booked.');
-        }
-        return tx.portfolioMeeting.create({ data: {
-          clinicId, calendarId: calendar.id, meetingTypeId: type.id,
-          customerName: input.customerName, customerPhone: input.customerPhone,
-          startsAt, endsAt, reservedStartsAt, reservedEndsAt, status,
-          idempotencyKey: input.idempotencyKey,
-        } });
-      });
+      return await this.database.client.$transaction((tx) =>
+        this.requestInTransaction(tx, clinicId, raw),
+      );
     } catch (error) {
       if (isCollision(error)) throw new ConflictException('Slot or idempotency key is already taken.');
       throw error;
     }
   }
 
+  /** Reused by the verified WhatsApp webhook transaction; no nested transaction. */
+  async requestInTransaction(tx: Prisma.TransactionClient, clinicId: string, raw: unknown) {
+    const parsed = requestSchema.safeParse(raw);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    const input = parsed.data;
+    await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+    const previous = await tx.portfolioMeeting.findUnique({
+      where: { clinicId_idempotencyKey: { clinicId, idempotencyKey: input.idempotencyKey } },
+    });
+    if (previous) {
+      if (previous.meetingTypeId !== input.meetingTypeId ||
+          previous.customerName !== input.customerName ||
+          previous.customerPhone !== input.customerPhone ||
+          previous.startsAt.getTime() !== new Date(input.startsAt).getTime()) {
+        throw new ConflictException('Idempotency key was already used for another request.');
+      }
+      return previous;
+    }
+    const calendar = await tx.portfolioCalendar.findUnique({ where: { clinicId } });
+    if (!calendar) throw new BadRequestException('Owner must configure the calendar first.');
+    const policy = businessBookingPolicySchema.parse(calendar.policyJson);
+    if (policy.mode === 'REQUEST_ONLY') {
+      throw new BadRequestException('This business accepts inquiries only. Booking is disabled.');
+    }
+    const type = policy.meetingTypes.find((item) => item.id === input.meetingTypeId && item.active);
+    if (!type) throw new BadRequestException('Meeting type is unavailable.');
+    const startsAt = new Date(input.startsAt);
+    const endsAt = new Date(startsAt.getTime() + type.durationMinutes * 60_000);
+    checkAvailability(policy, startsAt, endsAt, new Date());
+    const reservedStartsAt = new Date(startsAt.getTime() - policy.bufferBeforeMinutes * 60_000);
+    const reservedEndsAt = new Date(endsAt.getTime() + policy.bufferAfterMinutes * 60_000);
+    const status = policy.mode === 'INSTANT' ? 'CONFIRMED' : 'PENDING';
+    if (status === 'CONFIRMED') {
+      const collision = await tx.portfolioMeeting.findFirst({
+        where: { clinicId, status: 'CONFIRMED', reservedStartsAt: { lt: reservedEndsAt },
+          reservedEndsAt: { gt: reservedStartsAt } }, select: { id: true },
+      });
+      if (collision) throw new ConflictException('Slot is already booked.');
+    }
+    return tx.portfolioMeeting.create({ data: {
+      clinicId, calendarId: calendar.id, meetingTypeId: type.id,
+      customerName: input.customerName, customerPhone: input.customerPhone,
+      startsAt, endsAt, reservedStartsAt, reservedEndsAt, status,
+      idempotencyKey: input.idempotencyKey,
+    } });
+  }
+
   async decide(clinicId: string, role: string, meetingId: string, raw: unknown) {
+    const result = await this.decideWithTransition(clinicId, role, meetingId, raw);
+    return result.meeting;
+  }
+
+  /** A repeated owner decision must never send a duplicate customer notice. */
+  async decideWithTransition(clinicId: string, role: string, meetingId: string, raw: unknown) {
     if (role !== 'OWNER') throw new ForbiddenException('Owner access required.');
     const parsed = decisionSchema.safeParse((raw as { status?: unknown } | null)?.status);
     if (!parsed.success) throw new BadRequestException('Invalid meeting decision.');
@@ -172,7 +187,7 @@ export class PortfolioMeetingsService {
         await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
         const meeting = await tx.portfolioMeeting.findFirst({ where: { id: meetingId, clinicId } });
         if (!meeting) throw new NotFoundException('Meeting not found.');
-        if (meeting.status === parsed.data) return meeting;
+        if (meeting.status === parsed.data) return { meeting, changed: false as const };
         if (parsed.data === 'CANCELLED' && !['PENDING', 'CONFIRMED'].includes(meeting.status)) {
           throw new ConflictException('Meeting cannot be cancelled.');
         }
@@ -191,9 +206,10 @@ export class PortfolioMeetingsService {
           });
           if (collision) throw new ConflictException('Slot is already booked.');
         }
-        return tx.portfolioMeeting.update({
+        const updated = await tx.portfolioMeeting.update({
           where: { id: meetingId }, data: { status: parsed.data },
         });
+        return { meeting: updated, changed: true as const };
       });
     } catch (error) {
       if (isCollision(error)) throw new ConflictException('Slot is already booked.');

@@ -9,6 +9,7 @@ import {
   updateBusinessInquirySchema,
 } from '@clinic/contracts';
 import { z } from 'zod';
+import type { Prisma } from '@clinic/database';
 import { DatabaseService } from '../database/database.service.js';
 
 const inboundSchema = z.strictObject({
@@ -90,72 +91,75 @@ export class PortfolioInquiryService {
 
   async recordInbound(clinicId: string, raw: unknown) {
     const parsed = inboundSchema.safeParse(raw);
-    if (!parsed.success) {
-      throw new BadRequestException(z.treeifyError(parsed.error));
-    }
+    if (!parsed.success) throw new BadRequestException(z.treeifyError(parsed.error));
+    return this.database.client.$transaction((tx) =>
+      this.recordInboundInTransaction(tx, clinicId, parsed.data),
+    );
+  }
+
+  /** Reuses the signed webhook's transaction; avoids re-entering Prisma transactions. */
+  async recordInboundInTransaction(tx: Prisma.TransactionClient, clinicId: string, raw: unknown) {
+    const parsed = inboundSchema.safeParse(raw);
+    if (!parsed.success) throw new BadRequestException(z.treeifyError(parsed.error));
     const input = parsed.data;
     const customerPhone = whatsappPhone(input.customerPhone);
-    const receivedAt = input.receivedAt
-      ? new Date(input.receivedAt)
-      : new Date();
-
-    return this.database.client.$transaction(async (tx) => {
-      // Serialize same-business inbound case selection and deduplication.
-      await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
-      const duplicate = await tx.portfolioInquiryEvent.findUnique({
-        where: {
-          clinicId_sourceMessageId: {
-            clinicId,
-            sourceMessageId: input.sourceMessageId,
-          },
-        },
-      });
-      if (duplicate) {
-        return tx.portfolioInquiry.findFirstOrThrow({
-          where: { clinicId, id: duplicate.inquiryId },
-        });
-      }
-
-      const active = await tx.portfolioInquiry.findFirst({
-        where: {
+    const receivedAt = input.receivedAt ? new Date(input.receivedAt) : new Date();
+    // Serialize same-business inbound case selection and deduplication.
+    await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+    const duplicate = await tx.portfolioInquiryEvent.findUnique({
+      where: {
+        clinicId_sourceMessageId: {
           clinicId,
-          customerPhone,
-          status: { in: ['NEW', 'FOLLOW_UP'] },
-        },
-        orderBy: [{ lastMessageAt: 'desc' }, { createdAt: 'desc' }],
-      });
-      const inquiry = active
-        ? await tx.portfolioInquiry.update({
-            where: { id: active.id },
-            data: {
-              ...(input.customerName ? { customerName: input.customerName } : {}),
-              lastMessageAt:
-                active.lastMessageAt && active.lastMessageAt > receivedAt
-                  ? active.lastMessageAt
-                  : receivedAt,
-            },
-          })
-        : await tx.portfolioInquiry.create({
-            data: {
-              clinicId,
-              customerPhone,
-              customerName: input.customerName ?? null,
-              subject: input.subject,
-              sourceMessageId: input.sourceMessageId,
-              lastMessageAt: receivedAt,
-            },
-          });
-
-      await tx.portfolioInquiryEvent.create({
-        data: {
-          clinicId,
-          inquiryId: inquiry.id,
           sourceMessageId: input.sourceMessageId,
-          content: input.subject,
-          receivedAt,
         },
-      });
-      return inquiry;
+      },
     });
+    if (duplicate) {
+      return tx.portfolioInquiry.findFirstOrThrow({
+        where: { clinicId, id: duplicate.inquiryId },
+      });
+    }
+  
+    const active = await tx.portfolioInquiry.findFirst({
+      where: {
+        clinicId,
+        customerPhone,
+        status: { in: ['NEW', 'FOLLOW_UP'] },
+      },
+      orderBy: [{ lastMessageAt: 'desc' }, { createdAt: 'desc' }],
+    });
+    const inquiry = active
+      ? await tx.portfolioInquiry.update({
+          where: { id: active.id },
+          data: {
+            ...(input.customerName ? { customerName: input.customerName } : {}),
+            lastMessageAt:
+              active.lastMessageAt && active.lastMessageAt > receivedAt
+                ? active.lastMessageAt
+                : receivedAt,
+          },
+        })
+      : await tx.portfolioInquiry.create({
+          data: {
+            clinicId,
+            customerPhone,
+            customerName: input.customerName ?? null,
+            subject: input.subject,
+            sourceMessageId: input.sourceMessageId,
+            lastMessageAt: receivedAt,
+          },
+        });
+  
+    await tx.portfolioInquiryEvent.create({
+      data: {
+        clinicId,
+        inquiryId: inquiry.id,
+        sourceMessageId: input.sourceMessageId,
+        content: input.subject,
+        receivedAt,
+      },
+    });
+    return inquiry;
   }
+
 }

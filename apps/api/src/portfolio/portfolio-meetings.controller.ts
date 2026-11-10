@@ -4,12 +4,16 @@ import { CurrentClinic } from '../tenancy/clinic-context.decorator.js';
 import type { ClinicContext } from '../tenancy/clinic-context.types.js';
 import { RequireClinicPermissions } from '../tenancy/required-permissions.decorator.js';
 import { PortfolioMeetingsService } from './portfolio-meetings.service.js';
+import { PortfolioMeetingNotificationService } from './portfolio-meeting-notification.service.js';
 
 @ApiBearerAuth()
 @ApiTags('portfolio-meetings')
 @Controller({ path: 'business/current/meetings', version: '1' })
 export class PortfolioMeetingsController {
-  constructor(private readonly meetings: PortfolioMeetingsService) {}
+  constructor(
+    private readonly meetings: PortfolioMeetingsService,
+    private readonly notifications: PortfolioMeetingNotificationService,
+  ) {}
 
   @Get()
   @RequireClinicPermissions('CLINIC_READ')
@@ -42,11 +46,16 @@ export class PortfolioMeetingsController {
   @Patch(':id/decision')
   @RequireClinicPermissions('CLINIC_UPDATE')
   @ApiOperation({ summary: 'Owner approves, rejects or cancels a meeting' })
-  decide(
+  async decide(
     @CurrentClinic() clinic: ClinicContext,
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() input: unknown,
   ) {
-    return this.meetings.decide(clinic.clinicId, clinic.role, id, input);
+    const { meeting, changed } = await this.meetings.decideWithTransition(
+      clinic.clinicId, clinic.role, id, input,
+    );
+    if (!changed) return { ...meeting, customerNotification: { state: 'UNCHANGED' } };
+    const customerNotification = await this.notifications.notify(meeting);
+    return { ...meeting, customerNotification };
   }
 }

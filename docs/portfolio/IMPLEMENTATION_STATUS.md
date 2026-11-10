@@ -200,3 +200,21 @@ Working branch: `feature/portfolio-profile-p0-p1-hardening`. This is an implemen
 5. **Acceptance:** apply/review the new database migration in an isolated environment, then run the repository tests, tenancy/security checks, browser journeys, accessibility checks and workflow acceptance when the owner authorizes verification.
 
 No merge, deployment, PR or additional workflows should be initiated until those constraints are resolved.
+
+## Existing WhatsApp pipeline integration — code-only checkpoint, 2026-11-10
+
+Branch: `feature/portfolio-profile-p0-p1-hardening`. This section supersedes the older “menu not connected” P0 entry **for source-code implementation only**.
+
+- Reused the existing Meta verified webhook parser, deduplicated webhook events, persisted conversation, patient lookup, handoff state, `OutboundMessageService.stageAutomationMessage`, BullMQ outbound dispatch and provider status handling. No second webhook, third-party meeting SDK, new npm dependency or AI model was added.
+- A separate deterministic portfolio automation branch activates only if the tenant has a portfolio profile or calendar row; unrelated legacy clinic tenants retain the existing appointment automation.
+- Business WhatsApp flow: welcome/menu, published meeting types, local date, PostgreSQL available slot enumeration with paging, customer name, transaction-scoped/idempotent booking. Instant-mode bookings get a confirmed date/time message; approval-mode requests explicitly say they are pending. Inquiry-only mode offers owner contact but does not reserve a meeting.
+- The signed webhook transaction now appends inbound portfolio message events even during human handoff, using the existing customer conversation and tenant-resolved provider ID. The inquiry migration is still required before deployment.
+- Owner approve/reject/cancel reuses the existing outbound message service to enqueue customer date/time notices. Repeated owner decisions are no-op transitions, preventing duplicate messages through the normal endpoint. The UI distinguishes QUEUED from DELIVERED, and exposes manual follow-up when a WhatsApp conversation is absent, the service window is closed, or enqueuing fails.
+- Wrote separate business conversation and notification test cases for clinic isolation, deterministic flow, idempotency, 24-hour window handling and link-free copy. These are **written only, not executed**.
+
+### Remaining P0/P1 and acceptance gaps
+
+- **P0** Out-of-window owner notifications require an approved Meta utility template and parameter mapping. The existing 24-hour rule is intentionally not bypassed. Business profile/calendar opt-in must be automatic at tenant onboarding for accounts that never save settings.
+- **P1** A durable meeting-specific notification outbox/replay mechanism is needed to close the crash window between a decision commit and queue creation; status-specific delivery receipts should be surfaced on the meeting card.
+- **P1** Persisted reminder schedule/delivery/reties and remaining clinic labels still need implementation.
+- **Validation** No tests, typecheck, build, CI, emulator, migration execution, real WhatsApp send or deployment was performed. All new routes and Prisma schema changes require authorized acceptance before production use.

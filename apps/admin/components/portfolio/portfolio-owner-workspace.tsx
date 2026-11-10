@@ -20,6 +20,12 @@ const meetingSchema = z.object({
   startsAt: z.iso.datetime(),
   endsAt: z.iso.datetime(),
   status: z.enum(['PENDING', 'CONFIRMED', 'REJECTED', 'CANCELLED']),
+  customerNotification: z.discriminatedUnion('state', [
+    z.object({ state: z.literal('QUEUED'), messageId: z.uuid() }),
+    z.object({ state: z.literal('MANUAL_REQUIRED'), reason: z.string() }),
+    z.object({ state: z.literal('FAILED'), reason: z.string() }),
+    z.object({ state: z.literal('UNCHANGED') }),
+  ]).optional(),
 });
 const meetingsSchema = meetingSchema.array();
 
@@ -198,12 +204,14 @@ export function PortfolioCalendar({
     access,
   );
   const [busyMeetingId, setBusyMeetingId] = useState<string | null>(null);
+  const [customerNotice, setCustomerNotice] = useState<string | null>(null);
 
   async function decide(
     id: string,
     status: 'CONFIRMED' | 'REJECTED' | 'CANCELLED',
   ) {
     setBusyMeetingId(id);
+    setCustomerNotice(null);
     try {
       const updated = await apiRequest(
         `/business/current/meetings/${id}/decision`,
@@ -214,6 +222,12 @@ export function PortfolioCalendar({
           body: { status },
         },
       );
+      const notification = updated.customerNotification;
+      if (notification?.state === 'QUEUED') {
+        setCustomerNotice('The customer WhatsApp message has been queued. Delivery is not yet confirmed.');
+      } else if (notification?.state === 'MANUAL_REQUIRED' || notification?.state === 'FAILED') {
+        setCustomerNotice(`${notification.reason} You can copy the customer message below.`);
+      }
       setState((current) =>
         current.status === 'ready'
           ? {
@@ -236,6 +250,11 @@ export function PortfolioCalendar({
         <h1>Calendar</h1>
         <p>See confirmed meetings and review new requests.</p>
       </header>
+      {customerNotice && (
+        <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+          {customerNotice}
+        </p>
+      )}
       <PortfolioMeetingCalendar
         meetings={state.status === 'ready' ? state.data : []}
         timezone={timezone}

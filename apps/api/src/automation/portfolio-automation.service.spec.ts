@@ -1,0 +1,127 @@
+import { describe, expect, it, vi } from 'vitest';
+import { PortfolioAutomationService } from './portfolio-automation.service.js';
+
+const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
+const typeId = '9c67d993-332d-465d-85ae-9494e96bc983';
+const conversation = {
+  clinicId,
+  id: 'b66c1172-46d1-42ba-a173-10407f9c44e4',
+  patientId: 'c66c1172-46d1-42ba-a173-10407f9c44e5',
+  botState: 'IDLE',
+  botContextJson: {},
+  mode: 'BOT' as const,
+};
+const now = new Date('2026-11-10T10:00:00.000Z');
+const policy = {
+  businessId: clinicId,
+  mode: 'INSTANT',
+  timezone: 'Asia/Kolkata',
+  bufferBeforeMinutes: 0,
+  bufferAfterMinutes: 0,
+  minimumNoticeMinutes: 60,
+  maximumAdvanceDays: 60,
+  meetingTypes: [{ id: typeId, name: 'Consultation', durationMinutes: 30, active: true }],
+  weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+    weekday, windows: [{ startMinute: 540, endMinute: 1020 }], breaks: [],
+  })),
+  closedDates: [],
+  updatedAt: now.toISOString(),
+};
+
+const setup = () => {
+  const tx = {
+    portfolioProfile: {
+      findUnique: vi.fn().mockResolvedValue({ ownerName: 'Solo Owner' }),
+    },
+    portfolioCalendar: {
+      findUnique: vi.fn().mockResolvedValue({ policyJson: policy }),
+    },
+    clinic: {
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ name: 'Solo Studio', phone: null, email: null }),
+    },
+    conversation: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    patient: {
+      findFirstOrThrow: vi.fn().mockResolvedValue({ whatsappE164: '+919999999999' }),
+    },
+  };
+  const meetings = {
+    slots: vi.fn().mockResolvedValue(['2026-12-01T10:00:00.000Z']),
+    requestInTransaction: vi.fn().mockResolvedValue({
+      status: 'CONFIRMED',
+      startsAt: new Date('2026-12-01T10:00:00.000Z'),
+      endsAt: new Date('2026-12-01T10:30:00.000Z'),
+    }),
+  };
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
+  const service = new PortfolioAutomationService(meetings as never, audit as never);
+  return { service, tx, meetings, audit };
+};
+
+describe('Verified business WhatsApp flow (tests written only)', () => {
+  it('leaves non-portfolio clinic tenants on the existing automation path', async () => {
+    const { service, tx } = setup();
+    tx.portfolioProfile.findUnique.mockResolvedValue(null);
+    tx.portfolioCalendar.findUnique.mockResolvedValue(null);
+    const result = await service.process(tx as never, conversation, { type: 'TEXT', text: 'Hi' }, now);
+    expect(result).toBeNull();
+    expect(tx.conversation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('shows the configured business menu without AI or a meeting link', async () => {
+    const { service, tx } = setup();
+    const result = await service.process(tx as never, conversation, { type: 'TEXT', text: 'Hi' }, now);
+    expect(result?.response).toMatchObject({ type: 'TEXT' });
+    expect(result?.response).toHaveProperty('text', expect.stringContaining('Solo Studio'));
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ botState: 'PORTFOLIO_MENU' }) }),
+    );
+  });
+
+  it('books through the same PostgreSQL calendar and returns time-only confirmation', async () => {
+    const { service, tx, meetings } = setup();
+    let snapshot = { ...conversation };
+    const inputs = ['1', '1', '2026-12-01', '1', 'Customer Name'];
+    let last: Awaited<ReturnType<typeof service.process>> = null;
+    for (let index = 0; index < inputs.length; index++) {
+      last = await service.process(
+        tx as never, snapshot,
+        { type: 'TEXT', text: inputs[index]! },
+        new Date(now.getTime() + index * 1000),
+        `wamid.${index + 1}`,
+      );
+      const call = tx.conversation.updateMany.mock.lastCall?.[0] as {
+        data: { botContextJson: typeof conversation.botContextJson };
+      };
+      snapshot = { ...snapshot, botContextJson: call.data.botContextJson };
+    }
+    expect(meetings.slots).toHaveBeenCalled();
+    expect(meetings.requestInTransaction).toHaveBeenCalledWith(
+      tx, clinicId, expect.objectContaining({
+        customerName: 'Customer Name', customerPhone: '+919999999999',
+        meetingTypeId: typeId,
+        idempotencyKey: expect.stringMatching(/^[a-f0-9]{64}$/),
+      }),
+    );
+    expect(last?.response).toHaveProperty('text', expect.stringContaining('3:30 PM'));
+    expect(last?.response).toHaveProperty('text', expect.not.stringContaining('http'));
+  });
+
+  it('does not advertise bookable slots in inquiry-only mode', async () => {
+    const { service, tx, meetings } = setup();
+    tx.portfolioCalendar.findUnique.mockResolvedValue({
+      policyJson: { ...policy, mode: 'REQUEST_ONLY' },
+    });
+    const result = await service.process(tx as never, conversation, { type: 'TEXT', text: '1' }, now);
+    expect(result?.response).toHaveProperty('text', expect.stringContaining('inquiries only'));
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('requests the existing human handoff and records the audit', async () => {
+    const { service, tx, audit } = setup();
+    await service.process(tx as never, conversation, { type: 'TEXT', text: '4' }, now);
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ mode: 'HUMAN' }) }),
+    );
+    expect(audit.record).toHaveBeenCalled();
+  });
+});

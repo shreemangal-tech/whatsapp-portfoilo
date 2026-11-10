@@ -5,6 +5,7 @@ import { AvailabilityModule } from '../availability/availability.module.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { BookingRulesModule } from '../booking-rules/booking-rules.module.js';
 import { PortalGrantModule } from '../patient-portal/portal-grant.module.js';
+import { PortfolioMeetingsService } from '../portfolio/portfolio-meetings.service.js';
 import { TokenQueueModule } from '../token-queue/token-queue.module.js';
 import { BookingFlowService } from './booking-flow.service.js';
 import { AppointmentFlowService } from './appointment-flow.service.js';
@@ -12,6 +13,7 @@ import { ConversationAutomationService } from './conversation-automation.service
 import { ConversationStateMachine } from './conversation-state-machine.js';
 import { InteractionPayloadCodec } from './interaction-payload.codec.js';
 import { InformationFlowService } from './information-flow.service.js';
+import { PortfolioAutomationService } from './portfolio-automation.service.js';
 
 @Module({
   exports: [ConversationAutomationService, InteractionPayloadCodec],
@@ -30,6 +32,8 @@ import { InformationFlowService } from './information-flow.service.js';
     ConversationStateMachine,
     InteractionPayloadCodec,
     InformationFlowService,
+    PortfolioMeetingsService,
+    PortfolioAutomationService,
   ],
 })
 export class AutomationModule {}

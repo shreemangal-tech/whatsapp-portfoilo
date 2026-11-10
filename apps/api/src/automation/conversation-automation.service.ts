@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { Prisma } from '@clinic/database';
@@ -15,6 +15,7 @@ import {
 } from './conversation-state.js';
 import { ConversationStateMachine } from './conversation-state-machine.js';
 import { InformationFlowService } from './information-flow.service.js';
+import { PortfolioAutomationService } from './portfolio-automation.service.js';
 
 interface ConversationSnapshot {
   botContextJson: Prisma.JsonValue;
@@ -37,6 +38,7 @@ export class ConversationAutomationService {
     private readonly informationFlow: InformationFlowService,
     private readonly stateMachine: ConversationStateMachine,
     private readonly audit: AuditService,
+    @Optional() private readonly portfolio?: PortfolioAutomationService,
   ) {
     const minutes = Number(
       config.get<string>('CONVERSATION_INACTIVITY_MINUTES') ?? '30',
@@ -54,11 +56,16 @@ export class ConversationAutomationService {
     conversation: ConversationSnapshot,
     content: ProviderInboundContent,
     occurredAt: Date,
+    sourceMessageId?: string,
   ): Promise<{
     response?: OutboundMessageContent;
     status: 'BYPASSED_HUMAN' | 'PROCESSED';
   }> {
     if (conversation.mode === 'HUMAN') return { status: 'BYPASSED_HUMAN' };
+    const portfolioResponse = await this.portfolio?.process(
+      transaction, conversation, content, occurredAt, sourceMessageId,
+    );
+    if (portfolioResponse) return portfolioResponse;
     const state = conversationStateSchema.safeParse(conversation.botState);
     const context = parseConversationContext(
       conversation.botContextJson,

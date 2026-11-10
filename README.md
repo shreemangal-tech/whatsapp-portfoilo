@@ -24,7 +24,9 @@ This repository started as an import of [Clinic WhatsApp Receptionist](https://g
 - Owner **Business profile** and **Availability & meetings** editors inside Settings; calendar requests and decisions inside the owner workspace.
 - Explicit meeting status messages containing the date, time and timezone only. No Google Meet, Zoom or external calendar dependency; the owner can copy customer-facing text from the calendar.
 - Tenant-scoped inquiry APIs with a proposed per-message event log and fresh case when a previous inquiry is closed. The migration must be applied before the new persistence model is usable.
-- Pure deterministic WhatsApp menu copy, without AI. **The menu and inquiry adapter are not connected to the verified inbound webhook/automatic customer-booking flow yet. Customer-facing WhatsApp sending, persistent reminders and delivery/retry verification remain open.**
+- Deterministic, non-AI WhatsApp menu and booking conversation connected to the inherited signed webhook and existing outbound queue. It offers meeting-type/date/slot selection, a customer name step, idempotent booking, and confirmation/pending replies with local date and time only. Business inbound messages append to the PostgreSQL inquiry-event log.
+- Owner meeting decisions queue plain-text customer notifications using the existing WhatsApp outbound service when policy permits. Outside the 24-hour customer-service window the API reports that an approved utility template or manual follow-up is required; no restricted message is sent.
+- **Still open:** business opt-in/onboarding for tenants without a profile or calendar row, approved utility-template fallback, durable status-specific delivery retry, persistent reminders, and complete integration/production verification.
 
 The imported clinic functionality still exists. The new portfolio feature branch is untested by owner request; it is **not production accepted**. Read [Implementation status](docs/portfolio/IMPLEMENTATION_STATUS.md) for current blockers and next work.
 
