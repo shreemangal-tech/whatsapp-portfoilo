@@ -40,19 +40,22 @@ export class PortfolioProfileService {
         where: { id: clinicId },
         include: { portfolioProfile: true },
       });
-      await tx.clinic.update({
-        where: { id: clinicId },
-        data: {
-          ...(input.name !== undefined ? { name: input.name } : {}),
-          ...(input.phone !== undefined ? { phone: input.phone } : {}),
-          ...(input.email !== undefined ? { email: input.email } : {}),
-        },
-      });
+      const clinicChanges = {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.email !== undefined ? { email: input.email } : {}),
+      };
+      if (Object.keys(clinicChanges).length > 0) {
+        await tx.clinic.update({
+          where: { id: clinicId },
+          data: clinicChanges,
+        });
+      }
       await tx.portfolioProfile.upsert({
         where: { clinicId },
         create: {
           clinicId,
-          ownerName: input.ownerName ?? clinic.portfolioProfile?.ownerName ?? clinic.name,
+          ownerName: input.ownerName ?? clinic.portfolioProfile?.ownerName ?? input.name ?? clinic.name,
           category: input.category ?? clinic.portfolioProfile?.category ?? 'OTHER',
           description: input.description ?? clinic.portfolioProfile?.description ?? '',
           website: input.website !== undefined ? input.website : (clinic.portfolioProfile?.website ?? null),
