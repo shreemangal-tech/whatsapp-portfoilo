@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { timezoneSchema } from './clinic.js';
 
 /** A single-owner business account. Internal clinic tenancy remains a compatibility detail. */
 export const businessCategorySchema = z.enum([
@@ -25,6 +26,8 @@ export const businessProfileSchema = z.object({
   website: publicWebsiteSchema.nullable(),
   phone: z.string().trim().min(1).max(30).nullable(),
   email: z.email().max(254).nullable(),
+  address: z.string().trim().min(1).max(300).nullable().optional(),
+  timezone: timezoneSchema.optional(),
   updatedAt: z.iso.datetime(),
 });
 

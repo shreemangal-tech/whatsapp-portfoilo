@@ -1,74 +1,143 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import {
   businessProfileSchema,
   updateBusinessProfileSchema,
   type BusinessProfile,
 } from '@clinic/contracts';
+import { z } from 'zod';
+import type { ClinicModel, PortfolioProfileModel } from '@clinic/database';
+
+import { AuditService } from '../audit/audit.service.js';
+import { currentRequestId } from '../common/request-context.js';
 import { DatabaseService } from '../database/database.service.js';
+
+type ClinicWithProfile = ClinicModel & {
+  portfolioProfile: PortfolioProfileModel | null;
+};
+
+function serializeProfile(clinic: ClinicWithProfile): BusinessProfile {
+  const profile = clinic.portfolioProfile;
+  const phone = clinic.phone?.trim();
+  const legacyEmail = businessProfileSchema.shape.email.safeParse(
+    clinic.email?.trim() ?? null,
+  );
+  return businessProfileSchema.parse({
+    id: clinic.id,
+    name: clinic.name,
+    ownerName: profile?.ownerName ?? clinic.name.trim().slice(0, 120),
+    category: profile?.category ?? 'OTHER',
+    description: profile?.description ?? '',
+    website: profile?.website ?? null,
+    phone: phone === '' ? null : (phone ?? null),
+    email: legacyEmail.success ? legacyEmail.data : null,
+    address: profile?.address ?? null,
+    timezone: profile?.timezone ?? clinic.timezone,
+    updatedAt: (profile && profile.updatedAt > clinic.updatedAt
+      ? profile.updatedAt
+      : clinic.updatedAt
+    ).toISOString(),
+  });
+}
+
+function requireOwner(role: string): void {
+  if (role !== 'OWNER')
+    throw new ForbiddenException(
+      'Only the business owner can access the profile.',
+    );
+}
 
 @Injectable()
 export class PortfolioProfileService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly audit: AuditService,
+  ) {}
 
-  async get(clinicId: string): Promise<BusinessProfile> {
+  async get(clinicId: string, role: string): Promise<BusinessProfile> {
+    requireOwner(role);
     const clinic = await this.database.client.clinic.findUniqueOrThrow({
       where: { id: clinicId },
       include: { portfolioProfile: true },
     });
-    return businessProfileSchema.parse({
-      id: clinic.id,
-      name: clinic.name,
-      ownerName: clinic.portfolioProfile?.ownerName ?? clinic.name,
-      category: clinic.portfolioProfile?.category ?? 'OTHER',
-      description: clinic.portfolioProfile?.description ?? '',
-      website: clinic.portfolioProfile?.website ?? null,
-      // Legacy clinic records may store blank contact values; the public contract uses null.
-      phone: clinic.phone?.trim() || null,
-      email: clinic.email?.trim() || null,
-      updatedAt: (clinic.portfolioProfile?.updatedAt ?? clinic.updatedAt).toISOString(),
-    });
+    return serializeProfile(clinic);
   }
 
-  async patch(clinicId: string, role: string, rawInput: unknown): Promise<BusinessProfile> {
-    if (role !== 'OWNER') throw new ForbiddenException('Only the business owner can edit the profile.');
+  async patch(
+    clinicId: string,
+    role: string,
+    rawInput: unknown,
+    actorUserId: string,
+  ): Promise<BusinessProfile> {
+    requireOwner(role);
     const parsed = updateBusinessProfileSchema.safeParse(rawInput);
-    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
-    const input = parsed.data;
-    await this.database.client.$transaction(async (tx) => {
-      // Tenant-scoped row lock prevents conflicting first-time profile setup.
+    if (!parsed.success)
+      throw new BadRequestException(z.treeifyError(parsed.error));
+    const {
+      name,
+      phone,
+      email,
+      ownerName,
+      category,
+      description,
+      website,
+      address,
+      timezone,
+    } = parsed.data;
+    const details = {
+      ...(ownerName !== undefined ? { ownerName } : {}),
+      ...(category !== undefined ? { category } : {}),
+      ...(description !== undefined ? { description } : {}),
+      ...(website !== undefined ? { website } : {}),
+      ...(address !== undefined ? { address } : {}),
+      ...(timezone !== undefined ? { timezone } : {}),
+    };
+    return this.database.client.$transaction(async (tx) => {
+      // Serialize first-time setup and concurrent partial edits for this tenant.
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
       const clinic = await tx.clinic.findUniqueOrThrow({
         where: { id: clinicId },
         include: { portfolioProfile: true },
       });
       const clinicChanges = {
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.phone !== undefined ? { phone: input.phone } : {}),
-        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(name !== undefined ? { name } : {}),
+        ...(phone !== undefined ? { phone } : {}),
+        ...(email !== undefined ? { email } : {}),
       };
-      if (Object.keys(clinicChanges).length > 0) {
-        await tx.clinic.update({
-          where: { id: clinicId },
-          data: clinicChanges,
-        });
-      }
-      await tx.portfolioProfile.upsert({
+      const updatedClinic = Object.keys(clinicChanges).length
+        ? await tx.clinic.update({
+            where: { id: clinicId },
+            data: clinicChanges,
+          })
+        : clinic;
+      const profile = await tx.portfolioProfile.upsert({
         where: { clinicId },
         create: {
           clinicId,
-          ownerName: input.ownerName ?? clinic.portfolioProfile?.ownerName ?? input.name ?? clinic.name,
-          category: input.category ?? clinic.portfolioProfile?.category ?? 'OTHER',
-          description: input.description ?? clinic.portfolioProfile?.description ?? '',
-          website: input.website !== undefined ? input.website : (clinic.portfolioProfile?.website ?? null),
+          ownerName: (name ?? clinic.name).trim().slice(0, 120),
+          category: 'OTHER',
+          ...details,
         },
-        update: {
-          ...(input.ownerName !== undefined ? { ownerName: input.ownerName } : {}),
-          ...(input.category !== undefined ? { category: input.category } : {}),
-          ...(input.description !== undefined ? { description: input.description } : {}),
-          ...(input.website !== undefined ? { website: input.website } : {}),
-        },
+        update: details,
       });
+      const after = serializeProfile({
+        ...updatedClinic,
+        portfolioProfile: profile,
+      });
+      await this.audit.record(tx, {
+        action: 'BUSINESS_PROFILE_UPDATED',
+        actorUserId,
+        before: serializeProfile(clinic),
+        after,
+        clinicId,
+        entityId: clinicId,
+        entityType: 'BusinessProfile',
+        requestId: currentRequestId(),
+      });
+      return after;
     });
-    return this.get(clinicId);
   }
 }

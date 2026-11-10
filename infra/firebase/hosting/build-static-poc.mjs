@@ -107,7 +107,11 @@ if (!process.argv.includes('--reuse-export')) {
   const result = spawnSync(process.execPath, [next, 'build'], {
     cwd: target,
     stdio: 'inherit',
-    env: { ...process.env, NEXT_PUBLIC_API_BASE_URL: apiBaseUrl },
+    env: {
+      ...process.env,
+      NEXT_PUBLIC_API_BASE_URL: apiBaseUrl,
+      NEXT_PUBLIC_WORKSPACE_MODE: 'clinic',
+    },
   });
   if (result.status !== 0) process.exit(result.status ?? 1);
 }

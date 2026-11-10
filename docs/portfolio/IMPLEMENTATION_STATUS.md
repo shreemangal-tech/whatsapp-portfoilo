@@ -4,7 +4,20 @@ Updated: 2026-11-10. Branch: `feature/personal-business-portfolio-v1`.
 
 ## Current milestone
 
-P-002 — Business profile foundation (Firebase-native). **In progress, not complete.**
+P-002 — Business profile foundation. **Implemented and verified locally. Branch-wide CI acceptance remains open.**
+
+- Owners can edit business identity, public contacts, address and time zone in Settings. The responsive editor previews changes, validates fields, preserves drafts after failed saves and supports discard.
+- The PostgreSQL API checks tenant membership and owner role for reads and writes. Partial updates and the corresponding audit record commit together. The additive location migration preserves existing profiles.
+- Local verification passed for all 36 PostgreSQL migrations, the five-test tenancy API suite, the four-test Firebase business profile emulator suite, and desktop and mobile Chromium profile journeys. The browser journeys use an API fixture. The tenancy suite exercises the actual PostgreSQL-backed API, including concurrent partial saves, staff and foreign-tenant denial, and audit persistence.
+- The production dependency audit reports zero high or critical findings. Five moderate and two low findings remain.
+- Branch-wide acceptance still requires green repository checks and GitHub Actions on the updated branch. The checkpoints below are historical.
+
+## Owner workspace redesign
+
+- The owner workspace now uses WhatsApp Portfolio branding and four destinations: Today, Inbox, Calendar and Settings. The business profile and WhatsApp connection are the owner-facing settings.
+- Today uses the tenant-scoped summary API. Calendar uses the tenant-scoped meetings API and displays owner decision controls for eligible meetings.
+- The local Docker preview passed desktop and mobile checks for sign-in, navigation, live overview counts, the calendar empty state, inbox search, unsaved-change confirmation, and profile persistence after reload.
+- Booking availability setup and the end-to-end customer WhatsApp booking flow are still open.
 
 ## Completed
 

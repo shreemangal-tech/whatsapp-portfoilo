@@ -49,6 +49,7 @@ export function InboxWorkspace({
   clinicId,
   clinicTimezone,
   initialConversationId = '',
+  portfolio = false,
   onUnauthorized,
   token,
 }: {
@@ -56,6 +57,7 @@ export function InboxWorkspace({
   clinicId: string;
   clinicTimezone: string;
   initialConversationId?: string;
+  portfolio?: boolean;
   onUnauthorized: () => void;
   token: string;
 }) {
@@ -629,7 +631,11 @@ export function InboxWorkspace({
             onChange={(event) => {
               setSearchInput(event.target.value);
             }}
-            placeholder="Search patient name or WhatsApp number"
+            placeholder={
+              portfolio
+                ? 'Search name or WhatsApp number'
+                : 'Search patient name or WhatsApp number'
+            }
             value={searchInput}
           />
         </label>
@@ -726,6 +732,7 @@ export function InboxWorkspace({
           actionError={actionError}
           assignees={assignees}
           clinicTimezone={clinicTimezone}
+          portfolio={portfolio}
           loadingEarlier={loadingEarlier}
           nowMs={nowMs}
           onBack={() => {

@@ -20,12 +20,16 @@ import './services-architecture.css';
 import './doctor-forms.css';
 import './patient-portal.css';
 import './shell-v2.css';
+import './portfolio-workspace.css';
 import './booking-flow.css';
 import './record-deletion.css';
 
 export const metadata: Metadata = {
-  description: 'Clinic appointment and WhatsApp reception operations',
-  title: 'Clinic Reception',
+  description: 'A workspace for business meetings and WhatsApp conversations.',
+  title:
+    process.env.NEXT_PUBLIC_WORKSPACE_MODE === 'clinic'
+      ? 'Clinic Reception'
+      : 'WhatsApp Portfolio',
 };
 
 export default function RootLayout({

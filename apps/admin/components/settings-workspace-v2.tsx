@@ -140,6 +140,7 @@ export function SettingsWorkspace({
   onUnauthorized,
   permissions,
   planFeatures = planFeatureKeyValues,
+  portfolio = false,
   token,
 }: {
   clinicId: string;
@@ -149,9 +150,12 @@ export function SettingsWorkspace({
   onUnauthorized: () => void;
   permissions: readonly ClinicPermission[];
   planFeatures?: readonly PlanFeatureKey[];
+  portfolio?: boolean;
   token: string;
 }) {
-  const [section, setSection] = useState<SettingsSection>('setup');
+  const [section, setSection] = useState<SettingsSection>(
+    portfolio ? 'business' : 'setup',
+  );
   const [state, setState] = useState<SettingsState>({ status: 'loading' });
   const [reload, setReload] = useState(0);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -163,15 +167,22 @@ export function SettingsWorkspace({
   const canManageWhatsApp =
     permissionSet.has('WHATSAPP_MANAGE') && featureSet.has('whatsapp');
   const canManageTeam =
-    permissionSet.has('TEAM_MANAGE') && featureSet.has('staff_management');
+    !portfolio &&
+    permissionSet.has('TEAM_MANAGE') &&
+    featureSet.has('staff_management');
   const canManagePermissions =
+    !portfolio &&
     permissionSet.has('STAFF_PERMISSIONS_MANAGE') &&
     featureSet.has('staff_custom_permissions');
   const canUpdateClinic = permissionSet.has('CLINIC_UPDATE');
   const canReadDoctors =
-    permissionSet.has('DOCTOR_READ') && featureSet.has('doctor_availability');
+    !portfolio &&
+    permissionSet.has('DOCTOR_READ') &&
+    featureSet.has('doctor_availability');
   const canReadServices =
-    permissionSet.has('SERVICE_READ') && featureSet.has('services');
+    !portfolio &&
+    permissionSet.has('SERVICE_READ') &&
+    featureSet.has('services');
 
   useEffect(() => {
     onDirtyChange?.(hasUnsavedChanges);
@@ -276,7 +287,7 @@ export function SettingsWorkspace({
           message:
             reason instanceof ApiRequestError
               ? reason.message
-              : 'Clinic settings are temporarily unavailable. Try again in a moment.',
+              : 'Settings are temporarily unavailable. Try again in a moment.',
           status: 'error',
         });
       });
@@ -299,6 +310,7 @@ export function SettingsWorkspace({
 
   const visibleNav = navItems.filter(
     ({ id, requiredFeature, requiredPermission }) =>
+      (!portfolio || id === 'business' || id === 'whatsapp') &&
       (id !== 'business' || clinicRole === 'OWNER') &&
       (requiredPermission === undefined ||
         permissionSet.has(requiredPermission)) &&
@@ -308,7 +320,8 @@ export function SettingsWorkspace({
   useEffect(() => {
     if (visibleNav.some(({ id }) => id === section)) return;
     setHasUnsavedChanges(false);
-    setSection('setup');
+    const next = visibleNav[0]?.id;
+    if (next !== undefined) setSection(next);
   }, [section, visibleNav]);
 
   function requestSection(nextSection: SettingsSection): void {
@@ -325,9 +338,15 @@ export function SettingsWorkspace({
     <div className="workspace-content settings-v2-page">
       <section className="page-heading settings-v2-page-heading">
         <div>
-          <p className="section-kicker">Clinic setup</p>
+          <p className="section-kicker">
+            {portfolio ? 'Preferences' : 'Clinic setup'}
+          </p>
           <h1>Settings</h1>
-          <p>Manage the clinic rules your account is allowed to change.</p>
+          <p>
+            {portfolio
+              ? 'Manage your public identity and WhatsApp connection.'
+              : 'Manage the clinic rules your account is allowed to change.'}
+          </p>
         </div>
       </section>
 
@@ -428,6 +447,7 @@ export function SettingsWorkspace({
                   onSaved={() => {
                     setReload((value) => value + 1);
                   }}
+                  portfolio={portfolio}
                   profile={state.profile}
                   remindersEnabled={
                     featureSet.has('whatsapp') && featureSet.has('reminders')
@@ -477,6 +497,7 @@ function SettingsContent({
   onNavigate,
   onOpenCatalog,
   onSaved,
+  portfolio,
   profile,
   remindersEnabled,
   section,
@@ -496,6 +517,7 @@ function SettingsContent({
   onNavigate: (section: SettingsSection) => void;
   onOpenCatalog: (view: 'Doctors' | 'Services') => void;
   onSaved: () => void;
+  portfolio: boolean;
   profile: ClinicProfile;
   remindersEnabled: boolean;
   section: SettingsSection;
@@ -503,7 +525,13 @@ function SettingsContent({
   team: TeamMember[];
 }) {
   if (section === 'business' && clinicRole === 'OWNER' && canUpdateClinic) {
-    return <SettingsBusinessDetails access={access} />;
+    return (
+      <SettingsBusinessDetails
+        key={access.clinicId}
+        access={access}
+        onSaved={onSaved}
+      />
+    );
   }
   if (section === 'clinic' && canUpdateClinic) {
     return (
@@ -547,6 +575,7 @@ function SettingsContent({
     }
     return (
       <SettingsWhatsapp
+        portfolio={portfolio}
         access={access}
         connection={connection}
         onSaved={onSaved}

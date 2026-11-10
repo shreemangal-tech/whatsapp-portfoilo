@@ -36,6 +36,7 @@ export function InboxConversationThread({
   actionError,
   assignees,
   clinicTimezone,
+  portfolio = false,
   loadingEarlier,
   nowMs,
   onBack,
@@ -55,6 +56,7 @@ export function InboxConversationThread({
   actionError: string;
   assignees: AssigneeState;
   clinicTimezone: string;
+  portfolio?: boolean;
   loadingEarlier: boolean;
   nowMs: number;
   onBack: () => void;
@@ -83,7 +85,7 @@ export function InboxConversationThread({
       <section className="inbox-v2-thread inbox-v2-thread-state">
         <UserRoundCheck aria-hidden="true" size={30} />
         <h2>Select a conversation</h2>
-        <p>Choose a patient from the left to view messages and reply.</p>
+        <p>Choose a conversation to read messages and reply.</p>
       </section>
     );
   }
@@ -213,7 +215,7 @@ export function InboxConversationThread({
         </div>
       )}
 
-      {detail.upcomingAppointment !== null && (
+      {!portfolio && detail.upcomingAppointment !== null && (
         <aside className="inbox-v2-appointment-card">
           <CalendarClock aria-hidden="true" size={17} />
           <div>
@@ -256,7 +258,7 @@ export function InboxConversationThread({
         <div className="inbox-v2-next-action bot-mode">
           <div>
             <strong>Bot is replying</strong>
-            <span>Take over only when staff need to answer this patient.</span>
+            <span>Take over when someone needs a personal reply.</span>
           </div>
           <MaterialButton
             variant="contained"
@@ -387,7 +389,7 @@ function StartingMessageComposer({
           <strong>24-hour reply window closed</strong>
           <span>
             Use an approved starting message. Normal replies return after the
-            patient answers.
+            customer answers.
           </span>
         </div>
         <MaterialButton

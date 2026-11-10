@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, ForbiddenException, Get } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentClinic } from '../tenancy/clinic-context.decorator.js';
 import type { ClinicContext } from '../tenancy/clinic-context.types.js';
@@ -15,6 +15,8 @@ export class PortfolioOwnerSummaryController {
   @RequireClinicPermissions('CLINIC_READ')
   @ApiOperation({ summary: 'Tenant-scoped owner dashboard counters' })
   get(@CurrentClinic() clinic: ClinicContext) {
+    if (clinic.role !== 'OWNER')
+      throw new ForbiddenException('Owner access required.');
     return this.summaries.get(clinic.clinicId, clinic.timezone);
   }
 }

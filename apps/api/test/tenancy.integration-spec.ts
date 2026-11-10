@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   authResponseSchema,
+  businessProfileSchema,
   clinicContextSchema,
   clinicMembershipSchema,
 } from '@clinic/contracts';
@@ -25,6 +26,8 @@ describe('tenant context isolation', () => {
   let app: INestApplication;
   let database: DatabaseService;
   let accessToken: string;
+  let ownerToken: string;
+  let ownerId: string;
   let ownClinicId: string;
   let otherClinicId: string;
   const suffix = randomUUID();
@@ -39,8 +42,8 @@ describe('tenant context isolation', () => {
     }).compile();
     app = moduleRef.createNestApplication();
     configureApplication(app);
-    await app.init();
     database = app.get(DatabaseService);
+    await app.init();
     const passwordHash = await new PasswordHasher().hash(password);
     const created = await database.client.$transaction(async (transaction) => {
       const user = await transaction.user.create({
@@ -50,6 +53,7 @@ describe('tenant context isolation', () => {
         data: {
           email: `owner-${suffix}@example.test`,
           name: 'Clinic B Owner',
+          emailVerifiedAt: new Date(),
           passwordHash,
         },
       });
@@ -89,9 +93,21 @@ describe('tenant context isolation', () => {
       .send({ identifier: email, password })
       .expect(200);
     accessToken = authResponseSchema.parse(login.body).accessToken;
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ identifier: created.otherUser.email, password })
+      .expect(200);
+    ownerToken = authResponseSchema.parse(ownerLogin.body).accessToken;
+    ownerId = created.otherUser.id;
   });
 
   afterAll(async () => {
+    await database.client.auditLog.deleteMany({
+      where: {
+        clinicId: { in: createdClinicIds },
+        action: 'BUSINESS_PROFILE_UPDATED',
+      },
+    });
     await database.client.user.deleteMany({
       where: { id: { in: createdUserIds } },
     });
@@ -146,5 +162,71 @@ describe('tenant context isolation', () => {
       .expect(400);
 
     expect(response.body).toMatchObject({ code: 'CLINIC_CONTEXT_REQUIRED' });
+  });
+
+  it('saves and audits a profile while blocking staff and cross-tenant access', async () => {
+    const path = '/api/v1/business/current';
+    const api = request(app.getHttpServer());
+    const owner = {
+      Authorization: `Bearer ${ownerToken}`,
+      'X-Clinic-Id': otherClinicId,
+    };
+    const staff = {
+      Authorization: `Bearer ${accessToken}`,
+      'X-Clinic-Id': ownClinicId,
+    };
+    const foreign = { ...owner, 'X-Clinic-Id': ownClinicId };
+    await api.get(path).set(staff).expect(403);
+    await api.patch(path).set(staff).send({ name: 'Forbidden' }).expect(403);
+    await api.get(path).set(foreign).expect(403);
+    await api.patch(path).set(foreign).send({ name: 'Forbidden' }).expect(403);
+    await api
+      .patch(path)
+      .set(owner)
+      .send({ id: ownClinicId, name: 'Forbidden' })
+      .expect(400);
+
+    const initial = await api.get(path).set(owner).expect(200);
+    expect(businessProfileSchema.parse(initial.body)).toMatchObject({
+      id: otherClinicId,
+      name: 'Isolation Clinic B',
+      timezone: 'America/New_York',
+    });
+
+    await Promise.all([
+      api
+        .patch(path)
+        .set(owner)
+        .send({ description: 'Independent consultancy', address: 'Suite 3' })
+        .expect(200),
+      api
+        .patch(path)
+        .set(owner)
+        .send({ ownerName: 'Owner B', website: 'https://example.test' })
+        .expect(200),
+    ]);
+    await api.patch(path).set(owner).send({ website: null }).expect(200);
+    const saved = await api.get(path).set(owner).expect(200);
+    expect(businessProfileSchema.parse(saved.body)).toMatchObject({
+      id: otherClinicId,
+      description: 'Independent consultancy',
+      address: 'Suite 3',
+      ownerName: 'Owner B',
+      website: null,
+    });
+    expect(
+      await database.client.portfolioProfile.findUnique({
+        where: { clinicId: ownClinicId },
+      }),
+    ).toBeNull();
+    expect(
+      await database.client.auditLog.count({
+        where: {
+          clinicId: otherClinicId,
+          actorUserId: ownerId,
+          action: 'BUSINESS_PROFILE_UPDATED',
+        },
+      }),
+    ).toBe(3);
   });
 });

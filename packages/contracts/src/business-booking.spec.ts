@@ -33,35 +33,47 @@ describe('single-owner business booking policy', () => {
   it.each(['INSTANT', 'OWNER_APPROVAL', 'REQUEST_ONLY'])(
     'supports %s booking mode',
     (mode) => {
-      expect(businessBookingPolicySchema.safeParse({ ...valid(), mode }).success).toBe(true);
+      expect(
+        businessBookingPolicySchema.safeParse({ ...valid(), mode }).success,
+      ).toBe(true);
     },
   );
 
   it('does not permit a caller-selected business ID in updates', () => {
-    expect(updateBusinessBookingPolicySchema.safeParse(valid()).success).toBe(false);
+    expect(updateBusinessBookingPolicySchema.safeParse(valid()).success).toBe(
+      false,
+    );
   });
 
   it('rejects duplicate weekdays', () => {
     const input = valid();
-    input.weeklyHours[1]!.weekday = 0;
+    const entry = input.weeklyHours[1];
+    if (!entry) throw new Error('Booking test fixture is incomplete.');
+    entry.weekday = 0;
     expect(businessBookingPolicySchema.safeParse(input).success).toBe(false);
   });
 
   it('rejects overlapping working hours', () => {
     const input = valid();
-    input.weeklyHours[1]!.windows.push({ startMinute: 600, endMinute: 900 });
+    const entry = input.weeklyHours[1];
+    if (!entry) throw new Error('Booking test fixture is incomplete.');
+    entry.windows.push({ startMinute: 600, endMinute: 900 });
     expect(businessBookingPolicySchema.safeParse(input).success).toBe(false);
   });
 
   it('rejects breaks outside working hours', () => {
     const input = valid();
-    input.weeklyHours[1]!.breaks = [{ startMinute: 480, endMinute: 550 }];
+    const entry = input.weeklyHours[1];
+    if (!entry) throw new Error('Booking test fixture is incomplete.');
+    entry.breaks = [{ startMinute: 480, endMinute: 550 }];
     expect(businessBookingPolicySchema.safeParse(input).success).toBe(false);
   });
 
   it('rejects duplicate meeting types', () => {
     const input = valid();
-    input.meetingTypes.push({ ...input.meetingTypes[0]! });
+    const entry = input.meetingTypes[0];
+    if (!entry) throw new Error('Booking test fixture is incomplete.');
+    input.meetingTypes.push({ ...entry });
     expect(businessBookingPolicySchema.safeParse(input).success).toBe(false);
   });
 
@@ -73,13 +85,18 @@ describe('single-owner business booking policy', () => {
 
   it('rejects invalid durations and buffer values', () => {
     const input = valid();
-    input.meetingTypes[0]!.durationMinutes = 0;
+    const entry = input.meetingTypes[0];
+    if (!entry) throw new Error('Booking test fixture is incomplete.');
+    entry.durationMinutes = 0;
     input.bufferAfterMinutes = -1;
     expect(businessBookingPolicySchema.safeParse(input).success).toBe(false);
   });
 
   it('rejects invalid timezones only when scheduling is evaluated', () => {
     // Timezone validation is enforced by the scheduling layer; schema bounds input length.
-    expect(businessBookingPolicySchema.safeParse({ ...valid(), timezone: '' }).success).toBe(false);
+    expect(
+      businessBookingPolicySchema.safeParse({ ...valid(), timezone: '' })
+        .success,
+    ).toBe(false);
   });
 });

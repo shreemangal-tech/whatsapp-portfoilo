@@ -28,6 +28,8 @@ export default defineConfig({
     env: {
       ADMIN_NEXT_DIST_DIR: '.next-playwright',
       DESIGN_SYSTEM_PREVIEW_ENABLED: 'true',
+      NEXT_PUBLIC_WORKSPACE_MODE:
+        process.env.NEXT_PUBLIC_WORKSPACE_MODE ?? 'clinic',
     },
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

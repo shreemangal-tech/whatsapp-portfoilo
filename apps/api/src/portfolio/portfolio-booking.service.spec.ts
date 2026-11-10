@@ -33,12 +33,16 @@ describe('PostgreSQL portfolio booking policy', () => {
     };
     const client = {
       clinic: {
-        findUniqueOrThrow: vi.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }),
+        findUniqueOrThrow: vi
+          .fn()
+          .mockResolvedValue({ timezone: 'Asia/Kolkata' }),
       },
       portfolioCalendar: {
         findUnique: vi.fn().mockResolvedValue(null),
       },
-      $transaction: vi.fn(async (fn: (tx: typeof tx) => unknown) => fn(tx)),
+      $transaction: vi.fn(
+        async (fn: (transaction: typeof tx) => Promise<unknown>) => fn(tx),
+      ),
     };
     const service = new PortfolioBookingService({ client } as never);
     return { service, client, tx };
@@ -54,9 +58,9 @@ describe('PostgreSQL portfolio booking policy', () => {
 
   it('rejects a non-owner before writing', async () => {
     const { service, client } = setup();
-    await expect(service.put(clinicId, 'STAFF', valid())).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
+    await expect(
+      service.put(clinicId, 'STAFF', valid()),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 
@@ -83,18 +87,22 @@ describe('PostgreSQL portfolio booking policy', () => {
     expect(tx.portfolioCalendar.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { clinicId },
-        create: expect.objectContaining({ clinicId }),
+        create: expect.objectContaining({ clinicId }) as unknown,
       }),
     );
   });
 
   it('blocks policy replacement while confirmed future meetings exist', async () => {
     const { service, tx } = setup();
-    tx.portfolioCalendar.findUnique.mockResolvedValueOnce({ id: clinicId } as never);
-    tx.portfolioMeeting.findFirst.mockResolvedValueOnce({ id: clinicId } as never);
-    await expect(service.put(clinicId, 'OWNER', valid())).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+    tx.portfolioCalendar.findUnique.mockResolvedValueOnce({
+      id: clinicId,
+    });
+    tx.portfolioMeeting.findFirst.mockResolvedValueOnce({
+      id: clinicId,
+    });
+    await expect(
+      service.put(clinicId, 'OWNER', valid()),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.portfolioCalendar.upsert).not.toHaveBeenCalled();
   });
 });

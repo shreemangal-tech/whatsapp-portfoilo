@@ -122,7 +122,11 @@ export function SettingsForm({
   }
 
   return (
-    <form className="settings-v2-form" onSubmit={(event) => void submit(event)}>
+    <form
+      className="settings-v2-form"
+      data-dirty={dirty}
+      onSubmit={(event) => void submit(event)}
+    >
       {children}
       {hasValidationError && (
         <div className="settings-v2-feedback error" role="alert">

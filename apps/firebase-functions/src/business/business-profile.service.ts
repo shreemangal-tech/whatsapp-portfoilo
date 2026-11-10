@@ -117,6 +117,8 @@ export class FirebaseBusinessProfileService {
       category: 'OTHER',
       description: '',
       website: null,
+      address: null,
+      timezone: tenant.timezone,
       phone: tenant.phone,
       email: tenant.email,
       updatedAt: tenant.updatedAt,

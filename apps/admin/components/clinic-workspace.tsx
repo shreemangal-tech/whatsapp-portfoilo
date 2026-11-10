@@ -60,6 +60,10 @@ import {
   setApiAccessToken,
 } from '../lib/api-client';
 import { clinicRoleLabel } from '../lib/clinic-role';
+import {
+  PortfolioCalendar,
+  PortfolioToday,
+} from './portfolio/portfolio-owner-workspace';
 import { AppVersion } from './app-version';
 import { SettingsConfirmDialog } from './settings/settings-ui';
 
@@ -116,6 +120,8 @@ const SettingsWorkspace = dynamic(
 );
 
 type MainView =
+  | 'Today'
+  | 'Calendar'
   | 'Dashboard'
   | 'Appointments'
   | 'Inbox'
@@ -158,6 +164,8 @@ const dashboardItem: NavItem = {
   icon: LayoutDashboard,
   label: 'Dashboard',
 };
+const todayItem: NavItem = { icon: LayoutDashboard, label: 'Today' };
+const calendarItem: NavItem = { icon: CalendarDays, label: 'Calendar' };
 const appointmentsItem: NavItem = {
   icon: CalendarDays,
   label: 'Appointments',
@@ -176,6 +184,8 @@ const platformNavigation: readonly NavItem[] = [
 ];
 
 const ALL_VIEWS: readonly MainView[] = [
+  'Today',
+  'Calendar',
   'Dashboard',
   'Appointments',
   'Inbox',
@@ -209,7 +219,11 @@ function syncUrlView(view: MainView, mode: 'push' | 'replace' = 'push'): void {
   }
 }
 
-export function ClinicWorkspace() {
+export function ClinicWorkspace({
+  portfolio = false,
+}: {
+  portfolio?: boolean;
+}) {
   const [navigationCollapsed, setNavigationCollapsed] = useState(false);
   const [activeView, setActiveView] = useState<MainView>('Appointments');
   const activeViewRef = useRef(activeView);
@@ -323,7 +337,7 @@ export function ClinicWorkspace() {
           ) {
             setActiveView(requestedView);
           } else {
-            const defView = defaultViewBeforeContext(first.role);
+            const defView = defaultViewBeforeContext(first.role, portfolio);
             setActiveView(defView);
             syncUrlView(defView, 'replace');
           }
@@ -341,7 +355,7 @@ export function ClinicWorkspace() {
     return () => {
       controller.abort();
     };
-  }, [handleUnauthorized, session]);
+  }, [handleUnauthorized, portfolio, session]);
 
   useEffect(() => {
     if (
@@ -352,7 +366,11 @@ export function ClinicWorkspace() {
       return;
     }
     const controller = new AbortController();
-    setClinicContextState({ status: 'loading' });
+    setClinicContextState((current) =>
+      current.status === 'ready' && current.context.clinicId === clinicId
+        ? current
+        : { status: 'loading' },
+    );
     void apiRequest('/tenancy/context', clinicContextSchema, {
       clinicId,
       signal: controller.signal,
@@ -375,6 +393,7 @@ export function ClinicWorkspace() {
               context.permissions,
               context.entitlement,
               isPlatform,
+              portfolio,
             )
           ) {
             return;
@@ -383,6 +402,7 @@ export function ClinicWorkspace() {
             role,
             context.permissions,
             context.entitlement,
+            portfolio && !isPlatform,
           );
           syncUrlView(fallback, 'replace');
           setActiveView(fallback);
@@ -407,6 +427,7 @@ export function ClinicWorkspace() {
     clinicId,
     handleUnauthorized,
     memberships,
+    portfolio,
     session,
   ]);
 
@@ -487,6 +508,8 @@ export function ClinicWorkspace() {
   const clinic =
     platformClinicMembership ??
     memberships.find((item) => item.clinic.id === clinicId);
+  const portfolioOwner =
+    portfolio && !platformOwner && clinic?.role === 'OWNER';
   const permissions =
     clinicContextState.status === 'ready'
       ? clinicContextState.context.permissions
@@ -502,14 +525,27 @@ export function ClinicWorkspace() {
   const operationItems =
     clinic === undefined
       ? []
-      : operationItemsForAccess(clinic.role, permissions, entitlement);
-  const clinicSetupItems = clinicSetupItemsForAccess(permissions, entitlement);
+      : operationItemsForAccess(
+          clinic.role,
+          permissions,
+          entitlement,
+          portfolioOwner,
+        );
+  const clinicSetupItems = portfolioOwner
+    ? []
+    : clinicSetupItemsForAccess(permissions, entitlement);
   const administrationItems = settingsAvailable(permissions, entitlement)
     ? [settingsItem]
     : [];
   const platformClinicOpen = platformOwner && platformClinic !== null;
-  const navigationGroups: NavigationGroupDefinition[] =
-    platformOwner && !platformClinicOpen
+  const navigationGroups: NavigationGroupDefinition[] = portfolioOwner
+    ? [
+        {
+          items: [...operationItems, ...administrationItems],
+          label: 'Workspace',
+        },
+      ]
+    : platformOwner && !platformClinicOpen
       ? [{ items: platformNavigation, label: 'Platform' }]
       : [
           ...(platformOwner
@@ -552,6 +588,7 @@ export function ClinicWorkspace() {
           permissions,
           entitlement,
           platformOwner,
+          portfolio,
         );
       if (!platformTarget && !clinicTarget) {
         syncUrlView(activeView, 'replace');
@@ -581,6 +618,7 @@ export function ClinicWorkspace() {
     hasUnsavedWorkspaceChanges,
     permissions,
     platformOwner,
+    portfolio,
   ]);
 
   useEffect(() => {
@@ -595,6 +633,7 @@ export function ClinicWorkspace() {
   if (session.status === 'signed-out') {
     return (
       <LoginPanel
+        portfolio={portfolio}
         {...(session.message === undefined
           ? {}
           : { initialMessage: session.message })}
@@ -608,6 +647,7 @@ export function ClinicWorkspace() {
   if (session.session.user.mustChangePassword) {
     return (
       <RequiredPasswordChangePanel
+        portfolio={portfolio}
         session={session.session}
         onChanged={() => {
           setSession({
@@ -658,6 +698,7 @@ export function ClinicWorkspace() {
         permissions,
         entitlement,
         platformOwner,
+        portfolio,
       )
     ) {
       return;
@@ -685,6 +726,7 @@ export function ClinicWorkspace() {
         permissions,
         entitlement,
         platformOwner,
+        portfolio,
       )
     )
       return;
@@ -706,7 +748,7 @@ export function ClinicWorkspace() {
     setDoctorsDirty(false);
     setPlansDirty(false);
     setBillingDirty(false);
-    const defView = defaultViewBeforeContext(nextMembership.role);
+    const defView = defaultViewBeforeContext(nextMembership.role, portfolio);
     setActiveView(defView);
     syncUrlView(defView);
   }
@@ -748,17 +790,27 @@ export function ClinicWorkspace() {
     activeView === 'Plans' ||
     activeView === 'Billing';
 
+  const workspaceBrand = portfolio ? 'WhatsApp Portfolio' : 'Clinic Reception';
+
   return (
     <div
-      className={`workspace-shell desktop-workspace-shell${navigationCollapsed ? ' navigation-collapsed' : ''}`}
+      className={`workspace-shell desktop-workspace-shell${portfolioOwner ? ' portfolio-shell' : ''}${navigationCollapsed ? ' navigation-collapsed' : ''}`}
     >
       <aside className="sidebar desktop-sidebar">
         <div className="sidebar-brand-header">
-          <div className="brand-mark" aria-label="Clinic Reception">
-            <span>CR</span>
+          <div className="brand-mark" aria-label={workspaceBrand}>
+            <span>
+              {portfolio ? (
+                <MessageSquareText aria-hidden="true" size={22} />
+              ) : (
+                'CR'
+              )}
+            </span>
             <div>
-              <strong>Clinic Reception</strong>
-              <small>Operations workspace</small>
+              <strong>{workspaceBrand}</strong>
+              <small>
+                {portfolio ? 'Owner workspace' : 'Operations workspace'}
+              </small>
             </div>
           </div>
           <MaterialButton
@@ -800,8 +852,14 @@ export function ClinicWorkspace() {
         </nav>
         <div className="privacy-note">
           <span className="privacy-dot" />
-          Appointment operations only
-          <small>No clinical records stored</small>
+          {portfolioOwner
+            ? 'Business workspace'
+            : 'Appointment operations only'}
+          <small>
+            {portfolioOwner
+              ? 'Meetings and conversations'
+              : 'No clinical records stored'}
+          </small>
         </div>
         <AppVersion className="sidebar-version" />
       </aside>
@@ -821,7 +879,9 @@ export function ClinicWorkspace() {
               <small>
                 {platformOwner && isPlatformView
                   ? 'Platform workspace'
-                  : 'Clinic workspace'}
+                  : portfolioOwner
+                    ? 'Business workspace'
+                    : 'Clinic workspace'}
               </small>
               <span className="shell-current-view">{activeView}</span>
             </div>
@@ -846,9 +906,13 @@ export function ClinicWorkspace() {
                   </MaterialButton>
                 </div>
               )
+            ) : portfolioOwner && memberships.length === 1 ? (
+              <strong className="portfolio-business-name">
+                {clinic.clinic.name}
+              </strong>
             ) : memberships.length > 0 ? (
               <label className="clinic-picker desktop-clinic-picker clinic-field-frame">
-                <span>Clinic</span>
+                <span>{portfolioOwner ? 'Business' : 'Clinic'}</span>
                 <MaterialSelect
                   value={clinicId}
                   onChange={(event) => {
@@ -866,7 +930,7 @@ export function ClinicWorkspace() {
                 </MaterialSelect>
               </label>
             ) : (
-              <span className="muted-copy">Loading clinic access…</span>
+              <span className="muted-copy">Loading workspace access…</span>
             )}
           </div>
           <div className="user-menu desktop-user-menu">
@@ -920,7 +984,7 @@ export function ClinicWorkspace() {
         ) : !platformOwner && membershipStatus === 'error' ? (
           <div className="workspace-content">
             <section className="collection-state error-collection">
-              <h2>Clinic access could not be loaded</h2>
+              <h2>Workspace access could not be loaded</h2>
               <p>{membershipError}</p>
             </section>
           </div>
@@ -929,8 +993,8 @@ export function ClinicWorkspace() {
         ) : clinic === undefined ? (
           <div className="workspace-content">
             <section className="collection-state">
-              <h2>No clinic access</h2>
-              <p>Ask a clinic owner to add your user to an active clinic.</p>
+              <h2>No workspace access</h2>
+              <p>Ask your workspace owner to add your account.</p>
             </section>
           </div>
         ) : clinicContextState.status === 'loading' ||
@@ -939,7 +1003,7 @@ export function ClinicWorkspace() {
         ) : clinicContextState.status === 'error' ? (
           <div className="workspace-content">
             <section className="collection-state error-collection">
-              <h2>Clinic permissions could not be loaded</h2>
+              <h2>Workspace permissions could not be loaded</h2>
               <p>{clinicContextState.message}</p>
             </section>
           </div>
@@ -949,6 +1013,7 @@ export function ClinicWorkspace() {
             permissions,
             entitlement,
             platformOwner,
+            portfolio,
           ) ? (
           <div className="workspace-content">
             <section className="collection-state">
@@ -965,6 +1030,36 @@ export function ClinicWorkspace() {
             onUnauthorized={handleUnauthorized}
             planFeatures={effectivePlanFeatures}
             token={session.session.accessToken}
+          />
+        ) : activeView === 'Today' ? (
+          <PortfolioToday
+            key={clinicId}
+            clinicId={clinicId}
+            businessName={clinic.clinic.name}
+            timezone={clinic.clinic.timezone}
+            token={session.session.accessToken}
+            onOpenCalendar={
+              operationItems.includes(calendarItem)
+                ? () => {
+                    requestViewChange('Calendar');
+                  }
+                : undefined
+            }
+            onOpenInbox={
+              operationItems.includes(inboxItem)
+                ? () => {
+                    requestViewChange('Inbox');
+                  }
+                : undefined
+            }
+          />
+        ) : activeView === 'Calendar' ? (
+          <PortfolioCalendar
+            key={clinicId}
+            clinicId={clinicId}
+            token={session.session.accessToken}
+            timezone={clinic.clinic.timezone}
+            canDecide={permissions.includes('CLINIC_UPDATE')}
           />
         ) : activeView === 'Dashboard' ? (
           <DashboardWorkspace
@@ -1009,6 +1104,7 @@ export function ClinicWorkspace() {
           />
         ) : activeView === 'Inbox' ? (
           <InboxWorkspace
+            portfolio={portfolioOwner}
             canWrite={
               clinicAccess(permissions, effectivePlanFeatures).conversationWrite
             }
@@ -1082,6 +1178,7 @@ export function ClinicWorkspace() {
         ) : activeView === 'Settings' &&
           settingsAvailable(permissions, entitlement) ? (
           <SettingsWorkspace
+            portfolio={portfolioOwner}
             clinicId={clinicId}
             clinicRole={clinic.role}
             key={clinicId}
@@ -1098,9 +1195,7 @@ export function ClinicWorkspace() {
           <div className="workspace-content">
             <section className="collection-state error-collection">
               <h2>Access not available</h2>
-              <p>
-                Your current clinic permissions do not allow this workspace.
-              </p>
+              <p>Your current permissions do not allow this workspace.</p>
             </section>
           </div>
         )}
@@ -1130,34 +1225,36 @@ export function ClinicWorkspace() {
               </MaterialButton>
             );
           })}
-          <MaterialButton
-            ref={mobileMoreButtonRef}
-            aria-controls="mobile-more-navigation"
-            aria-current={
-              mobileOverflowItems.some(({ label }) => label === activeView)
-                ? 'page'
-                : undefined
-            }
-            aria-expanded={mobileMoreOpen}
-            className={
-              mobileOverflowItems.some(({ label }) => label === activeView)
-                ? 'mobile-nav-item active'
-                : 'mobile-nav-item'
-            }
-            type="button"
-            onClick={() => {
-              setMobileMoreOpen((current) => !current);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && mobileMoreOpen) {
-                event.preventDefault();
-                setMobileMoreOpen(false);
+          {!portfolioOwner && (
+            <MaterialButton
+              ref={mobileMoreButtonRef}
+              aria-controls="mobile-more-navigation"
+              aria-current={
+                mobileOverflowItems.some(({ label }) => label === activeView)
+                  ? 'page'
+                  : undefined
               }
-            }}
-          >
-            <Menu aria-hidden="true" size={20} />
-            <span>More</span>
-          </MaterialButton>
+              aria-expanded={mobileMoreOpen}
+              className={
+                mobileOverflowItems.some(({ label }) => label === activeView)
+                  ? 'mobile-nav-item active'
+                  : 'mobile-nav-item'
+              }
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen((current) => !current);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && mobileMoreOpen) {
+                  event.preventDefault();
+                  setMobileMoreOpen(false);
+                }
+              }}
+            >
+              <Menu aria-hidden="true" size={20} />
+              <span>More</span>
+            </MaterialButton>
+          )}
         </div>
 
         {mobileMoreOpen && (
@@ -1212,7 +1309,7 @@ export function ClinicWorkspace() {
           confirmLabel="Discard changes"
           description={
             pendingWorkspaceChange.kind === 'clinic'
-              ? 'You have changes that have not been saved. Discard them and switch clinics?'
+              ? 'You have changes that have not been saved. Discard them and switch workspaces?'
               : pendingWorkspaceChange.kind === 'logout'
                 ? 'You have changes that have not been saved. Discard them and sign out?'
                 : 'You have changes that have not been saved. Discard them and leave this page?'
@@ -1286,8 +1383,10 @@ function NavigationGroup({
 export function LoginPanel({
   initialMessage,
   onAuthenticated,
+  portfolio = false,
 }: {
   initialMessage?: string;
+  portfolio?: boolean;
   onAuthenticated: (session: AuthResponse) => void;
 }) {
   const [identifier, setIdentifier] = useState('');
@@ -1433,18 +1532,37 @@ export function LoginPanel({
   }
 
   return (
-    <main className="login-shell" id="main-content" tabIndex={-1}>
+    <main
+      className={portfolio ? 'login-shell portfolio-login' : 'login-shell'}
+      id="main-content"
+      tabIndex={-1}
+    >
       <section className="login-story" aria-labelledby="login-title">
-        <div className="login-brand">CR</div>
-        <p className="section-kicker">Clinic Reception</p>
-        <h1 id="login-title">A calmer front desk starts here.</h1>
+        <div className="login-brand">
+          {portfolio ? (
+            <MessageSquareText aria-hidden="true" size={26} />
+          ) : (
+            'CR'
+          )}
+        </div>
+        <p className="section-kicker">
+          {portfolio ? 'WhatsApp Portfolio' : 'Clinic Reception'}
+        </p>
+        <h1 id="login-title">
+          {portfolio
+            ? 'Run your business from one place.'
+            : 'A calmer front desk starts here.'}
+        </h1>
         <p>
-          One dependable workspace for appointments and patient conversations,
-          designed around your clinic's real schedule.
+          {portfolio
+            ? 'Keep customer conversations, meeting requests, and your business profile in one workspace.'
+            : "One dependable workspace for appointments and patient conversations, designed around your clinic's real schedule."}
         </p>
         <div className="login-assurance">
-          <Check aria-hidden="true" size={18} /> Secure appointment and patient
-          communication
+          <Check aria-hidden="true" size={18} />{' '}
+          {portfolio
+            ? 'A private workspace for business owners'
+            : 'Secure appointment and patient communication'}
         </div>
         <AppVersion className="login-version" />
       </section>
@@ -1465,16 +1583,18 @@ export function LoginPanel({
                 ? 'Reset your password'
                 : mode === 'reset'
                   ? 'Create a new password'
-                  : 'Sign in to your clinic'}
+                  : portfolio
+                    ? 'Sign in to your workspace'
+                    : 'Sign in to your clinic'}
         </h2>
         <p>
           {mode === 'activate'
             ? 'Choose a secure password to verify and activate your account.'
             : mode === 'forgot'
-              ? 'Enter your verified Clinic Owner email to receive a secure reset link.'
+              ? 'Enter your verified owner email to receive a secure reset link.'
               : mode === 'reset'
                 ? 'Choose a secure new password. All existing sessions will be signed out.'
-                : 'Use your email or clinic login ID to continue.'}
+                : 'Use your email or login ID to continue.'}
         </p>
         <form
           onSubmit={(event) =>
@@ -1647,8 +1767,10 @@ export function LoginPanel({
 export function RequiredPasswordChangePanel({
   onChanged,
   onLogout,
+  portfolio = false,
   session,
 }: {
+  portfolio?: boolean;
   onChanged: () => void;
   onLogout: () => void;
   session: AuthResponse;
@@ -1682,14 +1804,20 @@ export function RequiredPasswordChangePanel({
   }
 
   return (
-    <main className="login-shell" id="main-content" tabIndex={-1}>
+    <main
+      className={portfolio ? 'login-shell portfolio-login' : 'login-shell'}
+      id="main-content"
+      tabIndex={-1}
+    >
       <section className="login-story" aria-labelledby="password-change-title">
-        <div className="login-brand">CR</div>
-        <p className="section-kicker">Clinic Reception</p>
+        <div className="login-brand">{portfolio ? 'WP' : 'CR'}</div>
+        <p className="section-kicker">
+          {portfolio ? 'WhatsApp Portfolio' : 'Clinic Reception'}
+        </p>
         <h1 id="password-change-title">Protect your staff account.</h1>
         <p>
-          Replace the temporary password before opening clinic operations. Your
-          new password is private and is never shown to the Clinic Owner.
+          Replace your temporary password to continue. Your new password is
+          private.
         </p>
         <div className="login-assurance">
           <Check aria-hidden="true" size={18} /> Required once after account
@@ -1800,7 +1928,7 @@ function WorkspaceSectionLoading() {
     <div className="workspace-content">
       <div className="collection-state" aria-live="polite">
         <LoaderCircle className="spin" size={24} />
-        <p>Loading clinic access…</p>
+        <p>Loading workspace access…</p>
       </div>
     </div>
   );
@@ -1810,8 +1938,23 @@ function operationItemsForAccess(
   role: ClinicRole,
   permissions: readonly ClinicPermission[],
   entitlement: PlanEntitlement | null,
+  portfolio = false,
 ): NavItem[] {
   const items: NavItem[] = [];
+  if (portfolio && role === 'OWNER') {
+    if (permissions.includes('CLINIC_READ')) items.push(todayItem);
+    if (
+      permissions.includes('CONVERSATION_READ') &&
+      hasFeature(entitlement, 'whatsapp')
+    )
+      items.push(inboxItem);
+    if (
+      permissions.includes('APPOINTMENT_READ') &&
+      hasFeature(entitlement, 'appointments')
+    )
+      items.push(calendarItem);
+    return items;
+  }
   if (
     role === 'DOCTOR' &&
     hasAnyFeature(entitlement, [
@@ -1877,7 +2020,11 @@ function settingsAvailable(
   );
 }
 
-function defaultViewBeforeContext(role: ClinicRole): MainView {
+function defaultViewBeforeContext(
+  role: ClinicRole,
+  portfolio = false,
+): MainView {
+  if (role === 'OWNER' && portfolio) return 'Today';
   if (role === 'DOCTOR') return 'My work';
   return role === 'RECEPTIONIST' ? 'Appointments' : 'Dashboard';
 }
@@ -1886,10 +2033,13 @@ function defaultViewForAccess(
   role: ClinicRole,
   permissions: readonly ClinicPermission[],
   entitlement: PlanEntitlement | null,
+  portfolio = false,
 ): MainView {
   const available = [
-    ...operationItemsForAccess(role, permissions, entitlement),
-    ...clinicSetupItemsForAccess(permissions, entitlement),
+    ...operationItemsForAccess(role, permissions, entitlement, portfolio),
+    ...(portfolio && role === 'OWNER'
+      ? []
+      : clinicSetupItemsForAccess(permissions, entitlement)),
   ];
   if (settingsAvailable(permissions, entitlement)) available.push(settingsItem);
   const first = available.at(0);
@@ -1903,12 +2053,16 @@ function viewAllowedForAccess(
   permissions: readonly ClinicPermission[],
   entitlement: PlanEntitlement | null,
   isPlatformOwner = false,
+  portfolio = false,
 ): boolean {
   if (view === 'Clinics' || view === 'Plans' || view === 'Billing')
     return isPlatformOwner;
+  const portfolioMember = portfolio && !isPlatformOwner;
   const allowedItems = [
-    ...operationItemsForAccess(role, permissions, entitlement),
-    ...clinicSetupItemsForAccess(permissions, entitlement),
+    ...operationItemsForAccess(role, permissions, entitlement, portfolioMember),
+    ...(portfolioMember && role === 'OWNER'
+      ? []
+      : clinicSetupItemsForAccess(permissions, entitlement)),
   ];
   if (allowedItems.some((item) => item.label === view)) return true;
   return view === 'Settings' && settingsAvailable(permissions, entitlement);

@@ -1,5 +1,13 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { listBusinessInquiriesQuerySchema, updateBusinessInquirySchema } from '@clinic/contracts';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  listBusinessInquiriesQuerySchema,
+  updateBusinessInquirySchema,
+} from '@clinic/contracts';
 import { z } from 'zod';
 import { DatabaseService } from '../database/database.service.js';
 
@@ -21,9 +29,13 @@ export class PortfolioInquiryService {
 
   async list(clinicId: string, rawQuery: unknown) {
     const parsed = listBusinessInquiriesQuerySchema.safeParse(rawQuery);
-    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    if (!parsed.success)
+      throw new BadRequestException(z.treeifyError(parsed.error));
     return this.database.client.portfolioInquiry.findMany({
-      where: { clinicId, ...(parsed.data.status ? { status: parsed.data.status } : {}) },
+      where: {
+        clinicId,
+        ...(parsed.data.status ? { status: parsed.data.status } : {}),
+      },
       orderBy: { updatedAt: 'desc' },
       take: parsed.data.limit,
     });
@@ -38,12 +50,21 @@ export class PortfolioInquiryService {
   }
 
   async update(clinicId: string, role: string, id: string, raw: unknown) {
-    if (role !== 'OWNER') throw new ForbiddenException('Only the owner can update inquiries.');
+    if (role !== 'OWNER')
+      throw new ForbiddenException('Only the owner can update inquiries.');
     const parsed = updateBusinessInquirySchema.safeParse(raw);
-    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    if (!parsed.success)
+      throw new BadRequestException(z.treeifyError(parsed.error));
     const updated = await this.database.client.portfolioInquiry.updateMany({
       where: { clinicId, id },
-      data: parsed.data,
+      data: {
+        ...(parsed.data.status !== undefined
+          ? { status: parsed.data.status }
+          : {}),
+        ...(parsed.data.notes !== undefined
+          ? { notes: parsed.data.notes }
+          : {}),
+      },
     });
     if (updated.count !== 1) throw new NotFoundException('Inquiry not found.');
     return this.get(clinicId, id);
@@ -51,12 +72,20 @@ export class PortfolioInquiryService {
 
   async recordInbound(clinicId: string, raw: unknown) {
     const parsed = inboundSchema.safeParse(raw);
-    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    if (!parsed.success)
+      throw new BadRequestException(z.treeifyError(parsed.error));
     const input = parsed.data;
-    const receivedAt = input.receivedAt ? new Date(input.receivedAt) : new Date();
+    const receivedAt = input.receivedAt
+      ? new Date(input.receivedAt)
+      : new Date();
     // One lead per business/customer. Repeated webhook deliveries must not reset status or notes.
     return this.database.client.portfolioInquiry.upsert({
-      where: { clinicId_customerPhone: { clinicId, customerPhone: input.customerPhone } },
+      where: {
+        clinicId_customerPhone: {
+          clinicId,
+          customerPhone: input.customerPhone,
+        },
+      },
       create: {
         clinicId,
         customerPhone: input.customerPhone,

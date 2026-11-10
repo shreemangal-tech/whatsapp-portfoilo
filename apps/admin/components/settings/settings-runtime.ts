@@ -502,21 +502,28 @@ export function formatLeadTime(minutes: number): string {
   return `${String(minutes)} minutes`;
 }
 
-export function whatsappOwnerState(connection: WhatsappConnection | null): {
+export function whatsappOwnerState(
+  connection: WhatsappConnection | null,
+  portfolio = false,
+): {
   description: string;
   key: 'connected' | 'needs_attention' | 'not_connected' | 'setting_up';
   title: string;
 } {
   if (connection?.ready === true) {
     return {
-      description: 'The clinic can receive and send WhatsApp messages.',
+      description: portfolio
+        ? 'Your business can receive and send WhatsApp messages.'
+        : 'The clinic can receive and send WhatsApp messages.',
       key: 'connected',
       title: 'Connected',
     };
   }
   if (connection?.configured !== true) {
     return {
-      description: 'The clinic WhatsApp number has not been connected yet.',
+      description: portfolio
+        ? 'Your WhatsApp Business number has not been connected yet.'
+        : 'The clinic WhatsApp number has not been connected yet.',
       key: 'not_connected',
       title: 'Not connected',
     };

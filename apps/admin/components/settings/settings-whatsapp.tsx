@@ -34,12 +34,14 @@ export function SettingsWhatsapp({
   access,
   connection,
   onSaved,
+  portfolio = false,
 }: {
   access: { clinicId: string; token: string };
   connection: WhatsappConnection | null;
   onSaved: () => void;
+  portfolio?: boolean;
 }) {
-  const summary = whatsappOwnerState(connection);
+  const summary = whatsappOwnerState(connection, portfolio);
   const isDevelopment = process.env.NODE_ENV !== 'production';
   const [pendingAction, setPendingAction] = useState<
     'check' | 'disconnect' | 'subscribe' | null
@@ -102,8 +104,12 @@ export function SettingsWhatsapp({
             </MaterialButton>
           ) : undefined
         }
-        description="See whether the clinic WhatsApp number is ready. Receptionists send messages from Inbox, not from this page."
-        eyebrow="Patient messaging"
+        description={
+          portfolio
+            ? 'Check your business number. You can read and reply to messages in Inbox.'
+            : 'See whether the clinic WhatsApp number is ready. Receptionists send messages from Inbox, not from this page.'
+        }
+        eyebrow={portfolio ? 'Customer messaging' : 'Patient messaging'}
         title="WhatsApp"
       />
 
@@ -155,8 +161,8 @@ export function SettingsWhatsapp({
       {summary.key === 'not_connected' && (
         <SettingsNotice title="WhatsApp has not been connected yet">
           <p>
-            Your setup provider needs to connect the clinic’s WhatsApp Business
-            number. Clinic staff do not need to enter Meta IDs or access tokens.
+            Your setup provider needs to connect your WhatsApp Business number.
+            Clinic staff do not need to enter Meta IDs or access tokens.
           </p>
         </SettingsNotice>
       )}
@@ -194,7 +200,7 @@ export function SettingsWhatsapp({
                     : 'Not ready'
               }
               tone={connection.ready ? 'success' : 'attention'}
-              label="Send clinic messages"
+              label={portfolio ? 'Send messages' : 'Send clinic messages'}
               text={
                 connection.hasSuccessfulOutbound
                   ? `Successful send recorded · ${formatSettingsTimestamp(connection.lastSuccessfulOutboundAt)}`
@@ -247,7 +253,7 @@ export function SettingsWhatsapp({
         <SettingsConfirmDialog
           confirmLabel="Disable WhatsApp"
           danger
-          description="This stops the clinic from receiving and sending WhatsApp messages until the connection is configured again. Existing conversations and appointments are not deleted."
+          description="This pauses sending and receiving WhatsApp messages until you reconnect. Existing conversations are kept."
           onCancel={() => {
             setConfirmDisconnect(false);
           }}

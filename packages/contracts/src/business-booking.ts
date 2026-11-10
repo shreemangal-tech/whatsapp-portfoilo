@@ -26,9 +26,7 @@ const dayScheduleSchema = z
   })
   .strict()
   .superRefine(({ windows, breaks }, context) => {
-    const ordered = [...windows].sort(
-      (a, b) => a.startMinute - b.startMinute,
-    );
+    const ordered = [...windows].sort((a, b) => a.startMinute - b.startMinute);
     for (let index = 1; index < ordered.length; index += 1) {
       const previous = ordered[index - 1];
       const current = ordered[index];
@@ -80,7 +78,7 @@ export const businessMeetingTypeSchema = z
   })
   .strict();
 
-export const businessBookingPolicySchema = z
+const businessBookingPolicyFields = z
   .object({
     /** Always the authenticated business ID, never a selectable staff ID. */
     businessId: z.uuid(),
@@ -95,34 +93,50 @@ export const businessBookingPolicySchema = z
     closedDates: z.array(z.iso.date()).max(366),
     updatedAt: z.iso.datetime(),
   })
-  .strict()
-  .superRefine(({ weeklyHours, meetingTypes, closedDates }, context) => {
-    if (new Set(weeklyHours.map((day) => day.weekday)).size !== 7) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Provide each weekday exactly once.',
-        path: ['weeklyHours'],
-      });
-    }
-    if (new Set(meetingTypes.map((type) => type.id)).size !== meetingTypes.length) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Meeting type IDs must be unique.',
-        path: ['meetingTypes'],
-      });
-    }
-    if (new Set(closedDates).size !== closedDates.length) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Closed dates must be unique.',
-        path: ['closedDates'],
-      });
-    }
-  });
-
-export const updateBusinessBookingPolicySchema = businessBookingPolicySchema
-  .omit({ businessId: true, updatedAt: true })
   .strict();
+
+function validateBookingPolicy(
+  {
+    weeklyHours,
+    meetingTypes,
+    closedDates,
+  }: Pick<
+    z.infer<typeof businessBookingPolicyFields>,
+    'weeklyHours' | 'meetingTypes' | 'closedDates'
+  >,
+  context: z.RefinementCtx,
+) {
+  if (new Set(weeklyHours.map((day) => day.weekday)).size !== 7) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Provide each weekday exactly once.',
+      path: ['weeklyHours'],
+    });
+  }
+  if (
+    new Set(meetingTypes.map((type) => type.id)).size !== meetingTypes.length
+  ) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Meeting type IDs must be unique.',
+      path: ['meetingTypes'],
+    });
+  }
+  if (new Set(closedDates).size !== closedDates.length) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Closed dates must be unique.',
+      path: ['closedDates'],
+    });
+  }
+}
+
+export const businessBookingPolicySchema =
+  businessBookingPolicyFields.superRefine(validateBookingPolicy);
+
+export const updateBusinessBookingPolicySchema = businessBookingPolicyFields
+  .omit({ businessId: true, updatedAt: true })
+  .superRefine(validateBookingPolicy);
 
 export type BusinessBookingPolicy = z.infer<typeof businessBookingPolicySchema>;
 export type UpdateBusinessBookingPolicy = z.infer<

@@ -2,12 +2,17 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { PortfolioProfileService } from './portfolio-profile.service.js';
 
+const objectContaining = (value: Record<string, unknown>): unknown =>
+  expect.objectContaining(value) as unknown;
+
 const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
+const actorUserId = 'd66c1172-46d1-42ba-a173-10407f9c44e6';
 const clinic = {
   id: clinicId,
   name: 'Example Studio',
   phone: null,
   email: null,
+  timezone: 'Asia/Kolkata',
   updatedAt: new Date('2026-11-10T00:00:00.000Z'),
   portfolioProfile: null,
 };
@@ -21,21 +26,32 @@ describe('PostgreSQL business profile', () => {
         update: vi.fn().mockResolvedValue(clinic),
       },
       portfolioProfile: {
-        upsert: vi.fn().mockResolvedValue({}),
+        upsert: vi
+          .fn()
+          .mockImplementation(async ({ create }: { create: object }) =>
+            Promise.resolve({ ...create, updatedAt: clinic.updatedAt }),
+          ),
       },
     };
     const client = {
       clinic: { findUniqueOrThrow: vi.fn().mockResolvedValue(clinic) },
-      $transaction: vi.fn(async (callback: (transaction: typeof tx) => Promise<void>) =>
-        callback(tx),
+      $transaction: vi.fn(
+        async (callback: (transaction: typeof tx) => Promise<void>) =>
+          callback(tx),
       ),
     };
-    return { service: new PortfolioProfileService({ client } as never), tx, client };
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
+    return {
+      service: new PortfolioProfileService({ client } as never, audit),
+      tx,
+      client,
+      audit,
+    };
   };
 
   it('returns safe defaults for existing tenants without portfolio profile rows', async () => {
     const { service } = setup();
-    const result = await service.get(clinicId);
+    const result = await service.get(clinicId, 'OWNER');
     expect(result).toMatchObject({
       id: clinicId,
       name: 'Example Studio',
@@ -51,36 +67,91 @@ describe('PostgreSQL business profile', () => {
       phone: '   ',
       email: '',
     });
-    await expect(service.get(clinicId)).resolves.toMatchObject({
+    await expect(service.get(clinicId, 'OWNER')).resolves.toMatchObject({
       phone: null,
       email: null,
     });
   });
 
+  it('rejects non-owner reads before querying the database', async () => {
+    const { service, client } = setup();
+    await expect(service.get(clinicId, 'RECEPTIONIST')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(client.clinic.findUniqueOrThrow).not.toHaveBeenCalled();
+  });
+
+  it('audits the saved profile in the same transaction as the write', async () => {
+    const { service, tx, audit } = setup();
+    const updated = await service.patch(
+      clinicId,
+      'OWNER',
+      {
+        description: 'Design studio',
+        address: 'Studio 4',
+        timezone: 'Europe/London',
+      },
+      actorUserId,
+    );
+    expect(updated).toMatchObject({
+      description: 'Design studio',
+      address: 'Studio 4',
+      timezone: 'Europe/London',
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      objectContaining({
+        action: 'BUSINESS_PROFILE_UPDATED',
+        actorUserId,
+        before: objectContaining({ description: '' }),
+        after: updated,
+        clinicId,
+      }),
+    );
+  });
+
   it('rejects non-owner writes before opening a transaction', async () => {
     const { service, client } = setup();
-    await expect(service.patch(clinicId, 'STAFF', { name: 'Changed' }))
-      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.patch(clinicId, 'STAFF', { name: 'Changed' }, actorUserId),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 
   it('rejects tenant override and invalid website', async () => {
     const { service, client } = setup();
-    await expect(service.patch(clinicId, 'OWNER', { id: clinicId, name: 'Bad' }))
-      .rejects.toBeInstanceOf(BadRequestException);
-    await expect(service.patch(clinicId, 'OWNER', { website: 'http://example.com' }))
-      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.patch(
+        clinicId,
+        'OWNER',
+        { id: clinicId, name: 'Bad' },
+        actorUserId,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.patch(
+        clinicId,
+        'OWNER',
+        { website: 'http://example.com' },
+        actorUserId,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 
   it('upserts profile using authenticated clinic identity only', async () => {
     const { service, tx } = setup();
-    await service.patch(clinicId, 'OWNER', { ownerName: 'Solo Owner', website: null });
+    await service.patch(
+      clinicId,
+      'OWNER',
+      { ownerName: 'Solo Owner', website: null },
+      actorUserId,
+    );
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
     expect(tx.portfolioProfile.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
+      objectContaining({
         where: { clinicId },
-        create: expect.objectContaining({
+        create: objectContaining({
           clinicId,
           ownerName: 'Solo Owner',
           website: null,
@@ -91,17 +162,27 @@ describe('PostgreSQL business profile', () => {
 
   it('uses the new business name for first-time owner defaults', async () => {
     const { service, tx } = setup();
-    await service.patch(clinicId, 'OWNER', { name: 'New Business' });
+    await service.patch(
+      clinicId,
+      'OWNER',
+      { name: 'New Business' },
+      actorUserId,
+    );
     expect(tx.portfolioProfile.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        create: expect.objectContaining({ ownerName: 'New Business' }),
+      objectContaining({
+        create: objectContaining({ ownerName: 'New Business' }),
       }),
     );
   });
 
   it('updates only explicitly provided shared clinic fields', async () => {
     const { service, tx } = setup();
-    await service.patch(clinicId, 'OWNER', { phone: '+919999999999' });
+    await service.patch(
+      clinicId,
+      'OWNER',
+      { phone: '+919999999999' },
+      actorUserId,
+    );
     expect(tx.clinic.update).toHaveBeenCalledWith({
       where: { id: clinicId },
       data: { phone: '+919999999999' },
@@ -110,13 +191,18 @@ describe('PostgreSQL business profile', () => {
 
   it('does not overwrite unrelated clinic fields', async () => {
     const { service, tx } = setup();
-    await service.patch(clinicId, 'OWNER', { description: 'Consultation services' });
+    await service.patch(
+      clinicId,
+      'OWNER',
+      { description: 'Consultation services' },
+      actorUserId,
+    );
     expect(tx.clinic.update).not.toHaveBeenCalled();
   });
   it('reads only the authenticated tenant profile', async () => {
     const { service, client } = setup();
     const otherClinicId = 'b66c1172-46d1-42ba-a173-10407f9c44e4';
-    await service.get(otherClinicId);
+    await service.get(otherClinicId, 'OWNER');
     expect(client.clinic.findUniqueOrThrow).toHaveBeenCalledWith({
       where: { id: otherClinicId },
       include: { portfolioProfile: true },
@@ -126,15 +212,20 @@ describe('PostgreSQL business profile', () => {
   it('locks and writes only the authenticated tenant on updates', async () => {
     const { service, tx } = setup();
     const otherClinicId = 'b66c1172-46d1-42ba-a173-10407f9c44e4';
-    await service.patch(otherClinicId, 'OWNER', { description: 'Other business' });
+    await service.patch(
+      otherClinicId,
+      'OWNER',
+      { description: 'Other business' },
+      actorUserId,
+    );
     expect(tx.clinic.findUniqueOrThrow).toHaveBeenCalledWith({
       where: { id: otherClinicId },
       include: { portfolioProfile: true },
     });
     expect(tx.portfolioProfile.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
+      objectContaining({
         where: { clinicId: otherClinicId },
-        create: expect.objectContaining({ clinicId: otherClinicId }),
+        create: objectContaining({ clinicId: otherClinicId }),
       }),
     );
     expect(tx.clinic.update).not.toHaveBeenCalled();
@@ -145,20 +236,24 @@ describe('PostgreSQL business profile', () => {
     tx.clinic.findUniqueOrThrow.mockResolvedValueOnce({
       ...clinic,
       portfolioProfile: {
+        updatedAt: clinic.updatedAt,
         ownerName: 'Existing Owner',
         category: 'CONSULTANT',
         description: 'Existing description',
         website: 'https://example.com',
       },
-    } as never);
-    await service.patch(clinicId, 'OWNER', { description: 'New description' });
+    });
+    await service.patch(
+      clinicId,
+      'OWNER',
+      { description: 'New description' },
+      actorUserId,
+    );
     expect(tx.portfolioProfile.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
+      objectContaining({
         update: { description: 'New description' },
-        create: expect.objectContaining({
-          ownerName: 'Existing Owner',
-          category: 'CONSULTANT',
-          website: 'https://example.com',
+        create: objectContaining({
+          description: 'New description',
         }),
       }),
     );
@@ -168,19 +263,18 @@ describe('PostgreSQL business profile', () => {
     tx.clinic.findUniqueOrThrow.mockResolvedValueOnce({
       ...clinic,
       portfolioProfile: {
+        updatedAt: clinic.updatedAt,
         ownerName: 'Existing Owner',
         category: 'CONSULTANT',
         description: 'Existing description',
         website: 'https://example.com',
       },
-    } as never);
-    await service.patch(clinicId, 'OWNER', { website: null });
+    });
+    await service.patch(clinicId, 'OWNER', { website: null }, actorUserId);
     expect(tx.portfolioProfile.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
+      objectContaining({
         update: { website: null },
-        create: expect.objectContaining({
-          ownerName: 'Existing Owner',
-          description: 'Existing description',
+        create: objectContaining({
           website: null,
         }),
       }),
@@ -189,10 +283,12 @@ describe('PostgreSQL business profile', () => {
 
   it('rejects empty updates and unknown properties before any database work', async () => {
     const { service, client } = setup();
-    await expect(service.patch(clinicId, 'OWNER', {}))
-      .rejects.toBeInstanceOf(BadRequestException);
-    await expect(service.patch(clinicId, 'OWNER', { timezone: 'UTC' }))
-      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.patch(clinicId, 'OWNER', {}, actorUserId),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.patch(clinicId, 'OWNER', { unexpected: 'UTC' }, actorUserId),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 });

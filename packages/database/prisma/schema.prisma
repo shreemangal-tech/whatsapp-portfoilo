@@ -1228,6 +1228,8 @@ model PortfolioProfile {
   category     String
   description  String   @default("")
   website      String?
+  address      String?
+  timezone     String?
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 
