@@ -91,7 +91,7 @@ export function SettingsBusinessAssistant({
   const normalized = normalize(draft);
   const dirty = JSON.stringify(normalized) !== JSON.stringify(normalize(asDraft(saved)));
   const parsed = updateBusinessAssistantConfigSchema.safeParse(normalized);
-  const validationError = !parsed.success && dirty ? parsed.error.issues[0]?.message : null;
+  const validationError = !parsed.success && dirty ? (parsed.error.issues[0]?.message ?? null) : null;
   const menuItems = draft.items.filter((item) => item.enabled && item.showInMenu);
 
   return (

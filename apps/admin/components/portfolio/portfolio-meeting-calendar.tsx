@@ -12,7 +12,7 @@ export interface PortfolioMeeting {
   startsAt: string;
   endsAt: string;
   status: 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CANCELLED';
-  notices?: { kind: string; status: string; lastError: string | null; scheduledFor: string }[];
+  notices?: { kind: string; status: string; lastError: string | null; scheduledFor: string }[] | undefined;
 }
 
 export interface PortfolioMeetingCalendarProps {

@@ -109,10 +109,10 @@ export class PortfolioAutomationService {
     const timezone = policy?.timezone ?? clinic.timezone;
     const publicProfile = {
       name: clinic.name,
-      ownerName: profile?.ownerName,
-      description: profile?.description,
-      website: profile?.website,
-      address: profile?.address,
+      ownerName: profile?.ownerName ?? null,
+      description: profile?.description ?? null,
+      website: profile?.website ?? null,
+      address: profile?.address ?? null,
       phone: clinic.phone,
       email: clinic.email,
       bookingMode: policy?.mode ?? ('REQUEST_ONLY' as const),

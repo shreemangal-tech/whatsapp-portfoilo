@@ -904,7 +904,7 @@ export function ClinicWorkspace({
                   </MaterialButton>
                 </div>
               )
-            ) : portfolioOwner && memberships.length === 1 ? (
+            ) : portfolioOwner && clinic && memberships.length === 1 ? (
               <strong className="portfolio-business-name">
                 {clinic.clinic.name}
               </strong>

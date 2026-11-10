@@ -420,7 +420,7 @@ export class WebhookEventProcessor {
       !clinicIsActive ||
       !automationAllowed ||
       isLateInbound ||
-      customerServiceWindowClosed(occurredAt) ||
+      customerServiceWindowClosed(occurredAt, new Date()) ||
       patient.deletedAt != null
     ) {
       return { ignored: true };
