@@ -1,0 +1,38 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentClinic } from '../tenancy/clinic-context.decorator.js';
+import type { ClinicContext } from '../tenancy/clinic-context.types.js';
+import { RequireClinicPermissions } from '../tenancy/required-permissions.decorator.js';
+import { PortfolioMeetingsService } from './portfolio-meetings.service.js';
+
+@ApiBearerAuth()
+@ApiTags('portfolio-meetings')
+@Controller({ path: 'business/current/meetings', version: '1' })
+export class PortfolioMeetingsController {
+  constructor(private readonly meetings: PortfolioMeetingsService) {}
+
+  @Get()
+  @RequireClinicPermissions('CLINIC_READ')
+  @ApiOperation({ summary: 'List meetings for the authenticated business only' })
+  list(@CurrentClinic() clinic: ClinicContext) {
+    return this.meetings.list(clinic.clinicId);
+  }
+
+  @Post()
+  @RequireClinicPermissions('CLINIC_READ')
+  @ApiOperation({ summary: 'Create a meeting request on the one owner calendar' })
+  request(@CurrentClinic() clinic: ClinicContext, @Body() input: unknown) {
+    return this.meetings.request(clinic.clinicId, input);
+  }
+
+  @Patch(':id/decision')
+  @RequireClinicPermissions('CLINIC_UPDATE')
+  @ApiOperation({ summary: 'Owner approves, rejects or cancels a meeting' })
+  decide(
+    @CurrentClinic() clinic: ClinicContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() input: unknown,
+  ) {
+    return this.meetings.decide(clinic.clinicId, clinic.role, id, input);
+  }
+}
