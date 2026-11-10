@@ -60,10 +60,8 @@ import {
   setApiAccessToken,
 } from '../lib/api-client';
 import { clinicRoleLabel } from '../lib/clinic-role';
-import {
-  PortfolioCalendar,
-  PortfolioToday,
-} from './portfolio/portfolio-owner-workspace';
+import { PortfolioCalendar } from './portfolio/portfolio-owner-workspace';
+import { PortfolioDashboard } from './portfolio/portfolio-dashboard';
 import { AppVersion } from './app-version';
 import { SettingsConfirmDialog } from './settings/settings-ui';
 
@@ -164,7 +162,6 @@ const dashboardItem: NavItem = {
   icon: LayoutDashboard,
   label: 'Dashboard',
 };
-const todayItem: NavItem = { icon: LayoutDashboard, label: 'Today' };
 const calendarItem: NavItem = { icon: CalendarDays, label: 'Calendar' };
 const appointmentsItem: NavItem = {
   icon: CalendarDays,
@@ -508,8 +505,9 @@ export function ClinicWorkspace({
   const clinic =
     platformClinicMembership ??
     memberships.find((item) => item.clinic.id === clinicId);
-  const portfolioOwner =
-    portfolio && !platformOwner && clinic?.role === 'OWNER';
+  // Every business member stays in the business shell; inherited clinic views
+  // must never leak through a URL, role, plan change or navigation fallback.
+  const portfolioOwner = portfolio && !platformOwner;
   const permissions =
     clinicContextState.status === 'ready'
       ? clinicContextState.context.permissions
@@ -809,7 +807,7 @@ export function ClinicWorkspace({
             <div>
               <strong>{workspaceBrand}</strong>
               <small>
-                {portfolio ? 'Owner workspace' : 'Operations workspace'}
+                {portfolio ? 'Business workspace' : 'Operations workspace'}
               </small>
             </div>
           </div>
@@ -950,7 +948,9 @@ export function ClinicWorkspace({
                     : `Platform Owner · ${platformClinic.name}`
                   : clinic === undefined
                     ? session.session.user.email
-                    : `${roleLabel(clinic.role)} · ${clinic.clinic.name}`}
+                    : portfolioOwner
+                      ? `${clinic.role === 'OWNER' ? 'Business owner' : 'Business team'} · ${clinic.clinic.name}`
+                      : `${roleLabel(clinic.role)} · ${clinic.clinic.name}`}
               </small>
             </div>
             <MaterialButton
@@ -1018,7 +1018,7 @@ export function ClinicWorkspace({
           <div className="workspace-content">
             <section className="collection-state">
               <h2>No plan modules available</h2>
-              <p>{unavailableAccessMessage(entitlement)}</p>
+              <p>{unavailableAccessMessage(entitlement, portfolioOwner)}</p>
             </section>
           </div>
         ) : activeView === 'My work' && clinic.role === 'DOCTOR' ? (
@@ -1031,25 +1031,31 @@ export function ClinicWorkspace({
             planFeatures={effectivePlanFeatures}
             token={session.session.accessToken}
           />
-        ) : activeView === 'Today' ? (
-          <PortfolioToday
+        ) : activeView === 'Dashboard' && portfolioOwner ? (
+          <PortfolioDashboard
             key={clinicId}
             clinicId={clinicId}
             businessName={clinic.clinic.name}
             timezone={clinic.clinic.timezone}
             token={session.session.accessToken}
+            onUnauthorized={handleUnauthorized}
+            canManageWhatsApp={
+              permissions.includes('WHATSAPP_MANAGE') &&
+              hasFeature(entitlement, 'whatsapp')
+            }
             onOpenCalendar={
               operationItems.includes(calendarItem)
-                ? () => {
-                    requestViewChange('Calendar');
-                  }
+                ? () => requestViewChange('Calendar')
                 : undefined
             }
             onOpenInbox={
               operationItems.includes(inboxItem)
-                ? () => {
-                    requestViewChange('Inbox');
-                  }
+                ? () => requestViewChange('Inbox')
+                : undefined
+            }
+            onOpenSettings={
+              administrationItems.includes(settingsItem)
+                ? () => requestViewChange('Settings')
                 : undefined
             }
           />
@@ -1059,7 +1065,9 @@ export function ClinicWorkspace({
             clinicId={clinicId}
             token={session.session.accessToken}
             timezone={clinic.clinic.timezone}
-            canDecide={permissions.includes('CLINIC_UPDATE')}
+            canDecide={
+              clinic.role === 'OWNER' && permissions.includes('CLINIC_UPDATE')
+            }
           />
         ) : activeView === 'Dashboard' ? (
           <DashboardWorkspace
@@ -1941,16 +1949,15 @@ function operationItemsForAccess(
   portfolio = false,
 ): NavItem[] {
   const items: NavItem[] = [];
-  if (portfolio && role === 'OWNER') {
-    if (permissions.includes('CLINIC_READ')) items.push(todayItem);
+  if (portfolio) {
+    if (role === 'OWNER' && permissions.includes('CLINIC_READ')) items.push(dashboardItem);
     if (
       permissions.includes('CONVERSATION_READ') &&
       hasFeature(entitlement, 'whatsapp')
     )
       items.push(inboxItem);
     if (
-      permissions.includes('APPOINTMENT_READ') &&
-      hasFeature(entitlement, 'appointments')
+      permissions.includes('CLINIC_READ')
     )
       items.push(calendarItem);
     return items;
@@ -2024,7 +2031,7 @@ function defaultViewBeforeContext(
   role: ClinicRole,
   portfolio = false,
 ): MainView {
-  if (role === 'OWNER' && portfolio) return 'Today';
+  if (portfolio) return role === 'OWNER' ? 'Dashboard' : 'Inbox';
   if (role === 'DOCTOR') return 'My work';
   return role === 'RECEPTIONIST' ? 'Appointments' : 'Dashboard';
 }
@@ -2037,14 +2044,12 @@ function defaultViewForAccess(
 ): MainView {
   const available = [
     ...operationItemsForAccess(role, permissions, entitlement, portfolio),
-    ...(portfolio && role === 'OWNER'
-      ? []
-      : clinicSetupItemsForAccess(permissions, entitlement)),
+    ...(portfolio ? [] : clinicSetupItemsForAccess(permissions, entitlement)),
   ];
   if (settingsAvailable(permissions, entitlement)) available.push(settingsItem);
   const first = available.at(0);
   if (first !== undefined) return first.label;
-  return 'Appointments';
+  return portfolio ? 'Dashboard' : 'Appointments';
 }
 
 function viewAllowedForAccess(
@@ -2060,9 +2065,7 @@ function viewAllowedForAccess(
   const portfolioMember = portfolio && !isPlatformOwner;
   const allowedItems = [
     ...operationItemsForAccess(role, permissions, entitlement, portfolioMember),
-    ...(portfolioMember && role === 'OWNER'
-      ? []
-      : clinicSetupItemsForAccess(permissions, entitlement)),
+    ...(portfolioMember ? [] : clinicSetupItemsForAccess(permissions, entitlement)),
   ];
   if (allowedItems.some((item) => item.label === view)) return true;
   return view === 'Settings' && settingsAvailable(permissions, entitlement);
@@ -2110,17 +2113,25 @@ function effectiveFeatures(
   );
 }
 
-function unavailableAccessMessage(entitlement: PlanEntitlement | null): string {
+function unavailableAccessMessage(entitlement: PlanEntitlement | null, portfolio = false): string {
   if (entitlement?.source === 'UNASSIGNED') {
-    return 'A Platform Owner must assign this clinic a subscription before paid modules can be used.';
+    return portfolio
+      ? 'A workspace administrator must activate the business subscription before paid features can be used.'
+      : 'A Platform Owner must assign this clinic a subscription before paid modules can be used.';
   }
   if (entitlement?.subscriptionStatus === 'SUSPENDED') {
-    return 'This clinic subscription is suspended. Contact the Platform Owner to restore access.';
+    return portfolio
+      ? 'This business subscription is suspended. Contact your administrator to restore access.'
+      : 'This clinic subscription is suspended. Contact the Platform Owner to restore access.';
   }
   if (entitlement?.subscriptionStatus === 'CANCELLED') {
-    return 'This clinic subscription is cancelled. Contact the Platform Owner to restore access.';
+    return portfolio
+      ? 'This business subscription is cancelled. Contact your administrator to restore access.'
+      : 'This clinic subscription is cancelled. Contact the Platform Owner to restore access.';
   }
-  return 'Your clinic role and current plan do not include an available workspace.';
+  return portfolio
+    ? 'Your business role and current plan do not include an available workspace.'
+    : 'Your clinic role and current plan do not include an available workspace.';
 }
 
 function roleLabel(role: ClinicMembership['role']): string {

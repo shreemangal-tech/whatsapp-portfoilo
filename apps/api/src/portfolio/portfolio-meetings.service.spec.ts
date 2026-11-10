@@ -39,6 +39,31 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
       where: { clinicId }, orderBy: { startsAt: 'asc' }, take: 100,
     });
   });
+  it('limits upcoming confirmed meetings to the current business', async () => {
+    const { service, client } = setup();
+    await service.list(clinicId, {
+      status: 'CONFIRMED', upcoming: 'true', limit: '5',
+    });
+    expect(client.portfolioMeeting.findMany).toHaveBeenCalledWith({
+      where: {
+        clinicId,
+        status: 'CONFIRMED',
+        startsAt: { gte: expect.any(Date) },
+      },
+      orderBy: { startsAt: 'asc' },
+      take: 5,
+    });
+  });
+  it('rejects malformed dashboard meeting filters before querying data', async () => {
+    const { service, client } = setup();
+    await expect(service.list(clinicId, { status: 'DOCTOR', limit: 5 }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.list(clinicId, { status: 'PENDING', limit: 101 }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.list(clinicId, { status: 'PENDING', clinicId: meetingId }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(client.portfolioMeeting.findMany).not.toHaveBeenCalled();
+  });
   it('rejects non-owner decisions before database access', async () => {
     const { service, client } = setup();
     await expect(service.decide(clinicId, 'STAFF', meetingId, { status: 'CONFIRMED' }))

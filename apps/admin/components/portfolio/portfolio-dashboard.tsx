@@ -1,0 +1,400 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import {
+  ArrowUpRight,
+  CalendarCheck2,
+  CalendarDays,
+  CheckCircle2,
+  Clock3,
+  Inbox,
+  MessageCircleMore,
+  RefreshCw,
+  Settings2,
+  ShieldCheck,
+} from 'lucide-react';
+import {
+  businessBookingPolicySchema,
+  whatsappConnectionSchema,
+  type BusinessBookingPolicy,
+  type WhatsappConnection,
+} from '@clinic/contracts';
+import { z, type ZodType } from 'zod';
+import type { LucideIcon } from 'lucide-react';
+
+import { ApiRequestError, apiRequest, errorMessage } from '../../lib/api-client';
+import { MaterialButton } from '../ui/material-controls';
+
+const summarySchema = z.object({
+  todayMeetings: z.number().int().nonnegative(),
+  pendingMeetings: z.number().int().nonnegative(),
+  newInquiries: z.number().int().nonnegative(),
+});
+const meetingSchema = z.object({
+  id: z.uuid(),
+  customerName: z.string(),
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+  status: z.enum(['PENDING', 'CONFIRMED', 'REJECTED', 'CANCELLED']),
+});
+const inquirySchema = z.object({
+  id: z.uuid(),
+  customerName: z.string().nullable().optional(),
+  customerPhone: z.string(),
+  subject: z.string(),
+  status: z.enum(['NEW', 'FOLLOW_UP', 'WON', 'LOST']),
+  lastMessageAt: z.iso.datetime().nullable().optional(),
+  updatedAt: z.iso.datetime(),
+});
+const meetingsSchema = meetingSchema.array();
+const inquiriesSchema = inquirySchema.array();
+const connectionSchema = whatsappConnectionSchema.nullable();
+
+type Resource<T> =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; data: T };
+
+interface Access {
+  clinicId: string;
+  token: string;
+}
+
+function businessErrorMessage(reason: unknown): string {
+  if (reason instanceof ApiRequestError) {
+    if (reason.code === 'PLAN_FEATURE_NOT_AVAILABLE') {
+      return 'This feature is not included in your current business subscription.';
+    }
+    if (reason.code === 'CLINIC_SUBSCRIPTION_INACTIVE') {
+      return 'Your business subscription is inactive. Please review your subscription settings.';
+    }
+  }
+  return errorMessage(reason);
+}
+
+function useBusinessData<T>(
+  path: string,
+  schema: ZodType<T>,
+  access: Access,
+  onUnauthorized: () => void,
+  enabled = true,
+) {
+  const [state, setState] = useState<Resource<T>>({ status: 'loading' });
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    setState({ status: 'loading' });
+    void apiRequest(path, schema, {
+      clinicId: access.clinicId,
+      token: access.token,
+      signal: controller.signal,
+    }).then((data) => {
+      if (!controller.signal.aborted) setState({ status: 'ready', data });
+    }).catch((reason: unknown) => {
+      if (controller.signal.aborted) return;
+      if (typeof reason === 'object' && reason !== null &&
+        'status' in reason && reason.status === 401) {
+        onUnauthorized();
+      }
+      setState({ status: 'error', message: businessErrorMessage(reason) });
+    });
+    return () => controller.abort();
+  }, [access.clinicId, access.token, enabled, onUnauthorized, path, revision, schema]);
+
+  return { state, reload: () => setRevision((value) => value + 1) };
+}
+
+function localDate(date: string | Date, timezone: string): string {
+  return new Intl.DateTimeFormat('en', {
+    timeZone: timezone,
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(date));
+}
+
+function localTime(date: string | Date, timezone: string): string {
+  return new Intl.DateTimeFormat('en', {
+    timeZone: timezone,
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(date));
+}
+
+function LoadingCard({ label }: { label: string }) {
+  return <div className="portfolio-dash-loading" role="status">Loading {label}…</div>;
+}
+
+function ErrorCard({
+  label,
+  message,
+  onRetry,
+}: {
+  label: string;
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="portfolio-dash-error" role="alert">
+      <strong>Couldn’t load {label}</strong>
+      <p>{message}</p>
+      <MaterialButton variant="outlined" type="button" onClick={onRetry}>
+        <RefreshCw size={15} aria-hidden="true" /> Retry
+      </MaterialButton>
+    </div>
+  );
+}
+
+function Empty({ children }: { children: string }) {
+  return <p className="portfolio-dash-empty">{children}</p>;
+}
+
+/** Business-only owner dashboard. Never consumes clinical, doctor or patient APIs. */
+export function PortfolioDashboard({
+  businessName,
+  timezone,
+  onOpenCalendar,
+  onOpenInbox,
+  onOpenSettings,
+  canManageWhatsApp,
+  onUnauthorized,
+  ...access
+}: Access & {
+  businessName: string;
+  timezone: string;
+  onOpenCalendar?: () => void;
+  onOpenInbox?: () => void;
+  onOpenSettings?: () => void;
+  canManageWhatsApp: boolean;
+  onUnauthorized: () => void;
+}) {
+  const summary = useBusinessData('/business/current/summary', summarySchema, access, onUnauthorized);
+  const upcomingMeetings = useBusinessData('/business/current/meetings?status=CONFIRMED&upcoming=true&limit=5', meetingsSchema, access, onUnauthorized);
+  const pendingMeetings = useBusinessData('/business/current/meetings?status=PENDING&limit=4', meetingsSchema, access, onUnauthorized);
+  const inquiries = useBusinessData('/business/current/inquiries?limit=20', inquiriesSchema, access, onUnauthorized);
+  const booking = useBusinessData('/business/current/booking-policy', businessBookingPolicySchema, access, onUnauthorized);
+  const connection = useBusinessData('/whatsapp/connection', connectionSchema, access, onUnauthorized, canManageWhatsApp);
+
+  const pending = pendingMeetings.state.status === 'ready' ? pendingMeetings.state.data : [];
+  const upcoming = upcomingMeetings.state.status === 'ready' ? upcomingMeetings.state.data : [];
+  const recentInquiries = inquiries.state.status === 'ready'
+    ? inquiries.state.data.filter((item) => item.status === 'NEW' || item.status === 'FOLLOW_UP')
+      .sort((a, b) => Date.parse(b.lastMessageAt ?? b.updatedAt) -
+        Date.parse(a.lastMessageAt ?? a.updatedAt)).slice(0, 4)
+    : [];
+  const policy: BusinessBookingPolicy | null = booking.state.status === 'ready'
+    ? booking.state.data : null;
+  const whatsApp: WhatsappConnection | null = connection.state.status === 'ready'
+    ? connection.state.data : null;
+  // Show connected only after every configured Meta readiness gate succeeds.
+  const whatsappReady = whatsApp?.connectionStatus === 'CONNECTED' &&
+    whatsApp.ready === true;
+  const today = new Intl.DateTimeFormat('en', {
+    timeZone: timezone,
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(new Date());
+  const activeMeetingTypes = policy?.meetingTypes.filter((type) => type.active).length;
+
+  return (
+    <div className="workspace-content portfolio-page portfolio-dashboard" aria-label="Business dashboard">
+      <section className="portfolio-dash-hero" aria-labelledby="business-dashboard-heading">
+        <div className="portfolio-dash-hero-copy">
+          <span className="portfolio-dash-kicker">BUSINESS OVERVIEW · {today}</span>
+          <h1 id="business-dashboard-heading">Welcome to {businessName}</h1>
+          <p>Everything you need to manage customer conversations and your meeting calendar, in one place.</p>
+          <div className="portfolio-dash-hero-actions">
+            {onOpenCalendar && (
+              <MaterialButton type="button" onClick={onOpenCalendar} className="portfolio-dash-primary-action">
+                <CalendarDays size={17} aria-hidden="true" /> View meetings
+              </MaterialButton>
+            )}
+            {onOpenInbox && (
+              <MaterialButton type="button" variant="outlined" onClick={onOpenInbox} className="portfolio-dash-secondary-action">
+                <MessageCircleMore size={17} aria-hidden="true" /> Open inbox
+              </MaterialButton>
+            )}
+          </div>
+        </div>
+        <div className="portfolio-dash-hero-aside">
+          <span className="portfolio-dash-hero-aside-icon"><CalendarCheck2 size={24} aria-hidden="true" /></span>
+          <small>NEXT CONFIRMED MEETING</small>
+          {upcomingMeetings.state.status === 'loading' ? (
+            <span>Checking your schedule…</span>
+          ) : upcomingMeetings.state.status === 'error' ? (
+            <>
+              <strong>Schedule unavailable</strong>
+              <span>Refresh to check your next confirmed meeting.</span>
+            </>
+          ) : upcoming.length > 0 ? (
+            <>
+              <strong>{localTime(upcoming[0]!.startsAt, timezone)}</strong>
+              <span>{localDate(upcoming[0]!.startsAt, timezone)} · {upcoming[0]!.customerName}</span>
+            </>
+          ) : (
+            <>
+              <strong>No upcoming meetings</strong>
+              <span>Confirmed bookings will appear here.</span>
+            </>
+          )}
+        </div>
+      </section>
+
+      <section className="portfolio-dash-overview" aria-labelledby="portfolio-dash-stats-title">
+        <div className="portfolio-dash-section-head">
+          <div><span className="portfolio-dash-kicker">AT A GLANCE</span><h2 id="portfolio-dash-stats-title">Your business today</h2></div>
+          <button type="button" className="portfolio-dash-icon-button" aria-label="Refresh dashboard"
+            onClick={() => { summary.reload(); upcomingMeetings.reload(); pendingMeetings.reload(); inquiries.reload(); booking.reload(); connection.reload(); }}>
+            <RefreshCw size={17} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="portfolio-dash-metrics">
+          <Metric title="Meetings today" value={summary.state.status === 'ready' ? summary.state.data.todayMeetings : null}
+            caption="Confirmed for today" icon={CalendarCheck2} tone="green" onClick={onOpenCalendar} />
+          <Metric title="Pending requests" value={summary.state.status === 'ready' ? summary.state.data.pendingMeetings : null}
+            caption="Need your approval" icon={Clock3} tone="amber" onClick={onOpenCalendar} />
+          <Metric title="New inquiries" value={summary.state.status === 'ready' ? summary.state.data.newInquiries : null}
+            caption="Waiting to be reviewed" icon={Inbox} tone="blue" onClick={onOpenInbox} />
+          <Metric title="Meeting types" value={activeMeetingTypes ?? null}
+            caption="Active booking options" icon={CalendarDays} tone="purple" onClick={onOpenSettings} />
+        </div>
+        {summary.state.status === 'error' && <ErrorCard label="overview" message={summary.state.message} onRetry={summary.reload} />}
+      </section>
+
+      <div className="portfolio-dash-main-grid">
+        <section className="portfolio-dash-panel" aria-labelledby="portfolio-dash-upcoming-title">
+          <div className="portfolio-dash-panel-head">
+            <div><span className="portfolio-dash-kicker">SCHEDULE</span><h2 id="portfolio-dash-upcoming-title">Upcoming meetings</h2></div>
+            {onOpenCalendar && <button className="portfolio-dash-text-link" type="button" onClick={onOpenCalendar}>View calendar <ArrowUpRight size={16} aria-hidden="true" /></button>}
+          </div>
+          {upcomingMeetings.state.status === 'loading' ? <LoadingCard label="meetings" /> :
+            upcomingMeetings.state.status === 'error' ? <ErrorCard label="meetings" message={upcomingMeetings.state.message} onRetry={upcomingMeetings.reload} /> :
+            upcoming.length === 0 ? <Empty>No confirmed meetings coming up. New bookings will appear here.</Empty> : (
+              <ol className="portfolio-dash-rows">
+                {upcoming.map((meeting) => (
+                  <li className="portfolio-dash-meeting" key={meeting.id}>
+                    <span className="portfolio-dash-date-badge"><strong>{localTime(meeting.startsAt, timezone)}</strong><small>{localDate(meeting.startsAt, timezone)}</small></span>
+                    <div className="portfolio-dash-row-content"><strong>{meeting.customerName}</strong><span>Meeting confirmed</span></div>
+                    <span className="portfolio-dash-status confirmed">Confirmed</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+        </section>
+
+        <section className="portfolio-dash-panel" aria-labelledby="portfolio-dash-requests-title">
+          <div className="portfolio-dash-panel-head">
+            <div><span className="portfolio-dash-kicker">ACTION REQUIRED</span><h2 id="portfolio-dash-requests-title">Meeting requests</h2></div>
+            {onOpenCalendar && <button className="portfolio-dash-text-link" type="button" onClick={onOpenCalendar}>Review all <ArrowUpRight size={16} aria-hidden="true" /></button>}
+          </div>
+          {pendingMeetings.state.status === 'loading' ? <LoadingCard label="requests" /> :
+            pendingMeetings.state.status === 'error' ? <ErrorCard label="requests" message={pendingMeetings.state.message} onRetry={pendingMeetings.reload} /> :
+            pending.length === 0 ? <Empty>You’re all caught up. Meeting requests waiting for approval will appear here.</Empty> : (
+              <ul className="portfolio-dash-rows">
+                {pending.map((meeting) => (
+                  <li className="portfolio-dash-meeting" key={meeting.id}>
+                    <span className="portfolio-dash-avatar" aria-hidden="true">{meeting.customerName.charAt(0).toUpperCase()}</span>
+                    <div className="portfolio-dash-row-content"><strong>{meeting.customerName}</strong><span>{localDate(meeting.startsAt, timezone)} · {localTime(meeting.startsAt, timezone)}</span></div>
+                    <span className="portfolio-dash-status waiting">Pending</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </section>
+
+        <section className="portfolio-dash-panel" aria-labelledby="portfolio-dash-inquiries-title">
+          <div className="portfolio-dash-panel-head">
+            <div><span className="portfolio-dash-kicker">CUSTOMERS</span><h2 id="portfolio-dash-inquiries-title">Recent inquiries</h2></div>
+            {onOpenInbox && <button className="portfolio-dash-text-link" type="button" onClick={onOpenInbox}>Open inbox <ArrowUpRight size={16} aria-hidden="true" /></button>}
+          </div>
+          {inquiries.state.status === 'loading' ? <LoadingCard label="inquiries" /> :
+            inquiries.state.status === 'error' ? <ErrorCard label="inquiries" message={inquiries.state.message} onRetry={inquiries.reload} /> :
+            recentInquiries.length === 0 ? <Empty>No open inquiries. New customer messages will appear here.</Empty> : (
+              <ul className="portfolio-dash-rows">
+                {recentInquiries.map((inquiry) => (
+                  <li className="portfolio-dash-meeting" key={inquiry.id}>
+                    <span className="portfolio-dash-avatar message" aria-hidden="true"><MessageCircleMore size={18} /></span>
+                    <div className="portfolio-dash-row-content"><strong>{inquiry.customerName || inquiry.customerPhone}</strong><span>{inquiry.subject || 'Customer inquiry'}</span></div>
+                    <span className={`portfolio-dash-status ${inquiry.status === 'NEW' ? 'new' : 'follow-up'}`}>{inquiry.status === 'NEW' ? 'New' : 'Follow-up'}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </section>
+
+        <section className="portfolio-dash-panel portfolio-dash-setup" aria-labelledby="portfolio-dash-setup-title">
+          <div className="portfolio-dash-panel-head">
+            <div><span className="portfolio-dash-kicker">YOUR SETUP</span><h2 id="portfolio-dash-setup-title">Business readiness</h2></div>
+            {onOpenSettings && <button className="portfolio-dash-text-link" type="button" onClick={onOpenSettings}>Settings <ArrowUpRight size={16} aria-hidden="true" /></button>}
+          </div>
+          <div className="portfolio-dash-readiness">
+            <div className="portfolio-dash-readiness-row">
+              <span className="portfolio-dash-readiness-icon"><CalendarDays size={19} aria-hidden="true" /></span>
+              <div><strong>Booking availability</strong><small>{booking.state.status === 'ready'
+                ? policy?.mode === 'INSTANT' ? 'Instant confirmation enabled'
+                  : policy?.mode === 'OWNER_APPROVAL' ? 'Owner approval required'
+                  : 'Inquiry-only mode'
+                : booking.state.status === 'error' ? 'Booking settings unavailable' : 'Checking availability…'}</small></div>
+              {booking.state.status === 'ready' && <span className="portfolio-dash-status confirmed">Configured</span>}
+            </div>
+            <div className="portfolio-dash-readiness-row">
+              <span className="portfolio-dash-readiness-icon whatsapp"><MessageCircleMore size={19} aria-hidden="true" /></span>
+              <div><strong>WhatsApp Business</strong><small>{!canManageWhatsApp ? 'View connection in Settings'
+                : connection.state.status === 'loading' ? 'Checking connection…'
+                : connection.state.status === 'error' ? 'Connection status unavailable'
+                : whatsappReady ? (whatsApp?.displayPhoneNumber ?? 'Business number connected')
+                : 'Connection needs attention'}</small></div>
+              {canManageWhatsApp && connection.state.status === 'ready' &&
+                <span className={`portfolio-dash-status ${whatsappReady ? 'confirmed' : 'waiting'}`}>{whatsappReady ? 'Connected' : 'Review'}</span>}
+            </div>
+            <div className="portfolio-dash-readiness-row">
+              <span className="portfolio-dash-readiness-icon"><ShieldCheck size={19} aria-hidden="true" /></span>
+              <div><strong>Business timezone</strong><small>{timezone}</small></div>
+              <span className="portfolio-dash-status neutral">Local</span>
+            </div>
+          </div>
+          {onOpenSettings && <MaterialButton type="button" variant="outlined" className="portfolio-dash-settings-button" onClick={onOpenSettings}>
+            <Settings2 size={17} aria-hidden="true" /> Manage business settings <ArrowUpRight size={17} aria-hidden="true" />
+          </MaterialButton>}
+        </section>
+      </div>
+      <p className="portfolio-dash-footer"><CheckCircle2 size={16} aria-hidden="true" /> Calendar times are shown in {timezone}. No meeting-link provider is required.</p>
+    </div>
+  );
+}
+
+type MetricTone = 'green' | 'amber' | 'blue' | 'purple';
+
+function Metric({
+  title,
+  value,
+  caption,
+  icon: Icon,
+  tone,
+  onClick,
+}: {
+  title: string;
+  value: number | null;
+  caption: string;
+  icon: LucideIcon;
+  tone: MetricTone;
+  onClick?: () => void;
+}) {
+  const body = (
+    <>
+      <span className={`portfolio-dash-metric-icon ${tone}`}><Icon size={19} aria-hidden="true" /></span>
+      <span className="portfolio-dash-metric-name">{title}</span>
+      <strong className="portfolio-dash-metric-value">{value === null ? '—' : value}</strong>
+      <span className="portfolio-dash-metric-caption">{caption}</span>
+    </>
+  );
+  return onClick ? (
+    <button type="button" className="portfolio-dash-metric clickable" onClick={onClick} aria-label={`${title}: ${value ?? 'unavailable'}. Open section`}>
+      {body}<ArrowUpRight className="portfolio-dash-metric-arrow" size={16} aria-hidden="true" />
+    </button>
+  ) : <div className="portfolio-dash-metric">{body}</div>;
+}

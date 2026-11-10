@@ -21,6 +21,7 @@ import './doctor-forms.css';
 import './patient-portal.css';
 import './shell-v2.css';
 import './portfolio-workspace.css';
+import './portfolio-dashboard.css';
 import './booking-flow.css';
 import './record-deletion.css';
 

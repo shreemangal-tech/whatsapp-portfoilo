@@ -218,3 +218,13 @@ Branch: `feature/portfolio-profile-p0-p1-hardening`. This section supersedes the
 - **P1** A durable meeting-specific notification outbox/replay mechanism is needed to close the crash window between a decision commit and queue creation; status-specific delivery receipts should be surfaced on the meeting card.
 - **P1** Persisted reminder schedule/delivery/reties and remaining clinic labels still need implementation.
 - **Validation** No tests, typecheck, build, CI, emulator, migration execution, real WhatsApp send or deployment was performed. All new routes and Prisma schema changes require authorized acceptance before production use.
+
+## Business-only dashboard redesign — code-only checkpoint, 2026-11-10
+
+Branch: `feature/portfolio-profile-p0-p1-hardening`.
+
+- Replaced the portfolio owner’s placeholder **Today** view with a complete responsive **Dashboard**: hero and next confirmed meeting, confirmed meetings today, pending approvals, new inquiries, active meeting types, upcoming schedule, request queue, recent customer inquiries and business readiness.
+- All cards use existing tenant-scoped business APIs. Added optional status/upcoming/limit query filters to the existing PostgreSQL meetings GET endpoint. No extra provider SDK, meeting URL, AI model or third-party package was introduced.
+- The business navigation now exposes only **Dashboard** (owner), **Inbox**, **Calendar**, and eligible **Settings**. Every non-platform portfolio membership uses this guarded business shell; clinic/doctor/patient/service pages are neither menu destinations nor valid deep-link targets. Unrelated clinic-mode screens remain untouched.
+- Dashboard retry, loading, empty and API-error states are implemented. Schedule uses the configured business timezone and shows confirmed **date and time only**; no meeting-link generation or delivery is involved.
+- Added code-only regression tests for tenant-scoped meeting filters and invalid query rejection. **No tests, lint, build, CI, GitHub Actions, real WhatsApp send, migration or deployment were executed**, per owner request. Production acceptance remains open.

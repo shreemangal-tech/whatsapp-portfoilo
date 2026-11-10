@@ -13,6 +13,11 @@ const requestSchema = z.object({
 }).strict();
 const decisionSchema = z.enum(['CONFIRMED', 'REJECTED', 'CANCELLED']);
 const slotsQuerySchema = z.object({ meetingTypeId: z.uuid(), date: z.iso.date() }).strict();
+const listQuerySchema = z.strictObject({
+  status: z.enum(['PENDING', 'CONFIRMED', 'REJECTED', 'CANCELLED']).optional(),
+  upcoming: z.literal('true').optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+});
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
 function localParts(date: Date, timezone: string) {
   let formatter = formatterCache.get(timezone);
@@ -59,9 +64,17 @@ function isCollision(error: unknown): boolean {
 export class PortfolioMeetingsService {
   constructor(private readonly database: DatabaseService) {}
 
-  async list(clinicId: string) {
+  async list(clinicId: string, rawQuery: unknown = {}) {
+    const parsed = listQuerySchema.safeParse(rawQuery);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     return this.database.client.portfolioMeeting.findMany({
-      where: { clinicId }, orderBy: { startsAt: 'asc' }, take: 100,
+      where: {
+        clinicId,
+        ...(parsed.data.status ? { status: parsed.data.status } : {}),
+        ...(parsed.data.upcoming ? { startsAt: { gte: new Date() } } : {}),
+      },
+      orderBy: { startsAt: 'asc' },
+      take: parsed.data.limit,
     });
   }
 

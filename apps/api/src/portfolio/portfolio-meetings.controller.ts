@@ -18,8 +18,8 @@ export class PortfolioMeetingsController {
   @Get()
   @RequireClinicPermissions('CLINIC_READ')
   @ApiOperation({ summary: 'List meetings for the authenticated business only' })
-  list(@CurrentClinic() clinic: ClinicContext) {
-    return this.meetings.list(clinic.clinicId);
+  list(@CurrentClinic() clinic: ClinicContext, @Query() query: unknown) {
+    return this.meetings.list(clinic.clinicId, query);
   }
 
   @Get('slots')
