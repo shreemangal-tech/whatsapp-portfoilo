@@ -44,6 +44,19 @@ describe('PostgreSQL business profile', () => {
     });
   });
 
+  it('normalizes blank legacy clinic contact values to null', async () => {
+    const { service, client } = setup();
+    client.clinic.findUniqueOrThrow.mockResolvedValueOnce({
+      ...clinic,
+      phone: '   ',
+      email: '',
+    });
+    await expect(service.get(clinicId)).resolves.toMatchObject({
+      phone: null,
+      email: null,
+    });
+  });
+
   it('rejects non-owner writes before opening a transaction', async () => {
     const { service, client } = setup();
     await expect(service.patch(clinicId, 'STAFF', { name: 'Changed' }))
