@@ -63,3 +63,9 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 
 - PR head `b962970`: Firebase migration spike `42714275715` passed, including emulator-proof and hosting-browser jobs. Main CI `42714275750` failed only at formatting in `apps/firebase-functions/src/whatsapp/conversation-workflow.ts`; admin-browser passed.
 - Normalized the business handoff ternary formatting in commit `0dd0376`. Fresh CI and emulator verification on this commit is pending. P-002 remains in progress until the latest head passes all required acceptance checks; P-003 has not started.
+
+## Verification checkpoint — 2026-11-10 06:14 IST
+
+- PR head `01967ab`: Firebase migration spike `42723295069` **passed** both `emulator-proof` and `hosting-browser`; main CI `42723295077` passed `admin-browser`, formatting, lint, typecheck, build and unit tests but **failed** the `pnpm audit --prod --audit-level high` security gate.
+- Audit found 10 production dependency advisories (2 low, 5 moderate, 3 high). High-severity packages: `zod` (<4.6.6; patched >=4.6.6), transitive `body-parser` (>=2.0.0 <2.4.0; patched >=2.4.0), and transitive `multer` (>=2.0.0 <2.5.0; patched >=2.5.0). These are dependency/lockfile remediation tasks; do **not** suppress the audit or mark P-002 complete.
+- Next: update compatible dependency resolutions and pnpm lockfile, verify `pnpm install --frozen-lockfile`, rerun the audit and all CI/emulator/browser checks, then confirm P-002 contract and owner-isolation acceptance. P-003 remains blocked until proof is green. No deployment or merge.
