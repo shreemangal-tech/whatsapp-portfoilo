@@ -11,6 +11,7 @@ const requestSchema = z.object({
   idempotencyKey: z.string().trim().min(8).max(128),
 }).strict();
 const decisionSchema = z.enum(['CONFIRMED', 'REJECTED', 'CANCELLED']);
+const slotsQuerySchema = z.object({ meetingTypeId: z.uuid(), date: z.iso.date() }).strict();
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
 function localParts(date: Date, timezone: string) {
   let formatter = formatterCache.get(timezone);
@@ -36,12 +37,12 @@ function checkAvailability(policy: BusinessBookingPolicy, startsAt: Date, endsAt
   }
   const start = localParts(startsAt, policy.timezone);
   // Checking the final millisecond ensures the appointment stays within one local day.
-  const end = localParts(new Date(endsAt.getTime() - 1), policy.timezone);
-  if (start.date !== end.date || policy.closedDates.includes(start.date)) {
+  const end = localParts(endsAt, policy.timezone);
+  if (start.date !== end.date || endMinute <= start.minute || policy.closedDates.includes(start.date)) {
     throw new BadRequestException('Meeting falls on a closed date or crosses midnight.');
   }
   const day = policy.weeklyHours.find((item) => item.weekday === start.weekday);
-  const endMinute = end.minute + 1;
+  const endMinute = end.minute;
   if (!day?.windows.some((window) => start.minute >= window.startMinute && endMinute <= window.endMinute) ||
       day.breaks.some((pause) => start.minute < pause.endMinute && endMinute > pause.startMinute)) {
     throw new BadRequestException('Meeting is outside available working hours.');
@@ -61,6 +62,52 @@ export class PortfolioMeetingsService {
     return this.database.client.portfolioMeeting.findMany({
       where: { clinicId }, orderBy: { startsAt: 'asc' }, take: 100,
     });
+  }
+
+
+  async slots(clinicId: string, raw: unknown) {
+    const parsed = slotsQuerySchema.safeParse(raw);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    const { meetingTypeId, date } = parsed.data;
+    const calendar = await this.database.client.portfolioCalendar.findUnique({ where: { clinicId } });
+    if (!calendar) return [];
+    const policy = businessBookingPolicySchema.parse(calendar.policyJson);
+    const type = policy.meetingTypes.find((item) => item.id === meetingTypeId && item.active);
+    if (!type || policy.closedDates.includes(date)) return [];
+    const startUtc = new Date(`${date}T00:00:00.000Z`);
+    if (Number.isNaN(startUtc.getTime())) throw new BadRequestException('Invalid date.');
+    // Search the full possible timezone-offset envelope; localParts filters the requested date.
+    const from = new Date(startUtc.getTime() - 14 * 3_600_000);
+    const until = new Date(startUtc.getTime() + 38 * 3_600_000);
+    const busy = await this.database.client.portfolioMeeting.findMany({
+      where: {
+        clinicId, status: 'CONFIRMED',
+        reservedStartsAt: { lt: until }, reservedEndsAt: { gt: from },
+      },
+      select: { reservedStartsAt: true, reservedEndsAt: true },
+    });
+    const now = new Date();
+    const slots: string[] = [];
+    // UTC candidates correctly handle offset changes and nonexistent local DST times.
+    for (let timestamp = from.getTime(); timestamp < until.getTime(); timestamp += 15 * 60_000) {
+      const startsAt = new Date(timestamp);
+      if (localParts(startsAt, policy.timezone).date !== date) continue;
+      const endsAt = new Date(timestamp + type.durationMinutes * 60_000);
+      try {
+        checkAvailability(policy, startsAt, endsAt, now);
+      } catch (error) {
+        if (error instanceof BadRequestException) continue;
+        throw error;
+      }
+      const reservedStart = timestamp - policy.bufferBeforeMinutes * 60_000;
+      const reservedEnd = endsAt.getTime() + policy.bufferAfterMinutes * 60_000;
+      if (busy.some((item) =>
+        item.reservedStartsAt.getTime() < reservedEnd &&
+        item.reservedEndsAt.getTime() > reservedStart
+      )) continue;
+      slots.push(startsAt.toISOString());
+    }
+    return slots;
   }
 
   async request(clinicId: string, raw: unknown) {
