@@ -581,6 +581,10 @@ export function ClinicWorkspace({
       const params = new URLSearchParams(window.location.search);
       const urlView = params.get('view');
       const targetView = stateView ?? urlView;
+      if (portfolio && platformOwner && (targetView === 'Plans' || targetView === 'Billing')) {
+        syncUrlView(activeView, 'replace');
+        return;
+      }
       if (!isMainView(targetView)) {
         syncUrlView(activeView, 'replace');
         return;
@@ -629,6 +633,7 @@ export function ClinicWorkspace({
     permissions,
     platformOwner,
     portfolioOwner,
+    portfolio,
   ]);
 
   useEffect(() => {
@@ -680,6 +685,7 @@ export function ClinicWorkspace({
     nextView: MainView,
     historyMode: 'none' | 'push' | 'replace' = 'push',
   ): void {
+    if (portfolio && platformOwner && (nextView === 'Plans' || nextView === 'Billing')) return;
     if (
       (nextView === 'Clinics' ||
         nextView === 'Plans' ||
