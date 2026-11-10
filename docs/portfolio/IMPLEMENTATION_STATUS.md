@@ -81,3 +81,10 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 - Owner requested PostgreSQL instead of Firebase for new portfolio development. Confirmed the repo already has `apps/api` (NestJS), `packages/database` (Prisma/PostgreSQL) and Docker PostgreSQL infrastructure. Updated the implementation plan in `8216f26`.
 - The previously committed P-003 Zod booking-policy contract is database-neutral and remains reusable. **No PostgreSQL booking migration, API, or UI has been implemented or tested yet.** Existing Firebase functionality must remain intact until PostgreSQL replacement is verified.
 - P-002 and P-003 remain incomplete. No merge or deployment.
+
+## PostgreSQL code-first progress — 2026-11-10
+
+- Added booking-policy unit test cases (`packages/contracts/src/business-booking.spec.ts`) and an explicit integration/E2E acceptance matrix (`docs/portfolio/POSTGRES_BOOKING_TEST_MATRIX.md`). These tests have **not been run**.
+- Added additive Prisma `PortfolioCalendar` (one row per tenant) and `PortfolioMeeting` models, and a PostgreSQL migration using a tenant-scoped foreign key, unique idempotency key, and GiST exclusion constraint preventing overlapping **confirmed** meeting intervals even under concurrent writes. Pending meetings do not reserve confirmed slots.
+- Still missing: authenticated NestJS booking endpoints, business policy persistence services, calendar UI, timezone-aware slot generation, booking state transitions and executable PostgreSQL integration/E2E tests. This is partial implementation, not phase acceptance.
+- Per user instruction, no CI, Firebase emulator, or PostgreSQL tests were run in this code-first pass. Do not merge or deploy.
