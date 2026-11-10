@@ -421,6 +421,7 @@ enum MailDeliveryStatus {
 }
 
 model Clinic {
+  portfolioCalendar PortfolioCalendar?
   purgedMessageReferences    PurgedMessageReference[]
   deletedAt                  DateTime?                                @map("deleted_at") @db.Timestamptz(3)
   tokenQueueSessions         TokenQueueSession[]
@@ -1176,4 +1177,44 @@ model PurgedMessageReference {
   @@id([clinicId, messageId])
   @@unique([clinicId, providerMessageId])
   @@map("purged_message_references")
+}
+
+/** New single-owner portfolio calendar; imported clinic scheduling remains unchanged. */
+model PortfolioCalendar {
+  id             String                @id @default(uuid()) @db.Uuid
+  clinicId       String                @unique @map("clinic_id") @db.Uuid
+  mode           String                @default("OWNER_APPROVAL")
+  timezone       String
+  policyJson     Json                  @map("policy_json") @db.JsonB
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  clinic         Clinic                @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  meetings       PortfolioMeeting[]
+
+  @@unique([clinicId, id])
+  @@map("portfolio_calendars")
+}
+
+/** Pending requests never reserve a confirmed slot until owner approval. */
+model PortfolioMeeting {
+  id               String            @id @default(uuid()) @db.Uuid
+  clinicId         String            @map("clinic_id") @db.Uuid
+  calendarId       String            @map("calendar_id") @db.Uuid
+  meetingTypeId    String            @map("meeting_type_id") @db.Uuid
+  customerName     String            @map("customer_name")
+  customerPhone    String            @map("customer_phone")
+  startsAt         DateTime          @map("starts_at") @db.Timestamptz(3)
+  endsAt           DateTime          @map("ends_at") @db.Timestamptz(3)
+  reservedStartsAt DateTime          @map("reserved_starts_at") @db.Timestamptz(3)
+  reservedEndsAt   DateTime          @map("reserved_ends_at") @db.Timestamptz(3)
+  status           String            @default("PENDING")
+  idempotencyKey   String            @map("idempotency_key")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  calendar         PortfolioCalendar @relation(fields: [clinicId, calendarId], references: [clinicId, id], onDelete: Cascade)
+
+  @@unique([clinicId, idempotencyKey])
+  @@index([clinicId, startsAt])
+  @@index([clinicId, status, startsAt])
+  @@map("portfolio_meetings")
 }
