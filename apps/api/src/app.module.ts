@@ -27,6 +27,7 @@ import { PatientPortalModule } from './patient-portal/patient-portal.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { PortfolioBookingModule } from './portfolio/portfolio-booking.module.js';
 import { PortfolioProfileModule } from './portfolio/portfolio-profile.module.js';
+import { PortfolioInquiryModule } from './portfolio/portfolio-inquiry.module.js';
 import { ReminderModule } from './reminders/reminder.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { SchedulesModule } from './schedules/schedules.module.js';
@@ -91,6 +92,7 @@ import { RecordDeletionModule } from './record-deletion/record-deletion.module.j
     PlatformModule,
     PortfolioBookingModule,
     PortfolioProfileModule,
+    PortfolioInquiryModule,
     ReminderModule,
     ReportsModule,
     RecordDeletionModule,
