@@ -422,6 +422,7 @@ enum MailDeliveryStatus {
 
 model Clinic {
   portfolioCalendar PortfolioCalendar?
+  portfolioProfile PortfolioProfile?
   purgedMessageReferences    PurgedMessageReference[]
   deletedAt                  DateTime?                                @map("deleted_at") @db.Timestamptz(3)
   tokenQueueSessions         TokenQueueSession[]
@@ -1217,4 +1218,17 @@ model PortfolioMeeting {
   @@index([clinicId, startsAt])
   @@index([clinicId, status, startsAt])
   @@map("portfolio_meetings")
+}
+
+/** PostgreSQL profile for the single-owner business, independent of legacy Firebase. */
+model PortfolioProfile {
+  clinicId     String   @id @map("clinic_id") @db.Uuid
+  ownerName    String   @map("owner_name")
+  category     String
+  description  String   @default("")
+  website      String?
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@map("portfolio_profiles")
 }
