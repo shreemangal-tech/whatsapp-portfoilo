@@ -69,3 +69,9 @@ Finish P-002 verification. Then provision exactly one booking resource per tenan
 - PR head `01967ab`: Firebase migration spike `42723295069` **passed** both `emulator-proof` and `hosting-browser`; main CI `42723295077` passed `admin-browser`, formatting, lint, typecheck, build and unit tests but **failed** the `pnpm audit --prod --audit-level high` security gate.
 - Audit found 10 production dependency advisories (2 low, 5 moderate, 3 high). High-severity packages: `zod` (<4.6.6; patched >=4.6.6), transitive `body-parser` (>=2.0.0 <2.4.0; patched >=2.4.0), and transitive `multer` (>=2.0.0 <2.5.0; patched >=2.5.0). These are dependency/lockfile remediation tasks; do **not** suppress the audit or mark P-002 complete.
 - Next: update compatible dependency resolutions and pnpm lockfile, verify `pnpm install --frozen-lockfile`, rerun the audit and all CI/emulator/browser checks, then confirm P-002 contract and owner-isolation acceptance. P-003 remains blocked until proof is green. No deployment or merge.
+
+## P-003 code-first checkpoint — 2026-11-10
+
+- User explicitly requested implementing P-003 code before running tests. Added the single-owner booking-policy Zod contract in `packages/contracts/src/business-booking.ts` and exported it from the contracts package (`927e41d`, `cabe403`). It defines three approval modes, meeting types, seven-day working hours, breaks, closed dates, buffers, and lead-time limits, with validation against overlaps and duplicate IDs.
+- This is **contract groundwork only**, not a completed scheduling feature. Booking-policy persistence, owner-only API, transaction-safe single-resource setup, calendar UI, collision/approval behavior, tests, and CI verification remain outstanding.
+- P-002 security audit is still unresolved; do not mark P-002 or P-003 complete. No merge, deployment, or AI integration.
