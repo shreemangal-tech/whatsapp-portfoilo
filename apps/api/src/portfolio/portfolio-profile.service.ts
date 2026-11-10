@@ -4,12 +4,13 @@ import {
   Injectable,
 } from '@nestjs/common';
 import {
+  businessBookingPolicySchema,
   businessProfileSchema,
   updateBusinessProfileSchema,
   type BusinessProfile,
 } from '@clinic/contracts';
 import { z } from 'zod';
-import type { ClinicModel, PortfolioProfileModel } from '@clinic/database';
+import type { ClinicModel, PortfolioProfileModel, Prisma } from '@clinic/database';
 
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
@@ -35,7 +36,7 @@ function serializeProfile(clinic: ClinicWithProfile): BusinessProfile {
     phone: phone === '' ? null : (phone ?? null),
     email: legacyEmail.success ? legacyEmail.data : null,
     address: profile?.address ?? null,
-    timezone: profile?.timezone ?? clinic.timezone,
+    timezone: clinic.timezone,
     updatedAt: (profile && profile.updatedAt > clinic.updatedAt
       ? profile.updatedAt
       : clinic.updatedAt
@@ -102,10 +103,44 @@ export class PortfolioProfileService {
         where: { id: clinicId },
         include: { portfolioProfile: true },
       });
+      if (timezone !== undefined && timezone !== clinic.timezone) {
+        const futureMeeting = await tx.portfolioMeeting.findFirst({
+          where: {
+            clinicId,
+            status: 'CONFIRMED',
+            startsAt: { gt: new Date() },
+          },
+          select: { id: true },
+        });
+        if (futureMeeting) {
+          throw new BadRequestException(
+            'Cancel future confirmed meetings before changing the business timezone.',
+          );
+        }
+        const calendar = await tx.portfolioCalendar.findUnique({
+          where: { clinicId },
+        });
+        if (calendar) {
+          const policy = businessBookingPolicySchema.parse(calendar.policyJson);
+          const updatedPolicy = businessBookingPolicySchema.parse({
+            ...policy,
+            timezone,
+            updatedAt: new Date().toISOString(),
+          });
+          await tx.portfolioCalendar.update({
+            where: { clinicId },
+            data: {
+              timezone,
+              policyJson: updatedPolicy as unknown as Prisma.InputJsonValue,
+            },
+          });
+        }
+      }
       const clinicChanges = {
         ...(name !== undefined ? { name } : {}),
         ...(phone !== undefined ? { phone } : {}),
         ...(email !== undefined ? { email } : {}),
+        ...(timezone !== undefined ? { timezone } : {}),
       };
       const updatedClinic = Object.keys(clinicChanges).length
         ? await tx.clinic.update({

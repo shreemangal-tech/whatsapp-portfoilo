@@ -4,63 +4,157 @@ import { PortfolioInquiryService } from './portfolio-inquiry.service.js';
 
 const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
 const id = 'b66c1172-46d1-42ba-a173-10407f9c44e4';
+const base = {
+  id,
+  clinicId,
+  customerPhone: '+919999999999',
+  status: 'NEW',
+  lastMessageAt: new Date('2026-11-10T09:00:00Z'),
+};
 const setup = () => {
+  const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    portfolioInquiry: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      findFirstOrThrow: vi.fn().mockResolvedValue(base),
+      create: vi.fn().mockResolvedValue(base),
+      update: vi.fn().mockResolvedValue(base),
+    },
+    portfolioInquiryEvent: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({ id: 'event' }),
+    },
+  };
   const client = {
     portfolioInquiry: {
       findMany: vi.fn().mockResolvedValue([]),
       findFirst: vi.fn().mockResolvedValue(null),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-      upsert: vi.fn().mockResolvedValue({ id }),
     },
+    $transaction: vi.fn(async (run: (transaction: typeof tx) => Promise<unknown>) => run(tx)),
   };
-  return { service: new PortfolioInquiryService({ client } as never), client };
+  return {
+    service: new PortfolioInquiryService({ client } as never),
+    client,
+    tx,
+  };
 };
-describe('Phase 5 PostgreSQL inquiries (tests written, not run)', () => {
-  it('always filters list by authenticated tenant', async () => {
+
+describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
+  it('filters by authenticated tenant', async () => {
     const { service, client } = setup();
     await service.list(clinicId, { limit: '20' });
     expect(client.portfolioInquiry.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { clinicId }, take: 20 }),
     );
   });
-  it('scopes detail lookups by tenant and ID', async () => {
+
+  it('scopes detail and event history to the authenticated tenant', async () => {
     const { service, client } = setup();
     await expect(service.get(clinicId, id)).rejects.toBeInstanceOf(NotFoundException);
-    expect(client.portfolioInquiry.findFirst).toHaveBeenCalledWith({ where: { clinicId, id } });
+    expect(client.portfolioInquiry.findFirst).toHaveBeenCalledWith({
+      where: { clinicId, id },
+      include: { events: { orderBy: { receivedAt: 'asc' }, take: 100 } },
+    });
   });
-  it('rejects staff updates before database access', async () => {
+
+  it('forbids a non-owner update', async () => {
     const { service, client } = setup();
     await expect(service.update(clinicId, 'STAFF', id, { status: 'WON' }))
       .rejects.toBeInstanceOf(ForbiddenException);
     expect(client.portfolioInquiry.updateMany).not.toHaveBeenCalled();
   });
-  it('uses tenant-scoped atomic update', async () => {
+
+  it('updates owner status and notes without altering customer events', async () => {
     const { service, client } = setup();
     await expect(service.update(clinicId, 'OWNER', id, { status: 'FOLLOW_UP' }))
       .rejects.toBeInstanceOf(NotFoundException);
     expect(client.portfolioInquiry.updateMany).toHaveBeenCalledWith({
-      where: { clinicId, id }, data: { status: 'FOLLOW_UP' },
+      where: { clinicId, id },
+      data: { status: 'FOLLOW_UP' },
     });
   });
-  it('upserts one customer lead without resetting owner status or notes', async () => {
-    const { service, client } = setup();
-    await service.recordInbound(clinicId, {
-      customerPhone: '+919999999999', subject: 'Consultation',
-      sourceMessageId: 'wamid.12345678',
-    });
-    expect(client.portfolioInquiry.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { clinicId_customerPhone: { clinicId, customerPhone: '+919999999999' } },
-        update: expect.not.objectContaining({ status: expect.anything(), notes: expect.anything() }),
+
+  const inbound = {
+    customerPhone: '91 99999 99999',
+    subject: 'Consultation',
+    sourceMessageId: 'wamid.12345678',
+    receivedAt: '2026-11-10T10:00:00Z',
+  };
+
+  it('records the provider event and normalizes the international number', async () => {
+    const { service, tx } = setup();
+    await service.recordInbound(clinicId, inbound);
+    expect(tx.portfolioInquiry.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        clinicId,
+        customerPhone: '+919999999999',
+        sourceMessageId: inbound.sourceMessageId,
       }),
-    );
+    });
+    expect(tx.portfolioInquiryEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        clinicId,
+        inquiryId: id,
+        sourceMessageId: inbound.sourceMessageId,
+      }),
+    });
   });
-  it('rejects caller-supplied tenant identity in inbound data', async () => {
+
+  it('returns an existing case on duplicate webhook delivery', async () => {
+    const { service, tx } = setup();
+    tx.portfolioInquiryEvent.findUnique.mockResolvedValueOnce({ inquiryId: id });
+    await service.recordInbound(clinicId, inbound);
+    expect(tx.portfolioInquiry.findFirstOrThrow).toHaveBeenCalledWith({
+      where: { clinicId, id },
+    });
+    expect(tx.portfolioInquiryEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps owner notes and status when appending to an open case', async () => {
+    const { service, tx } = setup();
+    tx.portfolioInquiry.findFirst.mockResolvedValueOnce(base);
+    await service.recordInbound(clinicId, inbound);
+    expect(tx.portfolioInquiry.update).toHaveBeenCalledWith({
+      where: { id },
+      data: {
+        lastMessageAt: new Date(inbound.receivedAt),
+      },
+    });
+    expect(tx.portfolioInquiry.create).not.toHaveBeenCalled();
+  });
+
+  it('does not move last-message time backwards on out-of-order delivery', async () => {
+    const { service, tx } = setup();
+    tx.portfolioInquiry.findFirst.mockResolvedValueOnce({
+      ...base,
+      lastMessageAt: new Date('2026-11-11T10:00:00Z'),
+    });
+    await service.recordInbound(clinicId, inbound);
+    expect(tx.portfolioInquiry.update).toHaveBeenCalledWith({
+      where: { id },
+      data: { lastMessageAt: new Date('2026-11-11T10:00:00Z') },
+    });
+  });
+
+  it('opens a new inquiry after the previous case was closed', async () => {
+    const { service, tx } = setup();
+    await service.recordInbound(clinicId, inbound);
+    expect(tx.portfolioInquiry.findFirst).toHaveBeenCalledWith({
+      where: {
+        clinicId,
+        customerPhone: '+919999999999',
+        status: { in: ['NEW', 'FOLLOW_UP'] },
+      },
+      orderBy: [{ lastMessageAt: 'desc' }, { createdAt: 'desc' }],
+    });
+    expect(tx.portfolioInquiry.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an attempted tenant override before transaction', async () => {
     const { service, client } = setup();
-    await expect(service.recordInbound(clinicId, {
-      clinicId: id, customerPhone: '+919999999999', subject: 'Hello',
-      sourceMessageId: 'wamid.12345678',
-    })).rejects.toThrow();
-    expect(client.portfolioInquiry.upsert).not.toHaveBeenCalled();
+    await expect(service.recordInbound(clinicId, { ...inbound, clinicId: id }))
+      .rejects.toThrow();
+    expect(client.$transaction).not.toHaveBeenCalled();
   });
 });

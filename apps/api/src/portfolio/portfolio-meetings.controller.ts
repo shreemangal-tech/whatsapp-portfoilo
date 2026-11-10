@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentClinic } from '../tenancy/clinic-context.decorator.js';
 import type { ClinicContext } from '../tenancy/clinic-context.types.js';
@@ -30,9 +30,12 @@ export class PortfolioMeetingsController {
   }
 
   @Post()
-  @RequireClinicPermissions('CLINIC_READ')
+  @RequireClinicPermissions('CLINIC_UPDATE')
   @ApiOperation({ summary: 'Create a meeting request on the one owner calendar' })
   request(@CurrentClinic() clinic: ClinicContext, @Body() input: unknown) {
+    if (clinic.role !== 'OWNER') {
+      throw new ForbiddenException('Only the owner can create meetings from the workspace.');
+    }
     return this.meetings.request(clinic.clinicId, input);
   }
 

@@ -19,9 +19,18 @@ const inboundSchema = z.strictObject({
   receivedAt: z.iso.datetime({ offset: true }).optional(),
 });
 
+function whatsappPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length < 8 || digits.length > 15) {
+    throw new BadRequestException('A valid international WhatsApp number is required.');
+  }
+  return `+${digits}`;
+}
+
 /**
- * Shared persistence adapter for the existing verified WhatsApp webhook worker.
- * Do not expose recordInbound as a public unauthenticated HTTP endpoint.
+ * Persistence adapter for the existing signed, tenant-resolved webhook worker.
+ * A provider event is stored once; a closed customer case can be followed by
+ * a separate new inquiry. No unauthenticated HTTP entry point is added.
  */
 @Injectable()
 export class PortfolioInquiryService {
@@ -29,8 +38,9 @@ export class PortfolioInquiryService {
 
   async list(clinicId: string, rawQuery: unknown) {
     const parsed = listBusinessInquiriesQuerySchema.safeParse(rawQuery);
-    if (!parsed.success)
+    if (!parsed.success) {
       throw new BadRequestException(z.treeifyError(parsed.error));
+    }
     return this.database.client.portfolioInquiry.findMany({
       where: {
         clinicId,
@@ -44,17 +54,25 @@ export class PortfolioInquiryService {
   async get(clinicId: string, id: string) {
     const inquiry = await this.database.client.portfolioInquiry.findFirst({
       where: { clinicId, id },
+      include: {
+        events: {
+          orderBy: { receivedAt: 'asc' },
+          take: 100,
+        },
+      },
     });
     if (!inquiry) throw new NotFoundException('Inquiry not found.');
     return inquiry;
   }
 
   async update(clinicId: string, role: string, id: string, raw: unknown) {
-    if (role !== 'OWNER')
+    if (role !== 'OWNER') {
       throw new ForbiddenException('Only the owner can update inquiries.');
+    }
     const parsed = updateBusinessInquirySchema.safeParse(raw);
-    if (!parsed.success)
+    if (!parsed.success) {
       throw new BadRequestException(z.treeifyError(parsed.error));
+    }
     const updated = await this.database.client.portfolioInquiry.updateMany({
       where: { clinicId, id },
       data: {
@@ -72,33 +90,72 @@ export class PortfolioInquiryService {
 
   async recordInbound(clinicId: string, raw: unknown) {
     const parsed = inboundSchema.safeParse(raw);
-    if (!parsed.success)
+    if (!parsed.success) {
       throw new BadRequestException(z.treeifyError(parsed.error));
+    }
     const input = parsed.data;
+    const customerPhone = whatsappPhone(input.customerPhone);
     const receivedAt = input.receivedAt
       ? new Date(input.receivedAt)
       : new Date();
-    // One lead per business/customer. Repeated webhook deliveries must not reset status or notes.
-    return this.database.client.portfolioInquiry.upsert({
-      where: {
-        clinicId_customerPhone: {
-          clinicId,
-          customerPhone: input.customerPhone,
+
+    return this.database.client.$transaction(async (tx) => {
+      // Serialize same-business inbound case selection and deduplication.
+      await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+      const duplicate = await tx.portfolioInquiryEvent.findUnique({
+        where: {
+          clinicId_sourceMessageId: {
+            clinicId,
+            sourceMessageId: input.sourceMessageId,
+          },
         },
-      },
-      create: {
-        clinicId,
-        customerPhone: input.customerPhone,
-        customerName: input.customerName ?? null,
-        subject: input.subject,
-        sourceMessageId: input.sourceMessageId,
-        lastMessageAt: receivedAt,
-      },
-      update: {
-        // Leave owner-maintained status and notes untouched on subsequent inbound messages.
-        ...(input.customerName ? { customerName: input.customerName } : {}),
-        lastMessageAt: receivedAt,
-      },
+      });
+      if (duplicate) {
+        return tx.portfolioInquiry.findFirstOrThrow({
+          where: { clinicId, id: duplicate.inquiryId },
+        });
+      }
+
+      const active = await tx.portfolioInquiry.findFirst({
+        where: {
+          clinicId,
+          customerPhone,
+          status: { in: ['NEW', 'FOLLOW_UP'] },
+        },
+        orderBy: [{ lastMessageAt: 'desc' }, { createdAt: 'desc' }],
+      });
+      const inquiry = active
+        ? await tx.portfolioInquiry.update({
+            where: { id: active.id },
+            data: {
+              ...(input.customerName ? { customerName: input.customerName } : {}),
+              lastMessageAt:
+                active.lastMessageAt && active.lastMessageAt > receivedAt
+                  ? active.lastMessageAt
+                  : receivedAt,
+            },
+          })
+        : await tx.portfolioInquiry.create({
+            data: {
+              clinicId,
+              customerPhone,
+              customerName: input.customerName ?? null,
+              subject: input.subject,
+              sourceMessageId: input.sourceMessageId,
+              lastMessageAt: receivedAt,
+            },
+          });
+
+      await tx.portfolioInquiryEvent.create({
+        data: {
+          clinicId,
+          inquiryId: inquiry.id,
+          sourceMessageId: input.sourceMessageId,
+          content: input.subject,
+          receivedAt,
+        },
+      });
+      return inquiry;
     });
   }
 }

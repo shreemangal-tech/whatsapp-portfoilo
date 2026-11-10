@@ -73,7 +73,7 @@ export class PortfolioMeetingsService {
     if (!calendar) return [];
     const policy = businessBookingPolicySchema.parse(calendar.policyJson);
     const type = policy.meetingTypes.find((item) => item.id === meetingTypeId && item.active);
-    if (!type || policy.closedDates.includes(date)) return [];
+    if (!type || policy.mode === 'REQUEST_ONLY' || policy.closedDates.includes(date)) return [];
     const startUtc = new Date(`${date}T00:00:00.000Z`);
     if (Number.isNaN(startUtc.getTime())) throw new BadRequestException('Invalid date.');
     // Search the full possible timezone-offset envelope; localParts filters the requested date.
@@ -132,6 +132,9 @@ export class PortfolioMeetingsService {
         const calendar = await tx.portfolioCalendar.findUnique({ where: { clinicId } });
         if (!calendar) throw new BadRequestException('Owner must configure the calendar first.');
         const policy = businessBookingPolicySchema.parse(calendar.policyJson);
+        if (policy.mode === 'REQUEST_ONLY') {
+          throw new BadRequestException('This business accepts inquiries only. Booking is disabled.');
+        }
         const type = policy.meetingTypes.find((item) => item.id === input.meetingTypeId && item.active);
         if (!type) throw new BadRequestException('Meeting type is unavailable.');
         const startsAt = new Date(input.startsAt);

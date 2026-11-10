@@ -36,6 +36,7 @@ import {
 import { ApiRequestError, apiRequest } from '../lib/api-client';
 import { clinicRoleLabel } from '../lib/clinic-role';
 import { SettingsBooking } from './settings/settings-booking';
+import { SettingsBusinessBooking } from './settings/settings-business-booking';
 import { SettingsBusinessDetails } from './settings/settings-business-details';
 import { SettingsClinicDetails } from './settings/settings-clinic-details';
 import { SettingsClinicHours } from './settings/settings-clinic-hours';
@@ -310,11 +311,15 @@ export function SettingsWorkspace({
 
   const visibleNav = navItems.filter(
     ({ id, requiredFeature, requiredPermission }) =>
-      (!portfolio || id === 'business' || id === 'whatsapp') &&
+      (!portfolio || id === 'business' || id === 'booking' || id === 'whatsapp') &&
       (id !== 'business' || clinicRole === 'OWNER') &&
       (requiredPermission === undefined ||
         permissionSet.has(requiredPermission)) &&
       (requiredFeature === undefined || featureSet.has(requiredFeature)),
+  ).map((item) =>
+    portfolio && item.id === 'booking'
+      ? { ...item, label: 'Availability & meetings', text: 'Hours, meeting types, approval' }
+      : item,
   );
 
   useEffect(() => {
@@ -344,7 +349,7 @@ export function SettingsWorkspace({
           <h1>Settings</h1>
           <p>
             {portfolio
-              ? 'Manage your public identity and WhatsApp connection.'
+              ? 'Manage your business profile, availability and WhatsApp connection.'
               : 'Manage the clinic rules your account is allowed to change.'}
           </p>
         </div>
@@ -550,6 +555,9 @@ function SettingsContent({
         profile={profile}
       />
     );
+  }
+  if (section === 'booking' && canUpdateClinic && portfolio) {
+    return <SettingsBusinessBooking access={access} onSaved={onSaved} />;
   }
   if (section === 'booking' && canUpdateClinic) {
     return (

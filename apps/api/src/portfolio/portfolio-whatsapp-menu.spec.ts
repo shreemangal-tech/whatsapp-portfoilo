@@ -32,6 +32,25 @@ describe('Phase 4 deterministic WhatsApp menu (tests written, not run)', () => {
     expect(reply.text).toContain('https://example.com');
     expect(reply.text).toContain('Professional consultations');
   });
+  it('includes only configured owner and public address in business information', () => {
+    const reply = buildPortfolioMenuReply('info', {
+      ...profile,
+      ownerName: 'Owner Name',
+      address: 'Uttam Nagar, Delhi',
+    }, types);
+    expect(reply.text).toContain('Owner: Owner Name');
+    expect(reply.text).toContain('Address: Uttam Nagar, Delhi');
+  });
+  it('does not offer booking when inquiry-only mode is selected', () => {
+    const reply = buildPortfolioMenuReply('book', {
+      ...profile,
+      bookingMode: 'REQUEST_ONLY',
+    }, types);
+    expect(reply.text).toContain('accepts inquiries only');
+    expect(reply.choices).toEqual([
+      { id: 'portfolio:owner', title: 'Talk to Owner' },
+    ]);
+  });
   it('requests owner handoff and does not offer automation choices', () => {
     const reply = buildPortfolioMenuReply('portfolio:owner', profile, types);
     expect(reply.handoff).toBe(true);

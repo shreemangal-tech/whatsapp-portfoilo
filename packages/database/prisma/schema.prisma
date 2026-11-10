@@ -1250,9 +1250,27 @@ model PortfolioInquiry {
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   clinic            Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  events            PortfolioInquiryEvent[]
 
-  @@unique([clinicId, customerPhone])
+  @@unique([clinicId, id])
   @@unique([clinicId, sourceMessageId])
+  @@index([clinicId, customerPhone, status])
   @@index([clinicId, status, updatedAt])
   @@map("portfolio_inquiries")
+}
+
+/** Every inbound provider event is recorded once; one customer may open multiple cases. */
+model PortfolioInquiryEvent {
+  id              String   @id @default(uuid()) @db.Uuid
+  clinicId        String   @map("clinic_id") @db.Uuid
+  inquiryId       String   @map("inquiry_id") @db.Uuid
+  sourceMessageId String   @map("source_message_id")
+  content         String
+  receivedAt      DateTime @map("received_at") @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  inquiry         PortfolioInquiry @relation(fields: [clinicId, inquiryId], references: [clinicId, id], onDelete: Cascade)
+
+  @@unique([clinicId, sourceMessageId])
+  @@index([clinicId, inquiryId, receivedAt])
+  @@map("portfolio_inquiry_events")
 }

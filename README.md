@@ -17,20 +17,20 @@ This repository started as an import of [Clinic WhatsApp Receptionist](https://g
 - Minimal owner workspace: Today, Inbox, Calendar, Settings
 - Meta WhatsApp Cloud API connection and verification
 
-## Current implementation
+## Current implementation (code-only checkpoint, 10 November 2026)
 
-- The inherited Receptionio platform provides existing authentication, Meta connection, webhook, inbox, scheduling, and safety infrastructure.
-- **New:** Firebase-native business profile `GET/PATCH /api/v1/business/current`, owner-only audited persistence, shared Zod contracts, and a business settings form.
-- **Not done:** single-owner provisioning, business inquiry capture, new four-tab shell, personal-business WhatsApp copy and live production acceptance.
+- Owner-only PostgreSQL business-profile GET/PATCH, with audit events and validated identity, contacts, location and timezone.
+- PostgreSQL single-owner calendar APIs for meeting types, approval modes, working hours, breaks, blocked dates, available slots and conflict-safe decisions.
+- Owner **Business profile** and **Availability & meetings** editors inside Settings; calendar requests and decisions inside the owner workspace.
+- Explicit meeting status messages containing the date, time and timezone only. No Google Meet, Zoom or external calendar dependency; the owner can copy customer-facing text from the calendar.
+- Tenant-scoped inquiry APIs with a proposed per-message event log and fresh case when a previous inquiry is closed. The migration must be applied before the new persistence model is usable.
+- Pure deterministic WhatsApp menu copy, without AI. **The menu and inquiry adapter are not connected to the verified inbound webhook/automatic customer-booking flow yet. Customer-facing WhatsApp sending, persistent reminders and delivery/retry verification remain open.**
 
-Progress and acceptance plan:
-
-- [Product scope](docs/portfolio/PRODUCT_SCOPE.md)
-- [Implementation work packages](docs/portfolio/IMPLEMENTATION_PLAN.md)
+The imported clinic functionality still exists. The new portfolio feature branch is untested by owner request; it is **not production accepted**. Read [Implementation status](docs/portfolio/IMPLEMENTATION_STATUS.md) for current blockers and next work.
 
 ## Technical layout
 
-The copied monorepo currently contains Next.js admin (`apps/admin`), Firebase-native functions (`apps/firebase-functions`), legacy NestJS API (`apps/api`), shared Zod contracts, Prisma/PostgreSQL and deployment assets. **Firebase-native is the new product target**; the legacy implementation remains untouched until an explicit deprecation/migration decision.
+The monorepo contains Next.js admin (`apps/admin`), NestJS API (`apps/api`), Prisma/PostgreSQL (`packages/database`), shared contracts, and inherited Firebase functions. New booking/profile/inquiry work on the NestJS side uses PostgreSQL; the inherited Firebase path remains for compatibility and is not silently migrated.
 
 ## Local development
 

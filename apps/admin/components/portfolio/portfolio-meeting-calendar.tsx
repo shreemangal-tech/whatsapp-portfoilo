@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
+import { formatBusinessMeetingNotice } from '@clinic/contracts';
 import { errorMessage } from '../../lib/api-client';
 
 export interface PortfolioMeeting {
@@ -156,6 +157,28 @@ export function PortfolioMeetingCalendar({
                 <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
                   {meeting.status}
                 </span>
+              </div>
+              <div className="mt-3 rounded-lg bg-slate-50 p-3">
+                <p className="text-sm text-slate-700">
+                  {formatBusinessMeetingNotice(meeting, timezone)}
+                </p>
+                <button
+                  type="button"
+                  className="mt-2 min-h-11 rounded-lg border border-slate-300 px-3 text-sm"
+                  onClick={() => {
+                    if (!navigator.clipboard?.writeText) {
+                      setActionError('Clipboard is unavailable. Please select and copy the text above.');
+                      return;
+                    }
+                    void navigator.clipboard.writeText(
+                      formatBusinessMeetingNotice(meeting, timezone),
+                    ).catch(() => {
+                      setActionError('Could not copy the customer message.');
+                    });
+                  }}
+                >
+                  Copy customer message
+                </button>
               </div>
               {onDecision &&
                 (meeting.status === 'PENDING' ||

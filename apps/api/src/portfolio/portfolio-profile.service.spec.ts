@@ -23,7 +23,14 @@ describe('PostgreSQL business profile', () => {
       $queryRaw: vi.fn().mockResolvedValue([]),
       clinic: {
         findUniqueOrThrow: vi.fn().mockResolvedValue(clinic),
-        update: vi.fn().mockResolvedValue(clinic),
+        update: vi.fn().mockImplementation(async ({ data }: { data: object }) => ({ ...clinic, ...data })),
+      },
+      portfolioMeeting: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+      portfolioCalendar: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        update: vi.fn().mockResolvedValue({}),
       },
       portfolioProfile: {
         upsert: vi
@@ -108,6 +115,38 @@ describe('PostgreSQL business profile', () => {
         clinicId,
       }),
     );
+  });
+
+  it('keeps clinic, profile and booking calendar in the same timezone', async () => {
+    const { service, tx } = setup();
+    tx.portfolioCalendar.findUnique.mockResolvedValueOnce({
+      policyJson: {
+        mode: 'REQUEST_ONLY', businessId: clinicId, timezone: 'Asia/Kolkata',
+        bufferBeforeMinutes: 0, bufferAfterMinutes: 0,
+        minimumNoticeMinutes: 60, maximumAdvanceDays: 60, meetingTypes: [],
+        weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+          weekday, windows: [], breaks: [],
+        })),
+        closedDates: [], updatedAt: new Date().toISOString(),
+      },
+    });
+    await service.patch(clinicId, 'OWNER', { timezone: 'Europe/London' }, actorUserId);
+    expect(tx.clinic.update).toHaveBeenCalledWith({
+      where: { id: clinicId }, data: { timezone: 'Europe/London' },
+    });
+    expect(tx.portfolioCalendar.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ timezone: 'Europe/London' }) }),
+    );
+  });
+
+  it('prevents timezone edits from moving future confirmed meetings', async () => {
+    const { service, tx } = setup();
+    tx.portfolioMeeting.findFirst.mockResolvedValueOnce({ id: 'scheduled' });
+    await expect(service.patch(clinicId, 'OWNER', {
+      timezone: 'Europe/London',
+    }, actorUserId)).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.clinic.update).not.toHaveBeenCalled();
+    expect(tx.portfolioProfile.upsert).not.toHaveBeenCalled();
   });
 
   it('rejects non-owner writes before opening a transaction', async () => {

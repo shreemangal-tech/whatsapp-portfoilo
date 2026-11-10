@@ -23,6 +23,8 @@ describe('PostgreSQL portfolio booking policy', () => {
   const setup = () => {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([]),
+      clinic: { update: vi.fn().mockResolvedValue({}) },
+      portfolioProfile: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
       portfolioCalendar: {
         findUnique: vi.fn().mockResolvedValue(null),
         upsert: vi.fn().mockResolvedValue({}),
@@ -84,6 +86,8 @@ describe('PostgreSQL portfolio booking policy', () => {
     const policy = await service.put(clinicId, 'OWNER', valid());
     expect(policy.businessId).toBe(clinicId);
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(tx.clinic.update).toHaveBeenCalledWith({ where: { id: clinicId }, data: { timezone: 'Asia/Kolkata' } });
+    expect(tx.portfolioProfile.updateMany).toHaveBeenCalledWith({ where: { clinicId }, data: { timezone: 'Asia/Kolkata' } });
     expect(tx.portfolioCalendar.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { clinicId },

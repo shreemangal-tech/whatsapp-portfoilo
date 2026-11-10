@@ -80,6 +80,14 @@ export class PortfolioBookingService {
         updatedAt: new Date().toISOString(),
       });
       const policyJson = policy as unknown as Prisma.InputJsonValue;
+      await tx.clinic.update({
+        where: { id: clinicId },
+        data: { timezone: policy.timezone },
+      });
+      await tx.portfolioProfile.updateMany({
+        where: { clinicId },
+        data: { timezone: policy.timezone },
+      });
       await tx.portfolioCalendar.upsert({
         where: { clinicId },
         create: {

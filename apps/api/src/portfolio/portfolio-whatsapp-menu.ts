@@ -17,6 +17,9 @@ export type PortfolioMenuProfile = {
   website?: string | null;
   phone?: string | null;
   email?: string | null;
+  address?: string | null;
+  ownerName?: string | null;
+  bookingMode?: 'INSTANT' | 'OWNER_APPROVAL' | 'REQUEST_ONLY';
 };
 export type PortfolioMenuMeetingType = {
   id: string;
@@ -69,11 +72,21 @@ export function buildPortfolioMenuReply(
 ): PortfolioMenuReply {
   const intent = classifyPortfolioMenuInput(input);
   const name = clean(profile.name, 100) ?? 'Our Business';
-  const choices = CHOICES.map(({ id, title }) => ({ id, title }));
+  const choices = CHOICES.filter((choice) =>
+    profile.bookingMode !== 'REQUEST_ONLY' || choice.id !== 'portfolio:book'
+  ).map(({ id, title }) => ({ id, title }));
   if (intent === 'TALK_TO_OWNER') {
     return {
       intent, handoff: true, choices: [],
       text: 'Thank you. Your message will be shared with the business owner.',
+    };
+  }
+  if (intent === 'BOOK' && profile.bookingMode === 'REQUEST_ONLY') {
+    return {
+      intent,
+      handoff: false,
+      choices: [{ id: 'portfolio:owner', title: 'Talk to Owner' }],
+      text: 'This business accepts inquiries only. Please choose Talk to Owner to request a time.',
     };
   }
   if (intent === 'BOOK') {
@@ -100,7 +113,9 @@ export function buildPortfolioMenuReply(
   }
   if (intent === 'BUSINESS_INFO') {
     const fields = [
+      profile.ownerName ? `Owner: ${clean(profile.ownerName, 120)}` : null,
       clean(profile.description, 500),
+      profile.address ? `Address: ${clean(profile.address, 300)}` : null,
       profile.website ? `Website: ${clean(profile.website, 500)}` : null,
       profile.phone ? `Phone: ${clean(profile.phone, 30)}` : null,
       profile.email ? `Email: ${clean(profile.email, 254)}` : null,
@@ -110,10 +125,13 @@ export function buildPortfolioMenuReply(
       text: `${name}\n${fields.length ? fields.join('\n') : 'Contact the owner for more information.'}`,
     };
   }
+  const optionsText = choices.map((choice) =>
+    `${CHOICES.findIndex((item) => item.id === choice.id) + 1}. ${choice.title}`
+  ).join('\n');
   return {
     intent, handoff: false, choices,
     text: intent === 'UNKNOWN'
-      ? `Sorry, I did not recognize that option. Welcome to ${name}. Please choose an option:\n1. Book Appointment\n2. Our Services\n3. Business Information\n4. Talk to Owner`
-      : `Welcome to ${name}! How can we help you?\n1. Book Appointment\n2. Our Services\n3. Business Information\n4. Talk to Owner`,
+      ? `Sorry, I did not recognize that option. Welcome to ${name}. Please choose an option:\n${optionsText}`
+      : `Welcome to ${name}! How can we help you?\n${optionsText}`,
   };
 }

@@ -179,3 +179,24 @@ Per owner request, independent foundations are now being developed in parallel w
 - Fixed a concrete PostgreSQL profile read compatibility edge case: existing clinic rows containing empty/whitespace-only phone or email values now return `null` to satisfy the business-profile contract (`b210958`).
 - Added a unit regression case for those legacy values (`c1a7d21`). **Written only; not executed**, following the owner's latest explicit code-only/no-test instruction.
 - P-002 remains incomplete until dependency audit, migrations, tenant-isolation, and CI/browser/emulator verification pass on the same head. P-003 is partially coded but cannot be accepted or advanced under the dependency plan. No merge, deployment, AI, or changes to legacy Firebase behavior.
+
+## Business profile P0/P1 hardening — code-only checkpoint, 2026-11-10
+
+Working branch: `feature/portfolio-profile-p0-p1-hardening`. This is an implementation checkpoint, **not an acceptance, test or deployment report**.
+
+- **P0 implemented in branch:** `REQUEST_ONLY` refuses new meeting reservations and no longer advertises bookable slots; the owner meeting-request route requires `CLINIC_UPDATE` plus `OWNER` instead of allowing a read-only user to create reservations; the owner can edit the complete weekly booking policy and meeting types in Settings.
+- **P0 timezone consistency:** clinic/business profile/calendar policy are updated in one transaction. A timezone change is blocked while there are future confirmed meetings, avoiding silent changes to customer appointments.
+- **P1 fixed in branch:** one registration of the owner-summary controller; local-day summary uses a bounded indexed UTC window rather than loading unlimited confirmed-meeting history.
+- **P1 inquiry model:** duplicate webhook event IDs persist once per tenant, inbound messages are recorded as case events, owner notes/status are preserved, and a new case can be opened after WON/LOST. The additive PostgreSQL migration also backfills existing initial event IDs.
+- **No meeting provider:** confirmation/rejection/cancellation copy gives the exact business-local date/time and timezone, with no link. The owner calendar offers Copy customer message. No new runtime packages or AI integration have been added.
+- Updated unit test cases were written for timezone guard/sync, request-only booking, inquiry lifecycle, summary query limits and local meeting messages. **No tests, lint, typecheck, CI, migrations, browser checks or GitHub Actions were executed by this change.**
+
+### Still open — do not mark the product complete
+
+1. **P0 end-to-end WhatsApp:** bridge the deterministic business menu and inquiry persistence to the signed, tenant-resolved webhook processor; implement stateful customer meeting-type/date/slot selection and idempotent request creation. The pure menu is not an operational bot without this.
+2. **P0 customer delivery:** queue WhatsApp confirmation messages through the existing authorized, policy-compliant outbound path; persist delivery/failed states and avoid falsely claiming delivery. Copy-to-clipboard is not automatic WhatsApp sending.
+3. **P1 reminders:** durable persisted reminder scheduling, send/retry behavior and delivered-status tracking have not been implemented.
+4. **P1 inherited UI copy:** inspect remaining clinic-specific owner-facing terminology and legacy flows during the complete integration pass.
+5. **Acceptance:** apply/review the new database migration in an isolated environment, then run the repository tests, tenancy/security checks, browser journeys, accessibility checks and workflow acceptance when the owner authorizes verification.
+
+No merge, deployment, PR or additional workflows should be initiated until those constraints are resolved.

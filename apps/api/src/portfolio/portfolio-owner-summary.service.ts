@@ -1,28 +1,50 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 
-/** Phase 6 owner dashboard counts, always scoped to the authenticated business. */
+const HOUR_MS = 60 * 60 * 1000;
+
+/** Tenant-scoped counts without loading the complete appointment history. */
 @Injectable()
 export class PortfolioOwnerSummaryService {
   constructor(private readonly database: DatabaseService) {}
 
   async get(clinicId: string, timezone: string) {
-    // Build local-day UTC boundaries, including timezone offset transitions.
     const formatter = new Intl.DateTimeFormat('en-CA', {
-      timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
     });
-    const localToday = formatter.format(new Date());
-    const meetings = await this.database.client.portfolioMeeting.findMany({
-      where: { clinicId, status: { in: ['PENDING', 'CONFIRMED'] } },
-      select: { status: true, startsAt: true },
-    });
-    const [newInquiries] = await Promise.all([
-      this.database.client.portfolioInquiry.count({ where: { clinicId, status: 'NEW' } }),
-    ]);
+    const now = new Date();
+    const localToday = formatter.format(now);
+
+    // A local day is wholly within this UTC envelope, including UTC-12,
+    // UTC+14 and daylight-saving transitions. The indexed time predicate
+    // bounds the query before the final timezone-aware date comparison.
+    const candidateStart = new Date(now.getTime() - 48 * HOUR_MS);
+    const candidateEnd = new Date(now.getTime() + 48 * HOUR_MS);
+    const [pendingMeetings, confirmedCandidates, newInquiries] =
+      await Promise.all([
+        this.database.client.portfolioMeeting.count({
+          where: { clinicId, status: 'PENDING' },
+        }),
+        this.database.client.portfolioMeeting.findMany({
+          where: {
+            clinicId,
+            status: 'CONFIRMED',
+            startsAt: { gte: candidateStart, lt: candidateEnd },
+          },
+          select: { startsAt: true },
+        }),
+        this.database.client.portfolioInquiry.count({
+          where: { clinicId, status: 'NEW' },
+        }),
+      ]);
+
     return {
-      pendingMeetings: meetings.filter((meeting) => meeting.status === 'PENDING').length,
-      todayMeetings: meetings.filter((meeting) =>
-        meeting.status === 'CONFIRMED' && formatter.format(meeting.startsAt) === localToday
+      pendingMeetings,
+      todayMeetings: confirmedCandidates.filter(
+        ({ startsAt }) => formatter.format(startsAt) === localToday,
       ).length,
       newInquiries,
     };
