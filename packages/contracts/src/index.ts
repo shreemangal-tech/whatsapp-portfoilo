@@ -371,3 +371,4 @@ export {
 } from './appointment-confirmation-template.js';
 export * from './business-profile.js';
 export * from './business-inquiry.js';
+export * from './business-booking.js';
