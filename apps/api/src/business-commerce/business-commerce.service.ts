@@ -121,8 +121,12 @@ export class BusinessCommerceService {
         const updated = await tx.businessPlan.update({
           where: { id: planId },
           data: {
-            ...input,
-            ...(input.code ? { code: input.code.toUpperCase() } : {}),
+            ...(input.code !== undefined ? { code: input.code.toUpperCase() } : {}),
+            ...(input.name !== undefined ? { name: input.name } : {}),
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            ...(input.priceMinor !== undefined ? { priceMinor: input.priceMinor } : {}),
+            ...(input.currency !== undefined ? { currency: input.currency } : {}),
+            ...(input.billingPeriod !== undefined ? { billingPeriod: input.billingPeriod } : {}),
           },
         });
         const after = this.plan(updated);
@@ -222,7 +226,7 @@ export class BusinessCommerceService {
 
   async payments(businessId?: string): Promise<BusinessPayment[]> {
     const records = await this.database.client.businessPayment.findMany({
-      where: businessId ? { businessId } : undefined,
+      ...(businessId ? { where: { businessId } } : {}),
       orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
       take: 100,
     });
