@@ -29,9 +29,14 @@ const toMinor = (value: string) => {
 };
 const major = (minor: number) => (minor / 100).toFixed(2);
 const nowDate = () => new Date().toISOString().slice(0, 10);
-const datePlusYear = () => {
-  const date = new Date();
-  date.setUTCFullYear(date.getUTCFullYear() + 1);
+const endForPeriod = (start: string, period: BusinessPlan['billingPeriod']) => {
+  const date = new Date(start + 'T00:00:00.000Z');
+  if (Number.isNaN(date.getTime())) return nowDate();
+  const requestedDay = date.getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() + (period === 'YEARLY' ? 12 : 1));
+  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+  date.setUTCDate(Math.min(requestedDay, lastDay));
   return date.toISOString().slice(0, 10);
 };
 const dateTime = (day: string) => new Date(day + 'T00:00:00.000Z').toISOString();
@@ -247,7 +252,7 @@ type PaymentDraft = {
   idempotencyKey: string;
 };
 const blankSubscription = (): SubscriptionDraft => ({
-  planId: '', price: '', start: nowDate(), end: datePlusYear(), status: 'ACTIVE',
+  planId: '', price: '', start: nowDate(), end: endForPeriod(nowDate(), 'MONTHLY'), status: 'ACTIVE',
 });
 const blankPayment = (): PaymentDraft => ({
   amount: '', method: 'UPI', paidAt: nowDate(), periodFrom: nowDate(),
@@ -326,6 +331,8 @@ export function BusinessBillingWorkspace({ token, onDirtyChange }: {
   );
   const eligiblePlans = plans.filter((plan) => plan.isActive || plan.id === subscription?.plan.id);
   useEffect(() => {
+    const first = plans.find((plan) => plan.isActive);
+    const initial = blankSubscription();
     setSubscriptionDraft(subscription ? {
       planId: subscription.plan.id,
       price: major(subscription.agreedPriceMinor),
@@ -333,7 +340,8 @@ export function BusinessBillingWorkspace({ token, onDirtyChange }: {
       end: subscription.endsAt.slice(0, 10),
       status: subscription.status,
     } : {
-      ...blankSubscription(), planId: plans.find((plan) => plan.isActive)?.id ?? '',
+      ...initial, planId: first?.id ?? '',
+      end: endForPeriod(initial.start, first?.billingPeriod ?? 'MONTHLY'),
     });
     setPaymentDraft(null);
     setDirty(false);
@@ -413,7 +421,11 @@ export function BusinessBillingWorkspace({ token, onDirtyChange }: {
           <p>{loading ? 'Loading…' : `${businesses.length} businesses available`}</p>
         </div></div>
         <label><span>Business workspace</span>
-          <MaterialSelect value={businessId} onChange={(e) => setBusinessId(e.target.value)}>
+          <MaterialSelect value={businessId} onChange={(e) => {
+            if ((dirty || paymentDraft !== null) &&
+              !window.confirm('Discard unsaved billing changes and switch business?')) return;
+            setBusinessId(e.target.value);
+          }}>
             {businesses.length === 0 && <option value="">No businesses</option>}
             {businesses.map((business) => <option key={business.id} value={business.id}>{business.name}</option>)}
           </MaterialSelect>
@@ -433,7 +445,8 @@ export function BusinessBillingWorkspace({ token, onDirtyChange }: {
                     onChange={(e) => {
                       const plan = plans.find((item) => item.id === e.target.value);
                       setSubscriptionDraft({ ...subscriptionDraft, planId: e.target.value,
-                        price: plan ? major(plan.priceMinor) : '' });
+                        price: plan ? major(plan.priceMinor) : '',
+                        end: plan ? endForPeriod(subscriptionDraft.start, plan.billingPeriod) : subscriptionDraft.end });
                       setDirty(true);
                     }}>
                     <option value="">Select a plan</option>
@@ -474,7 +487,13 @@ export function BusinessBillingWorkspace({ token, onDirtyChange }: {
               <>
                 {!paymentDraft ? (
                   <MaterialButton variant="outlined" type="button" onClick={() => {
-                    setPaymentDraft({ ...blankPayment(), amount: major(subscription.agreedPriceMinor) });
+                    const paidThrough = new Date(subscription.endsAt);
+                    paidThrough.setUTCDate(paidThrough.getUTCDate() - 1);
+                    setPaymentDraft({
+                      ...blankPayment(), amount: major(subscription.agreedPriceMinor),
+                      periodFrom: subscription.startsAt.slice(0, 10),
+                      periodTo: paidThrough.toISOString().slice(0, 10),
+                    });
                     setError('');
                   }}><PlusCircle size={17} /> Record payment</MaterialButton>
                 ) : (
