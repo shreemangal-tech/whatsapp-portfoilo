@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 
 import {
+  businessSubscriptionSchema,
+  type BusinessSubscription,
   platformClinicSchema,
   ownerInvitationSchema,
   provisionedClinicSchema,
@@ -50,14 +52,17 @@ const emptyForm = (portfolio = false) => ({
 
 export function PlatformWorkspace({
   onOpenClinic,
+  onOpenBilling,
   portfolio = false,
   token,
 }: {
   onOpenClinic: (clinic: PlatformClinic) => void;
+  onOpenBilling?: (businessId: string) => void;
   portfolio?: boolean;
   token: string;
 }) {
   const [clinics, setClinics] = useState<PlatformClinic[]>([]);
+  const [businessSubscriptions, setBusinessSubscriptions] = useState<BusinessSubscription[] | null>(null);
   const [selectedClinicId, setSelectedClinicId] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -100,11 +105,31 @@ export function PlatformWorkspace({
   }
 
   useEffect(load, [token]);
+  useEffect(() => {
+    if (!portfolio) return;
+    const controller = new AbortController();
+    void apiRequest('/platform/business-subscriptions', businessSubscriptionSchema.array(), {
+      token, signal: controller.signal,
+    }).then((items) => {
+      if (!controller.signal.aborted) setBusinessSubscriptions(items);
+    }).catch(() => {
+      if (!controller.signal.aborted) setBusinessSubscriptions(null);
+    });
+    return () => controller.abort();
+  }, [portfolio, token]);
 
   const selectedClinic = useMemo(
     () => clinics.find(({ id }) => id === selectedClinicId),
     [clinics, selectedClinicId],
   );
+  const selectedSubscription = businessSubscriptions?.find((item) => item.business.id === selectedClinicId);
+  const nextBusinessStep = !selectedClinic ? null :
+    selectedClinic.status !== 'ACTIVE' ? 'Restore account access' :
+    selectedClinic.ownerStatus !== 'ACTIVE' ? 'Verify business owner' :
+    businessSubscriptions === null ? 'Check subscription status' :
+    !selectedSubscription ? 'Assign a business plan' :
+    selectedSubscription.status !== 'ACTIVE' ? 'Resolve subscription status' :
+    selectedClinic.whatsappStatus !== 'CONNECTED' ? 'Connect WhatsApp' : null;
   const filteredClinics = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     if (query === '') return clinics;
@@ -501,6 +526,25 @@ export function PlatformWorkspace({
                 </div>
                 <div className="platform-clinic-header-actions">
                   <ConnectionStatus status={selectedClinic.whatsappStatus} />
+                  <MaterialButton
+                    variant="contained"
+                    color="primary"
+                    className="primary-action-button"
+                    disabled={selectedClinic.status !== 'ACTIVE'}
+                    type="button"
+                    onClick={() => {
+                      onOpenClinic(selectedClinic);
+                    }}
+                  >
+                    Open workspace
+                    <ChevronRight aria-hidden="true" size={17} />
+                  </MaterialButton>
+                </div>
+              </div>
+              <details className="clinic-detail-section">
+                <summary>{portfolio ? 'Business actions' : 'Clinic actions'} · account access</summary>
+                <p className="field-help">Suspended blocks access temporarily; inactive marks this {portfolio ? 'business' : 'clinic'} as no longer operating. Both can be restored. These controls do not cancel subscriptions or disconnect WhatsApp automatically.</p>
+                <div className="platform-invitation-buttons">
                   {selectedClinic.status === 'ACTIVE' ? (
                     <>
                       <MaterialButton
@@ -542,21 +586,8 @@ export function PlatformWorkspace({
                       {portfolio ? 'Reactivate business' : 'Reactivate clinic'}
                     </MaterialButton>
                   )}
-                  <MaterialButton
-                    variant="contained"
-                    color="primary"
-                    className="primary-action-button"
-                    disabled={selectedClinic.status !== 'ACTIVE'}
-                    type="button"
-                    onClick={() => {
-                      onOpenClinic(selectedClinic);
-                    }}
-                  >
-                    Open workspace
-                    <ChevronRight aria-hidden="true" size={17} />
-                  </MaterialButton>
                 </div>
-              </div>
+              </details>
               <div className="clinic-fact-grid">
                 <ClinicFact
                   icon={Building2}
@@ -589,6 +620,18 @@ export function PlatformWorkspace({
                   value={connectionLabel(selectedClinic.whatsappStatus)}
                 />
               </div>
+              {portfolio && (
+                <section className="settings-v2-notice info" role="status" aria-label="Business readiness">
+                  <strong>{nextBusinessStep ? `Next step: ${nextBusinessStep}` : 'Business setup prerequisites are ready'}</strong>
+                  <p>Account: {clinicStatusLabel(selectedClinic.status)} (access only) · Owner: {invitationLabel(selectedClinic)} · Subscription: {businessSubscriptions === null ? 'Unable to verify' : selectedSubscription ? selectedSubscription.status.replace(/_/g, ' ') : 'Not assigned'} · WhatsApp: {connectionLabel(selectedClinic.whatsappStatus)}.</p>
+                  {onOpenBilling && (nextBusinessStep === 'Assign a business plan' || nextBusinessStep === 'Resolve subscription status' || nextBusinessStep === 'Check subscription status') && (
+                    <MaterialButton type="button" variant="contained" color="primary" onClick={() => onOpenBilling(selectedClinic.id)}>Open billing for this business</MaterialButton>
+                  )}
+                  {nextBusinessStep === 'Connect WhatsApp' && <p>Complete the WhatsApp connection below before customer messages can arrive.</p>}
+                  <p>To review booking and saved answers, open the owner's read-only workspace.</p>
+                  {nextBusinessStep === 'Verify business owner' && <p>Check the invitation controls below to resend or update the owner's verification email.</p>}
+                </section>
+              )}
               {selectedClinic.ownerStatus === 'PENDING_VERIFICATION' && (
                 <div className="platform-invitation-actions">
                   {editingInvitationEmail ? (
@@ -694,14 +737,15 @@ export function PlatformWorkspace({
               )}
               <WhatsAppEmbeddedSignup
                 clinic={selectedClinic}
+                portfolio={portfolio}
                 onStatusRefresh={load}
                 token={token}
               />
-              <ProviderMessageSetup
+              {!portfolio && <ProviderMessageSetup
                 clinic={selectedClinic}
                 onConnectionStatusChanged={load}
                 token={token}
-              />
+              />}
             </>
           )}
         </MaterialPanel>

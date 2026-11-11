@@ -30,16 +30,19 @@ type SignupPhase = 'idle' | 'preparing' | 'opening' | 'connecting';
 export function WhatsAppEmbeddedSignup({
   clinic,
   businessOwner = false,
+  portfolio = false,
   onStatusRefresh,
   token,
 }: {
   clinic: Pick<PlatformClinic, 'id' | 'whatsappStatus'>;
   businessOwner?: boolean;
+  portfolio?: boolean;
   onStatusRefresh: () => void;
   token: string;
 }) {
   const [phase, setPhase] = useState<SignupPhase>('idle');
   const [error, setError] = useState('');
+  const [configurationBlocked, setConfigurationBlocked] = useState(false);
   const [notice, setNotice] = useState('');
   const [prepared, setPrepared] = useState<PreparedEmbeddedSignup | null>(null);
   const attemptRef = useRef<AbortController | null>(null);
@@ -49,6 +52,7 @@ export function WhatsAppEmbeddedSignup({
   currentClinicIdRef.current = clinic.id;
 
   useEffect(() => {
+    setConfigurationBlocked(false);
     if (
       clinic.whatsappStatus === 'CONNECTED' ||
       clinic.whatsappStatus === 'PENDING'
@@ -109,11 +113,18 @@ export function WhatsAppEmbeddedSignup({
       setPrepared(null);
       setPhase('idle');
       const clientMessage = embeddedSignupErrorMessage(reason);
-      setError(clientMessage ?? errorMessage(reason));
+      const message = clientMessage ?? errorMessage(reason);
+      const blocked = /not configured for this platform|meta.assets.missing|embedded signup.*not configured/i.test(message);
+      setConfigurationBlocked(blocked);
+      setError(blocked ? businessOwner
+        ? 'WhatsApp provider setup is incomplete. Please contact your service provider to finish configuration.'
+        : 'Platform Meta Embedded Signup configuration is incomplete. Configure the Meta app, signup configuration, and callback settings before trying again.'
+        : message);
     }
   }
 
   function start(): void {
+    if (configurationBlocked) return;
     const clinicId = clinic.id;
     const currentPrepared = prepared;
     if (
@@ -136,6 +147,7 @@ export function WhatsAppEmbeddedSignup({
     setPrepared(null);
     setPhase('opening');
     setError('');
+    setConfigurationBlocked(false);
     setNotice('');
     // runEmbeddedSignup invokes FB.login synchronously before returning.
     const resultPromise = runEmbeddedSignup(currentPrepared, {
@@ -235,7 +247,7 @@ export function WhatsAppEmbeddedSignup({
                 ? businessOwner ? 'WhatsApp is connected for this business.' : 'WhatsApp is connected for this clinic.'
                 : pending
                   ? 'Meta setup has started but is not connected yet.'
-                  : 'Connect this clinic securely through Meta.'}
+                  : `Connect this ${businessOwner || portfolio ? 'business' : 'clinic'} securely through Meta.`}
             </p>
           </div>
         </div>
@@ -244,7 +256,7 @@ export function WhatsAppEmbeddedSignup({
             variant="contained"
             color="primary"
             className="primary-action-button"
-            disabled={busy}
+            disabled={busy || configurationBlocked}
             onClick={start}
             ref={buttonRef}
             type="button"
@@ -252,7 +264,7 @@ export function WhatsAppEmbeddedSignup({
             {busy && (
               <LoaderCircle aria-hidden="true" className="spin" size={17} />
             )}
-            {busy ? phaseLabel : prepared === null ? 'Try again' : actionLabel}
+            {busy ? phaseLabel : configurationBlocked ? 'Provider setup needed' : prepared === null ? 'Try again' : actionLabel}
           </MaterialButton>
         )}
         {pending && (
@@ -275,6 +287,7 @@ export function WhatsAppEmbeddedSignup({
             <CircleAlert aria-hidden="true" size={17} /> {error}
           </div>
         )}
+        {configurationBlocked && <p role="status">{businessOwner ? 'Ask your platform provider to resolve this before retrying. You can return to this page later.' : 'Admin action: verify Meta App ID, Embedded Signup Config ID, callback URL and webhook configuration. Reload after fixing the platform configuration.'}</p>}
         {notice !== '' && <div className="success-banner">{notice}</div>}
       </div>
     </MaterialPanel>

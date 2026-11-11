@@ -23,18 +23,22 @@ import {
 
 export function InboxConversationList({
   collection,
+  connectionReady,
   loadingMore,
   nowMs,
   onLoadMore,
+  onOpenSettings,
   onSelect,
   onShowAll,
   selectedId,
   viewFiltered,
 }: {
   collection: ConversationCollection;
+  connectionReady?: boolean | null;
   loadingMore: boolean;
   nowMs: number;
   onLoadMore: () => void;
+  onOpenSettings?: () => void;
   onSelect: (id: string) => void;
   onShowAll: () => void;
   selectedId: string;
@@ -115,14 +119,19 @@ export function InboxConversationList({
         <div className="inbox-v2-list-state">
           <MessageCircleMore aria-hidden="true" size={26} />
           <strong>
-            {viewFiltered ? 'No chats in this view' : 'No conversations yet'}
+            {viewFiltered ? 'No chats in this view' : connectionReady === false ? 'WhatsApp is not connected' : 'No conversations yet'}
           </strong>
           <p>
             {viewFiltered
               ? 'Nothing matches the current search or filter.'
-              : 'New WhatsApp conversations will appear here.'}
+              : connectionReady === false
+                ? 'Connect WhatsApp before customers can send new chats.'
+                : 'New WhatsApp conversations will appear here.'}
           </p>
-          {viewFiltered && (
+          {!viewFiltered && connectionReady === false && onOpenSettings && (
+              <MaterialButton type="button" onClick={onOpenSettings}>Connect WhatsApp</MaterialButton>
+            )}
+            {viewFiltered && (
             <MaterialButton
               className="plain-button inbox-v3-show-all"
               onClick={onShowAll}

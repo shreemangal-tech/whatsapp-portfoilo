@@ -78,18 +78,24 @@ export function SettingsCard({
 
 export function SettingsForm({
   children,
+  cleanLabel = 'Everything is up to date.',
   dirty,
   error: validationError,
   onReset,
   onSubmit,
   saveLabel = 'Save changes',
+  successLabel = 'Changes saved.',
+  noValidate = false,
 }: {
   children: ReactNode;
+  cleanLabel?: string;
   dirty: boolean;
   error?: string | null;
   onReset?: () => void;
-  onSubmit: () => Promise<void>;
+  onSubmit: () => Promise<void | boolean>;
   saveLabel?: string;
+  successLabel?: string;
+  noValidate?: boolean;
 }) {
   const reportDirty = useContext(SettingsDirtyContext);
   const [pending, setPending] = useState(false);
@@ -112,8 +118,8 @@ export function SettingsForm({
     setRequestError('');
     setSaved(false);
     try {
-      await onSubmit();
-      setSaved(true);
+      const result = await onSubmit();
+      if (result !== false) setSaved(true);
     } catch (reason: unknown) {
       setRequestError(errorMessage(reason));
     } finally {
@@ -125,6 +131,7 @@ export function SettingsForm({
     <form
       className="settings-v2-form"
       data-dirty={dirty}
+      noValidate={noValidate}
       onSubmit={(event) => void submit(event)}
     >
       {children}
@@ -143,7 +150,7 @@ export function SettingsForm({
       {saved && !dirty && (
         <div className="settings-v2-feedback success" role="status">
           <CheckCircle2 aria-hidden="true" size={17} />
-          <span>Changes saved.</span>
+          <span>{successLabel}</span>
         </div>
       )}
       <div className="settings-v2-savebar">
@@ -152,7 +159,7 @@ export function SettingsForm({
             ? 'Saving…'
             : dirty
               ? 'You have unsaved changes.'
-              : 'Everything is up to date.'}
+              : cleanLabel}
         </span>
         <div>
           {onReset !== undefined && dirty && (

@@ -14,10 +14,13 @@ import {
   businessCategorySchema,
   businessProfileSchema,
   updateBusinessProfileSchema,
+  type WhatsappConnection,
   type BusinessProfile,
 } from '@clinic/contracts';
 
 import { apiRequest, errorMessage } from '../../lib/api-client';
+import { clinicTimezoneOptions } from '../../lib/clinic-form-options';
+import { whatsappReady } from '../../lib/portfolio-readiness';
 import { MaterialButton } from '../ui/material-controls';
 import {
   SettingsCard,
@@ -151,9 +154,13 @@ function ProfilePreview({ draft }: { draft: Draft }) {
 
 export function SettingsBusinessDetails({
   access: { clinicId, token },
+  connection,
+  onOpenWhatsApp,
   onSaved,
 }: {
   access: { clinicId: string; token: string };
+  connection: WhatsappConnection | null;
+  onOpenWhatsApp: () => void;
   onSaved: () => void;
 }) {
   const [state, setState] = useState<State>({ status: 'loading' });
@@ -247,7 +254,14 @@ export function SettingsBusinessDetails({
       {state.status === 'ready' && state.saved.assistantActive !== undefined && (
         <SettingsCard title="Business WhatsApp assistant">
           {state.saved.assistantActive ? (
-            <p role="status">Business replies are active for this workspace.</p>
+            whatsappReady(connection) ? (
+              <p role="status">Replies are enabled and WhatsApp is connected.</p>
+            ) : (
+              <>
+                <p role="status">Replies are enabled, but WhatsApp is not ready. Messages cannot be delivered until the connection is restored.</p>
+                <MaterialButton type="button" variant="outlined" onClick={onOpenWhatsApp}>Check WhatsApp connection</MaterialButton>
+              </>
+            )
           ) : (
             <>
               <p>Activate after you have configured your replies and connected WhatsApp.</p>
@@ -368,15 +382,20 @@ export function SettingsBusinessDetails({
                           </option>
                         ))}
                       </SettingsSelect>
-                      <SettingsField
-                        required={saved.timezone !== undefined}
+                      <SettingsSelect
                         label={fieldLabels.timezone}
-                        maxLength={100}
-                        placeholder="Asia/Kolkata"
-                        help="Use a region and city, such as Asia/Kolkata."
                         value={draft.timezone}
                         onChange={fieldChange('timezone')}
-                      />
+                        help="Choose your local timezone. Meeting availability follows this region."
+                      >
+                        {draft.timezone && !clinicTimezoneOptions.some(({ value }) => value === draft.timezone) && (
+                          <option value={draft.timezone}>{draft.timezone} (current timezone)</option>
+                        )}
+                        {!draft.timezone && <option value="">Select your timezone</option>}
+                        {clinicTimezoneOptions.map(({ value, label }) => (
+                          <option key={value} value={value}>{label}</option>
+                        ))}
+                      </SettingsSelect>
                     </div>
                     <label className="settings-v2-field">
                       <span>

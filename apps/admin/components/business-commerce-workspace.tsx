@@ -28,6 +28,10 @@ const toMinor = (value: string) => {
   return Math.round(number * 100);
 };
 const major = (minor: number) => (minor / 100).toFixed(2);
+const previewMoney = (amount: string, currency: string) => {
+  try { return money(toMinor(amount), currency); }
+  catch { return 'Enter a valid amount'; }
+};
 const nowDate = () => new Date().toISOString().slice(0, 10);
 const endForPeriod = (start: string, period: BusinessPlan['billingPeriod']) => {
   const date = new Date(start + 'T00:00:00.000Z');
@@ -63,9 +67,10 @@ function ErrorNotice({ error, notice }: { error: string; notice: string }) {
   );
 }
 
-export function BusinessPlansWorkspace({ token, onDirtyChange }: {
+export function BusinessPlansWorkspace({ token, onDirtyChange, onOpenBilling }: {
   token: string;
   onDirtyChange?: (value: boolean) => void;
+  onOpenBilling?: () => void;
 }) {
   const [plans, setPlans] = useState<BusinessPlan[]>([]);
   const [assignedPlanIds, setAssignedPlanIds] = useState<string[]>([]);
@@ -177,7 +182,7 @@ export function BusinessPlansWorkspace({ token, onDirtyChange }: {
               <label><span>Unique plan code</span>
                 <MaterialInput required maxLength={80} pattern="[A-Za-z0-9]+(_[A-Za-z0-9]+)*"
                   value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
-              <label><span>Price in major currency units</span>
+              <label><span>{`Price per ${form.billingPeriod === 'YEARLY' ? 'year' : 'month'} (${form.currency})`}</span>
                 <MaterialInput required type="number" min="0" step="0.01"
                   value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></label>
               <CurrencySelect value={form.currency} label="Billing currency"
@@ -189,10 +194,11 @@ export function BusinessPlansWorkspace({ token, onDirtyChange }: {
                   onChange={(e) => setForm({ ...form, billingPeriod: e.target.value as PlanForm['billingPeriod'] })}>
                   <option value="MONTHLY">Monthly</option><option value="YEARLY">Yearly</option>
                 </MaterialSelect></label>
-              <label><span>Description / included service</span>
+              <label><span>What is included for the business?</span>
                 <MaterialTextarea rows={3} maxLength={500} value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
             </div>
+            <p className="field-help">Price preview: {previewMoney(form.price, form.currency)} / {form.billingPeriod === 'YEARLY' ? 'year' : 'month'}. Enter 999 to charge 999 in the chosen currency. This plan records billing terms; owner workspace permissions and WhatsApp readiness are configured separately.</p>
             <div className="platform-invitation-buttons">
               <MaterialButton disabled={pending} type="button" variant="outlined"
                 onClick={() => setShowForm(false)}>Cancel</MaterialButton>
@@ -203,13 +209,14 @@ export function BusinessPlansWorkspace({ token, onDirtyChange }: {
           </form>
         </MaterialPanel>
       )}
+      {onOpenBilling && <div className="platform-invitation-buttons"><MaterialButton variant="outlined" type="button" onClick={onOpenBilling}>Return to business billing</MaterialButton></div>}
       <div className="provider-clinic-layout">
         <MaterialPanel className="clinic-detail-panel">
           <div className="clinic-detail-section-heading"><div>
             <h2>Plan catalog</h2>
             <p>{loading ? 'Loading…' : `${plans.length} plans · active and archived`}</p>
           </div></div>
-          {plans.length === 0 && !loading && <p className="muted-copy">No business plans yet. Add your first plan.</p>}
+          {plans.length === 0 && !loading && <p className="muted-copy">No business plans yet. Create a billing plan to assign to businesses. Each business still needs its own WhatsApp setup.</p>}
           <div className="clinic-directory-list">
             {plans.map((plan) => (
               <div className="clinic-detail-section-heading" key={plan.id}>
@@ -259,14 +266,18 @@ const blankPayment = (): PaymentDraft => ({
   periodTo: nowDate(), reference: '', notes: '', idempotencyKey: crypto.randomUUID(),
 });
 
-export function BusinessBillingWorkspace({ token, onDirtyChange }: {
-  token: string; onDirtyChange?: (value: boolean) => void;
+export function BusinessBillingWorkspace({ token, onDirtyChange, onOpenPlans, selectedBusinessId, onSelectedBusinessChange }: {
+  token: string;
+  onDirtyChange?: (value: boolean) => void;
+  onOpenPlans?: () => void;
+  selectedBusinessId?: string;
+  onSelectedBusinessChange?: (businessId: string) => void;
 }) {
   const [businesses, setBusinesses] = useState<PlatformClinic[]>([]);
   const [plans, setPlans] = useState<BusinessPlan[]>([]);
   const [subscriptions, setSubscriptions] = useState<BusinessSubscription[]>([]);
   const [payments, setPayments] = useState<BusinessPayment[]>([]);
-  const [businessId, setBusinessId] = useState('');
+  const [businessId, setBusinessId] = useState(selectedBusinessId ?? '');
   const [subscriptionDraft, setSubscriptionDraft] = useState<SubscriptionDraft>(blankSubscription);
   const [paymentDraft, setPaymentDraft] = useState<PaymentDraft | null>(null);
   const [error, setError] = useState('');
@@ -294,6 +305,7 @@ export function BusinessBillingWorkspace({ token, onDirtyChange }: {
       .finally(() => setLoading(false));
   }
   useEffect(load, [token]);
+  useEffect(() => { onSelectedBusinessChange?.(businessId); }, [businessId, onSelectedBusinessChange]);
   useEffect(() => {
     if (!businessId) {
       setPayments([]);
@@ -438,7 +450,13 @@ export function BusinessBillingWorkspace({ token, onDirtyChange }: {
               <h2><Building2 size={20} aria-hidden="true" /> Subscription</h2>
               <p>{subscription ? `Current status: ${subscription.status}` : 'Assign the first plan.'}</p>
             </div></div>
-            <form onSubmit={(event) => void saveSubscription(event)}>
+            {eligiblePlans.length === 0 && !loading && (
+               <div className="settings-v2-feedback error" role="status">
+                 <p>No active business plan is available. Create a plan first, then return here to assign it to {selected.name}.</p>
+                 {onOpenPlans && <MaterialButton type="button" variant="contained" color="primary" onClick={onOpenPlans}>Create a business plan</MaterialButton>}
+               </div>
+             )}
+             <form onSubmit={(event) => void saveSubscription(event)}>
               <div className="form-grid">
                 <label><span>Business plan</span>
                   <MaterialSelect required value={subscriptionDraft.planId}

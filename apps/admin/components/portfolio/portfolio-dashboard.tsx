@@ -24,6 +24,7 @@ import { z, type ZodType } from 'zod';
 import type { LucideIcon } from 'lucide-react';
 
 import { ApiRequestError, apiRequest, errorMessage } from '../../lib/api-client';
+import { bookingReadiness, whatsappReady as isWhatsappReady, type PortfolioSetupTarget } from '../../lib/portfolio-readiness';
 import { MaterialButton } from '../ui/material-controls';
 
 const summarySchema = z.object({
@@ -205,7 +206,7 @@ export function PortfolioDashboard({
   timezone: string;
   onOpenCalendar?: (() => void) | undefined;
   onOpenInbox?: ((conversationId?: string) => void) | undefined;
-  onOpenSettings?: (() => void) | undefined;
+  onOpenSettings?: ((section?: PortfolioSetupTarget) => void) | undefined;
   canManageWhatsApp: boolean;
   readOnly?: boolean;
   onUnauthorized: () => void;
@@ -259,8 +260,8 @@ export function PortfolioDashboard({
   const whatsApp: WhatsappConnection | null = connection.state.status === 'ready'
     ? connection.state.data : null;
   // Show connected only after every configured Meta readiness gate succeeds.
-  const whatsappReady = whatsApp?.connectionStatus === 'CONNECTED' &&
-    whatsApp.ready === true;
+  const whatsappReady = isWhatsappReady(whatsApp);
+  const bookingStatus = bookingReadiness(policy);
   const today = new Intl.DateTimeFormat('en', {
     timeZone: timezone,
     weekday: 'long',
@@ -270,9 +271,25 @@ export function PortfolioDashboard({
   }).format(new Date());
   const publishedAnswers = assistant.state.status === 'ready'
     ? assistant.state.data.items.filter((item) => item.enabled).length : null;
+  const nextStep: { title: string; detail: string; action: string; target: PortfolioSetupTarget } | null =
+    canManageWhatsApp && connection.state.status === 'ready' && !whatsappReady
+      ? { title: 'Connect WhatsApp to receive messages', detail: 'Replies may be saved, but no messages can be delivered until Meta connection is ready.', action: 'Connect WhatsApp', target: 'whatsapp' }
+      : booking.state.status === 'ready' && !bookingStatus.ready
+        ? { title: 'Finish meeting availability', detail: bookingStatus.detail, action: bookingStatus.action ?? 'Configure availability', target: 'booking' }
+        : publishedAnswers === 0
+          ? { title: 'Add your first customer answer', detail: 'Publish an answer so customers can find your business information.', action: 'Add questions & replies', target: 'assistant' }
+          : null;
 
   return (
     <div className="workspace-content portfolio-page portfolio-dashboard" aria-label="Business dashboard">
+      {!readOnly && nextStep && onOpenSettings && (
+        <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 mb-4" aria-label="Next setup step" role="status">
+          <p className="text-sm font-semibold text-amber-900">NEXT SETUP STEP</p>
+          <h2 className="text-lg font-semibold text-slate-900">{nextStep.title}</h2>
+          <p className="text-sm text-slate-700">{nextStep.detail}</p>
+          <MaterialButton type="button" variant="contained" onClick={() => onOpenSettings(nextStep.target)}>{nextStep.action} <ArrowUpRight size={16} aria-hidden="true" /></MaterialButton>
+        </section>
+      )}
       <section className="portfolio-dash-hero" aria-labelledby="business-dashboard-heading">
         <div className="portfolio-dash-hero-copy">
           <span className="portfolio-dash-kicker">BUSINESS OVERVIEW · {today}</span>
@@ -280,16 +297,16 @@ export function PortfolioDashboard({
           <p>Customer questions, conversations and meeting requests — all organized around your business.</p>
           <div className="portfolio-dash-hero-actions">
             {onOpenSettings && (
-              <MaterialButton type="button" onClick={onOpenSettings} className="portfolio-dash-primary-action">
+              <MaterialButton type="button" onClick={() => onOpenSettings()} className="portfolio-dash-primary-action">
                 <Settings2 size={17} aria-hidden="true" /> Business settings
               </MaterialButton>
             )}
-            {onOpenInbox && (
+            {!nextStep && onOpenInbox && (
               <MaterialButton type="button" variant="outlined" onClick={() => onOpenInbox()} className="portfolio-dash-secondary-action">
                 <MessageCircleMore size={17} aria-hidden="true" /> Open inbox
               </MaterialButton>
             )}
-            {onOpenCalendar && (
+            {!nextStep && onOpenCalendar && (
               <MaterialButton type="button" variant="outlined" onClick={onOpenCalendar} className="portfolio-dash-secondary-action">
                 <CalendarDays size={17} aria-hidden="true" /> Meetings
               </MaterialButton>
@@ -336,7 +353,7 @@ export function PortfolioDashboard({
           <Metric title="New inquiries" value={summary.state.status === 'ready' ? summary.state.data.newInquiries : null}
             caption="Waiting to be reviewed" icon={Inbox} tone="blue" onClick={onOpenInbox} />
           <Metric title="Answers ready" value={publishedAnswers}
-            caption="Customer questions covered" icon={MessageCircleMore} tone="purple" onClick={onOpenSettings} />
+            caption="Customer questions covered" icon={MessageCircleMore} tone="purple" onClick={() => onOpenSettings()} />
         </div>
         {summary.state.status === 'error' && <ErrorCard label="overview" message={summary.state.message} onRetry={summary.reload} />}
       </section>
@@ -462,17 +479,15 @@ export function PortfolioDashboard({
         <section className="portfolio-dash-panel portfolio-dash-setup" aria-labelledby="portfolio-dash-setup-title">
           <div className="portfolio-dash-panel-head">
             <div><span className="portfolio-dash-kicker">YOUR SETUP</span><h2 id="portfolio-dash-setup-title">Business readiness</h2></div>
-            {onOpenSettings && <button className="portfolio-dash-text-link" type="button" onClick={onOpenSettings}>Settings <ArrowUpRight size={16} aria-hidden="true" /></button>}
+            {onOpenSettings && <button className="portfolio-dash-text-link" type="button" onClick={() => onOpenSettings()}>Settings <ArrowUpRight size={16} aria-hidden="true" /></button>}
           </div>
           <div className="portfolio-dash-readiness">
             <div className="portfolio-dash-readiness-row">
               <span className="portfolio-dash-readiness-icon"><CalendarDays size={19} aria-hidden="true" /></span>
               <div><strong>Booking availability</strong><small>{booking.state.status === 'ready'
-                ? policy?.mode === 'INSTANT' ? 'Instant confirmation enabled'
-                  : policy?.mode === 'OWNER_APPROVAL' ? 'Owner approval required'
-                  : 'Inquiry-only mode'
+                ? bookingStatus.detail
                 : booking.state.status === 'error' ? 'Booking settings unavailable' : 'Checking availability…'}</small></div>
-              {booking.state.status === 'ready' && <span className="portfolio-dash-status confirmed">Configured</span>}
+              {booking.state.status === 'ready' && <span className={`portfolio-dash-status ${bookingStatus.ready ? 'confirmed' : 'waiting'}`}>{bookingStatus.label}</span>}
             </div>
             <div className="portfolio-dash-readiness-row">
               <span className="portfolio-dash-readiness-icon whatsapp"><MessageCircleMore size={19} aria-hidden="true" /></span>
@@ -490,7 +505,7 @@ export function PortfolioDashboard({
               <span className="portfolio-dash-status neutral">Local</span>
             </div>
           </div>
-          {onOpenSettings && <MaterialButton type="button" variant="outlined" className="portfolio-dash-settings-button" onClick={onOpenSettings}>
+          {onOpenSettings && <MaterialButton type="button" variant="outlined" className="portfolio-dash-settings-button" onClick={() => onOpenSettings()}>
             <Settings2 size={17} aria-hidden="true" /> Manage business settings <ArrowUpRight size={17} aria-hidden="true" />
           </MaterialButton>}
         </section>

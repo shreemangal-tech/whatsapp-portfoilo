@@ -3,8 +3,10 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, CalendarDays, Clock3, Inbox } from 'lucide-react';
 import { z, type ZodType } from 'zod';
+import { businessBookingPolicySchema } from '@clinic/contracts';
 
 import { apiRequest, errorMessage } from '../../lib/api-client';
+import { bookingReadiness, type PortfolioSetupTarget } from '../../lib/portfolio-readiness';
 import { MaterialButton } from '../ui/material-controls';
 import { PortfolioMeetingCalendar } from './portfolio-meeting-calendar';
 
@@ -200,10 +202,12 @@ export function PortfolioToday({
 export function PortfolioCalendar({
   timezone,
   canDecide,
+  onOpenSettings,
   ...access
 }: Access & {
   timezone: string;
   canDecide: boolean;
+  onOpenSettings?: (section?: PortfolioSetupTarget) => void;
 }) {
   const [showPast, setShowPast] = useState(false);
   const { state, reload, setState } = usePortfolioResource(
@@ -211,6 +215,8 @@ export function PortfolioCalendar({
     meetingsSchema,
     access,
   );
+  const policyResource = usePortfolioResource('/business/current/booking-policy', businessBookingPolicySchema, access);
+  const bookingStatus = bookingReadiness(policyResource.state.status === 'ready' ? policyResource.state.data : null);
   const [busyMeetingId, setBusyMeetingId] = useState<string | null>(null);
   const [customerNotice, setCustomerNotice] = useState<string | null>(null);
   const [reschedule, setReschedule] = useState<{ id: string; meetingTypeId: string } | null>(null);
@@ -287,6 +293,15 @@ export function PortfolioCalendar({
         <h1>Calendar</h1>
         <p>See confirmed meetings and review new requests.</p>
       </header>
+      {!showPast && policyResource.state.status === 'ready' && !bookingStatus.ready && (
+        <section className="rounded-xl border border-amber-300 bg-amber-50 p-4" role="status">
+          <strong>Meeting bookings are not ready</strong>
+          <p>{bookingStatus.detail}</p>
+          {onOpenSettings && <MaterialButton type="button" variant="outlined" onClick={() => onOpenSettings('booking')}>
+            {bookingStatus.action ?? 'Configure availability'} <ArrowUpRight size={16} aria-hidden="true" />
+          </MaterialButton>}
+        </section>
+      )}
       <div className="flex flex-wrap gap-3">
         <MaterialButton type="button" variant="outlined" aria-pressed={!showPast}
           onClick={() => { if (showPast) { setState({ status: 'loading' }); setShowPast(false); } }}>

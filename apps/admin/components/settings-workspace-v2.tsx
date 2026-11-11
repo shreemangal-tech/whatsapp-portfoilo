@@ -34,6 +34,7 @@ import {
 } from '@clinic/contracts';
 
 import { ApiRequestError, apiRequest } from '../lib/api-client';
+import type { PortfolioSetupTarget } from '../lib/portfolio-readiness';
 import { clinicRoleLabel } from '../lib/clinic-role';
 import { SettingsBooking } from './settings/settings-booking';
 import { SettingsBusinessBooking } from './settings/settings-business-booking';
@@ -145,6 +146,7 @@ export function SettingsWorkspace({
   clinicId,
   clinicRole,
   onDirtyChange,
+  initialSection,
   onOpenCatalog,
   onUnauthorized,
   permissions,
@@ -156,6 +158,7 @@ export function SettingsWorkspace({
   clinicId: string;
   clinicRole: ClinicRole;
   onDirtyChange?: (dirty: boolean) => void;
+  initialSection?: PortfolioSetupTarget;
   onOpenCatalog: (view: 'Doctors' | 'Services') => void;
   onUnauthorized: () => void;
   permissions: readonly ClinicPermission[];
@@ -165,7 +168,7 @@ export function SettingsWorkspace({
   token: string;
 }) {
   const [section, setSection] = useState<SettingsSection>(
-    portfolio ? 'business' : 'setup',
+    portfolio ? (initialSection ?? 'business') : 'setup',
   );
   const [state, setState] = useState<SettingsState>({ status: 'loading' });
   const [reload, setReload] = useState(0);
@@ -554,6 +557,8 @@ function SettingsContent({
       <SettingsBusinessDetails
         key={access.clinicId}
         access={access}
+        connection={connection}
+        onOpenWhatsApp={() => onNavigate('whatsapp')}
         onSaved={onSaved}
       />
     );
@@ -580,7 +585,7 @@ function SettingsContent({
     );
   }
   if (section === 'booking' && canUpdateClinic && portfolio && clinicRole === 'OWNER') {
-    return <SettingsBusinessBooking access={access} onSaved={onSaved} />;
+    return <SettingsBusinessBooking access={access} onOpenProfile={() => onNavigate('business')} onSaved={onSaved} />;
   }
   if (section === 'booking' && canUpdateClinic && profile) {
     return (

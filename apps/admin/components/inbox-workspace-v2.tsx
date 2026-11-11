@@ -13,6 +13,7 @@ import {
   conversationMessageSchema,
   conversationSummarySchema,
   conversationTemplateOptionSchema,
+  whatsappConnectionSchema,
   queuedManualMessageSchema,
   type ConversationLiveEvent,
 } from '@clinic/contracts';
@@ -24,6 +25,7 @@ import {
   errorMessage,
 } from '../lib/api-client';
 import { InboxConversationList } from './inbox/inbox-list';
+import { whatsappReady } from '../lib/portfolio-readiness';
 import {
   buildInboxQuery,
   earlierMessagesQuery,
@@ -50,6 +52,7 @@ export function InboxWorkspace({
   clinicTimezone,
   initialConversationId = '',
   portfolio = false,
+  onOpenSettings,
   onUnauthorized,
   token,
 }: {
@@ -58,6 +61,7 @@ export function InboxWorkspace({
   clinicTimezone: string;
   initialConversationId?: string;
   portfolio?: boolean;
+  onOpenSettings?: () => void;
   onUnauthorized: () => void;
   token: string;
 }) {
@@ -87,9 +91,26 @@ export function InboxWorkspace({
     useState(false);
   const [actionError, setActionError] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [connectionReady, setConnectionReady] = useState<boolean | null>(null);
   const selectedIdRef = useRef(selectedId);
   const selectedClinicIdRef = useRef(clinicId);
   const loadMoreRequestRef = useRef(0);
+
+  useEffect(() => {
+    if (!portfolio || clinicId === '') {
+      setConnectionReady(null);
+      return;
+    }
+    const controller = new AbortController();
+    void apiRequest('/whatsapp/connection', whatsappConnectionSchema.nullable(), {
+      clinicId, signal: controller.signal, token,
+    }).then((connection) => {
+      if (!controller.signal.aborted) setConnectionReady(whatsappReady(connection));
+    }).catch(() => {
+      if (!controller.signal.aborted) setConnectionReady(null);
+    });
+    return () => controller.abort();
+  }, [clinicId, portfolio, token, listReload]);
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
@@ -716,6 +737,8 @@ export function InboxWorkspace({
       >
         <InboxConversationList
           collection={collection}
+          connectionReady={connectionReady}
+          onOpenSettings={onOpenSettings}
           loadingMore={loadingMoreConversations}
           nowMs={nowMs}
           onLoadMore={() => void loadMoreConversations()}

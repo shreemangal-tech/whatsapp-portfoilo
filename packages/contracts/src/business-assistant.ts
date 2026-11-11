@@ -62,7 +62,7 @@ export const businessAssistantConfigSchema = editableFields.extend({
 
 export const defaultBusinessAssistantText = {
   welcomeText: 'Welcome! Choose an option below, or type your question in your own words.',
-  fallbackText: 'Thanks for your question. We have received your message, and our team can reply here.',
+  fallbackText: 'Thanks for your question. Your message has been received. The business owner can reply here.',
 } as const;
 
 export type BusinessAssistantItem = z.infer<typeof businessAssistantItemSchema>;

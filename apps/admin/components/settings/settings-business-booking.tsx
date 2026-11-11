@@ -70,10 +70,12 @@ function numberField(
 function RangeEditor({
   ranges,
   label,
+  kind,
   onChange,
 }: {
   ranges: TimeRange[];
   label: string;
+  kind: 'work' | 'break';
   onChange: (ranges: TimeRange[]) => void;
 }) {
   return (
@@ -126,7 +128,7 @@ function RangeEditor({
         <MaterialButton
           type="button"
           variant="outlined"
-          onClick={() => onChange([...ranges, label === 'Breaks'
+          onClick={() => onChange([...ranges, kind === 'break'
             ? { startMinute: 720, endMinute: 780 }
             : { startMinute: 540, endMinute: 1020 }])}
         >
@@ -140,9 +142,11 @@ function RangeEditor({
 /** All booking rules are saved to the existing PostgreSQL booking-policy API. */
 export function SettingsBusinessBooking({
   access,
+  onOpenProfile,
   onSaved,
 }: {
   access: { clinicId: string; token: string };
+  onOpenProfile: () => void;
   onSaved: () => void;
 }) {
   const [state, setState] = useState<State>({ status: 'loading' });
@@ -260,9 +264,14 @@ export function SettingsBusinessBooking({
               </select>
             </label>
             <p className="text-sm text-slate-600">
-              Business timezone: {draft.timezone}. Change this in Business profile.
+              Business timezone: {draft.timezone}.{' '}
+              <MaterialButton type="button" variant="outlined" onClick={onOpenProfile}>Change timezone in Business profile</MaterialButton>
+              {' '}Save or discard unsaved changes before switching sections.
             </p>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <details>
+              <summary className="cursor-pointer font-medium">Advanced scheduling rules</summary>
+              <p className="text-sm text-slate-600">A 15-minute buffer before and after a 30-minute meeting blocks 60 minutes of your calendar.</p>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {numberField('Buffer before (minutes)', draft.bufferBeforeMinutes, 0, 120,
                 (value) => update({ bufferBeforeMinutes: value }))}
               {numberField('Buffer after (minutes)', draft.bufferAfterMinutes, 0, 120,
@@ -271,7 +280,8 @@ export function SettingsBusinessBooking({
                 (value) => update({ minimumNoticeMinutes: value }))}
               {numberField('Book up to (days ahead)', draft.maximumAdvanceDays, 1, 365,
                 (value) => update({ maximumAdvanceDays: value }))}
-            </div>
+              </div>
+            </details>
           </SettingsCard>
           <SettingsCard
             title="Meeting types"
@@ -330,19 +340,36 @@ export function SettingsBusinessBooking({
           </SettingsCard>
           <SettingsCard
             title="Weekly working hours"
-            description="Add available windows and breaks for each day. Empty days are closed."
+            description="Choose when customers can request meetings. Days without working hours are closed."
           >
+            <div className="flex flex-wrap gap-2 mb-3">
+              <MaterialButton type="button" variant="outlined" onClick={() => update({
+                weeklyHours: draft.weeklyHours.map((day) => day.weekday >= 1 && day.weekday <= 5
+                  ? { ...day, windows: [{ startMinute: 540, endMinute: 1020 }], breaks: [] }
+                  : day),
+              })}>Set Mon–Fri 9 AM–5 PM</MaterialButton>
+              <MaterialButton type="button" variant="outlined" disabled={!draft.weeklyHours.find((day) => day.weekday === 1)?.windows.length}
+                onClick={() => {
+                  const monday = draft.weeklyHours.find((day) => day.weekday === 1);
+                  if (!monday) return;
+                  update({ weeklyHours: draft.weeklyHours.map((day) => day.weekday >= 1 && day.weekday <= 5
+                    ? { ...day, windows: structuredClone(monday.windows), breaks: structuredClone(monday.breaks) }
+                    : day) });
+                }}>Copy Monday to weekdays</MaterialButton>
+            </div>
             <div className="grid gap-4">
               {draft.weeklyHours.map((day) => (
                 <div className="grid gap-3 rounded-xl border border-slate-200 p-3" key={day.weekday}>
                   <h3>{weekdays[day.weekday]}</h3>
                   <RangeEditor
-                    label="Windows"
+                    label="Working hours"
+                    kind="work"
                     ranges={day.windows}
                     onChange={(windows) => updateDay(day.weekday, { windows })}
                   />
                   <RangeEditor
-                    label="Breaks"
+                    label="Break times"
+                    kind="break"
                     ranges={day.breaks}
                     onChange={(breaks) => updateDay(day.weekday, { breaks })}
                   />

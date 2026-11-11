@@ -55,6 +55,7 @@ export function SettingsBusinessAssistant({
 }) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [revision, setRevision] = useState(0);
+  const [attemptedPublish, setAttemptedPublish] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -91,11 +92,17 @@ export function SettingsBusinessAssistant({
   const normalized = normalize(draft);
   const dirty = JSON.stringify(normalized) !== JSON.stringify(normalize(asDraft(saved)));
   const parsed = updateBusinessAssistantConfigSchema.safeParse(normalized);
-  const validationError = !parsed.success && dirty ? (parsed.error.issues[0]?.message ?? null) : null;
+  const firstIssue = parsed.success ? null : parsed.error.issues[0] ?? null;
+  const validationError = attemptedPublish && dirty && firstIssue
+    ? firstIssue.path[0] === 'items' && typeof firstIssue.path[1] === 'number'
+      ? `Question ${firstIssue.path[1] + 1}: please complete the question, reply, and keywords correctly.`
+      : 'Please check your welcome and fallback messages before publishing.'
+    : null;
   const menuItems = draft.items.filter((item) => item.enabled && item.showInMenu);
 
   return (
     <section className={styles.root} aria-labelledby="business-answers-title">
+      <p className="text-sm text-slate-600" role="status">Saved answer config updated: {new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(saved.updatedAt))}. Edits remain private until you publish.</p>
       <SettingsSectionHeader
         eyebrow="Your business, your answers"
         title="Questions & replies"
@@ -105,13 +112,30 @@ export function SettingsBusinessAssistant({
         dirty={dirty}
         error={validationError}
         saveLabel="Publish answers"
-        onReset={() => updateDraft(asDraft(saved))}
+        cleanLabel="Saved answers are up to date. Delivery requires an active WhatsApp connection."
+        successLabel="Answers published."
+        noValidate
+        onReset={() => { updateDraft(asDraft(saved)); setAttemptedPublish(false); }}
         onSubmit={async () => {
-          if (!parsed.success) return;
+          if (!parsed.success) {
+            setAttemptedPublish(true);
+            window.requestAnimationFrame(() => {
+              const issue = parsed.error.issues[0];
+              const index = typeof issue?.path[1] === 'number' ? issue.path[1] : 0;
+              const field = issue?.path[2];
+              const selector = issue?.path[0] === 'items'
+                ? field === 'answer' ? 'textarea[maxlength="1500"]' : 'input[maxlength="120"]'
+                : 'textarea[maxlength="500"]';
+              const elements = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(selector);
+              elements.item(index)?.focus();
+            });
+            return false;
+          }
           const result = await apiRequest('/business/current/assistant', businessAssistantConfigSchema, {
             clinicId, token, method: 'PUT', body: parsed.data,
           });
           setState({ status: 'ready', saved: result, draft: asDraft(result) });
+          setAttemptedPublish(false);
           onSaved();
         }}
       >
@@ -127,20 +151,17 @@ export function SettingsBusinessAssistant({
                 <span>When no answer matches</span>
                 <textarea rows={3} maxLength={500} value={draft.fallbackText} onChange={(event) => updateDraft({ fallbackText: event.target.value })} />
                 <small>Never pretend to know an answer. Customer messages stay visible in Inbox for personal replies.</small>
+                {/our team can reply here/i.test(draft.fallbackText) && <MaterialButton type="button" variant="outlined" onClick={() => updateDraft({ fallbackText: 'Thanks for your question. Your message has been received. The business owner can reply here.' })}>Use single-owner wording</MaterialButton>}
               </label>
             </div>
           </SettingsCard>
           <aside className={styles.preview} aria-label="WhatsApp preview">
             <div className={styles.previewHeading}><MessageCircleMore size={19} aria-hidden="true" /><strong>WhatsApp preview</strong></div>
             <p>{draft.welcomeText || 'Your welcome message will appear here.'}</p>
-            <ol>
-              <li>Meetings & timings</li>
-              <li>Our services</li>
-              <li>Business information</li>
-              <li>Talk to owner</li>
-              {menuItems.slice(0, 8).map((item) => <li key={item.id}>{item.question || 'New option'}</li>)}
-            </ol>
-            <small>Customers can also type a question directly. Meetings are only one of the options.</small>
+            {menuItems.length > 0 ? (
+              <ol>{menuItems.slice(0, 8).map((item) => <li key={item.id}>{item.question || 'New option'}</li>)}</ol>
+            ) : <p>No custom menu options selected yet.</p>}
+            <small>Draft preview of your custom options. Built-in business and meeting options depend on your saved setup. Publish answers to save; WhatsApp must also be connected for delivery.</small>
           </aside>
         </div>
 
@@ -169,18 +190,20 @@ export function SettingsBusinessAssistant({
             {draft.items.map((item, index) => (
               <SettingsCard key={item.id} title={`Question ${index + 1}`}>
                 <div className={styles.questionFields}>
-                  <SettingsField required label="Customer question / menu title" maxLength={120}
+                  <SettingsField label="Customer question / menu title" labelNote="Required" maxLength={120}
                     placeholder="What are your opening hours?" value={item.question}
-                    onChange={(value) => updateItem(item.id, { question: value })} />
+                    onChange={(value) => updateItem(item.id, { question: value })}
+                    help={attemptedPublish && item.question.trim().length < 3 ? 'Enter a question with at least 3 characters.' : undefined} />
                   <SettingsField label="Alternative phrases (comma separated)" maxLength={650}
                     placeholder="opening hours, business timing, when are you open"
                     value={item.keywordsText} onChange={(value) => updateItem(item.id, { keywordsText: value })}
                     help="Customers can write these phrases naturally. Avoid vague words such as 'yes' or 'hi'." />
                   <label className="settings-v2-field">
-                    <span>Reply</span>
+                    <span>Reply (required)</span>
                     <textarea rows={3} maxLength={1500} value={item.answer}
                       placeholder="We are open Monday to Friday, 9 AM to 6 PM."
                       onChange={(event) => updateItem(item.id, { answer: event.target.value })} />
+                    {attemptedPublish && !item.answer.trim() && <small role="alert">Write a reply before publishing.</small>}
                   </label>
                   <div className={styles.questionActions}>
                     <label><input type="checkbox" checked={item.enabled} onChange={(event) => updateItem(item.id, { enabled: event.target.checked })} /> Answer automatically</label>
@@ -210,7 +233,7 @@ export function SettingsBusinessAssistant({
           </div>
         )}
         <div className={styles.note}><BookOpenText size={18} aria-hidden="true" />
-          <span>{menuItems.length}/8 custom menu options are published. Other enabled answers still work when customers type questions. Publish only information you are comfortable sharing with every customer.</span>
+          <span>{menuItems.length}/8 custom menu options selected in this draft. Enabled answers can match typed questions after publishing; delivery requires WhatsApp connection and activated replies. Only publish information you are comfortable sharing with every customer.</span>
         </div>
       </SettingsForm>
     </section>
