@@ -29,6 +29,7 @@ const toMinor = (value: string) => {
 };
 const major = (minor: number) => (minor / 100).toFixed(2);
 const previewMoney = (amount: string, currency: string) => {
+  if (!amount.trim()) return 'Enter a price';
   try { return money(toMinor(amount), currency); }
   catch { return 'Enter a valid amount'; }
 };
@@ -55,7 +56,7 @@ type PlanForm = {
 };
 
 const blankPlan = (): PlanForm => ({
-  code: '', name: '', description: '', price: '0.00', currency: 'INR', billingPeriod: 'MONTHLY',
+  code: '', name: '', description: '', price: '', currency: 'INR', billingPeriod: 'MONTHLY',
 });
 
 function ErrorNotice({ error, notice }: { error: string; notice: string }) {
@@ -67,10 +68,12 @@ function ErrorNotice({ error, notice }: { error: string; notice: string }) {
   );
 }
 
-export function BusinessPlansWorkspace({ token, onDirtyChange, onOpenBilling }: {
+export function BusinessPlansWorkspace({ token, onDirtyChange, onOpenBilling, startNewPlan = false, onStartConsumed }: {
   token: string;
   onDirtyChange?: (value: boolean) => void;
   onOpenBilling?: () => void;
+  startNewPlan?: boolean;
+  onStartConsumed?: () => void;
 }) {
   const [plans, setPlans] = useState<BusinessPlan[]>([]);
   const [assignedPlanIds, setAssignedPlanIds] = useState<string[]>([]);
@@ -96,6 +99,14 @@ export function BusinessPlansWorkspace({ token, onDirtyChange, onOpenBilling }: 
   }
 
   useEffect(load, [token]);
+  useEffect(() => {
+    if (!startNewPlan) return;
+    setEditing(null);
+    setForm(blankPlan());
+    setError('');
+    setShowForm(true);
+    onStartConsumed?.();
+  }, [startNewPlan, onStartConsumed]);
   useEffect(() => {
     onDirtyChange?.(showForm);
     return () => onDirtyChange?.(false);
@@ -194,9 +205,18 @@ export function BusinessPlansWorkspace({ token, onDirtyChange, onOpenBilling }: 
                   onChange={(e) => setForm({ ...form, billingPeriod: e.target.value as PlanForm['billingPeriod'] })}>
                   <option value="MONTHLY">Monthly</option><option value="YEARLY">Yearly</option>
                 </MaterialSelect></label>
-              <label><span>What is included for the business?</span>
+              <label><span>Plan description (billing record)</span>
                 <MaterialTextarea rows={3} maxLength={500} value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+            </div>
+            <div className="settings-v2-notice info">
+              <strong>What does this business product provide?</strong>
+              <p>Business profile, customer questions and replies, Inbox and one-owner meeting calendar. Chats require a connected WhatsApp number; bookings require active meeting types and working hours.</p>
+              <p>Plans currently record prices and subscription periods. They do not individually switch these capabilities on or off.</p>
+              {!editing && <MaterialButton type="button" variant="outlined" onClick={() => setForm((current) => ({ ...current,
+                name: 'WhatsApp Business Starter', code: 'WHATSAPP_STARTER',
+                description: 'Business profile, Inbox, FAQ replies and owner meetings. WhatsApp connection required.',
+              }))}>Fill WhatsApp starter details</MaterialButton>}
             </div>
             <p className="field-help">Price preview: {previewMoney(form.price, form.currency)} / {form.billingPeriod === 'YEARLY' ? 'year' : 'month'}. Enter 999 to charge 999 in the chosen currency. This plan records billing terms; owner workspace permissions and WhatsApp readiness are configured separately.</p>
             <div className="platform-invitation-buttons">

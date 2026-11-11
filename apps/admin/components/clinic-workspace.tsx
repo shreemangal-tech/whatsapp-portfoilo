@@ -259,6 +259,7 @@ export function ClinicWorkspace({
   const [plansDirty, setPlansDirty] = useState(false);
   const [billingDirty, setBillingDirty] = useState(false);
   const [selectedBillingBusinessId, setSelectedBillingBusinessId] = useState('');
+  const [startPlanCreation, setStartPlanCreation] = useState(false);
   const [pendingWorkspaceChange, setPendingWorkspaceChange] =
     useState<PendingWorkspaceChange | null>(null);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -1018,7 +1019,7 @@ export function ClinicWorkspace({
             portfolio ? <BusinessBillingWorkspace
               token={session.session.accessToken}
               onDirtyChange={setBillingDirty}
-              onOpenPlans={() => requestViewChange('Plans')}
+              onOpenPlans={() => { setStartPlanCreation(true); requestViewChange('Plans'); }}
               selectedBusinessId={selectedBillingBusinessId}
               onSelectedBusinessChange={setSelectedBillingBusinessId}
             /> : <PlatformBillingWorkspace
@@ -1030,6 +1031,8 @@ export function ClinicWorkspace({
               token={session.session.accessToken}
               onDirtyChange={setPlansDirty}
               onOpenBilling={() => requestViewChange('Billing')}
+              startNewPlan={startPlanCreation}
+              onStartConsumed={() => setStartPlanCreation(false)}
             /> : <PlatformPlansWorkspace
               token={session.session.accessToken}
               onDirtyChange={setPlansDirty}
