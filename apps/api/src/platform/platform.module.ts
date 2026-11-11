@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 
 import { AuditModule } from '../audit/audit.module.js';
+import { BusinessCommerceController } from '../business-commerce/business-commerce.controller.js';
+import { BusinessCommerceService } from '../business-commerce/business-commerce.service.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
 import { PlansModule } from '../plans/plans.module.js';
@@ -18,6 +20,7 @@ import { ProviderTemplateReviewController } from './provider-template-review.con
 
 @Module({
   controllers: [
+    BusinessCommerceController,
     BusinessWhatsAppSignupController,
     PlatformController,
     PlatformPaymentsController,
@@ -34,6 +37,6 @@ import { ProviderTemplateReviewController } from './provider-template-review.con
     TenancyModule,
     WhatsAppModule,
   ],
-  providers: [PlatformOwnerGuard, PlatformService],
+  providers: [BusinessCommerceService, PlatformOwnerGuard, PlatformService],
 })
 export class PlatformModule {}

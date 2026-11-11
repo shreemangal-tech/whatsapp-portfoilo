@@ -428,6 +428,8 @@ model Clinic {
   portfolioCalendar PortfolioCalendar?
   portfolioProfile PortfolioProfile?
   portfolioAssistant PortfolioAssistant?
+  businessSubscription BusinessSubscription?
+  businessPayments BusinessPayment[] @relation("BusinessPaymentClinic")
   portfolioMeetingNotices PortfolioMeetingNotice[]
   purgedMessageReferences    PurgedMessageReference[]
   deletedAt                  DateTime?                                @map("deleted_at") @db.Timestamptz(3)
@@ -527,6 +529,7 @@ model User {
   passwordResetTokens        PasswordResetToken[]
   emailVerificationTokens    EmailVerificationToken[]
   recordedPayments           Payment[]                   @relation("PaymentRecorder")
+  recordedBusinessPayments   BusinessPayment[]           @relation("BusinessPaymentRecorder")
   whatsappOnboardingSessions WhatsAppOnboardingSession[]
 
   @@map("users")
@@ -609,6 +612,73 @@ model StaffPermission {
   @@unique([clinicUserId, permissionKey])
   @@index([clinicId, clinicUserId])
   @@map("staff_permissions")
+}
+
+model BusinessPlan {
+  id            String              @id @default(uuid()) @db.Uuid
+  code          String              @unique
+  name          String
+  description   String?
+  priceMinor    Int                 @map("price_minor")
+  currency      String              @db.Char(3)
+  billingPeriod PlanBillingPeriod   @default(MONTHLY) @map("billing_period")
+  isActive      Boolean             @default(true) @map("is_active")
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  subscriptions BusinessSubscription[]
+  payments      BusinessPayment[]
+
+  @@index([isActive])
+  @@map("business_plans")
+}
+
+model BusinessSubscription {
+  id               String             @id @default(uuid()) @db.Uuid
+  businessId       String             @unique @map("business_id") @db.Uuid
+  planId           String             @map("plan_id") @db.Uuid
+  agreedPriceMinor Int                @map("agreed_price_minor")
+  currency         String             @db.Char(3)
+  startsAt         DateTime           @map("starts_at") @db.Timestamptz(3)
+  endsAt           DateTime           @map("ends_at") @db.Timestamptz(3)
+  status           SubscriptionStatus @default(ACTIVE)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  business         Clinic             @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  plan             BusinessPlan       @relation(fields: [planId], references: [id], onDelete: Restrict)
+  payments         BusinessPayment[]
+
+  @@unique([businessId, id])
+  @@index([planId, status])
+  @@index([status, endsAt])
+  @@map("business_subscriptions")
+}
+
+model BusinessPayment {
+  id               String                @id @default(uuid()) @db.Uuid
+  businessId       String                @map("business_id") @db.Uuid
+  subscriptionId   String                @map("subscription_id") @db.Uuid
+  planId           String                @map("plan_id") @db.Uuid
+  idempotencyKey   String                @map("idempotency_key") @db.Uuid
+  amountMinor      Int                   @map("amount_minor")
+  currency         String                @db.Char(3)
+  method           PaymentMethod
+  paidAt           DateTime              @map("paid_at") @db.Timestamptz(3)
+  periodFrom       DateTime              @map("period_from") @db.Date
+  periodTo         DateTime              @map("period_to") @db.Date
+  reference        String?
+  notes            String?
+  recordedByUserId String                @map("recorded_by_user_id") @db.Uuid
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  business         Clinic                @relation("BusinessPaymentClinic", fields: [businessId], references: [id], onDelete: Restrict)
+  subscription     BusinessSubscription  @relation(fields: [businessId, subscriptionId], references: [businessId, id], onDelete: Restrict)
+  plan             BusinessPlan          @relation(fields: [planId], references: [id], onDelete: Restrict)
+  recordedBy       User                  @relation("BusinessPaymentRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, paidAt])
+  @@index([subscriptionId])
+  @@index([planId])
+  @@map("business_payments")
 }
 
 model Plan {

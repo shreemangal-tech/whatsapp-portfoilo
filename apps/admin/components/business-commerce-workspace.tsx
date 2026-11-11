@@ -1,0 +1,541 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
+import { BadgeDollarSign, Building2, CalendarDays, CircleAlert, CreditCard, LoaderCircle, PlusCircle } from 'lucide-react';
+import {
+  businessPaymentSchema,
+  businessPlanSchema,
+  businessSubscriptionSchema,
+  platformClinicSchema,
+  type BusinessPlan,
+  type BusinessSubscription,
+  type BusinessPayment,
+  type PlatformClinic,
+} from '@clinic/contracts';
+
+import { apiRequest, errorMessage } from '../lib/api-client';
+import { MaterialButton, MaterialInput, MaterialPanel, MaterialSelect, MaterialTextarea } from './ui/material-controls';
+import { CurrencySelect } from './timezone-select';
+
+const money = (value: number, currency: string) =>
+  new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(value / 100);
+const toMinor = (value: string) => {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0 || Math.round(number * 100) > 2_147_483_647) {
+    throw new Error('Enter a valid, non-negative amount.');
+  }
+  return Math.round(number * 100);
+};
+const major = (minor: number) => (minor / 100).toFixed(2);
+const nowDate = () => new Date().toISOString().slice(0, 10);
+const datePlusYear = () => {
+  const date = new Date();
+  date.setUTCFullYear(date.getUTCFullYear() + 1);
+  return date.toISOString().slice(0, 10);
+};
+const dateTime = (day: string) => new Date(day + 'T00:00:00.000Z').toISOString();
+
+type PlanForm = {
+  code: string;
+  name: string;
+  description: string;
+  price: string;
+  currency: string;
+  billingPeriod: 'MONTHLY' | 'YEARLY';
+};
+
+const blankPlan = (): PlanForm => ({
+  code: '', name: '', description: '', price: '0.00', currency: 'INR', billingPeriod: 'MONTHLY',
+});
+
+function ErrorNotice({ error, notice }: { error: string; notice: string }) {
+  return (
+    <>
+      {error && <div role="alert" className="inline-error"><CircleAlert size={17} /> {error}</div>}
+      {notice && <div className="success-banner" role="status">{notice}</div>}
+    </>
+  );
+}
+
+export function BusinessPlansWorkspace({ token, onDirtyChange }: {
+  token: string;
+  onDirtyChange?: (value: boolean) => void;
+}) {
+  const [plans, setPlans] = useState<BusinessPlan[]>([]);
+  const [assignedPlanIds, setAssignedPlanIds] = useState<string[]>([]);
+  const [form, setForm] = useState<PlanForm>(blankPlan);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState(false);
+
+  function load() {
+    setLoading(true);
+    void Promise.all([
+      apiRequest('/platform/business-plans', businessPlanSchema.array(), { token }),
+      apiRequest('/platform/business-subscriptions', businessSubscriptionSchema.array(), { token }),
+    ])
+      .then(([planList, subscriptionList]) => {
+        setPlans(planList);
+        setAssignedPlanIds([...new Set(subscriptionList.map((item) => item.plan.id))]);
+      }).catch((reason: unknown) => setError(errorMessage(reason)))
+      .finally(() => setLoading(false));
+  }
+
+  useEffect(load, [token]);
+  useEffect(() => {
+    onDirtyChange?.(showForm);
+    return () => onDirtyChange?.(false);
+  }, [onDirtyChange, showForm]);
+
+  function open(plan?: BusinessPlan) {
+    setEditing(plan?.id ?? null);
+    setForm(plan ? {
+      code: plan.code, name: plan.name, description: plan.description ?? '',
+      price: major(plan.priceMinor), currency: plan.currency,
+      billingPeriod: plan.billingPeriod,
+    } : blankPlan());
+    setError('');
+    setNotice('');
+    setShowForm(true);
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setError('');
+    try {
+      const body = {
+        code: form.code.trim().toUpperCase(), name: form.name.trim(),
+        description: form.description.trim() || null,
+        priceMinor: toMinor(form.price),
+        currency: form.currency, billingPeriod: form.billingPeriod,
+      };
+      await apiRequest(
+        editing ? `/platform/business-plans/${editing}` : '/platform/business-plans',
+        businessPlanSchema,
+        { token, method: editing ? 'PATCH' : 'POST', body },
+      );
+      setShowForm(false);
+      setNotice(editing ? 'Business plan updated.' : 'Business plan created.');
+      load();
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function archive(plan: BusinessPlan) {
+    if (!window.confirm(`Archive ${plan.name}? Existing subscriptions will keep their plan history.`)) return;
+    setPending(true);
+    setError('');
+    try {
+      await apiRequest(`/platform/business-plans/${plan.id}/archive`, businessPlanSchema, {
+        token, method: 'POST',
+      });
+      setNotice(`${plan.name} archived. Assigned subscriptions are unchanged.`);
+      load();
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="workspace-content platform-workspace">
+      <section className="page-heading platform-heading">
+        <div>
+          <p className="section-kicker">Provider · Business subscriptions</p>
+          <h1>Business plans</h1>
+          <p>Set up a reusable price catalog for startups and businesses. Existing WhatsApp services remain unchanged by billing settings.</p>
+        </div>
+        <MaterialButton variant="contained" color="primary" type="button"
+          onClick={() => open()}><PlusCircle size={18} /> Add business plan</MaterialButton>
+      </section>
+      <ErrorNotice error={error} notice={notice} />
+      {showForm && (
+        <MaterialPanel className="create-clinic-panel">
+          <div className="clinic-detail-section-heading"><div>
+            <h2>{editing ? 'Edit unassigned plan' : 'Create business plan'}</h2>
+            <p>Once assigned to a business, a plan is locked. Create a new version when pricing changes.</p>
+          </div></div>
+          <form onSubmit={(event) => void save(event)}>
+            <div className="form-grid">
+              <label><span>Plan name</span>
+                <MaterialInput required maxLength={120} value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+              <label><span>Unique plan code</span>
+                <MaterialInput required maxLength={80} pattern="[A-Za-z0-9]+(_[A-Za-z0-9]+)*"
+                  value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
+              <label><span>Price in major currency units</span>
+                <MaterialInput required type="number" min="0" step="0.01"
+                  value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></label>
+              <CurrencySelect value={form.currency} label="Billing currency"
+                helpId="business-plan-currency-help"
+                helpText="Amount for this business plan is recorded in this currency."
+                onChange={(currency) => setForm({ ...form, currency })} />
+              <label><span>Billing period</span>
+                <MaterialSelect value={form.billingPeriod}
+                  onChange={(e) => setForm({ ...form, billingPeriod: e.target.value as PlanForm['billingPeriod'] })}>
+                  <option value="MONTHLY">Monthly</option><option value="YEARLY">Yearly</option>
+                </MaterialSelect></label>
+              <label><span>Description / included service</span>
+                <MaterialTextarea rows={3} maxLength={500} value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+            </div>
+            <div className="platform-invitation-buttons">
+              <MaterialButton disabled={pending} type="button" variant="outlined"
+                onClick={() => setShowForm(false)}>Cancel</MaterialButton>
+              <MaterialButton disabled={pending} type="submit" variant="contained" color="primary">
+                {pending && <LoaderCircle className="spin" size={16} />} Save business plan
+              </MaterialButton>
+            </div>
+          </form>
+        </MaterialPanel>
+      )}
+      <div className="provider-clinic-layout">
+        <MaterialPanel className="clinic-detail-panel">
+          <div className="clinic-detail-section-heading"><div>
+            <h2>Plan catalog</h2>
+            <p>{loading ? 'Loading…' : `${plans.length} plans · active and archived`}</p>
+          </div></div>
+          {plans.length === 0 && !loading && <p className="muted-copy">No business plans yet. Add your first plan.</p>}
+          <div className="clinic-directory-list">
+            {plans.map((plan) => (
+              <div className="clinic-detail-section-heading" key={plan.id}>
+                <div className="clinic-fact">
+                  <BadgeDollarSign aria-hidden="true" size={23} />
+                  <span>
+                    <strong>{plan.name} · {money(plan.priceMinor, plan.currency)} / {plan.billingPeriod.toLowerCase()}</strong>
+                    <small>{plan.code} · {plan.isActive ? 'Active' : 'Archived'}
+                      {assignedPlanIds.includes(plan.id) ? ' · Assigned / locked' : ''}</small>
+                    {plan.description && <small>{plan.description}</small>}
+                  </span>
+                </div>
+                <div className="platform-invitation-buttons">
+                  {plan.isActive && (
+                    <>
+                      {!assignedPlanIds.includes(plan.id) &&
+                        <MaterialButton type="button" variant="outlined" disabled={pending}
+                          onClick={() => open(plan)}>Edit</MaterialButton>}
+                      <MaterialButton type="button" variant="outlined" disabled={pending}
+                        onClick={() => void archive(plan)}>Archive</MaterialButton>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </MaterialPanel>
+      </div>
+    </div>
+  );
+}
+
+type SubscriptionDraft = {
+  planId: string; price: string; start: string; end: string;
+  status: BusinessSubscription['status'];
+};
+type PaymentDraft = {
+  amount: string; method: BusinessPayment['method']; paidAt: string;
+  periodFrom: string; periodTo: string; reference: string; notes: string;
+  idempotencyKey: string;
+};
+const blankSubscription = (): SubscriptionDraft => ({
+  planId: '', price: '', start: nowDate(), end: datePlusYear(), status: 'ACTIVE',
+});
+const blankPayment = (): PaymentDraft => ({
+  amount: '', method: 'UPI', paidAt: nowDate(), periodFrom: nowDate(),
+  periodTo: nowDate(), reference: '', notes: '', idempotencyKey: crypto.randomUUID(),
+});
+
+export function BusinessBillingWorkspace({ token, onDirtyChange }: {
+  token: string; onDirtyChange?: (value: boolean) => void;
+}) {
+  const [businesses, setBusinesses] = useState<PlatformClinic[]>([]);
+  const [plans, setPlans] = useState<BusinessPlan[]>([]);
+  const [subscriptions, setSubscriptions] = useState<BusinessSubscription[]>([]);
+  const [payments, setPayments] = useState<BusinessPayment[]>([]);
+  const [businessId, setBusinessId] = useState('');
+  const [subscriptionDraft, setSubscriptionDraft] = useState<SubscriptionDraft>(blankSubscription);
+  const [paymentDraft, setPaymentDraft] = useState<PaymentDraft | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [paymentVersion, setPaymentVersion] = useState(0);
+  const [pending, setPending] = useState(false);
+  const [dirty, setDirty] = useState(false);
+
+  function load() {
+    setLoading(true);
+    void Promise.all([
+      apiRequest('/platform/clinics', platformClinicSchema.array(), { token }),
+      apiRequest('/platform/business-plans', businessPlanSchema.array(), { token }),
+      apiRequest('/platform/business-subscriptions', businessSubscriptionSchema.array(), { token }),
+    ]).then(([all, planList, subList]) => {
+      const visible = all.filter((item) => item.portfolioWorkspace === true);
+      setBusinesses(visible);
+      setBusinessId((current) => visible.some((item) => item.id === current)
+        ? current : (visible[0]?.id ?? ''));
+      setPlans(planList);
+      setSubscriptions(subList);
+    }).catch((reason: unknown) => setError(errorMessage(reason)))
+      .finally(() => setLoading(false));
+  }
+  useEffect(load, [token]);
+  useEffect(() => {
+    if (!businessId) {
+      setPayments([]);
+      return;
+    }
+    let active = true;
+    setPaymentLoading(true);
+    void apiRequest(
+      `/platform/business-payments?businessId=${encodeURIComponent(businessId)}`,
+      businessPaymentSchema.array(), { token },
+    ).then((items) => {
+      if (active) setPayments(items);
+    }).catch((reason: unknown) => {
+      if (active) setError(errorMessage(reason));
+    }).finally(() => {
+      if (active) setPaymentLoading(false);
+    });
+    return () => { active = false; };
+  }, [businessId, token, paymentVersion]);
+  useEffect(() => {
+    onDirtyChange?.(dirty || paymentDraft !== null);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange, paymentDraft]);
+
+  const selected = useMemo(
+    () => businesses.find((item) => item.id === businessId), [businesses, businessId],
+  );
+  const subscription = useMemo(
+    () => subscriptions.find((item) => item.business.id === businessId),
+    [subscriptions, businessId],
+  );
+  const history = useMemo(
+    () => payments.filter((payment) => payment.businessId === businessId),
+    [businessId, payments],
+  );
+  const eligiblePlans = plans.filter((plan) => plan.isActive || plan.id === subscription?.plan.id);
+  useEffect(() => {
+    setSubscriptionDraft(subscription ? {
+      planId: subscription.plan.id,
+      price: major(subscription.agreedPriceMinor),
+      start: subscription.startsAt.slice(0, 10),
+      end: subscription.endsAt.slice(0, 10),
+      status: subscription.status,
+    } : {
+      ...blankSubscription(), planId: plans.find((plan) => plan.isActive)?.id ?? '',
+    });
+    setPaymentDraft(null);
+    setDirty(false);
+  }, [businessId, subscription, plans]);
+
+  async function saveSubscription(event: FormEvent) {
+    event.preventDefault();
+    if (!selected) return;
+    setPending(true); setError(''); setNotice('');
+    try {
+      const result = await apiRequest(
+        `/platform/businesses/${selected.id}/subscription`,
+        businessSubscriptionSchema, {
+          token, method: 'PUT', body: {
+            planId: subscriptionDraft.planId,
+            ...(subscriptionDraft.price.trim() === '' ? {} : { agreedPriceMinor: toMinor(subscriptionDraft.price) }),
+            startsAt: dateTime(subscriptionDraft.start), endsAt: dateTime(subscriptionDraft.end),
+            status: subscriptionDraft.status,
+          },
+        },
+      );
+      setDirty(false);
+      setNotice(`${selected.name}: subscription ${result.status.toLowerCase()} saved.`);
+      load();
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function recordPayment(event: FormEvent) {
+    event.preventDefault();
+    if (!subscription || !paymentDraft) return;
+    setPending(true); setError(''); setNotice('');
+    try {
+      await apiRequest(
+        `/platform/businesses/${businessId}/payments`, businessPaymentSchema, {
+          token, method: 'POST',
+          body: {
+            idempotencyKey: paymentDraft.idempotencyKey,
+            amountMinor: toMinor(paymentDraft.amount),
+            method: paymentDraft.method,
+            paidAt: dateTime(paymentDraft.paidAt),
+            periodFrom: paymentDraft.periodFrom,
+            periodTo: paymentDraft.periodTo,
+            reference: paymentDraft.reference.trim() || null,
+            notes: paymentDraft.notes.trim() || null,
+          },
+        },
+      );
+      setNotice('Payment recorded. Subscription dates and status were not automatically changed.');
+      setPaymentDraft(null);
+      setPaymentVersion((version) => version + 1);
+      load();
+    } catch (reason) {
+      // Keep the same idempotency key across retries.
+      setError(errorMessage(reason));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="workspace-content platform-workspace">
+      <section className="page-heading platform-heading">
+        <div>
+          <p className="section-kicker">Provider · Business billing</p>
+          <h1>Business billing</h1>
+          <p>Assign plans, manage the subscription period and record offline payments for each business.</p>
+        </div>
+      </section>
+      <ErrorNotice error={error} notice={notice} />
+      <MaterialPanel className="create-clinic-panel">
+        <div className="clinic-detail-section-heading"><div>
+          <h2>Select a business</h2>
+          <p>{loading ? 'Loading…' : `${businesses.length} businesses available`}</p>
+        </div></div>
+        <label><span>Business workspace</span>
+          <MaterialSelect value={businessId} onChange={(e) => setBusinessId(e.target.value)}>
+            {businesses.length === 0 && <option value="">No businesses</option>}
+            {businesses.map((business) => <option key={business.id} value={business.id}>{business.name}</option>)}
+          </MaterialSelect>
+        </label>
+      </MaterialPanel>
+      {selected && (
+        <div className="provider-clinic-layout">
+          <MaterialPanel className="clinic-detail-panel">
+            <div className="clinic-detail-section-heading"><div>
+              <h2><Building2 size={20} aria-hidden="true" /> Subscription</h2>
+              <p>{subscription ? `Current status: ${subscription.status}` : 'Assign the first plan.'}</p>
+            </div></div>
+            <form onSubmit={(event) => void saveSubscription(event)}>
+              <div className="form-grid">
+                <label><span>Business plan</span>
+                  <MaterialSelect required value={subscriptionDraft.planId}
+                    onChange={(e) => {
+                      const plan = plans.find((item) => item.id === e.target.value);
+                      setSubscriptionDraft({ ...subscriptionDraft, planId: e.target.value,
+                        price: plan ? major(plan.priceMinor) : '' });
+                      setDirty(true);
+                    }}>
+                    <option value="">Select a plan</option>
+                    {eligiblePlans.map((plan) =>
+                      <option key={plan.id} value={plan.id}>{plan.name} · {money(plan.priceMinor, plan.currency)}</option>)}
+                  </MaterialSelect></label>
+                <label><span>Agreed price (blank = plan price)</span>
+                  <MaterialInput min="0" step="0.01" type="number" value={subscriptionDraft.price}
+                    onChange={(e) => { setSubscriptionDraft({ ...subscriptionDraft, price: e.target.value }); setDirty(true); }} /></label>
+                <label><span>Starts on</span>
+                  <MaterialInput type="date" required value={subscriptionDraft.start}
+                    onChange={(e) => { setSubscriptionDraft({ ...subscriptionDraft, start: e.target.value }); setDirty(true); }} /></label>
+                <label><span>Ends on (exclusive)</span>
+                  <MaterialInput type="date" required min={subscriptionDraft.start} value={subscriptionDraft.end}
+                    onChange={(e) => { setSubscriptionDraft({ ...subscriptionDraft, end: e.target.value }); setDirty(true); }} /></label>
+                <label><span>Billing status</span>
+                  <MaterialSelect value={subscriptionDraft.status}
+                    onChange={(e) => { setSubscriptionDraft({ ...subscriptionDraft,
+                      status: e.target.value as SubscriptionDraft['status'] }); setDirty(true); }}>
+                    {['ACTIVE', 'PAYMENT_DUE', 'GRACE_PERIOD', 'SUSPENDED', 'CANCELLED']
+                      .map((status) => <option key={status} value={status}>{status.replace(/_/g, ' ')}</option>)}
+                  </MaterialSelect></label>
+              </div>
+              <MaterialButton type="submit" disabled={pending || !subscriptionDraft.planId || eligiblePlans.length === 0}
+                variant="contained" color="primary">
+                {pending && <LoaderCircle className="spin" size={16} />}
+                Save subscription
+              </MaterialButton>
+            </form>
+            <p className="field-help">Billing statuses are administrative records. Changes here do not automatically suspend WhatsApp or renew subscriptions.</p>
+          </MaterialPanel>
+          <MaterialPanel className="clinic-detail-panel">
+            <div className="clinic-detail-section-heading"><div>
+              <h2><CreditCard size={20} aria-hidden="true" /> Payments</h2>
+              <p>Manual payment ledger · latest 100 records for this business</p>
+            </div></div>
+            {!subscription ? <p className="muted-copy">Save a subscription before recording payments.</p> : (
+              <>
+                {!paymentDraft ? (
+                  <MaterialButton variant="outlined" type="button" onClick={() => {
+                    setPaymentDraft({ ...blankPayment(), amount: major(subscription.agreedPriceMinor) });
+                    setError('');
+                  }}><PlusCircle size={17} /> Record payment</MaterialButton>
+                ) : (
+                  <form onSubmit={(event) => void recordPayment(event)}>
+                    <div className="form-grid">
+                      <label><span>Amount ({subscription.currency})</span>
+                        <MaterialInput required type="number" min="0.01" step="0.01" value={paymentDraft.amount}
+                          onChange={(e) => setPaymentDraft({ ...paymentDraft, amount: e.target.value })} /></label>
+                      <label><span>Payment method</span>
+                        <MaterialSelect value={paymentDraft.method}
+                          onChange={(e) => setPaymentDraft({ ...paymentDraft, method: e.target.value as PaymentDraft['method'] })}>
+                          <option value="UPI">UPI</option><option value="BANK_TRANSFER">Bank transfer</option>
+                          <option value="CASH">Cash</option><option value="CHEQUE">Cheque</option>
+                          <option value="OTHER">Other</option>
+                        </MaterialSelect></label>
+                      <label><span>Paid on</span>
+                        <MaterialInput required type="date" value={paymentDraft.paidAt}
+                          onChange={(e) => setPaymentDraft({ ...paymentDraft, paidAt: e.target.value })} /></label>
+                      <label><span>Period from</span>
+                        <MaterialInput required type="date" value={paymentDraft.periodFrom}
+                          onChange={(e) => setPaymentDraft({ ...paymentDraft, periodFrom: e.target.value })} /></label>
+                      <label><span>Period to</span>
+                        <MaterialInput required type="date" min={paymentDraft.periodFrom} value={paymentDraft.periodTo}
+                          onChange={(e) => setPaymentDraft({ ...paymentDraft, periodTo: e.target.value })} /></label>
+                      <label><span>Transaction reference (optional)</span>
+                        <MaterialInput maxLength={120} value={paymentDraft.reference}
+                          onChange={(e) => setPaymentDraft({ ...paymentDraft, reference: e.target.value })} /></label>
+                      <label><span>Internal notes (optional)</span>
+                        <MaterialTextarea rows={2} maxLength={500} value={paymentDraft.notes}
+                          onChange={(e) => setPaymentDraft({ ...paymentDraft, notes: e.target.value })} /></label>
+                    </div>
+                    <div className="platform-invitation-buttons">
+                      <MaterialButton variant="outlined" type="button" onClick={() => setPaymentDraft(null)}>
+                        Cancel
+                      </MaterialButton>
+                      <MaterialButton disabled={pending} variant="contained" color="primary" type="submit">
+                        {pending && <LoaderCircle className="spin" size={16} />}
+                        Save payment
+                      </MaterialButton>
+                    </div>
+                  </form>
+                )}
+              </>
+            )}
+            <div className="clinic-directory-list">
+              {paymentLoading ? <p className="muted-copy">Loading payments…</p> :
+                history.length === 0 ? <p className="muted-copy">No recorded payments for this business.</p> :
+                history.map((payment) => (
+                  <div className="clinic-fact" key={payment.id}>
+                    <CalendarDays size={19} aria-hidden="true" />
+                    <span><strong>{money(payment.amountMinor, payment.currency)} · {payment.method.replace(/_/g, ' ')}</strong>
+                      <small>{payment.paidAt.slice(0, 10)} · {payment.periodFrom} – {payment.periodTo}</small>
+                      <small>Plan: {plans.find((plan) => plan.id === payment.planId)?.name ?? 'Archived plan'}</small>
+                      {payment.reference && <small>{payment.reference}</small>}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          </MaterialPanel>
+        </div>
+      )}
+    </div>
+  );
+}

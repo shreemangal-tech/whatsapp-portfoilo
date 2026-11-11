@@ -109,6 +109,14 @@ const PlatformPlansWorkspace = dynamic(
     ),
   { loading: () => <WorkspaceSectionLoading /> },
 );
+const BusinessPlansWorkspace = dynamic(
+  () => import('./business-commerce-workspace').then((mod) => mod.BusinessPlansWorkspace),
+  { loading: () => <WorkspaceSectionLoading /> },
+);
+const BusinessBillingWorkspace = dynamic(
+  () => import('./business-commerce-workspace').then((mod) => mod.BusinessBillingWorkspace),
+  { loading: () => <WorkspaceSectionLoading /> },
+);
 const PlatformWorkspace = dynamic(
   () => import('./platform-workspace').then((mod) => mod.PlatformWorkspace),
   { loading: () => <WorkspaceSectionLoading /> },
@@ -314,7 +322,7 @@ export function ClinicWorkspace({
           if (
             isMainView(requestedView) &&
             (requestedView === 'Clinics' ||
-              (!portfolio && (requestedView === 'Plans' || requestedView === 'Billing')))
+              requestedView === 'Plans' || requestedView === 'Billing')
           ) {
             setActiveView(requestedView);
           } else {
@@ -541,12 +549,8 @@ export function ClinicWorkspace({
     ? [settingsItem]
     : [];
   const platformClinicOpen = platformOwner && platformClinic !== null;
-  // Legacy plan limits describe doctors/receptionists, not sellable business
-  // capabilities. Keep those controls inaccessible in portfolio mode until
-  // a real portfolio entitlement contract exists.
-  const providerNavigation = portfolio
-    ? platformNavigation.filter((item) => item.label === 'Clinics')
-    : platformNavigation;
+  // The same navigation is backed by separate business/legacy commerce screens.
+  const providerNavigation = platformNavigation;
   const navigationGroups: NavigationGroupDefinition[] = portfolioOwner
     ? [
         ...(platformOwner ? [{ items: providerNavigation, label: 'Platform' }] : []),
@@ -581,11 +585,7 @@ export function ClinicWorkspace({
       const params = new URLSearchParams(window.location.search);
       const urlView = params.get('view');
       const targetView = stateView ?? urlView;
-      if (portfolio && platformOwner && (targetView === 'Plans' || targetView === 'Billing')) {
-        syncUrlView(activeView, 'replace');
-        return;
-      }
-      if (!isMainView(targetView)) {
+       if (!isMainView(targetView)) {
         syncUrlView(activeView, 'replace');
         return;
       }
@@ -685,7 +685,6 @@ export function ClinicWorkspace({
     nextView: MainView,
     historyMode: 'none' | 'push' | 'replace' = 'push',
   ): void {
-    if (portfolio && platformOwner && (nextView === 'Plans' || nextView === 'Billing')) return;
     if (
       (nextView === 'Clinics' ||
         nextView === 'Plans' ||
@@ -993,13 +992,19 @@ export function ClinicWorkspace({
           />
         )}
         {platformOwner && (isPlatformView || platformClinic === null) ? (
-          activeView === 'Billing' && !portfolio ? (
-            <PlatformBillingWorkspace
+          activeView === 'Billing' ? (
+            portfolio ? <BusinessBillingWorkspace
+              token={session.session.accessToken}
+              onDirtyChange={setBillingDirty}
+            /> : <PlatformBillingWorkspace
               token={session.session.accessToken}
               onDirtyChange={setBillingDirty}
             />
-          ) : activeView === 'Plans' && !portfolio ? (
-            <PlatformPlansWorkspace
+          ) : activeView === 'Plans' ? (
+            portfolio ? <BusinessPlansWorkspace
+              token={session.session.accessToken}
+              onDirtyChange={setPlansDirty}
+            /> : <PlatformPlansWorkspace
               token={session.session.accessToken}
               onDirtyChange={setPlansDirty}
             />
