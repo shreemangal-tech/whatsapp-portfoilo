@@ -2,6 +2,14 @@
 
 Date 11 November 2026. Running localhost Docker app, build label owner-onboarding. This report supplements the source/module audit with actual rendered screens and normal navigation.
 
+## Source changes discovered when publishing
+
+The remote branch advanced through commit 351c9d7 while the running Docker UI was being reviewed. Those changes were merged without conflicts. The Docker observations in this report remain evidence for the owner-onboarding image, not a claim that the updated source renders identically.
+
+The remediation log records business-only directory/navigation wording and hides the legacy Plans/Billing editors in portfolio mode, including deep links. Therefore U01 and U02–U04 need verification on a rebuilt image before being treated as current visible defects. Hiding commerce screens removes the confusing legacy form but leaves the new portfolio plan/subscription experience pending a commercial decision. Onboarding, recovery, calendar and audit fixes are also present in source. Their execution is not verified by this UI review.
+
+See ADMIN_CLIENT_REMEDIATION_2026-11-11.md for the exact source changes. The next UI pass should explicitly compare the new build against these observed findings.
+
 ## Method and coverage
 
 Admin session was inspected in Billing, Plans, Create plan, Clinics directory, Add business and the selected business support workspace. The existing demo owner was signed in through the login form. Owner Dashboard, Inbox, Calendar, Business profile, Questions & replies, Availability & meetings and WhatsApp were inspected.
@@ -246,3 +254,4 @@ For each fix, verify the same admin/owner journey at narrow and desktop widths. 
 ## Limits and remaining scenarios
 
 Populated chats, lead details, confirmed/pending meetings, actual payment entries and connected Meta/template screens were not exercised because the inspected account had no such data and live Meta configuration was unavailable. Failed-save network behavior, a full keyboard/screen-reader audit, all responsive breakpoints and real-client usability sessions remain unverified. The report does not certify the full application or infer that every user will be confused. Findings above identify concrete observed screens and the reason each can create confusion.
+
