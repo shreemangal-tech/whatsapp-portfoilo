@@ -39,10 +39,16 @@ function localParts(date: Date, timezone: string) {
     date: `${parts.year}-${parts.month}-${parts.day}`,
   };
 }
-function checkAvailability(policy: BusinessBookingPolicy, startsAt: Date, endsAt: Date, now: Date) {
-  if (startsAt.getTime() % 60_000 !== 0 || startsAt <= now ||
+export function checkAvailability(
+  policy: BusinessBookingPolicy, startsAt: Date, endsAt: Date, now: Date,
+  existingConfirmedMeeting = false,
+) {
+  // Existing confirmed reservations must respect operating hours, not the
+  // lead-time/advance-window rules intended only for new bookings.
+  if (startsAt.getTime() % 60_000 !== 0 ||
+      (!existingConfirmedMeeting && (startsAt <= now ||
       startsAt.getTime() < now.getTime() + policy.minimumNoticeMinutes * 60_000 ||
-      startsAt.getTime() > now.getTime() + policy.maximumAdvanceDays * 86_400_000) {
+      startsAt.getTime() > now.getTime() + policy.maximumAdvanceDays * 86_400_000))) {
     throw new BadRequestException('Meeting is outside the booking window.');
   }
   const start = localParts(startsAt, policy.timezone);

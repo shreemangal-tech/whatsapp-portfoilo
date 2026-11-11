@@ -314,8 +314,7 @@ export function ClinicWorkspace({
           if (
             isMainView(requestedView) &&
             (requestedView === 'Clinics' ||
-              requestedView === 'Plans' ||
-              requestedView === 'Billing')
+              (!portfolio && (requestedView === 'Plans' || requestedView === 'Billing')))
           ) {
             setActiveView(requestedView);
           } else {
@@ -542,19 +541,25 @@ export function ClinicWorkspace({
     ? [settingsItem]
     : [];
   const platformClinicOpen = platformOwner && platformClinic !== null;
+  // Legacy plan limits describe doctors/receptionists, not sellable business
+  // capabilities. Keep those controls inaccessible in portfolio mode until
+  // a real portfolio entitlement contract exists.
+  const providerNavigation = portfolio
+    ? platformNavigation.filter((item) => item.label === 'Clinics')
+    : platformNavigation;
   const navigationGroups: NavigationGroupDefinition[] = portfolioOwner
     ? [
-        ...(platformOwner ? [{ items: platformNavigation, label: 'Platform' }] : []),
+        ...(platformOwner ? [{ items: providerNavigation, label: 'Platform' }] : []),
         {
           items: [...operationItems, ...administrationItems],
           label: 'Workspace',
         },
       ]
     : platformOwner && !platformClinicOpen
-      ? [{ items: platformNavigation, label: 'Platform' }]
+      ? [{ items: providerNavigation, label: 'Platform' }]
       : [
           ...(platformOwner
-            ? [{ items: platformNavigation, label: 'Platform' }]
+            ? [{ items: providerNavigation, label: 'Platform' }]
             : []),
           ...(operationItems.length > 0
             ? [{ items: operationItems, label: 'Operations' }]
@@ -576,6 +581,10 @@ export function ClinicWorkspace({
       const params = new URLSearchParams(window.location.search);
       const urlView = params.get('view');
       const targetView = stateView ?? urlView;
+      if (portfolio && platformOwner && (targetView === 'Plans' || targetView === 'Billing')) {
+        syncUrlView(activeView, 'replace');
+        return;
+      }
       if (!isMainView(targetView)) {
         syncUrlView(activeView, 'replace');
         return;
@@ -624,6 +633,7 @@ export function ClinicWorkspace({
     permissions,
     platformOwner,
     portfolioOwner,
+    portfolio,
   ]);
 
   useEffect(() => {
@@ -675,6 +685,7 @@ export function ClinicWorkspace({
     nextView: MainView,
     historyMode: 'none' | 'push' | 'replace' = 'push',
   ): void {
+    if (portfolio && platformOwner && (nextView === 'Plans' || nextView === 'Billing')) return;
     if (
       (nextView === 'Clinics' ||
         nextView === 'Plans' ||
@@ -852,6 +863,7 @@ export function ClinicWorkspace({
               key={group.label}
               label={group.label}
               onNavigate={requestViewChange}
+              portfolio={portfolio}
             />
           ))}
         </nav>
@@ -888,7 +900,7 @@ export function ClinicWorkspace({
                     ? 'Business workspace'
                     : 'Clinic workspace'}
               </small>
-              <span className="shell-current-view">{activeView}</span>
+              <span className="shell-current-view">{portfolio && activeView === 'Clinics' ? 'Businesses' : activeView}</span>
             </div>
             {platformOwner ? (
               platformClinic === null || isPlatformView ? (
@@ -896,7 +908,7 @@ export function ClinicWorkspace({
               ) : (
                 <div className="platform-clinic-context">
                   <span>
-                    <small>Managing clinic</small>
+                    <small>{portfolio ? 'Managing business' : 'Managing clinic'}</small>
                     <strong>{platformClinic.name}</strong>
                   </span>
                   <MaterialButton
@@ -907,7 +919,7 @@ export function ClinicWorkspace({
                       requestViewChange('Clinics');
                     }}
                   >
-                    <Building2 aria-hidden="true" size={16} /> All clinics
+                    <Building2 aria-hidden="true" size={16} /> {portfolio ? 'All businesses' : 'All clinics'}
                   </MaterialButton>
                 </div>
               )
@@ -981,12 +993,12 @@ export function ClinicWorkspace({
           />
         )}
         {platformOwner && (isPlatformView || platformClinic === null) ? (
-          activeView === 'Billing' ? (
+          activeView === 'Billing' && !portfolio ? (
             <PlatformBillingWorkspace
               token={session.session.accessToken}
               onDirtyChange={setBillingDirty}
             />
-          ) : activeView === 'Plans' ? (
+          ) : activeView === 'Plans' && !portfolio ? (
             <PlatformPlansWorkspace
               token={session.session.accessToken}
               onDirtyChange={setPlansDirty}
@@ -1385,11 +1397,13 @@ function NavigationGroup({
   items,
   label,
   onNavigate,
+  portfolio,
 }: {
   activeView: MainView;
   items: readonly NavItem[];
   label: string;
   onNavigate: (view: MainView) => void;
+  portfolio: boolean;
 }) {
   return (
     <div className="nav-group">
@@ -1401,14 +1415,14 @@ function NavigationGroup({
             aria-current={active ? 'page' : undefined}
             className={active ? 'nav-item active' : 'nav-item'}
             key={itemLabel}
-            title={itemLabel}
+            title={portfolio && itemLabel === 'Clinics' ? 'Businesses' : itemLabel}
             type="button"
             onClick={() => {
               onNavigate(itemLabel);
             }}
           >
             <Icon aria-hidden="true" size={19} />
-            <span>{itemLabel}</span>
+            <span>{portfolio && itemLabel === 'Clinics' ? 'Businesses' : itemLabel}</span>
           </MaterialButton>
         );
       })}
@@ -1511,7 +1525,8 @@ export function LoginPanel({
         method: 'POST', body: { name: signupName, email: identifier },
       });
       setNotice(result.message);
-      setMode('sign-in');
+      // Stay on the recovery path so a delivery failure never traps the owner.
+      setMode('resend');
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {

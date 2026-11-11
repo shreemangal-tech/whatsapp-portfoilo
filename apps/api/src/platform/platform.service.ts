@@ -115,33 +115,70 @@ export class PlatformService {
     portfolioWorkspace = false,
   ): Promise<ProvisionedClinic> {
     const input = provisionClinicSchema.parse(rawInput);
+    if (!portfolioWorkspace && !input.clinic.slug) {
+      throw new ConflictException({ code: 'CLINIC_SLUG_REQUIRED', message: 'Clinic slug is required.' });
+    }
+    const ownerEmail = input.owner.email.trim().toLowerCase();
+    // Business slugs are identifiers, not the name; use a random suffix so
+    // equal names and non-Latin names never compete for the same slug.
+    const namePart = input.clinic.name.normalize('NFKD').toLowerCase()
+      .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '').slice(0, 66).replace(/-+$/g, '') || 'business';
+    const slug = portfolioWorkspace
+      ? `${namePart}-${randomBytes(6).toString('hex')}`
+      : input.clinic.slug!;
     try {
       const provisioned = await this.database.client.$transaction(
         async (transaction) => {
+          // Share the registration lock with public signup, then lock any
+          // existing account to prevent concurrent provider claims.
+          await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'business-signup:' + ownerEmail}, 0))::text`;
+          const existingOwner = await transaction.user.findFirst({
+            where: { OR: [{ email: ownerEmail }, { loginId: ownerEmail }] },
+            select: { id: true },
+          });
+          if (existingOwner) {
+            await transaction.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${existingOwner.id}::uuid FOR UPDATE`;
+            const lockedOwner = await transaction.user.findUniqueOrThrow({
+              where: { id: existingOwner.id },
+              select: { email: true, emailVerifiedAt: true, platformRole: true, status: true },
+            });
+            const assigned = await transaction.clinicUser.count({ where: { userId: existingOwner.id } });
+            if (lockedOwner.platformRole !== null || lockedOwner.status !== 'ACTIVE' ||
+                lockedOwner.emailVerifiedAt === null || lockedOwner.email !== ownerEmail || assigned !== 0) {
+              throw new ConflictException({
+                code: 'OWNER_ACCOUNT_NOT_AVAILABLE',
+                message: 'Owner account must be verified and not already assigned to another workspace.',
+              });
+            }
+          }
           const clinic = await transaction.clinic.create({
             data: {
               ...input.clinic,
+              slug,
               ...(portfolioWorkspace ? {
                 businessWorkspace: true,
                 portfolioProfile: { create: { category: 'OTHER', ownerName: input.owner.name } },
               } : {}),
             },
           });
-          const owner = await transaction.user.create({
-            data: {
-              email: input.owner.email.trim().toLowerCase(),
-              name: input.owner.name,
-              passwordHash: null,
-              status: 'PENDING_VERIFICATION',
-            },
-          });
+          const owner = existingOwner
+            ? { id: existingOwner.id, email: ownerEmail }
+            : await transaction.user.create({
+                data: {
+                  email: ownerEmail,
+                  name: input.owner.name,
+                  passwordHash: null,
+                  status: 'PENDING_VERIFICATION',
+                },
+              });
           await transaction.clinicUser.create({
             data: { clinicId: clinic.id, role: 'OWNER', userId: owner.id },
           });
           await this.audit.record(transaction, {
             action: 'PLATFORM_CLINIC_PROVISIONED',
             actorUserId,
-            after: { clinicName: clinic.name, ownerUserId: owner.id },
+            after: { clinicName: clinic.name, ownerUserId: owner.id, reusedVerifiedOwner: !!existingOwner },
             before: {},
             clinicId: clinic.id,
             entityId: clinic.id,
@@ -154,11 +191,12 @@ export class PlatformService {
             ownerEmail: owner.email,
             ownerUserId: owner.id,
             activationEmailSent: false,
-            activationEmailStatus: 'PENDING',
+            activationEmailStatus: existingOwner ? 'NOT_REQUIRED' : 'PENDING',
             activationEmailAttemptedAt: null,
           });
         },
       );
+      if (provisioned.activationEmailStatus === 'NOT_REQUIRED') return provisioned;
       const activation = await this.ownerActivation.issueForOwner(
         provisioned.ownerUserId,
       );
@@ -173,7 +211,7 @@ export class PlatformService {
       if (this.isUniqueConflict(error)) {
         throw new ConflictException({
           code: 'PLATFORM_CLINIC_OR_OWNER_CONFLICT',
-          message: 'The clinic slug or owner email is already in use.',
+          message: 'The workspace identifier or owner email is already in use.',
         });
       }
       throw error;

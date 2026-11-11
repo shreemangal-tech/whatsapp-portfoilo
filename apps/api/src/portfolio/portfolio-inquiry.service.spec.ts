@@ -36,10 +36,12 @@ const setup = () => {
     },
     $transaction: vi.fn(async (run: (transaction: typeof tx) => Promise<unknown>) => run(tx)),
   };
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
   return {
-    service: new PortfolioInquiryService({ client } as never),
+    service: new PortfolioInquiryService({ client } as never, audit as never),
     client,
     tx,
+    audit,
   };
 };
 
@@ -106,19 +108,31 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
 
   it('forbids a non-owner update', async () => {
     const { service, client } = setup();
-    await expect(service.update(clinicId, 'STAFF', id, { status: 'WON' }))
+    await expect(service.update(clinicId, 'STAFF', id, { status: 'WON' }, 'actor-id'))
       .rejects.toBeInstanceOf(ForbiddenException);
-    expect(client.portfolioInquiry.updateMany).not.toHaveBeenCalled();
+    expect(client.$transaction).not.toHaveBeenCalled();
   });
 
   it('updates owner status and notes without altering customer events', async () => {
-    const { service, client } = setup();
-    await expect(service.update(clinicId, 'OWNER', id, { status: 'FOLLOW_UP' }))
+    const { service, tx } = setup();
+    await expect(service.update(clinicId, 'OWNER', id, { status: 'FOLLOW_UP' }, 'actor-id'))
       .rejects.toBeInstanceOf(NotFoundException);
-    expect(client.portfolioInquiry.updateMany).toHaveBeenCalledWith({
-      where: { clinicId, id },
-      data: { status: 'FOLLOW_UP' },
+    expect(tx.portfolioInquiry.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('records the actor, tenant and before/after values in the same write transaction', async () => {
+    const { service, tx, client, audit } = setup();
+    tx.portfolioInquiry.findFirst.mockResolvedValueOnce({ status: 'NEW', notes: '' });
+    client.portfolioInquiry.findFirst.mockResolvedValueOnce(base);
+    await service.update(clinicId, 'OWNER', id, { status: 'FOLLOW_UP', notes: 'Called back' }, 'actor-id');
+    expect(tx.portfolioInquiry.updateMany).toHaveBeenCalledWith({
+      where: { clinicId, id }, data: { status: 'FOLLOW_UP', notes: 'Called back' },
     });
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+      action: 'BUSINESS_INQUIRY_UPDATED', actorUserId: 'actor-id', clinicId,
+      before: { status: 'NEW', notes: '' },
+      after: { status: 'FOLLOW_UP', notes: 'Called back' },
+    }));
   });
 
   const inbound = {

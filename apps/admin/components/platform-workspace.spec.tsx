@@ -44,6 +44,27 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('Portfolio provider dashboard (code-only tests)', () => {
+  it('shows only business workspaces and hides legacy clinic controls', async () => {
+    const portfolioBusiness: PlatformClinic = {
+      ...clinic(),
+      id: '22222222-2222-4222-8222-222222222222',
+      name: 'श्री मंगल',
+      slug: 'business-abc123',
+      portfolioWorkspace: true,
+    };
+    vi.spyOn(apiClient, 'apiRequest').mockResolvedValue([clinic(), portfolioBusiness]);
+    render(<PlatformWorkspace portfolio token="platform-token" onOpenClinic={vi.fn()} />);
+    expect(await screen.findByRole('heading', { name: 'Businesses' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your businesses' })).toBeTruthy();
+    expect(screen.getByText('श्री मंगल')).toBeTruthy();
+    expect(screen.queryByText('North Star Clinic')).toBeNull();
+    expect(screen.queryByText('Doctors')).toBeNull();
+    expect(screen.queryByText('Patients')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add business' })).toBeTruthy();
+  });
+});
+
 describe('PlatformWorkspace clinic lifecycle', () => {
   it('shows failed owner delivery and retries through the protected platform API', async () => {
     let current = clinic();

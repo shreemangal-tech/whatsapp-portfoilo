@@ -81,11 +81,14 @@ export function PlatformWorkspace({
       token,
     })
       .then((items) => {
-        setClinics(items);
+        const visible = portfolio
+          ? items.filter((item) => item.portfolioWorkspace === true)
+          : items;
+        setClinics(visible);
         setSelectedClinicId((current) =>
-          items.some(({ id }) => id === current)
+          visible.some(({ id }) => id === current)
             ? current
-            : (items[0]?.id ?? ''),
+            : (visible[0]?.id ?? ''),
         );
       })
       .catch((reason: unknown) => {
@@ -160,7 +163,7 @@ export function PlatformWorkspace({
         clinic: {
           currency: form.currency,
           name: form.clinicName,
-          slug: clinicSlug(form.clinicName),
+          ...(portfolio ? {} : { slug: clinicSlug(form.clinicName) }),
           timezone: form.timezone,
         },
         owner: {
@@ -175,7 +178,11 @@ export function PlatformWorkspace({
         setNotice(
           created.activationEmailSent
             ? `${created.clinicName} was created and its owner activation email was sent.`
-            : `${created.clinicName} was created, but activation email delivery failed. Ask the owner to use Resend owner activation.`,
+            : created.activationEmailStatus === 'NOT_REQUIRED'
+              ? `${created.clinicName} was created and linked to its verified owner. They can sign in now.`
+              : created.activationEmailStatus === 'PENDING'
+                ? `${created.clinicName} was created; activation email is being processed. You can retry from owner setup.`
+                : `${created.clinicName} was created, but activation email delivery failed. Ask the owner to retry activation.`,
         );
         setSelectedClinicId(created.clinicId);
         setForm(emptyForm(portfolio));
@@ -278,14 +285,13 @@ export function PlatformWorkspace({
       <section className="page-heading platform-heading">
         <div>
           <p className="section-kicker">Provider workspace</p>
-          <h1>Clinics</h1>
-          <p>
-            Select a clinic to review setup or open its full operations
-            workspace.
-          </p>
+          <h1>{portfolio ? 'Businesses' : 'Clinics'}</h1>
+          <p>{portfolio
+            ? 'Manage business workspaces, owner access and WhatsApp setup.'
+            : 'Select a clinic to review setup or open its full operations workspace.'}</p>
         </div>
         <div className="record-management-heading-actions">
-          <DeletedRecordsButton
+          {!portfolio && <DeletedRecordsButton
             access={{ platform: true, token, clinicId: selectedClinicId }}
             resource="clinics"
             onChanged={load}
@@ -297,7 +303,7 @@ export function PlatformWorkspace({
               'clinics',
               'plans',
             ]}
-          />
+          />}
           <MaterialButton
             variant="contained"
             color="primary"
@@ -406,40 +412,40 @@ export function PlatformWorkspace({
       {notice !== '' && <div className="success-banner">{notice}</div>}
 
       <div className="provider-clinic-layout">
-        <section className="clinic-directory" aria-label="Clinics">
+        <section className="clinic-directory" aria-label={portfolio ? 'Businesses' : 'Clinics'}>
           <div className="clinic-directory-heading">
             <div>
-              <h2>Your clinics</h2>
+              <h2>{portfolio ? 'Your businesses' : 'Your clinics'}</h2>
               <p>{clinics.length} total</p>
             </div>
           </div>
           <label className="platform-clinic-search clinic-field-frame">
-            <span className="sr-only">Search clinics</span>
+            <span className="sr-only">{portfolio ? 'Search businesses' : 'Search clinics'}</span>
             <Search aria-hidden="true" size={17} />
             <MaterialInput
               onChange={(event) => {
                 setSearch(event.target.value);
               }}
-              placeholder="Search clinics"
+              placeholder={portfolio ? 'Search businesses' : 'Search clinics'}
               type="search"
               value={search}
             />
           </label>
           {loading ? (
             <p className="muted-copy">
-              <LoaderCircle className="spin" size={17} /> Loading clinics…
+              <LoaderCircle className="spin" size={17} /> Loading {portfolio ? 'businesses' : 'clinics'}…
             </p>
           ) : clinics.length === 0 ? (
             <div className="clinic-directory-empty">
               <Building2 size={26} />
-              <strong>No clinics yet</strong>
-              <p>Use Add clinic to create the first clinic workspace.</p>
+              <strong>{portfolio ? 'No businesses yet' : 'No clinics yet'}</strong>
+              <p>{portfolio ? 'Use Add business to create the first business workspace.' : 'Use Add clinic to create the first clinic workspace.'}</p>
             </div>
           ) : filteredClinics.length === 0 ? (
             <div className="clinic-directory-empty">
               <Search aria-hidden="true" size={26} />
-              <strong>No matching clinics</strong>
-              <p>Try a clinic name, slug or owner email.</p>
+              <strong>{portfolio ? 'No matching businesses' : 'No matching clinics'}</strong>
+              <p>{portfolio ? 'Try a business name or owner email.' : 'Try a clinic name, slug or owner email.'}</p>
             </div>
           ) : (
             <div className="clinic-directory-list">
@@ -478,8 +484,8 @@ export function PlatformWorkspace({
           {selectedClinic === undefined ? (
             <div className="clinic-detail-empty">
               <Building2 size={30} />
-              <h2>Select a clinic</h2>
-              <p>Choose a clinic from the list to manage its setup.</p>
+              <h2>{portfolio ? 'Select a business' : 'Select a clinic'}</h2>
+              <p>{portfolio ? 'Choose a business to manage its setup.' : 'Choose a clinic from the list to manage its setup.'}</p>
             </div>
           ) : (
             <>
@@ -489,7 +495,7 @@ export function PlatformWorkspace({
                     {selectedClinic.name.slice(0, 2).toUpperCase()}
                   </span>
                   <div>
-                    <p className="section-kicker">Clinic workspace</p>
+                    <p className="section-kicker">{portfolio ? 'Business workspace' : 'Clinic workspace'}</p>
                     <h2>{selectedClinic.name}</h2>
                   </div>
                 </div>
@@ -507,7 +513,7 @@ export function PlatformWorkspace({
                         }}
                         type="button"
                       >
-                        Suspend clinic
+                        {portfolio ? 'Suspend business' : 'Suspend clinic'}
                       </MaterialButton>
                       <MaterialButton
                         variant="outlined"
@@ -533,7 +539,7 @@ export function PlatformWorkspace({
                       }}
                       type="button"
                     >
-                      Reactivate clinic
+                      {portfolio ? 'Reactivate business' : 'Reactivate clinic'}
                     </MaterialButton>
                   )}
                   <MaterialButton
@@ -554,7 +560,7 @@ export function PlatformWorkspace({
               <div className="clinic-fact-grid">
                 <ClinicFact
                   icon={Building2}
-                  label="Clinic status"
+                  label={portfolio ? 'Business status' : 'Clinic status'}
                   value={clinicStatusLabel(selectedClinic.status)}
                 />
                 <ClinicFact
@@ -569,7 +575,7 @@ export function PlatformWorkspace({
                 />
                 <ClinicFact
                   icon={UsersRound}
-                  label="Clinic owners"
+                  label={portfolio ? 'Business owners' : 'Clinic owners'}
                   value={String(selectedClinic.ownerCount)}
                 />
                 <ClinicFact
@@ -702,9 +708,9 @@ export function PlatformWorkspace({
       </div>
       {selectedClinic !== undefined && pendingLifecycleStatus !== null && (
         <SettingsConfirmDialog
-          confirmLabel={lifecycleAction(pendingLifecycleStatus)}
+          confirmLabel={lifecycleAction(pendingLifecycleStatus, portfolio)}
           danger={pendingLifecycleStatus !== 'ACTIVE'}
-          description={`${lifecycleAction(pendingLifecycleStatus)} ${selectedClinic.name} and ${lifecycleConsequence(pendingLifecycleStatus)}?`}
+          description={`${lifecycleAction(pendingLifecycleStatus, portfolio)} ${selectedClinic.name} and ${lifecycleConsequence(pendingLifecycleStatus, portfolio)}?`}
           onCancel={() => {
             setPendingLifecycleStatus(null);
           }}
@@ -712,35 +718,36 @@ export function PlatformWorkspace({
             updateLifecycleStatus(pendingLifecycleStatus);
           }}
           pending={lifecycleSubmitting}
-          title={lifecycleTitle(pendingLifecycleStatus)}
+          title={lifecycleTitle(pendingLifecycleStatus, portfolio)}
         />
       )}
     </div>
   );
 }
 
-function lifecycleAction(status: PlatformClinic['status']): string {
+function lifecycleAction(status: PlatformClinic['status'], portfolio: boolean): string {
+  const noun = portfolio ? 'business' : 'clinic';
   return status === 'ACTIVE'
-    ? 'Reactivate clinic'
+    ? `Reactivate ${noun}`
     : status === 'SUSPENDED'
-      ? 'Suspend clinic'
-      : 'Mark clinic inactive';
+      ? `Suspend ${noun}`
+      : `Mark ${noun} inactive`;
 }
 
-function lifecycleConsequence(status: PlatformClinic['status']): string {
+function lifecycleConsequence(status: PlatformClinic['status'], portfolio: boolean): string {
+  const noun = portfolio ? 'business' : 'clinic';
   return status === 'ACTIVE'
-    ? 'restore clinic access'
-    : status === 'SUSPENDED'
-      ? 'block clinic access until it is reactivated'
-      : 'block clinic access until it is reactivated';
+    ? `restore ${noun} access`
+    : `block ${noun} access until it is reactivated`;
 }
 
-function lifecycleTitle(status: PlatformClinic['status']): string {
+function lifecycleTitle(status: PlatformClinic['status'], portfolio: boolean): string {
+  const noun = portfolio ? 'business' : 'clinic';
   return status === 'ACTIVE'
-    ? 'Reactivate this clinic?'
+    ? `Reactivate this ${noun}?`
     : status === 'SUSPENDED'
-      ? 'Suspend this clinic?'
-      : 'Mark this clinic inactive?';
+      ? `Suspend this ${noun}?`
+      : `Mark this ${noun} inactive?`;
 }
 
 function ClinicFact({
