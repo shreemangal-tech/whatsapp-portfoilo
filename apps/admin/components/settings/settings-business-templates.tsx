@@ -37,11 +37,18 @@ export function SettingsBusinessTemplates({
   const [selection, setSelection] = useState('');
   const [assignment, setAssignment] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [message, setMessage] = useState<{
+    text: string;
+    error: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    void apiRequest(path, templatesSchema, { clinicId, token, signal: controller.signal })
+    void apiRequest(path, templatesSchema, {
+      clinicId,
+      token,
+      signal: controller.signal,
+    })
       .then((data) => {
         if (!controller.signal.aborted) setTemplates(data);
       })
@@ -51,7 +58,9 @@ export function SettingsBusinessTemplates({
           setMessage({ text: errorMessage(error), error: true });
         }
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+    };
   }, [clinicId, token]);
 
   async function sync() {
@@ -59,12 +68,17 @@ export function SettingsBusinessTemplates({
     setMessage(null);
     try {
       const data = await apiRequest(path + '/sync', templatesSchema, {
-        clinicId, token, method: 'POST',
+        clinicId,
+        token,
+        method: 'POST',
       });
       setTemplates(data);
       setSelection('');
       setAssignment('');
-      setMessage({ text: 'Template status refreshed from Meta.', error: false });
+      setMessage({
+        text: 'Template status refreshed from Meta.',
+        error: false,
+      });
     } catch (error) {
       setMessage({ text: errorMessage(error), error: true });
     } finally {
@@ -77,11 +91,24 @@ export function SettingsBusinessTemplates({
     setBusy(true);
     setMessage(null);
     try {
-      const template = await apiRequest(path + '/' + selection, messageTemplateSchema, {
-        clinicId, token, method: 'PATCH',
-        body: { ...assignments[assignment as keyof typeof assignments], isActive: true },
-      });
-      setTemplates((current) => current?.map((item) => item.id === template.id ? template : item) ?? []);
+      const template = await apiRequest(
+        path + '/' + selection,
+        messageTemplateSchema,
+        {
+          clinicId,
+          token,
+          method: 'PATCH',
+          body: {
+            ...assignments[assignment as keyof typeof assignments],
+            isActive: true,
+          },
+        },
+      );
+      setTemplates(
+        (current) =>
+          current?.map((item) => (item.id === template.id ? template : item)) ??
+          [],
+      );
       setMessage({ text: 'Template assignment saved.', error: false });
     } catch (error) {
       setMessage({ text: errorMessage(error), error: true });
@@ -90,12 +117,19 @@ export function SettingsBusinessTemplates({
     }
   }
 
-  const approved = templates?.filter((template) => template.approvalStatus === 'APPROVED') ?? [];
+  const approved =
+    templates?.filter((template) => template.approvalStatus === 'APPROVED') ??
+    [];
   const selected = approved.find((template) => template.id === selection);
-  const body = selected?.components.find((item): item is { text: string } =>
-    typeof item === 'object' && item !== null &&
-    'type' in item && typeof item.type === 'string' && item.type.toUpperCase() === 'BODY' &&
-    'text' in item && typeof item.text === 'string',
+  const body = selected?.components.find(
+    (item): item is { text: string } =>
+      typeof item === 'object' &&
+      item !== null &&
+      'type' in item &&
+      typeof item.type === 'string' &&
+      item.type.toUpperCase() === 'BODY' &&
+      'text' in item &&
+      typeof item.text === 'string',
   );
 
   return (
@@ -103,42 +137,85 @@ export function SettingsBusinessTemplates({
       title="WhatsApp message templates"
       description="Use approved Meta utility templates when the 24-hour reply window is closed."
     >
-      <p>Create the templates in WhatsApp Manager and request Meta approval. Refresh status here once they are approved.</p>
-      <MaterialButton type="button" variant="outlined" disabled={busy} onClick={() => void sync()}>
+      <p>
+        Create the templates in WhatsApp Manager and request Meta approval.
+        Refresh status here once they are approved.
+      </p>
+      <MaterialButton
+        type="button"
+        variant="outlined"
+        disabled={busy}
+        onClick={() => void sync()}
+      >
         Refresh from Meta
       </MaterialButton>
-      {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
-      {templates === null ? <p role="status">Loading templates…</p> : approved.length === 0 ? (
+      {message && (
+        <p role={message.error ? 'alert' : 'status'}>{message.text}</p>
+      )}
+      {templates === null ? (
+        <p role="status">Loading templates…</p>
+      ) : approved.length === 0 ? (
         <p>No approved business utility templates are available.</p>
       ) : (
-        <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <form
+          className="grid gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
           <label>
             Approved template
-            <select className="block min-h-11 w-full rounded border px-2" required
-              disabled={busy} value={selection}
-              onChange={(event) => { setSelection(event.target.value); setAssignment(''); }}>
+            <select
+              className="block min-h-11 w-full rounded border px-2"
+              required
+              disabled={busy}
+              value={selection}
+              onChange={(event) => {
+                setSelection(event.target.value);
+                setAssignment('');
+              }}
+            >
               <option value="">Choose a template</option>
               {approved.map((template) => (
                 <option key={template.id} value={template.id}>
-                  {template.providerTemplateName} ({template.languageCode}){template.purpose !== 'UNASSIGNED' ? ' · assigned' : ''}
+                  {template.providerTemplateName} ({template.languageCode})
+                  {template.purpose !== 'UNASSIGNED' ? ' · assigned' : ''}
                 </option>
               ))}
             </select>
           </label>
-          {body && <p className="whitespace-pre-wrap break-words">{body.text}</p>}
+          {body && (
+            <p className="whitespace-pre-wrap break-words">{body.text}</p>
+          )}
           <label>
             Purpose and placeholder order
-            <select className="block min-h-11 w-full rounded border px-2" required
-              disabled={busy || !selected} value={assignment}
-              onChange={(event) => setAssignment(event.target.value)}>
+            <select
+              className="block min-h-11 w-full rounded border px-2"
+              required
+              disabled={busy || !selected}
+              value={assignment}
+              onChange={(event) => {
+                setAssignment(event.target.value);
+              }}
+            >
               <option value="">Choose the matching order</option>
-              <option value="status-first">Status update · status, then date and time</option>
-              <option value="time-first">Status update · date and time, then status</option>
+              <option value="status-first">
+                Status update · status, then date and time
+              </option>
+              <option value="time-first">
+                Status update · date and time, then status
+              </option>
               <option value="reminder">Reminder · date and time</option>
-              <option value="inquiry-follow-up">Inquiry follow-up · no placeholders</option>
+              <option value="inquiry-follow-up">
+                Inquiry follow-up · no placeholders
+              </option>
             </select>
           </label>
-          <MaterialButton type="submit" disabled={busy || !selected || !assignment}>
+          <MaterialButton
+            type="submit"
+            disabled={busy || !selected || !assignment}
+          >
             Save template assignment
           </MaterialButton>
         </form>

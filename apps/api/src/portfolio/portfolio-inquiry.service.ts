@@ -25,7 +25,9 @@ const inboundSchema = z.strictObject({
 function whatsappPhone(raw: string): string {
   const digits = raw.replace(/\D/g, '');
   if (digits.length < 8 || digits.length > 15) {
-    throw new BadRequestException('A valid international WhatsApp number is required.');
+    throw new BadRequestException(
+      'A valid international WhatsApp number is required.',
+    );
   }
   return `+${digits}`;
 }
@@ -37,7 +39,10 @@ function whatsappPhone(raw: string): string {
  */
 @Injectable()
 export class PortfolioInquiryService {
-  constructor(private readonly database: DatabaseService, private readonly audit: AuditService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly audit: AuditService,
+  ) {}
 
   async list(clinicId: string, rawQuery: unknown) {
     const parsed = listBusinessInquiriesQuerySchema.safeParse(rawQuery);
@@ -46,19 +51,22 @@ export class PortfolioInquiryService {
     }
     const { status, group, beforeUpdatedAt, beforeId, limit } = parsed.data;
     const statuses = group === 'OPEN' ? ['NEW', 'FOLLOW_UP'] : ['WON', 'LOST'];
-    const before = beforeUpdatedAt && beforeId
-      ? { updatedAt: new Date(beforeUpdatedAt), id: beforeId }
-      : null;
+    const before =
+      beforeUpdatedAt && beforeId
+        ? { updatedAt: new Date(beforeUpdatedAt), id: beforeId }
+        : null;
     return this.database.client.portfolioInquiry.findMany({
       where: {
         clinicId,
         ...(status ? { status } : group ? { status: { in: statuses } } : {}),
-        ...(before ? {
-          OR: [
-            { updatedAt: { lt: before.updatedAt } },
-            { updatedAt: before.updatedAt, id: { lt: before.id } },
-          ],
-        } : {}),
+        ...(before
+          ? {
+              OR: [
+                { updatedAt: { lt: before.updatedAt } },
+                { updatedAt: before.updatedAt, id: { lt: before.id } },
+              ],
+            }
+          : {}),
       },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       take: limit,
@@ -78,7 +86,11 @@ export class PortfolioInquiryService {
     if (!inquiry) throw new NotFoundException('Inquiry not found.');
     const message = inquiry.sourceMessageId
       ? await this.database.client.message.findFirst({
-          where: { clinicId, providerMessageId: inquiry.sourceMessageId, direction: 'INBOUND' },
+          where: {
+            clinicId,
+            providerMessageId: inquiry.sourceMessageId,
+            direction: 'INBOUND',
+          },
           select: { conversationId: true },
         })
       : null;
@@ -86,7 +98,11 @@ export class PortfolioInquiryService {
   }
 
   async update(
-    clinicId: string, role: string, id: string, raw: unknown, actorUserId: string,
+    clinicId: string,
+    role: string,
+    id: string,
+    raw: unknown,
+    actorUserId: string,
   ) {
     if (role !== 'OWNER') {
       throw new ForbiddenException('Only the owner can update inquiries.');
@@ -99,22 +115,31 @@ export class PortfolioInquiryService {
       // All owner edits for this tenant are ordered with incoming WhatsApp events.
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
       const before = await tx.portfolioInquiry.findFirst({
-        where: { clinicId, id }, select: { status: true, notes: true },
+        where: { clinicId, id },
+        select: { status: true, notes: true },
       });
       if (!before) throw new NotFoundException('Inquiry not found.');
       const updated = await tx.portfolioInquiry.updateMany({
         where: { clinicId, id },
         data: {
-          ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
-          ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
+          ...(parsed.data.status !== undefined
+            ? { status: parsed.data.status }
+            : {}),
+          ...(parsed.data.notes !== undefined
+            ? { notes: parsed.data.notes }
+            : {}),
         },
       });
-      if (updated.count !== 1) throw new NotFoundException('Inquiry not found.');
+      if (updated.count !== 1)
+        throw new NotFoundException('Inquiry not found.');
       await this.audit.record(tx, {
         action: 'BUSINESS_INQUIRY_UPDATED',
         actorUserId,
         before,
-        after: { status: parsed.data.status ?? before.status, notes: parsed.data.notes ?? before.notes },
+        after: {
+          status: parsed.data.status ?? before.status,
+          notes: parsed.data.notes ?? before.notes,
+        },
         clinicId,
         entityId: id,
         entityType: 'BusinessInquiry',
@@ -145,19 +170,27 @@ export class PortfolioInquiryService {
 
   async recordInbound(clinicId: string, raw: unknown) {
     const parsed = inboundSchema.safeParse(raw);
-    if (!parsed.success) throw new BadRequestException(z.treeifyError(parsed.error));
+    if (!parsed.success)
+      throw new BadRequestException(z.treeifyError(parsed.error));
     return this.database.client.$transaction((tx) =>
       this.recordInboundInTransaction(tx, clinicId, parsed.data),
     );
   }
 
   /** Reuses the signed webhook's transaction; avoids re-entering Prisma transactions. */
-  async recordInboundInTransaction(tx: Prisma.TransactionClient, clinicId: string, raw: unknown) {
+  async recordInboundInTransaction(
+    tx: Prisma.TransactionClient,
+    clinicId: string,
+    raw: unknown,
+  ) {
     const parsed = inboundSchema.safeParse(raw);
-    if (!parsed.success) throw new BadRequestException(z.treeifyError(parsed.error));
+    if (!parsed.success)
+      throw new BadRequestException(z.treeifyError(parsed.error));
     const input = parsed.data;
     const customerPhone = whatsappPhone(input.customerPhone);
-    const receivedAt = input.receivedAt ? new Date(input.receivedAt) : new Date();
+    const receivedAt = input.receivedAt
+      ? new Date(input.receivedAt)
+      : new Date();
     // Serialize same-business inbound case selection and deduplication.
     await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
     const duplicate = await tx.portfolioInquiryEvent.findUnique({
@@ -173,7 +206,7 @@ export class PortfolioInquiryService {
         where: { clinicId, id: duplicate.inquiryId },
       });
     }
-  
+
     const active = await tx.portfolioInquiry.findFirst({
       where: {
         clinicId,
@@ -203,7 +236,7 @@ export class PortfolioInquiryService {
             lastMessageAt: receivedAt,
           },
         });
-  
+
     await tx.portfolioInquiryEvent.create({
       data: {
         clinicId,
@@ -215,5 +248,4 @@ export class PortfolioInquiryService {
     });
     return inquiry;
   }
-
 }

@@ -1,4 +1,14 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import {
@@ -13,7 +23,10 @@ import { CurrentClinic } from '../../tenancy/clinic-context.decorator.js';
 import type { ClinicContext } from '../../tenancy/clinic-context.types.js';
 import { LegacyClinicOnly } from '../../tenancy/legacy-clinic-only.decorator.js';
 import { RequireClinicPermissions } from '../../tenancy/required-permissions.decorator.js';
-import { isBusinessTemplateCandidate, MessageTemplateService } from './message-template.service.js';
+import {
+  isBusinessTemplateCandidate,
+  MessageTemplateService,
+} from './message-template.service.js';
 
 @ApiBearerAuth()
 @ApiTags('whatsapp')
@@ -25,7 +38,9 @@ export class MessageTemplateController {
   @RequireClinicPermissions('WHATSAPP_MANAGE')
   async listBusiness(@CurrentClinic() clinic: ClinicContext) {
     this.requireOwner(clinic);
-    return (await this.templates.list(clinic.clinicId)).filter(isBusinessTemplateCandidate);
+    return (await this.templates.list(clinic.clinicId)).filter(
+      isBusinessTemplateCandidate,
+    );
   }
 
   @Post('business/sync')
@@ -49,14 +64,26 @@ export class MessageTemplateController {
   ) {
     this.requireOwner(clinic);
     const parsed = updateMessageTemplateSchema.safeParse(input);
-    if (!parsed.success || !businessTemplatePurposeSchema.safeParse(parsed.data.purpose).success) {
-      throw new BadRequestException('Choose a business template purpose and matching parameters.');
+    if (
+      !parsed.success ||
+      !businessTemplatePurposeSchema.safeParse(parsed.data.purpose).success
+    ) {
+      throw new BadRequestException(
+        'Choose a business template purpose and matching parameters.',
+      );
     }
-    return this.templates.update(clinic.clinicId, id, user.id, parsed.data, true);
+    return this.templates.update(
+      clinic.clinicId,
+      id,
+      user.id,
+      parsed.data,
+      true,
+    );
   }
 
   private requireOwner(clinic: ClinicContext): void {
-    if (clinic.role !== 'OWNER') throw new ForbiddenException('Business owner access required.');
+    if (clinic.role !== 'OWNER')
+      throw new ForbiddenException('Business owner access required.');
   }
 
   @Get('capabilities')

@@ -1,13 +1,13 @@
 /** Phase 7 independent reminder planning rules; delivery stays with the existing WhatsApp outbound worker. */
-export type PortfolioReminderMeeting = {
+export interface PortfolioReminderMeeting {
   status: string;
   startsAt: Date;
   updatedAt: Date;
-};
-export type PortfolioReminderPlan = {
+}
+export interface PortfolioReminderPlan {
   scheduledFor: Date;
   kind: 'DAY_BEFORE' | 'HOUR_BEFORE';
-};
+}
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
@@ -20,15 +20,21 @@ export function planPortfolioReminders(
   meeting: PortfolioReminderMeeting,
   now: Date,
 ): PortfolioReminderPlan[] {
-  if (meeting.status !== 'CONFIRMED' ||
-      !Number.isFinite(meeting.startsAt.getTime()) ||
-      meeting.startsAt.getTime() <= now.getTime()) return [];
+  if (
+    meeting.status !== 'CONFIRMED' ||
+    !Number.isFinite(meeting.startsAt.getTime()) ||
+    meeting.startsAt.getTime() <= now.getTime()
+  )
+    return [];
   const offsets: readonly [PortfolioReminderPlan['kind'], number][] = [
     ['DAY_BEFORE', DAY],
     ['HOUR_BEFORE', HOUR],
   ];
   return offsets
-    .map(([kind, offset]) => ({ kind, scheduledFor: new Date(meeting.startsAt.getTime() - offset) }))
+    .map(([kind, offset]) => ({
+      kind,
+      scheduledFor: new Date(meeting.startsAt.getTime() - offset),
+    }))
     .filter((item) => item.scheduledFor.getTime() > now.getTime());
 }
 
@@ -44,8 +50,13 @@ export function isPortfolioNoticeCurrent(
 ): boolean {
   if (isPortfolioReminder(kind)) {
     const graceMs = kind === 'DAY_BEFORE' ? HOUR : 15 * 60_000;
-    return meeting.status === 'CONFIRMED' && meeting.startsAt > now &&
-      now.getTime() <= scheduledFor.getTime() + graceMs;
+    return (
+      meeting.status === 'CONFIRMED' &&
+      meeting.startsAt > now &&
+      now.getTime() <= scheduledFor.getTime() + graceMs
+    );
   }
-  return meeting.status === kind && (kind !== 'CONFIRMED' || meeting.startsAt > now);
+  return (
+    meeting.status === kind && (kind !== 'CONFIRMED' || meeting.startsAt > now)
+  );
 }

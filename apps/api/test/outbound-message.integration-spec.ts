@@ -251,7 +251,8 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     const job = queue.jobs.get(queued.id);
     if (!job) throw new Error('Expected a queued message.');
     const previous = await database.client.conversation.findUniqueOrThrow({
-      where: { id: conversationId }, select: { lastInboundAt: true },
+      where: { id: conversationId },
+      select: { lastInboundAt: true },
     });
     const requestCount = http.requests.length;
     await database.client.conversation.update({
@@ -259,13 +260,20 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       data: { lastInboundAt: new Date(Date.now() - 25 * 60 * 60_000) },
     });
     try {
-      await expect(processor.process(job)).rejects.toThrow('MESSAGING_WINDOW_CLOSED');
+      await expect(processor.process(job)).rejects.toThrow(
+        'MESSAGING_WINDOW_CLOSED',
+      );
       expect(http.requests).toHaveLength(requestCount);
-      await expect(database.client.message.findUniqueOrThrow({ where: { id: queued.id } }))
-        .resolves.toMatchObject({ status: 'FAILED', failureCode: 'MESSAGING_WINDOW_CLOSED' });
+      await expect(
+        database.client.message.findUniqueOrThrow({ where: { id: queued.id } }),
+      ).resolves.toMatchObject({
+        status: 'FAILED',
+        failureCode: 'MESSAGING_WINDOW_CLOSED',
+      });
     } finally {
       await database.client.conversation.update({
-        where: { id: conversationId }, data: { lastInboundAt: previous.lastInboundAt },
+        where: { id: conversationId },
+        data: { lastInboundAt: previous.lastInboundAt },
       });
     }
   });
@@ -279,32 +287,52 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     try {
       const meeting = await database.client.portfolioMeeting.create({
         data: {
-          clinicId, calendarId: calendar.id, meetingTypeId: randomUUID(),
-          customerName: 'Fixture Customer', customerPhone: '+14155550100',
-          startsAt, endsAt, reservedStartsAt: startsAt, reservedEndsAt: endsAt,
-          status: 'CANCELLED', idempotencyKey: randomUUID(),
+          clinicId,
+          calendarId: calendar.id,
+          meetingTypeId: randomUUID(),
+          customerName: 'Fixture Customer',
+          customerPhone: '+14155550100',
+          startsAt,
+          endsAt,
+          reservedStartsAt: startsAt,
+          reservedEndsAt: endsAt,
+          status: 'CANCELLED',
+          idempotencyKey: randomUUID(),
         },
       });
       const queued = await service.queueMessage({
-        clinicId, conversationId, senderType: 'SYSTEM',
+        clinicId,
+        conversationId,
+        senderType: 'SYSTEM',
         content: { type: 'TEXT', text: 'Reminder for a cancelled booking' },
       });
       const job = queue.jobs.get(queued.id);
       if (!job) throw new Error('Expected a queued message.');
       await database.client.portfolioMeetingNotice.create({
         data: {
-          clinicId, meetingId: meeting.id, kind: 'HOUR_BEFORE', status: 'QUEUED',
-          messageId: queued.id, scheduledFor: new Date(), nextAttemptAt: new Date(),
+          clinicId,
+          meetingId: meeting.id,
+          kind: 'HOUR_BEFORE',
+          status: 'QUEUED',
+          messageId: queued.id,
+          scheduledFor: new Date(),
+          nextAttemptAt: new Date(),
         },
       });
 
       const requestCount = http.requests.length;
       await processor.process(job);
       expect(http.requests).toHaveLength(requestCount);
-      await expect(database.client.message.findUniqueOrThrow({ where: { id: queued.id } }))
-        .resolves.toMatchObject({ status: 'FAILED', failureCode: 'BUSINESS_MEETING_CHANGED' });
+      await expect(
+        database.client.message.findUniqueOrThrow({ where: { id: queued.id } }),
+      ).resolves.toMatchObject({
+        status: 'FAILED',
+        failureCode: 'BUSINESS_MEETING_CHANGED',
+      });
     } finally {
-      await database.client.portfolioCalendar.delete({ where: { id: calendar.id } });
+      await database.client.portfolioCalendar.delete({
+        where: { id: calendar.id },
+      });
     }
   });
 

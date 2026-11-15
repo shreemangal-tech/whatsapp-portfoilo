@@ -65,7 +65,10 @@ export function InboxConversationThread({
   onModeChange: (mode: 'BOT' | 'HUMAN') => void;
   onReply: (event: SyntheticEvent<HTMLFormElement>) => void;
   onShowAll: () => void;
-  onTemplateSend: (templateId: string, customerConsentConfirmed?: boolean) => Promise<boolean>;
+  onTemplateSend: (
+    templateId: string,
+    customerConsentConfirmed?: boolean,
+  ) => Promise<boolean>;
   outsideCurrentView: boolean;
   pendingAction: PendingInboxAction;
   reply: string;
@@ -433,7 +436,9 @@ function StartingMessageComposer({
           <div>
             <strong>No approved starting message is ready</strong>
             <span>
-              {portfolio ? 'For open inquiries, assign an approved inquiry follow-up template in WhatsApp settings.' : 'Ask the Clinic Owner to finish Staff follow-up in WhatsApp setup.'}
+              {portfolio
+                ? 'For open inquiries, assign an approved inquiry follow-up template in WhatsApp settings.'
+                : 'Ask the Clinic Owner to finish Staff follow-up in WhatsApp setup.'}
             </span>
           </div>
         </div>
@@ -467,8 +472,14 @@ function StartingMessageComposer({
           )}
           {portfolio && (
             <label>
-              <input type="checkbox" checked={consent} disabled={busy}
-                onChange={(event) => setConsent(event.target.checked)} />
+              <input
+                type="checkbox"
+                checked={consent}
+                disabled={busy}
+                onChange={(event) => {
+                  setConsent(event.target.checked);
+                }}
+              />
               I have the customer’s permission to follow up about this inquiry.
             </label>
           )}
@@ -476,10 +487,14 @@ function StartingMessageComposer({
             variant="contained"
             color="primary"
             className="primary-action-button"
-            disabled={busy || selectedTemplate === null || (portfolio && !consent)}
+            disabled={
+              busy || selectedTemplate === null || (portfolio && !consent)
+            }
             onClick={() => {
               if (selectedTemplate !== null) {
-                void onSend(selectedTemplate.id, consent).then((sent) => { if (sent) setConsent(false); });
+                void onSend(selectedTemplate.id, consent).then((sent) => {
+                  if (sent) setConsent(false);
+                });
               }
             }}
             type="button"

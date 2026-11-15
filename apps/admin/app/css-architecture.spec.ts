@@ -32,7 +32,11 @@ describe('CSS architecture', () => {
       join(process.cwd(), '../../docs/redesign/PREMIUM_UI_2026-10-09.md'),
       'utf8',
     );
-    expect(imports).toHaveLength(19);
+    expect([...imports].sort()).toEqual(
+      readdirSync(appDirectory)
+        .filter((name) => name.endsWith('.css'))
+        .sort(),
+    );
     expect(new Set(imports).size).toBe(imports.length);
     expect(imports[0]).toBe('globals.css');
     for (const name of imports) {

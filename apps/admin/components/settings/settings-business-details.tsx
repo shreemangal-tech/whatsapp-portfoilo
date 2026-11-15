@@ -173,12 +173,18 @@ export function SettingsBusinessDetails({
     setActivating(true);
     setActivationError(null);
     try {
-      const profile = await apiRequest('/business/current/activate', businessProfileSchema, {
-        clinicId, token, method: 'POST',
-      });
-      setState((current) => current.status === 'ready'
-        ? { ...current, saved: profile }
-        : current);
+      const profile = await apiRequest(
+        '/business/current/activate',
+        businessProfileSchema,
+        {
+          clinicId,
+          token,
+          method: 'POST',
+        },
+      );
+      setState((current) =>
+        current.status === 'ready' ? { ...current, saved: profile } : current,
+      );
       onSaved();
     } catch (error) {
       setActivationError(errorMessage(error));
@@ -251,28 +257,47 @@ export function SettingsBusinessDetails({
           </MaterialButton>
         </SettingsCard>
       )}
-      {state.status === 'ready' && state.saved.assistantActive !== undefined && (
-        <SettingsCard title="Business WhatsApp assistant">
-          {state.saved.assistantActive ? (
-            whatsappReady(connection) ? (
-              <p role="status">Replies are enabled and WhatsApp is connected.</p>
+      {state.status === 'ready' &&
+        state.saved.assistantActive !== undefined && (
+          <SettingsCard title="Business WhatsApp assistant">
+            {state.saved.assistantActive ? (
+              whatsappReady(connection) ? (
+                <p role="status">
+                  Replies are enabled and WhatsApp is connected.
+                </p>
+              ) : (
+                <>
+                  <p role="status">
+                    Replies are enabled, but WhatsApp is not ready. Messages
+                    cannot be delivered until the connection is restored.
+                  </p>
+                  <MaterialButton
+                    type="button"
+                    variant="outlined"
+                    onClick={onOpenWhatsApp}
+                  >
+                    Check WhatsApp connection
+                  </MaterialButton>
+                </>
+              )
             ) : (
               <>
-                <p role="status">Replies are enabled, but WhatsApp is not ready. Messages cannot be delivered until the connection is restored.</p>
-                <MaterialButton type="button" variant="outlined" onClick={onOpenWhatsApp}>Check WhatsApp connection</MaterialButton>
+                <p>
+                  Activate after you have configured your replies and connected
+                  WhatsApp.
+                </p>
+                <MaterialButton
+                  type="button"
+                  disabled={activating || saving}
+                  onClick={() => void activate()}
+                >
+                  {activating ? 'Activating…' : 'Activate business replies'}
+                </MaterialButton>
               </>
-            )
-          ) : (
-            <>
-              <p>Activate after you have configured your replies and connected WhatsApp.</p>
-              <MaterialButton type="button" disabled={activating || saving} onClick={() => void activate()}>
-                {activating ? 'Activating…' : 'Activate business replies'}
-              </MaterialButton>
-            </>
-          )}
-          {activationError && <p role="alert">{activationError}</p>}
-        </SettingsCard>
-      )}
+            )}
+            {activationError && <p role="alert">{activationError}</p>}
+          </SettingsCard>
+        )}
       {state.status === 'ready' &&
         (() => {
           const { saved, draft } = state;
@@ -388,12 +413,21 @@ export function SettingsBusinessDetails({
                         onChange={fieldChange('timezone')}
                         help="Choose your local timezone. Meeting availability follows this region."
                       >
-                        {draft.timezone && !clinicTimezoneOptions.some(({ value }) => value === draft.timezone) && (
-                          <option value={draft.timezone}>{draft.timezone} (current timezone)</option>
+                        {draft.timezone &&
+                          !clinicTimezoneOptions.some(
+                            ({ value }) => value === draft.timezone,
+                          ) && (
+                            <option value={draft.timezone}>
+                              {draft.timezone} (current timezone)
+                            </option>
+                          )}
+                        {!draft.timezone && (
+                          <option value="">Select your timezone</option>
                         )}
-                        {!draft.timezone && <option value="">Select your timezone</option>}
                         {clinicTimezoneOptions.map(({ value, label }) => (
-                          <option key={value} value={value}>{label}</option>
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
                         ))}
                       </SettingsSelect>
                     </div>

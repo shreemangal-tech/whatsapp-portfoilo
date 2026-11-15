@@ -12,7 +12,15 @@ import { PortfolioProfileService } from './portfolio-profile.service.js';
 
 @Module({
   imports: [AuditModule, AuthModule, TenancyModule],
-  controllers: [PortfolioProfileController, PortfolioAssistantController, PortfolioWorkspaceController],
-  providers: [PortfolioProfileService, PortfolioAssistantService, PortfolioWorkspaceService],
+  controllers: [
+    PortfolioProfileController,
+    PortfolioAssistantController,
+    PortfolioWorkspaceController,
+  ],
+  providers: [
+    PortfolioProfileService,
+    PortfolioAssistantService,
+    PortfolioWorkspaceService,
+  ],
 })
 export class PortfolioProfileModule {}

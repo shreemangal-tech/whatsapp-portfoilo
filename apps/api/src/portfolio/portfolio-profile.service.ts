@@ -11,7 +11,7 @@ import {
   type BusinessProfile,
 } from '@clinic/contracts';
 import { z } from 'zod';
-import type { ClinicModel, PortfolioProfileModel, Prisma } from '@clinic/database';
+import type { ClinicModel, PortfolioProfileModel } from '@clinic/database';
 
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
@@ -61,33 +61,51 @@ export class PortfolioProfileService {
   ) {}
 
   /** Explicit, idempotent owner opt-in to business routing. */
-  async activate(clinicId: string, role: string, actorUserId: string): Promise<BusinessProfile> {
+  async activate(
+    clinicId: string,
+    role: string,
+    actorUserId: string,
+  ): Promise<BusinessProfile> {
     requireOwner(role);
     return this.database.client.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
       const clinic = await tx.clinic.findUniqueOrThrow({
-        where: { id: clinicId }, include: { portfolioProfile: true },
+        where: { id: clinicId },
+        include: { portfolioProfile: true },
       });
       if (clinic.portfolioActivatedAt) return serializeProfile(clinic);
       const legacyBooking = await tx.appointment.findFirst({
         where: {
-          clinicId, status: { in: ['HELD', 'CONFIRMED'] },
+          clinicId,
+          status: { in: ['HELD', 'CONFIRMED'] },
           endAt: { gt: new Date() },
         },
         select: { id: true },
       });
       if (legacyBooking) {
-        throw new BadRequestException('Finish or migrate existing scheduled work before activating business replies.');
+        throw new BadRequestException(
+          'Finish or migrate existing scheduled work before activating business replies.',
+        );
       }
-      const connection = await tx.whatsAppConnection.findUnique({ where: { clinicId } });
-      if (connection?.connectionStatus !== 'CONNECTED' || whatsappConnectionReadiness(connection).length > 0) {
-        throw new BadRequestException('Finish WhatsApp connection and verification before activating business replies.');
+      const connection = await tx.whatsAppConnection.findUnique({
+        where: { clinicId },
+      });
+      if (
+        connection?.connectionStatus !== 'CONNECTED' ||
+        whatsappConnectionReadiness(connection).length > 0
+      ) {
+        throw new BadRequestException(
+          'Finish WhatsApp connection and verification before activating business replies.',
+        );
       }
       const activated = await tx.clinic.update({
         where: { id: clinicId },
         data: { portfolioActivatedAt: new Date(), businessWorkspace: true },
       });
-      const after = serializeProfile({ ...activated, portfolioProfile: clinic.portfolioProfile });
+      const after = serializeProfile({
+        ...activated,
+        portfolioProfile: clinic.portfolioProfile,
+      });
       await this.audit.record(tx, {
         action: 'BUSINESS_WORKSPACE_ACTIVATED',
         actorUserId,
@@ -175,7 +193,7 @@ export class PortfolioProfileService {
             where: { clinicId },
             data: {
               timezone,
-              policyJson: updatedPolicy as unknown as Prisma.InputJsonValue,
+              policyJson: updatedPolicy,
             },
           });
         }

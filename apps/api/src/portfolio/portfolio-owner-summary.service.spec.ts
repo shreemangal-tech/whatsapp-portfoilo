@@ -21,13 +21,20 @@ describe('Portfolio owner summary (code-only tests)', () => {
       newInquiries: 3,
     });
     expect(client.portfolioMeeting.count).toHaveBeenCalledWith({
-      where: { clinicId: businessId, status: 'PENDING', startsAt: { gte: expect.any(Date) } },
+      where: {
+        clinicId: businessId,
+        status: 'PENDING',
+        startsAt: { gte: expect.any(Date) as unknown },
+      },
     });
     expect(client.portfolioMeeting.findMany).toHaveBeenCalledWith({
       where: {
         clinicId: businessId,
         status: 'CONFIRMED',
-        startsAt: { gte: expect.any(Date), lt: expect.any(Date) },
+        startsAt: {
+          gte: expect.any(Date) as unknown,
+          lt: expect.any(Date) as unknown,
+        },
       },
       select: { startsAt: true },
     });
@@ -41,10 +48,12 @@ describe('Portfolio owner summary (code-only tests)', () => {
     const client = {
       portfolioMeeting: {
         count: vi.fn().mockResolvedValue(0),
-        findMany: vi.fn().mockResolvedValue([
-          { startsAt: today },
-          { startsAt: new Date(today.getTime() + 36 * 60 * 60 * 1000) },
-        ]),
+        findMany: vi
+          .fn()
+          .mockResolvedValue([
+            { startsAt: today },
+            { startsAt: new Date(today.getTime() + 36 * 60 * 60 * 1000) },
+          ]),
       },
       portfolioInquiry: { count: vi.fn().mockResolvedValue(0) },
     };

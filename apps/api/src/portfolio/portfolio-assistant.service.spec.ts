@@ -6,22 +6,30 @@ const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
 const config = {
   welcomeText: 'Welcome to our shop!',
   fallbackText: 'The owner can answer that in this chat.',
-  items: [{
-    id: 'b4673da9-a756-428d-b385-5bfa36b33a90',
-    question: 'How much is delivery?',
-    answer: 'Delivery is free over ₹500.',
-    keywords: ['delivery cost'], enabled: true, showInMenu: true,
-  }],
+  items: [
+    {
+      id: 'b4673da9-a756-428d-b385-5bfa36b33a90',
+      question: 'How much is delivery?',
+      answer: 'Delivery is free over ₹500.',
+      keywords: ['delivery cost'],
+      enabled: true,
+      showInMenu: true,
+    },
+  ],
 };
 
 function setup() {
   const saved = {
-    clinicId, ...config, itemsJson: config.items,
+    clinicId,
+    ...config,
+    itemsJson: config.items,
     updatedAt: new Date('2026-11-10T10:00:00.000Z'),
   };
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([]),
-    clinic: { findUniqueOrThrow: vi.fn().mockResolvedValue({ name: 'Acme Business' }) },
+    clinic: {
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ name: 'Acme Business' }),
+    },
     portfolioProfile: { upsert: vi.fn().mockResolvedValue({}) },
     portfolioAssistant: {
       findUnique: vi.fn().mockResolvedValue(null),
@@ -30,18 +38,29 @@ function setup() {
   };
   const client = {
     portfolioAssistant: { findUnique: vi.fn().mockResolvedValue(null) },
-    $transaction: vi.fn(async (callback: (tx: typeof tx) => Promise<unknown>) => callback(tx)),
+    $transaction: vi.fn(
+      async (callback: (transaction: typeof tx) => Promise<unknown>) =>
+        callback(tx),
+    ),
   };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
-  return { service: new PortfolioAssistantService({ client } as never, audit as never), client, tx, audit };
+  return {
+    service: new PortfolioAssistantService({ client } as never, audit),
+    client,
+    tx,
+    audit,
+  };
 }
 
 describe('Business assistant owner isolation (code-only tests)', () => {
   it('denies non-owner reads and updates without querying', async () => {
     const { service, client } = setup();
-    await expect(service.get(clinicId, 'STAFF')).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(service.put(clinicId, 'STAFF', config, 'actor'))
-      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.get(clinicId, 'STAFF')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(
+      service.put(clinicId, 'STAFF', config, 'actor'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     expect(client.portfolioAssistant.findUnique).not.toHaveBeenCalled();
     expect(client.$transaction).not.toHaveBeenCalled();
   });
@@ -50,25 +69,40 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     const result = await service.get(clinicId, 'OWNER');
     expect(result.businessId).toBe(clinicId);
     expect(result.items).toEqual([]);
-    expect(client.portfolioAssistant.findUnique).toHaveBeenCalledWith({ where: { clinicId } });
+    expect(client.portfolioAssistant.findUnique).toHaveBeenCalledWith({
+      where: { clinicId },
+    });
   });
   it('rejects invalid or tenant-injected updates before a transaction', async () => {
     const { service, client } = setup();
-    await expect(service.put(clinicId, 'OWNER', { ...config, businessId: 'other' }, 'actor'))
-      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.put(
+        clinicId,
+        'OWNER',
+        { ...config, businessId: 'other' },
+        'actor',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(client.$transaction).not.toHaveBeenCalled();
   });
   it('saves and audits only the owner’s business configuration', async () => {
     const { service, tx, audit } = setup();
     const result = await service.put(clinicId, 'OWNER', config, 'user-1');
     expect(result.businessId).toBe(clinicId);
-    expect(tx.portfolioAssistant.upsert).toHaveBeenCalledWith(expect.objectContaining({
-      where: { clinicId },
-      create: expect.objectContaining({ clinicId }),
-    }));
+    expect(tx.portfolioAssistant.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { clinicId },
+        create: expect.objectContaining({ clinicId }) as unknown,
+      }),
+    );
     expect(tx.portfolioProfile.upsert).not.toHaveBeenCalled();
-    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
-      clinicId, actorUserId: 'user-1', action: 'BUSINESS_ASSISTANT_UPDATED',
-    }));
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        clinicId,
+        actorUserId: 'user-1',
+        action: 'BUSINESS_ASSISTANT_UPDATED',
+      }),
+    );
   });
 });

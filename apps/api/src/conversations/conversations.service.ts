@@ -1,5 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
-import { businessInquiryFollowUpPreview, businessInquiryFollowUpPurpose } from '@clinic/contracts';
+import {
+  businessInquiryFollowUpPreview,
+  businessInquiryFollowUpPurpose,
+} from '@clinic/contracts';
 import { customerServiceWindowClosed } from '@clinic/whatsapp';
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 
@@ -150,10 +153,12 @@ export class ConversationsService {
       where: { clinicId, id: conversationId },
     });
     if (conversation === null) throw conversationNotFound();
-    const upcomingAppointment = portfolioActive ? null : await this.appointments.getUpcomingForPatient(
-      clinicId,
-      conversation.patientId,
-    );
+    const upcomingAppointment = portfolioActive
+      ? null
+      : await this.appointments.getUpcomingForPatient(
+          clinicId,
+          conversation.patientId,
+        );
     return conversationDetailSchema.parse({
       ...this.serializeSummary(conversation),
       upcomingAppointment,
@@ -285,11 +290,18 @@ export class ConversationsService {
     portfolioActive = false,
   ): Promise<ConversationTemplateOption[]> {
     const conversation = await this.database.client.conversation.findFirst({
-      select: { id: true, lastInboundAt: true, patient: { select: { whatsappE164: true } } },
+      select: {
+        id: true,
+        lastInboundAt: true,
+        patient: { select: { whatsappE164: true } },
+      },
       where: { clinicId, id: conversationId },
     });
     if (conversation === null) throw conversationNotFound();
-    if (portfolioActive && !(await this.hasOpenInquiry(this.database.client, clinicId, conversation))) {
+    if (
+      portfolioActive &&
+      !(await this.hasOpenInquiry(this.database.client, clinicId, conversation))
+    ) {
       return [];
     }
     const templates = await this.database.client.messageTemplate.findMany({
@@ -304,13 +316,21 @@ export class ConversationsService {
         clinicId,
         isActive: true,
         provider: 'META',
-        purpose: portfolioActive ? businessInquiryFollowUpPurpose : 'PATIENT_CONTACT',
+        purpose: portfolioActive
+          ? businessInquiryFollowUpPurpose
+          : 'PATIENT_CONTACT',
       },
     });
     return templates.flatMap((template) => {
       const preview = portfolioActive
-        ? businessInquiryFollowUpPreview(template.componentsJson, template.parameterMappingJson)
-        : this.zeroParameterTemplatePreview(template.componentsJson, template.parameterMappingJson);
+        ? businessInquiryFollowUpPreview(
+            template.componentsJson,
+            template.parameterMappingJson,
+          )
+        : this.zeroParameterTemplatePreview(
+            template.componentsJson,
+            template.parameterMappingJson,
+          );
       return preview === null
         ? []
         : [
@@ -340,25 +360,42 @@ export class ConversationsService {
         }
         await this.lockConversation(transaction, conversationId);
         const conversation = await transaction.conversation.findFirst({
-          select: { id: true, mode: true, lastInboundAt: true, patient: { select: { whatsappE164: true } } },
+          select: {
+            id: true,
+            mode: true,
+            lastInboundAt: true,
+            patient: { select: { whatsappE164: true } },
+          },
           where: { clinicId, id: conversationId },
         });
         if (conversation === null) throw conversationNotFound();
         if (conversation.mode !== 'HUMAN') throw conversationModeConflict();
-        if (portfolioActive && (!customerConsentConfirmed ||
-            !(await this.hasOpenInquiry(transaction, clinicId, conversation)))) {
-          throw new BadRequestException('An open inquiry, a closed reply window, and customer consent are required.');
+        if (
+          portfolioActive &&
+          (!customerConsentConfirmed ||
+            !(await this.hasOpenInquiry(transaction, clinicId, conversation)))
+        ) {
+          throw new BadRequestException(
+            'An open inquiry, a closed reply window, and customer consent are required.',
+          );
         }
         if (portfolioActive && conversation.lastInboundAt) {
           const previous = await transaction.message.findFirst({
             where: {
-              clinicId, conversationId, direction: 'OUTBOUND', senderType: 'USER',
-              messageType: 'TEMPLATE', createdAt: { gt: conversation.lastInboundAt },
+              clinicId,
+              conversationId,
+              direction: 'OUTBOUND',
+              senderType: 'USER',
+              messageType: 'TEMPLATE',
+              createdAt: { gt: conversation.lastInboundAt },
               status: { in: ['QUEUED', 'SENT', 'DELIVERED', 'READ'] },
             },
             select: { id: true },
           });
-          if (previous) throw new ConflictException('A follow-up is already queued or sent. Wait for the customer to reply.');
+          if (previous)
+            throw new ConflictException(
+              'A follow-up is already queued or sent. Wait for the customer to reply.',
+            );
         }
         const template = await transaction.messageTemplate.findFirst({
           where: {
@@ -368,14 +405,22 @@ export class ConversationsService {
             id: templateId,
             isActive: true,
             provider: 'META',
-            purpose: portfolioActive ? businessInquiryFollowUpPurpose : 'PATIENT_CONTACT',
+            purpose: portfolioActive
+              ? businessInquiryFollowUpPurpose
+              : 'PATIENT_CONTACT',
           },
         });
         if (
           template === null ||
           (portfolioActive
-            ? businessInquiryFollowUpPreview(template.componentsJson, template.parameterMappingJson)
-            : this.zeroParameterTemplatePreview(template.componentsJson, template.parameterMappingJson)) === null
+            ? businessInquiryFollowUpPreview(
+                template.componentsJson,
+                template.parameterMappingJson,
+              )
+            : this.zeroParameterTemplatePreview(
+                template.componentsJson,
+                template.parameterMappingJson,
+              )) === null
         ) {
           throw conversationTemplateNotFound();
         }
@@ -393,7 +438,11 @@ export class ConversationsService {
         await this.audit.record(transaction, {
           action: 'CONVERSATION_TEMPLATE_MESSAGE_QUEUED',
           actorUserId,
-          after: { messageId: staged.messageId, templateId: template.id, ...(portfolioActive ? { customerConsentConfirmed } : {}) },
+          after: {
+            messageId: staged.messageId,
+            templateId: template.id,
+            ...(portfolioActive ? { customerConsentConfirmed } : {}),
+          },
           before: {},
           clinicId,
           entityId: conversationId,
@@ -573,14 +622,26 @@ export class ConversationsService {
   private async hasOpenInquiry(
     client: Prisma.TransactionClient,
     clinicId: string,
-    conversation: { lastInboundAt: Date | null; patient: { whatsappE164: string } },
+    conversation: {
+      lastInboundAt: Date | null;
+      patient: { whatsappE164: string };
+    },
   ): Promise<boolean> {
-    if (conversation.lastInboundAt === null ||
-        !customerServiceWindowClosed(conversation.lastInboundAt, new Date())) return false;
-    return (await client.portfolioInquiry.findFirst({
-      where: { clinicId, customerPhone: conversation.patient.whatsappE164, status: { in: ['NEW', 'FOLLOW_UP'] } },
-      select: { id: true },
-    })) !== null;
+    if (
+      conversation.lastInboundAt === null ||
+      !customerServiceWindowClosed(conversation.lastInboundAt, new Date())
+    )
+      return false;
+    return (
+      (await client.portfolioInquiry.findFirst({
+        where: {
+          clinicId,
+          customerPhone: conversation.patient.whatsappE164,
+          status: { in: ['NEW', 'FOLLOW_UP'] },
+        },
+        select: { id: true },
+      })) !== null
+    );
   }
 
   private zeroParameterTemplatePreview(

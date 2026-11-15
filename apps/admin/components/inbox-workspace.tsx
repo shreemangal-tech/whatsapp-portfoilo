@@ -8,6 +8,7 @@ interface InboxWorkspaceProps {
   clinicTimezone: string;
   initialConversationId?: string;
   portfolio?: boolean;
+  onOpenSettings?: () => void;
   onUnauthorized: () => void;
   token: string;
 }

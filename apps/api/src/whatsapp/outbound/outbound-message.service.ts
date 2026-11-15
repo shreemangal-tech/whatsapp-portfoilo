@@ -179,7 +179,10 @@ export class OutboundMessageService {
     };
   }
 
-  async enqueueStaged(job: OutboundMessageJobData, recover = false): Promise<void> {
+  async enqueueStaged(
+    job: OutboundMessageJobData,
+    recover = false,
+  ): Promise<void> {
     try {
       if (recover && this.queue.replay) await this.queue.replay(job);
       else await this.queue.enqueue(job);

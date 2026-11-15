@@ -2,6 +2,16 @@
 
 Updated: 2026-11-10. Branch: `feature/personal-business-portfolio-v1`.
 
+## Local stabilization — 2026-11-15
+
+- Resolved production build and TypeScript failures in the admin workspace and API test fixtures.
+- Fixed lint and formatting failures across the affected portfolio and shared code. The Firebase legacy clinic provisioning path still requires an explicit slug.
+- Verified deterministic WhatsApp fallback copy, business directory filtering, stylesheet ownership, and the owner profile journey in its dedicated browser mode.
+- Workspace build, lint, typecheck, unit checks and formatting passed. Desktop and mobile Chromium business profile journeys passed with a mocked API.
+- All 43 migrations applied to a fresh local PostgreSQL database. Database integration passed 13 tests and API E2E passed 6. API integration originally passed 244 of 245 tests. The remaining legacy patient-portal assertion had hardcoded daylight-saving times; after correcting the expected local times, all 6 tests in that suite passed on rerun.
+- Backed up the local preview database, applied the business-commerce migration and rebuilt the API and admin preview. Both endpoints returned HTTP 200.
+- P-008 remains open for live Meta delivery and registration email acceptance. Local Docker preview workers remain disabled for live sends.
+
 ## Current branch snapshot — 2026-11-10
 
 Branch `feature/portfolio-release-hardening`, based on fetched head

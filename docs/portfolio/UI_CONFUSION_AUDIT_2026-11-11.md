@@ -210,15 +210,15 @@ Acceptance — first-time owner can state the next required action from the init
 
 ## Repeated confusion loops to eliminate
 
-| Journey | Current observed ingredients | Predicted repeated detour | Proposed direct path |
-| --- | --- | --- | --- |
-| Start selling a plan | Billing disabled until plan exists | Billing ↔ Plans | Create plan CTA with return to selected business |
-| Enable customer booking | Configured badge with empty policy | Dashboard ↔ Calendar ↔ Settings | Specific missing-type/hours checklist |
-| Receive first chat | Empty Inbox while disconnected | Inbox ↔ WhatsApp settings | Connect WhatsApp action in empty state |
-| Recover Meta setup | Platform misconfiguration plus Try again | Repeated retry | Identify responsible provider and missing setup category |
-| Publish first FAQ | Technical error on blank draft | Add/remove/re-add question | Inline guidance and validation after interaction |
-| Adjust timezone | Text identifier in another section | Availability ↔ Profile | Shared picker and direct return link |
-| Support a client | Admin global nav mixed with business content | All clinics ↔ Workspace | Persistent role banner and business subnavigation |
+| Journey                 | Current observed ingredients                 | Predicted repeated detour       | Proposed direct path                                     |
+| ----------------------- | -------------------------------------------- | ------------------------------- | -------------------------------------------------------- |
+| Start selling a plan    | Billing disabled until plan exists           | Billing ↔ Plans                 | Create plan CTA with return to selected business         |
+| Enable customer booking | Configured badge with empty policy           | Dashboard ↔ Calendar ↔ Settings | Specific missing-type/hours checklist                    |
+| Receive first chat      | Empty Inbox while disconnected               | Inbox ↔ WhatsApp settings       | Connect WhatsApp action in empty state                   |
+| Recover Meta setup      | Platform misconfiguration plus Try again     | Repeated retry                  | Identify responsible provider and missing setup category |
+| Publish first FAQ       | Technical error on blank draft               | Add/remove/re-add question      | Inline guidance and validation after interaction         |
+| Adjust timezone         | Text identifier in another section           | Availability ↔ Profile          | Shared picker and direct return link                     |
+| Support a client        | Admin global nav mixed with business content | All clinics ↔ Workspace         | Persistent role banner and business subnavigation        |
 
 ## What worked well in the inspected UI
 
@@ -254,4 +254,3 @@ For each fix, verify the same admin/owner journey at narrow and desktop widths. 
 ## Limits and remaining scenarios
 
 Populated chats, lead details, confirmed/pending meetings, actual payment entries and connected Meta/template screens were not exercised because the inspected account had no such data and live Meta configuration was unavailable. Failed-save network behavior, a full keyboard/screen-reader audit, all responsive breakpoints and real-client usability sessions remain unverified. The report does not certify the full application or infer that every user will be confused. Findings above identify concrete observed screens and the reason each can create confusion.
-

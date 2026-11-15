@@ -1,7 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BookOpenText, CircleHelp, LoaderCircle, MessageCircleMore, Plus, Trash2 } from 'lucide-react';
+import {
+  BookOpenText,
+  CircleHelp,
+  LoaderCircle,
+  MessageCircleMore,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import {
   businessAssistantConfigSchema,
   updateBusinessAssistantConfigSchema,
@@ -12,11 +19,20 @@ import {
 
 import { apiRequest, errorMessage } from '../../lib/api-client';
 import { MaterialButton } from '../ui/material-controls';
-import { SettingsCard, SettingsField, SettingsForm, SettingsSectionHeader } from './settings-ui';
+import {
+  SettingsCard,
+  SettingsField,
+  SettingsForm,
+  SettingsSectionHeader,
+} from './settings-ui';
 import styles from './settings-business-assistant.module.css';
 
-type DraftItem = Omit<BusinessAssistantItem, 'keywords'> & { keywordsText: string };
-type Draft = Omit<UpdateBusinessAssistantConfig, 'items'> & { items: DraftItem[] };
+type DraftItem = Omit<BusinessAssistantItem, 'keywords'> & {
+  keywordsText: string;
+};
+type Draft = Omit<UpdateBusinessAssistantConfig, 'items'> & {
+  items: DraftItem[];
+};
 type State =
   | { status: 'loading' }
   | { status: 'error'; message: string }
@@ -41,7 +57,10 @@ function normalize(draft: Draft): UpdateBusinessAssistantConfig {
       ...item,
       question: item.question.trim(),
       answer: item.answer.trim(),
-      keywords: keywordsText.split(/[,;\n]/).map((word) => word.trim()).filter(Boolean),
+      keywords: keywordsText
+        .split(/[,;\n]/)
+        .map((word) => word.trim())
+        .filter(Boolean),
     })),
   };
 }
@@ -59,50 +78,93 @@ export function SettingsBusinessAssistant({
 
   useEffect(() => {
     const controller = new AbortController();
-    void apiRequest('/business/current/assistant', businessAssistantConfigSchema, {
-      clinicId, token, signal: controller.signal,
-    }).then((saved) => {
-      if (!controller.signal.aborted) setState({ status: 'ready', saved, draft: asDraft(saved) });
-    }).catch((reason: unknown) => {
-      if (!controller.signal.aborted) setState({ status: 'error', message: errorMessage(reason) });
-    });
-    return () => controller.abort();
+    void apiRequest(
+      '/business/current/assistant',
+      businessAssistantConfigSchema,
+      {
+        clinicId,
+        token,
+        signal: controller.signal,
+      },
+    )
+      .then((saved) => {
+        if (!controller.signal.aborted)
+          setState({ status: 'ready', saved, draft: asDraft(saved) });
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted)
+          setState({ status: 'error', message: errorMessage(reason) });
+      });
+    return () => {
+      controller.abort();
+    };
   }, [clinicId, revision, token]);
 
   if (state.status === 'loading') {
-    return <div role="status" className={styles.loading}><LoaderCircle size={19} aria-hidden="true" /> Loading your replies…</div>;
+    return (
+      <div role="status" className={styles.loading}>
+        <LoaderCircle size={19} aria-hidden="true" /> Loading your replies…
+      </div>
+    );
   }
   if (state.status === 'error') {
-    return <SettingsCard title="Questions & replies unavailable">
-      <p role="alert">{state.message}</p>
-      <MaterialButton type="button" variant="outlined" onClick={() => {
-        setState({ status: 'loading' }); setRevision((value) => value + 1);
-      }}>Try again</MaterialButton>
-    </SettingsCard>;
+    return (
+      <SettingsCard title="Questions & replies unavailable">
+        <p role="alert">{state.message}</p>
+        <MaterialButton
+          type="button"
+          variant="outlined"
+          onClick={() => {
+            setState({ status: 'loading' });
+            setRevision((value) => value + 1);
+          }}
+        >
+          Try again
+        </MaterialButton>
+      </SettingsCard>
+    );
   }
 
   const { saved, draft } = state;
   const updateDraft = (patch: Partial<Draft>) => {
-    setState((previous) => previous.status === 'ready'
-      ? { ...previous, draft: { ...previous.draft, ...patch } } : previous);
+    setState((previous) =>
+      previous.status === 'ready'
+        ? { ...previous, draft: { ...previous.draft, ...patch } }
+        : previous,
+    );
   };
   const updateItem = (id: string, patch: Partial<DraftItem>) => {
-    updateDraft({ items: draft.items.map((item) => item.id === id ? { ...item, ...patch } : item) });
+    updateDraft({
+      items: draft.items.map((item) =>
+        item.id === id ? { ...item, ...patch } : item,
+      ),
+    });
   };
   const normalized = normalize(draft);
-  const dirty = JSON.stringify(normalized) !== JSON.stringify(normalize(asDraft(saved)));
+  const dirty =
+    JSON.stringify(normalized) !== JSON.stringify(normalize(asDraft(saved)));
   const parsed = updateBusinessAssistantConfigSchema.safeParse(normalized);
-  const firstIssue = parsed.success ? null : parsed.error.issues[0] ?? null;
-  const validationError = attemptedPublish && dirty && firstIssue
-    ? firstIssue.path[0] === 'items' && typeof firstIssue.path[1] === 'number'
-      ? `Question ${firstIssue.path[1] + 1}: please complete the question, reply, and keywords correctly.`
-      : 'Please check your welcome and fallback messages before publishing.'
-    : null;
-  const menuItems = draft.items.filter((item) => item.enabled && item.showInMenu);
+  const firstIssue = parsed.success ? null : (parsed.error.issues[0] ?? null);
+  const validationError =
+    attemptedPublish && dirty && firstIssue
+      ? firstIssue.path[0] === 'items' && typeof firstIssue.path[1] === 'number'
+        ? `Question ${String(firstIssue.path[1] + 1)}: please complete the question, reply, and keywords correctly.`
+        : 'Please check your welcome and fallback messages before publishing.'
+      : null;
+  const menuItems = draft.items.filter(
+    (item) => item.enabled && item.showInMenu,
+  );
 
   return (
     <section className={styles.root} aria-labelledby="business-answers-title">
-      <p className="text-sm text-slate-600" role="status">Saved answer config updated: {new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(saved.updatedAt))}. Edits remain private until you publish.</p>
+      <p className="text-sm text-slate-600" role="status">
+        Saved answer config updated:{' '}
+        {new Intl.DateTimeFormat('en-IN', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }).format(new Date(saved.updatedAt))}
+        . Edits remain private until you publish.
+      </p>
       <SettingsSectionHeader
         eyebrow="Your business, your answers"
         title="Questions & replies"
@@ -115,115 +177,282 @@ export function SettingsBusinessAssistant({
         cleanLabel="Saved answers are up to date. Delivery requires an active WhatsApp connection."
         successLabel="Answers published."
         noValidate
-        onReset={() => { updateDraft(asDraft(saved)); setAttemptedPublish(false); }}
+        onReset={() => {
+          updateDraft(asDraft(saved));
+          setAttemptedPublish(false);
+        }}
         onSubmit={async () => {
           if (!parsed.success) {
             setAttemptedPublish(true);
             window.requestAnimationFrame(() => {
               const issue = parsed.error.issues[0];
-              const index = typeof issue?.path[1] === 'number' ? issue.path[1] : 0;
+              const index =
+                typeof issue?.path[1] === 'number' ? issue.path[1] : 0;
               const field = issue?.path[2];
-              const selector = issue?.path[0] === 'items'
-                ? field === 'answer' ? 'textarea[maxlength="1500"]' : 'input[maxlength="120"]'
-                : 'textarea[maxlength="500"]';
-              const elements = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(selector);
-              elements.item(index)?.focus();
+              const selector =
+                issue?.path[0] === 'items'
+                  ? field === 'answer'
+                    ? 'textarea[maxlength="1500"]'
+                    : 'input[maxlength="120"]'
+                  : 'textarea[maxlength="500"]';
+              const elements = document.querySelectorAll<
+                HTMLInputElement | HTMLTextAreaElement
+              >(selector);
+              elements[index]?.focus();
             });
             return false;
           }
-          const result = await apiRequest('/business/current/assistant', businessAssistantConfigSchema, {
-            clinicId, token, method: 'PUT', body: parsed.data,
-          });
+          const result = await apiRequest(
+            '/business/current/assistant',
+            businessAssistantConfigSchema,
+            {
+              clinicId,
+              token,
+              method: 'PUT',
+              body: parsed.data,
+            },
+          );
           setState({ status: 'ready', saved: result, draft: asDraft(result) });
           setAttemptedPublish(false);
           onSaved();
         }}
       >
         <div className={styles.introGrid}>
-          <SettingsCard title="Welcome & unknown questions" description="Friendly text that works for every industry.">
+          <SettingsCard
+            title="Welcome & unknown questions"
+            description="Friendly text that works for every industry."
+          >
             <div className={styles.fields}>
               <label className="settings-v2-field">
                 <span>Welcome message</span>
-                <textarea rows={3} maxLength={500} value={draft.welcomeText} onChange={(event) => updateDraft({ welcomeText: event.target.value })} />
-                <small>Shown when someone sends Hi or MENU. The business name and menu are added automatically.</small>
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  value={draft.welcomeText}
+                  onChange={(event) => {
+                    updateDraft({ welcomeText: event.target.value });
+                  }}
+                />
+                <small>
+                  Shown when someone sends Hi or MENU. The business name and
+                  menu are added automatically.
+                </small>
               </label>
               <label className="settings-v2-field">
                 <span>When no answer matches</span>
-                <textarea rows={3} maxLength={500} value={draft.fallbackText} onChange={(event) => updateDraft({ fallbackText: event.target.value })} />
-                <small>Never pretend to know an answer. Customer messages stay visible in Inbox for personal replies.</small>
-                {/our team can reply here/i.test(draft.fallbackText) && <MaterialButton type="button" variant="outlined" onClick={() => updateDraft({ fallbackText: 'Thanks for your question. Your message has been received. The business owner can reply here.' })}>Use single-owner wording</MaterialButton>}
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  value={draft.fallbackText}
+                  onChange={(event) => {
+                    updateDraft({ fallbackText: event.target.value });
+                  }}
+                />
+                <small>
+                  Never pretend to know an answer. Customer messages stay
+                  visible in Inbox for personal replies.
+                </small>
+                {/our team can reply here/i.test(draft.fallbackText) && (
+                  <MaterialButton
+                    type="button"
+                    variant="outlined"
+                    onClick={() => {
+                      updateDraft({
+                        fallbackText:
+                          'Thanks for your question. Your message has been received. The business owner can reply here.',
+                      });
+                    }}
+                  >
+                    Use single-owner wording
+                  </MaterialButton>
+                )}
               </label>
             </div>
           </SettingsCard>
           <aside className={styles.preview} aria-label="WhatsApp preview">
-            <div className={styles.previewHeading}><MessageCircleMore size={19} aria-hidden="true" /><strong>WhatsApp preview</strong></div>
-            <p>{draft.welcomeText || 'Your welcome message will appear here.'}</p>
+            <div className={styles.previewHeading}>
+              <MessageCircleMore size={19} aria-hidden="true" />
+              <strong>WhatsApp preview</strong>
+            </div>
+            <p>
+              {draft.welcomeText || 'Your welcome message will appear here.'}
+            </p>
             {menuItems.length > 0 ? (
-              <ol>{menuItems.slice(0, 8).map((item) => <li key={item.id}>{item.question || 'New option'}</li>)}</ol>
-            ) : <p>No custom menu options selected yet.</p>}
-            <small>Draft preview of your custom options. Built-in business and meeting options depend on your saved setup. Publish answers to save; WhatsApp must also be connected for delivery.</small>
+              <ol>
+                {menuItems.slice(0, 8).map((item) => (
+                  <li key={item.id}>{item.question || 'New option'}</li>
+                ))}
+              </ol>
+            ) : (
+              <p>No custom menu options selected yet.</p>
+            )}
+            <small>
+              Draft preview of your custom options. Built-in business and
+              meeting options depend on your saved setup. Publish answers to
+              save; WhatsApp must also be connected for delivery.
+            </small>
           </aside>
         </div>
 
         <div className={styles.questionsHead}>
           <div>
             <p className="section-kicker">Knowledge & custom options</p>
-            <h3>Customer questions <span>({draft.items.length}/25)</span></h3>
-            <p>Add an answer, optional keywords, and choose whether it appears as a numbered menu option.</p>
+            <h3>
+              Customer questions <span>({draft.items.length}/25)</span>
+            </h3>
+            <p>
+              Add an answer, optional keywords, and choose whether it appears as
+              a numbered menu option.
+            </p>
           </div>
-          <MaterialButton type="button" variant="outlined" disabled={draft.items.length >= 25} onClick={() => {
-            updateDraft({ items: [...draft.items, {
-              id: crypto.randomUUID(), question: '', answer: '', keywordsText: '',
-              enabled: true, showInMenu: false,
-            }] });
-          }}><Plus size={16} aria-hidden="true" /> Add question</MaterialButton>
+          <MaterialButton
+            type="button"
+            variant="outlined"
+            disabled={draft.items.length >= 25}
+            onClick={() => {
+              updateDraft({
+                items: [
+                  ...draft.items,
+                  {
+                    id: crypto.randomUUID(),
+                    question: '',
+                    answer: '',
+                    keywordsText: '',
+                    enabled: true,
+                    showInMenu: false,
+                  },
+                ],
+              });
+            }}
+          >
+            <Plus size={16} aria-hidden="true" /> Add question
+          </MaterialButton>
         </div>
 
         {draft.items.length === 0 ? (
           <div className={styles.empty}>
             <CircleHelp size={28} aria-hidden="true" />
             <strong>Start with a frequently asked question</strong>
-            <p>For example: “What are your opening hours?”, “Do you deliver?”, or “Where are you located?”</p>
+            <p>
+              For example: “What are your opening hours?”, “Do you deliver?”, or
+              “Where are you located?”
+            </p>
           </div>
         ) : (
           <div className={styles.questions}>
             {draft.items.map((item, index) => (
-              <SettingsCard key={item.id} title={`Question ${index + 1}`}>
+              <SettingsCard
+                key={item.id}
+                title={`Question ${String(index + 1)}`}
+              >
                 <div className={styles.questionFields}>
-                  <SettingsField label="Customer question / menu title" labelNote="Required" maxLength={120}
-                    placeholder="What are your opening hours?" value={item.question}
-                    onChange={(value) => updateItem(item.id, { question: value })}
-                    help={attemptedPublish && item.question.trim().length < 3 ? 'Enter a question with at least 3 characters.' : undefined} />
-                  <SettingsField label="Alternative phrases (comma separated)" maxLength={650}
+                  <SettingsField
+                    label="Customer question / menu title"
+                    labelNote="Required"
+                    maxLength={120}
+                    placeholder="What are your opening hours?"
+                    value={item.question}
+                    onChange={(value) => {
+                      updateItem(item.id, { question: value });
+                    }}
+                    {...(attemptedPublish && item.question.trim().length < 3
+                      ? { help: 'Enter a question with at least 3 characters.' }
+                      : {})}
+                  />
+                  <SettingsField
+                    label="Alternative phrases (comma separated)"
+                    maxLength={650}
                     placeholder="opening hours, business timing, when are you open"
-                    value={item.keywordsText} onChange={(value) => updateItem(item.id, { keywordsText: value })}
-                    help="Customers can write these phrases naturally. Avoid vague words such as 'yes' or 'hi'." />
+                    value={item.keywordsText}
+                    onChange={(value) => {
+                      updateItem(item.id, { keywordsText: value });
+                    }}
+                    help="Customers can write these phrases naturally. Avoid vague words such as 'yes' or 'hi'."
+                  />
                   <label className="settings-v2-field">
                     <span>Reply (required)</span>
-                    <textarea rows={3} maxLength={1500} value={item.answer}
+                    <textarea
+                      rows={3}
+                      maxLength={1500}
+                      value={item.answer}
                       placeholder="We are open Monday to Friday, 9 AM to 6 PM."
-                      onChange={(event) => updateItem(item.id, { answer: event.target.value })} />
-                    {attemptedPublish && !item.answer.trim() && <small role="alert">Write a reply before publishing.</small>}
+                      onChange={(event) => {
+                        updateItem(item.id, { answer: event.target.value });
+                      }}
+                    />
+                    {attemptedPublish && !item.answer.trim() && (
+                      <small role="alert">
+                        Write a reply before publishing.
+                      </small>
+                    )}
                   </label>
                   <div className={styles.questionActions}>
-                    <label><input type="checkbox" checked={item.enabled} onChange={(event) => updateItem(item.id, { enabled: event.target.checked })} /> Answer automatically</label>
-                    <label><input type="checkbox" checked={item.showInMenu} onChange={(event) => updateItem(item.id, { showInMenu: event.target.checked })} /> Show in menu</label>
-                    <MaterialButton type="button" variant="outlined" disabled={index === 0}
-                      aria-label={`Move question ${index + 1} up`}
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={item.enabled}
+                        onChange={(event) => {
+                          updateItem(item.id, {
+                            enabled: event.target.checked,
+                          });
+                        }}
+                      />{' '}
+                      Answer automatically
+                    </label>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={item.showInMenu}
+                        onChange={(event) => {
+                          updateItem(item.id, {
+                            showInMenu: event.target.checked,
+                          });
+                        }}
+                      />{' '}
+                      Show in menu
+                    </label>
+                    <MaterialButton
+                      type="button"
+                      variant="outlined"
+                      disabled={index === 0}
+                      aria-label={`Move question ${String(index + 1)} up`}
                       onClick={() => {
-                        const items = draft.items.filter((entry) => entry.id !== item.id);
+                        const items = draft.items.filter(
+                          (entry) => entry.id !== item.id,
+                        );
                         items.splice(index - 1, 0, item);
                         updateDraft({ items });
-                      }}>Move up</MaterialButton>
-                    <MaterialButton type="button" variant="outlined" disabled={index === draft.items.length - 1}
-                      aria-label={`Move question ${index + 1} down`}
+                      }}
+                    >
+                      Move up
+                    </MaterialButton>
+                    <MaterialButton
+                      type="button"
+                      variant="outlined"
+                      disabled={index === draft.items.length - 1}
+                      aria-label={`Move question ${String(index + 1)} down`}
                       onClick={() => {
-                        const items = draft.items.filter((entry) => entry.id !== item.id);
+                        const items = draft.items.filter(
+                          (entry) => entry.id !== item.id,
+                        );
                         items.splice(index + 1, 0, item);
                         updateDraft({ items });
-                      }}>Move down</MaterialButton>
-                    <MaterialButton type="button" variant="outlined" className={styles.removeButton}
-                      onClick={() => updateDraft({ items: draft.items.filter((entry) => entry.id !== item.id) })}>
+                      }}
+                    >
+                      Move down
+                    </MaterialButton>
+                    <MaterialButton
+                      type="button"
+                      variant="outlined"
+                      className={styles.removeButton}
+                      onClick={() => {
+                        updateDraft({
+                          items: draft.items.filter(
+                            (entry) => entry.id !== item.id,
+                          ),
+                        });
+                      }}
+                    >
                       <Trash2 size={15} aria-hidden="true" /> Remove
                     </MaterialButton>
                   </div>
@@ -232,8 +461,14 @@ export function SettingsBusinessAssistant({
             ))}
           </div>
         )}
-        <div className={styles.note}><BookOpenText size={18} aria-hidden="true" />
-          <span>{menuItems.length}/8 custom menu options selected in this draft. Enabled answers can match typed questions after publishing; delivery requires WhatsApp connection and activated replies. Only publish information you are comfortable sharing with every customer.</span>
+        <div className={styles.note}>
+          <BookOpenText size={18} aria-hidden="true" />
+          <span>
+            {menuItems.length}/8 custom menu options selected in this draft.
+            Enabled answers can match typed questions after publishing; delivery
+            requires WhatsApp connection and activated replies. Only publish
+            information you are comfortable sharing with every customer.
+          </span>
         </div>
       </SettingsForm>
     </section>

@@ -119,7 +119,11 @@ export function InboxConversationList({
         <div className="inbox-v2-list-state">
           <MessageCircleMore aria-hidden="true" size={26} />
           <strong>
-            {viewFiltered ? 'No chats in this view' : connectionReady === false ? 'WhatsApp is not connected' : 'No conversations yet'}
+            {viewFiltered
+              ? 'No chats in this view'
+              : connectionReady === false
+                ? 'WhatsApp is not connected'
+                : 'No conversations yet'}
           </strong>
           <p>
             {viewFiltered
@@ -129,9 +133,11 @@ export function InboxConversationList({
                 : 'New WhatsApp conversations will appear here.'}
           </p>
           {!viewFiltered && connectionReady === false && onOpenSettings && (
-              <MaterialButton type="button" onClick={onOpenSettings}>Connect WhatsApp</MaterialButton>
-            )}
-            {viewFiltered && (
+            <MaterialButton type="button" onClick={onOpenSettings}>
+              Connect WhatsApp
+            </MaterialButton>
+          )}
+          {viewFiltered && (
             <MaterialButton
               className="plain-button inbox-v3-show-all"
               onClick={onShowAll}

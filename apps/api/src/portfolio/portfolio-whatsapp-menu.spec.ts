@@ -1,19 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { buildPortfolioMenuReply, classifyPortfolioMenuInput, findPortfolioAnswer } from './portfolio-whatsapp-menu.js';
+import {
+  buildPortfolioMenuReply,
+  classifyPortfolioMenuInput,
+  findPortfolioAnswer,
+} from './portfolio-whatsapp-menu.js';
 
 const profile = {
-  name: 'Solo Studio', description: 'Professional consultations',
-  website: 'https://example.com', phone: '+919999999999', email: 'owner@example.com',
+  name: 'Solo Studio',
+  description: 'Professional consultations',
+  website: 'https://example.com',
+  phone: '+919999999999',
+  email: 'owner@example.com',
 };
-const types = [{ id: 'type-1', name: 'Consultation', durationMinutes: 30, active: true },
-  { id: 'type-2', name: 'Hidden', durationMinutes: 60, active: false }];
+const types = [
+  { id: 'type-1', name: 'Consultation', durationMinutes: 30, active: true },
+  { id: 'type-2', name: 'Hidden', durationMinutes: 60, active: false },
+];
 
 describe('Phase 4 deterministic WhatsApp menu (tests written, not run)', () => {
   it('recognizes welcome messages and numbered options', () => {
     expect(classifyPortfolioMenuInput(' HI ')).toBe('WELCOME');
     expect(classifyPortfolioMenuInput('1')).toBe('BOOK');
     expect(classifyPortfolioMenuInput('book a meeting')).toBe('BOOK');
-    expect(classifyPortfolioMenuInput('Where are you located?')).toBe('BUSINESS_INFO');
+    expect(classifyPortfolioMenuInput('Where are you located?')).toBe(
+      'BUSINESS_INFO',
+    );
     expect(classifyPortfolioMenuInput('constructor')).toBe('UNKNOWN');
     expect(classifyPortfolioMenuInput('4')).toBe('TALK_TO_OWNER');
   });
@@ -36,19 +47,27 @@ describe('Phase 4 deterministic WhatsApp menu (tests written, not run)', () => {
     expect(reply.text).toContain('Professional consultations');
   });
   it('includes only configured owner and public address in business information', () => {
-    const reply = buildPortfolioMenuReply('info', {
-      ...profile,
-      ownerName: 'Owner Name',
-      address: 'Uttam Nagar, Delhi',
-    }, types);
+    const reply = buildPortfolioMenuReply(
+      'info',
+      {
+        ...profile,
+        ownerName: 'Owner Name',
+        address: 'Uttam Nagar, Delhi',
+      },
+      types,
+    );
     expect(reply.text).toContain('Owner: Owner Name');
     expect(reply.text).toContain('Address: Uttam Nagar, Delhi');
   });
   it('does not offer booking when inquiry-only mode is selected', () => {
-    const reply = buildPortfolioMenuReply('book', {
-      ...profile,
-      bookingMode: 'REQUEST_ONLY',
-    }, types);
+    const reply = buildPortfolioMenuReply(
+      'book',
+      {
+        ...profile,
+        bookingMode: 'REQUEST_ONLY',
+      },
+      types,
+    );
     expect(reply.text).toContain('accepts inquiries only');
     expect(reply.choices).toEqual([
       { id: 'portfolio:owner', title: 'Talk to Owner' },
@@ -60,7 +79,9 @@ describe('Phase 4 deterministic WhatsApp menu (tests written, not run)', () => {
     expect(reply.choices).toEqual([]);
   });
   it('offers a fallback when booking is not configured', () => {
-    expect(buildPortfolioMenuReply('book', profile, []).text).toContain('not configured');
+    expect(buildPortfolioMenuReply('book', profile, []).text).toContain(
+      'not configured',
+    );
   });
   it('limits control characters in displayed business text', () => {
     const reply = buildPortfolioMenuReply('info', { name: 'A\nB' }, []);
@@ -70,41 +91,67 @@ describe('Phase 4 deterministic WhatsApp menu (tests written, not run)', () => {
     const assistant = {
       welcomeText: 'Welcome to our store.',
       fallbackText: 'We will answer you in this chat.',
-      items: [{
-        id: 'b4673da9-a756-428d-b385-5bfa36b33a90',
-        question: 'When do you open?',
-        answer: 'We open at 9 AM Monday to Friday.',
-        keywords: ['opening hours', 'business timing'],
-        enabled: true,
-        showInMenu: true,
-      }],
+      items: [
+        {
+          id: 'b4673da9-a756-428d-b385-5bfa36b33a90',
+          question: 'When do you open?',
+          answer: 'We open at 9 AM Monday to Friday.',
+          keywords: ['opening hours', 'business timing'],
+          enabled: true,
+          showInMenu: true,
+        },
+      ],
     };
-    expect(findPortfolioAnswer('Could you share your opening hours?', assistant)?.answer)
-      .toContain('9 AM');
-    expect(buildPortfolioMenuReply('Could you share your opening hours?', profile, types, assistant).text)
-      .toContain('9 AM');
-    expect(buildPortfolioMenuReply('portfolio:answer:b4673da9-a756-428d-b385-5bfa36b33a90', profile, types, assistant).text)
-      .toContain('9 AM');
-    expect(buildPortfolioMenuReply('a question we did not configure', profile, types, assistant).text)
-      .toContain('We will answer you in this chat.');
+    expect(
+      findPortfolioAnswer('Could you share your opening hours?', assistant)
+        ?.answer,
+    ).toContain('9 AM');
+    expect(
+      buildPortfolioMenuReply(
+        'Could you share your opening hours?',
+        profile,
+        types,
+        assistant,
+      ).text,
+    ).toContain('9 AM');
+    expect(
+      buildPortfolioMenuReply(
+        'portfolio:answer:b4673da9-a756-428d-b385-5bfa36b33a90',
+        profile,
+        types,
+        assistant,
+      ).text,
+    ).toContain('9 AM');
+    expect(
+      buildPortfolioMenuReply(
+        'a question we did not configure',
+        profile,
+        types,
+        assistant,
+      ).text,
+    ).toContain('We will answer you in this chat.');
   });
   it('supports custom numbered options while preserving the existing meeting number', () => {
     const assistant = {
       welcomeText: 'Welcome.',
       fallbackText: 'The team will reply.',
-      items: [{
-        id: 'b4673da9-a756-428d-b385-5bfa36b33a90',
-        question: 'Where is your shop?',
-        answer: 'We are in Delhi.',
-        keywords: ['shop location'],
-        enabled: true,
-        showInMenu: true,
-      }],
+      items: [
+        {
+          id: 'b4673da9-a756-428d-b385-5bfa36b33a90',
+          question: 'Where is your shop?',
+          answer: 'We are in Delhi.',
+          keywords: ['shop location'],
+          enabled: true,
+          showInMenu: true,
+        },
+      ],
     };
-    expect(buildPortfolioMenuReply('menu', profile, types, assistant).text)
-      .toContain('5. Where is your shop?');
-    expect(buildPortfolioMenuReply('5', profile, types, assistant).text)
-      .toContain('We are in Delhi.');
+    expect(
+      buildPortfolioMenuReply('menu', profile, types, assistant).text,
+    ).toContain('5. Where is your shop?');
+    expect(
+      buildPortfolioMenuReply('5', profile, types, assistant).text,
+    ).toContain('We are in Delhi.');
     expect(classifyPortfolioMenuInput('1')).toBe('BOOK');
   });
   it('leaves unrelated free-text questions for owner follow-up', () => {
@@ -113,9 +160,14 @@ describe('Phase 4 deterministic WhatsApp menu (tests written, not run)', () => {
       fallbackText: 'Our team can reply to your message.',
       items: [],
     };
-    expect(buildPortfolioMenuReply('Do you offer personalized products?', profile, types, assistant).text)
-      .toContain('Our team can reply to your message.');
+    expect(
+      buildPortfolioMenuReply(
+        'Do you offer personalized products?',
+        profile,
+        types,
+        assistant,
+      ).text,
+    ).toContain('Our team can reply to your message.');
     expect(findPortfolioAnswer('Unrelated question', assistant)).toBeNull();
   });
-
 });

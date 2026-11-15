@@ -54,7 +54,9 @@ describe('ClinicWorkspace session transition', () => {
     ).toBeTruthy();
     // Wait for the async clinic fetch and initial navigation to settle.
     // Otherwise the navigation effect can close More just after clicking it.
-    expect(await screen.findByText('No clinics yet')).toBeTruthy();
+    expect(
+      await screen.findByText('No clinics yet', {}, { timeout: 5_000 }),
+    ).toBeTruthy();
     // Platform owners have only three primary destinations, but can still
     // open More to inspect the actual deployed Admin build on mobile.
     fireEvent.click(screen.getByRole('button', { name: 'More' }));

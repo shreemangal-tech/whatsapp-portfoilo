@@ -12,23 +12,48 @@ const base = {
 describe('portfolio setup readiness', () => {
   it('never treats an empty booking policy as configured', () => {
     expect(bookingReadiness(base as never).ready).toBe(false);
-    expect(bookingReadiness({ ...base, meetingTypes: [{ active: true, durationMinutes: 30 }] } as never).action).toBe('Set working hours');
+    expect(
+      bookingReadiness({
+        ...base,
+        meetingTypes: [{ active: true, durationMinutes: 30 }],
+      } as never).action,
+    ).toBe('Set working hours');
   });
 
   it('requires active types and real working windows', () => {
     const type = { active: true, durationMinutes: 30 };
     const hours = [{ windows: [{ startMinute: 540, endMinute: 1020 }] }];
-    expect(bookingReadiness({ ...base, meetingTypes: [type], weeklyHours: hours } as never).ready).toBe(true);
-    expect(bookingReadiness({ ...base, meetingTypes: [type], weeklyHours: [{ windows: [{ startMinute: 540, endMinute: 550 }] }] } as never).action).toBe('Extend working hours');
+    expect(
+      bookingReadiness({
+        ...base,
+        meetingTypes: [type],
+        weeklyHours: hours,
+      } as never).ready,
+    ).toBe(true);
+    expect(
+      bookingReadiness({
+        ...base,
+        meetingTypes: [type],
+        weeklyHours: [{ windows: [{ startMinute: 540, endMinute: 550 }] }],
+      } as never).action,
+    ).toBe('Extend working hours');
   });
 
   it('makes inquiry-only explicit without promising bookings', () => {
-    expect(bookingReadiness({ ...base, mode: 'REQUEST_ONLY' } as never).label).toBe('Inquiries only');
+    expect(
+      bookingReadiness({ ...base, mode: 'REQUEST_ONLY' } as never).label,
+    ).toBe('Inquiries only');
   });
 
   it('requires both connected Meta state and completed readiness gates', () => {
-    expect(whatsappReady({ connectionStatus: 'CONNECTED', ready: false } as never)).toBe(false);
-    expect(whatsappReady({ connectionStatus: 'CONNECTED', ready: true } as never)).toBe(true);
-    expect(whatsappReady({ connectionStatus: 'PENDING', ready: true } as never)).toBe(false);
+    expect(
+      whatsappReady({ connectionStatus: 'CONNECTED', ready: false } as never),
+    ).toBe(false);
+    expect(
+      whatsappReady({ connectionStatus: 'CONNECTED', ready: true } as never),
+    ).toBe(true);
+    expect(
+      whatsappReady({ connectionStatus: 'PENDING', ready: true } as never),
+    ).toBe(false);
   });
 });

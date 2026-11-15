@@ -1,19 +1,22 @@
 import type { Prisma } from '@clinic/database';
 import { planPortfolioReminders } from './portfolio-reminder-policy.js';
 
-type Meeting = {
+interface Meeting {
   id: string;
   clinicId: string;
   status: string;
   startsAt: Date;
   updatedAt: Date;
-};
+}
 
 /** Persist the work in the *same transaction* that changes the booking. */
 export async function recordPortfolioMeetingTransition(
   tx: Prisma.TransactionClient,
   meeting: Meeting,
-  options: { customerAlreadyNotified?: boolean; suppressCancellationNotice?: boolean } = {},
+  options: {
+    customerAlreadyNotified?: boolean;
+    suppressCancellationNotice?: boolean;
+  } = {},
 ): Promise<void> {
   if (meeting.status === 'CONFIRMED') {
     // The WhatsApp bot already answers the user's instant booking in its
@@ -79,7 +82,8 @@ export async function recordPortfolioMeetingTransition(
     });
     if (stopped.count) {
       await tx.portfolioMeetingNotice.update({
-        where: { id: notice.id }, data: { status: 'CANCELLED' },
+        where: { id: notice.id },
+        data: { status: 'CANCELLED' },
       });
     }
   }

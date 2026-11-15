@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedUser } from '@clinic/contracts';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -22,7 +30,10 @@ export class PortfolioInquiryController {
 
   @Get(':id')
   @RequireClinicPermissions('CLINIC_READ')
-  get(@CurrentClinic() clinic: ClinicContext, @Param('id', new ParseUUIDPipe()) id: string) {
+  get(
+    @CurrentClinic() clinic: ClinicContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
     return this.inquiries.get(clinic.clinicId, id);
   }
 
@@ -34,6 +45,12 @@ export class PortfolioInquiryController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() input: unknown,
   ) {
-    return this.inquiries.update(clinic.clinicId, clinic.role, id, input, user.id);
+    return this.inquiries.update(
+      clinic.clinicId,
+      clinic.role,
+      id,
+      input,
+      user.id,
+    );
   }
 }

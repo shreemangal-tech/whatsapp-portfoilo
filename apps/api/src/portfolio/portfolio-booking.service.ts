@@ -1,4 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { z } from 'zod';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import {
   businessBookingPolicySchema,
   updateBusinessBookingPolicySchema,
@@ -24,7 +29,10 @@ export class PortfolioBookingService {
     private readonly audit: AuditService,
   ) {}
 
-  private defaultPolicy(clinicId: string, timezone: string): BusinessBookingPolicy {
+  private defaultPolicy(
+    clinicId: string,
+    timezone: string,
+  ): BusinessBookingPolicy {
     return businessBookingPolicySchema.parse({
       businessId: clinicId,
       mode: 'OWNER_APPROVAL',
@@ -53,11 +61,16 @@ export class PortfolioBookingService {
   }
 
   async put(
-    clinicId: string, role: string, input: unknown, actorUserId: string,
+    clinicId: string,
+    role: string,
+    input: unknown,
+    actorUserId: string,
   ): Promise<BusinessBookingPolicy> {
-    if (role !== 'OWNER') throw new ForbiddenException('Owner access required.');
+    if (role !== 'OWNER')
+      throw new ForbiddenException('Owner access required.');
     const parsed = updateBusinessBookingPolicySchema.safeParse(input);
-    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    if (!parsed.success)
+      throw new BadRequestException(z.flattenError(parsed.error));
 
     const timezoneValid = (() => {
       try {
@@ -72,8 +85,12 @@ export class PortfolioBookingService {
     return this.database.client.$transaction(async (tx) => {
       // Serializes concurrent first-time setup and prevents two calendars per tenant.
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
-      const existing = await tx.portfolioCalendar.findUnique({ where: { clinicId } });
-      const before = existing ? businessBookingPolicySchema.parse(existing.policyJson) : null;
+      const existing = await tx.portfolioCalendar.findUnique({
+        where: { clinicId },
+      });
+      const before = existing
+        ? businessBookingPolicySchema.parse(existing.policyJson)
+        : null;
       const policy = businessBookingPolicySchema.parse({
         ...parsed.data,
         businessId: clinicId,
@@ -81,28 +98,51 @@ export class PortfolioBookingService {
       });
       if (before) {
         const confirmed = await tx.portfolioMeeting.findMany({
-          where: { clinicId, status: 'CONFIRMED', startsAt: { gt: new Date() } },
-          select: { id: true, startsAt: true, endsAt: true, meetingTypeId: true },
+          where: {
+            clinicId,
+            status: 'CONFIRMED',
+            startsAt: { gt: new Date() },
+          },
+          select: {
+            id: true,
+            startsAt: true,
+            endsAt: true,
+            meetingTypeId: true,
+          },
           orderBy: { startsAt: 'asc' },
         });
         if (confirmed.length > 0) {
-          if (policy.timezone !== before.timezone ||
-              policy.bufferBeforeMinutes > before.bufferBeforeMinutes ||
-              policy.bufferAfterMinutes > before.bufferAfterMinutes) {
+          if (
+            policy.timezone !== before.timezone ||
+            policy.bufferBeforeMinutes > before.bufferBeforeMinutes ||
+            policy.bufferAfterMinutes > before.bufferAfterMinutes
+          ) {
             throw new BadRequestException(
               'Existing confirmed meetings require the same timezone and no larger booking buffers.',
             );
           }
           for (const meeting of confirmed) {
-            const type = policy.meetingTypes.find((item) => item.id === meeting.meetingTypeId);
-            if (!type || type.durationMinutes * 60_000 !== meeting.endsAt.getTime() - meeting.startsAt.getTime()) {
+            const type = policy.meetingTypes.find(
+              (item) => item.id === meeting.meetingTypeId,
+            );
+            if (
+              !type ||
+              type.durationMinutes * 60_000 !==
+                meeting.endsAt.getTime() - meeting.startsAt.getTime()
+            ) {
               throw new BadRequestException(
                 'A future confirmed meeting uses a meeting type or duration removed by this policy.',
               );
             }
             // Reuse the same local-day, DST, closure and break checks as booking.
             // Skip new-booking notice windows: existing meetings remain binding.
-            checkAvailability(policy, meeting.startsAt, meeting.endsAt, new Date(), true);
+            checkAvailability(
+              policy,
+              meeting.startsAt,
+              meeting.endsAt,
+              new Date(),
+              true,
+            );
           }
         }
       }

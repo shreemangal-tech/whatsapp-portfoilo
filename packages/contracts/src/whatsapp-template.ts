@@ -25,7 +25,8 @@ const legacyTemplatePurposeSchema = z.enum([
   'PATIENT_CONTACT',
 ]);
 
-export const businessInquiryFollowUpPurpose = 'BUSINESS_INQUIRY_FOLLOW_UP' as const;
+export const businessInquiryFollowUpPurpose =
+  'BUSINESS_INQUIRY_FOLLOW_UP' as const;
 export const businessTemplatePurposeSchema = z.enum([
   ...businessMeetingTemplatePurposeSchema.options,
   businessInquiryFollowUpPurpose,
@@ -262,31 +263,65 @@ export function businessMeetingTemplateMappings(
   mappings: unknown,
   purpose: z.infer<typeof businessMeetingTemplatePurposeSchema>,
 ) {
-  const parsed = businessMeetingTemplateParameterSchema.array().safeParse(mappings);
+  const parsed = businessMeetingTemplateParameterSchema
+    .array()
+    .safeParse(mappings);
   const expectedLength = purpose === 'BUSINESS_MEETING_STATUS' ? 2 : 1;
-  if (!parsed.success || parsed.data.length !== expectedLength ||
-      !Array.isArray(components) || components.length !== 1) return null;
-  const body = z.object({ type: z.string(), text: z.string() }).safeParse(components[0]);
-  if (!body.success || body.data.type.toUpperCase() !== 'BODY' ||
-      /https?:|www\.|zoom\.|meet\.google|teams\.microsoft/i.test(body.data.text)) return null;
+  if (
+    !parsed.success ||
+    parsed.data.length !== expectedLength ||
+    !Array.isArray(components) ||
+    components.length !== 1
+  )
+    return null;
+  const body = z
+    .object({ type: z.string(), text: z.string() })
+    .safeParse(components[0]);
+  if (
+    !body.success ||
+    body.data.type.toUpperCase() !== 'BODY' ||
+    /https?:|www\.|zoom\.|meet\.google|teams\.microsoft/i.test(body.data.text)
+  )
+    return null;
 
   const text = body.data.text;
-  const positions = new Set([...text.matchAll(/\{\{([1-9]\d*)\}\}/g)].map((match) => Number(match[1])));
-  if (/\{\{|\}\}/.test(text.replaceAll(/\{\{[1-9]\d*\}\}/g, '')) ||
-      positions.size !== parsed.data.length ||
-      !parsed.data.every((_, index) => positions.has(index + 1)) ||
-      !parsed.data.includes('MEETING_DATETIME') ||
-      (purpose === 'BUSINESS_MEETING_STATUS' && !parsed.data.includes('MEETING_STATUS')) ||
-      (purpose === 'BUSINESS_MEETING_REMINDER' && parsed.data.includes('MEETING_STATUS'))) return null;
+  const positions = new Set(
+    [...text.matchAll(/\{\{([1-9]\d*)\}\}/g)].map((match) => Number(match[1])),
+  );
+  if (
+    /\{\{|\}\}/.test(text.replaceAll(/\{\{[1-9]\d*\}\}/g, '')) ||
+    positions.size !== parsed.data.length ||
+    !parsed.data.every((_, index) => positions.has(index + 1)) ||
+    !parsed.data.includes('MEETING_DATETIME') ||
+    (purpose === 'BUSINESS_MEETING_STATUS' &&
+      !parsed.data.includes('MEETING_STATUS')) ||
+    (purpose === 'BUSINESS_MEETING_REMINDER' &&
+      parsed.data.includes('MEETING_STATUS'))
+  )
+    return null;
   return parsed.data;
 }
 
-export function businessInquiryFollowUpPreview(components: unknown, mappings: unknown): string | null {
-  if (!Array.isArray(components) || components.length !== 1 ||
-      !Array.isArray(mappings) || mappings.length !== 0) return null;
-  const body = z.object({ type: z.string(), text: z.string().trim().min(1) }).safeParse(components[0]);
-  if (!body.success || body.data.type.toUpperCase() !== 'BODY' ||
-      /\{\{|\}\}|https?:|www\./i.test(body.data.text)) return null;
+export function businessInquiryFollowUpPreview(
+  components: unknown,
+  mappings: unknown,
+): string | null {
+  if (
+    !Array.isArray(components) ||
+    components.length !== 1 ||
+    !Array.isArray(mappings) ||
+    mappings.length !== 0
+  )
+    return null;
+  const body = z
+    .object({ type: z.string(), text: z.string().trim().min(1) })
+    .safeParse(components[0]);
+  if (
+    !body.success ||
+    body.data.type.toUpperCase() !== 'BODY' ||
+    /\{\{|\}\}|https?:|www\./i.test(body.data.text)
+  )
+    return null;
   return body.data.text;
 }
 

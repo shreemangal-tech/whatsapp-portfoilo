@@ -47,7 +47,7 @@ describe('PostgreSQL portfolio booking policy', () => {
       ),
     };
     const audit = { record: vi.fn().mockResolvedValue(undefined) };
-    const service = new PortfolioBookingService({ client } as never, audit as never);
+    const service = new PortfolioBookingService({ client } as never, audit);
     return { service, client, tx, audit };
   };
 
@@ -70,7 +70,12 @@ describe('PostgreSQL portfolio booking policy', () => {
   it('rejects invalid timezone', async () => {
     const { service, client } = setup();
     await expect(
-      service.put(clinicId, 'OWNER', { ...valid(), timezone: 'Invalid/Zone' }, 'actor-id'),
+      service.put(
+        clinicId,
+        'OWNER',
+        { ...valid(), timezone: 'Invalid/Zone' },
+        'actor-id',
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(client.$transaction).not.toHaveBeenCalled();
   });
@@ -78,7 +83,12 @@ describe('PostgreSQL portfolio booking policy', () => {
   it('rejects body-supplied business identity', async () => {
     const { service } = setup();
     await expect(
-      service.put(clinicId, 'OWNER', { ...valid(), businessId: clinicId }, 'actor-id'),
+      service.put(
+        clinicId,
+        'OWNER',
+        { ...valid(), businessId: clinicId },
+        'actor-id',
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
@@ -87,17 +97,28 @@ describe('PostgreSQL portfolio booking policy', () => {
     const policy = await service.put(clinicId, 'OWNER', valid(), 'actor-id');
     expect(policy.businessId).toBe(clinicId);
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
-    expect(tx.clinic.update).toHaveBeenCalledWith({ where: { id: clinicId }, data: { timezone: 'Asia/Kolkata' } });
-    expect(tx.portfolioProfile.updateMany).toHaveBeenCalledWith({ where: { clinicId }, data: { timezone: 'Asia/Kolkata' } });
+    expect(tx.clinic.update).toHaveBeenCalledWith({
+      where: { id: clinicId },
+      data: { timezone: 'Asia/Kolkata' },
+    });
+    expect(tx.portfolioProfile.updateMany).toHaveBeenCalledWith({
+      where: { clinicId },
+      data: { timezone: 'Asia/Kolkata' },
+    });
     expect(tx.portfolioCalendar.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { clinicId },
         create: expect.objectContaining({ clinicId }) as unknown,
       }),
     );
-    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
-      action: 'BUSINESS_BOOKING_POLICY_UPDATED', actorUserId: 'actor-id', clinicId,
-    }));
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        action: 'BUSINESS_BOOKING_POLICY_UPDATED',
+        actorUserId: 'actor-id',
+        clinicId,
+      }),
+    );
   });
 
   const typeId = 'b58f140d-bbb4-4b3d-936d-6eaefcd2ed01';
@@ -105,26 +126,38 @@ describe('PostgreSQL portfolio booking policy', () => {
     const startsAt = new Date(Date.now() + 3 * 86_400_000);
     startsAt.setUTCHours(10, 0, 0, 0);
     return {
-      id: 'future-meeting', meetingTypeId: typeId, startsAt,
+      id: 'future-meeting',
+      meetingTypeId: typeId,
+      startsAt,
       endsAt: new Date(startsAt.getTime() + 30 * 60_000),
     };
   };
   const fullHours = () => ({
     ...valid(),
-    meetingTypes: [{ id: typeId, name: 'Consultation', durationMinutes: 30, active: true }],
+    meetingTypes: [
+      { id: typeId, name: 'Consultation', durationMinutes: 30, active: true },
+    ],
     weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
-      weekday, windows: [{ startMinute: 0, endMinute: 1440 }], breaks: [],
+      weekday,
+      windows: [{ startMinute: 0, endMinute: 1440 }],
+      breaks: [],
     })),
   });
 
   it('permits non-conflicting policy edits with future confirmed meetings', async () => {
     const { service, tx } = setup();
-    tx.portfolioCalendar.findUnique.mockResolvedValueOnce({ policyJson: {
-      ...fullHours(), businessId: clinicId, updatedAt: new Date().toISOString(),
-    } });
+    tx.portfolioCalendar.findUnique.mockResolvedValueOnce({
+      policyJson: {
+        ...fullHours(),
+        businessId: clinicId,
+        updatedAt: new Date().toISOString(),
+      },
+    });
     tx.portfolioMeeting.findMany.mockResolvedValueOnce([reserved()]);
     const updated = { ...fullHours(), minimumNoticeMinutes: 120 };
-    await expect(service.put(clinicId, 'OWNER', updated, 'actor-id')).resolves.toMatchObject({
+    await expect(
+      service.put(clinicId, 'OWNER', updated, 'actor-id'),
+    ).resolves.toMatchObject({
       minimumNoticeMinutes: 120,
     });
     expect(tx.portfolioCalendar.upsert).toHaveBeenCalledOnce();
@@ -132,24 +165,48 @@ describe('PostgreSQL portfolio booking policy', () => {
 
   it('rejects a change that invalidates a future confirmed reservation', async () => {
     const { service, tx } = setup();
-    tx.portfolioCalendar.findUnique.mockResolvedValueOnce({ policyJson: {
-      ...fullHours(), businessId: clinicId, updatedAt: new Date().toISOString(),
-    } });
+    tx.portfolioCalendar.findUnique.mockResolvedValueOnce({
+      policyJson: {
+        ...fullHours(),
+        businessId: clinicId,
+        updatedAt: new Date().toISOString(),
+      },
+    });
     tx.portfolioMeeting.findMany.mockResolvedValueOnce([reserved()]);
-    await expect(service.put(clinicId, 'OWNER', {
-      ...fullHours(), meetingTypes: [],
-    }, 'actor-id')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.put(
+        clinicId,
+        'OWNER',
+        {
+          ...fullHours(),
+          meetingTypes: [],
+        },
+        'actor-id',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.portfolioCalendar.upsert).not.toHaveBeenCalled();
   });
 
   it('rejects larger buffers while future reservations are committed', async () => {
     const { service, tx } = setup();
-    tx.portfolioCalendar.findUnique.mockResolvedValueOnce({ policyJson: {
-      ...fullHours(), businessId: clinicId, updatedAt: new Date().toISOString(),
-    } });
+    tx.portfolioCalendar.findUnique.mockResolvedValueOnce({
+      policyJson: {
+        ...fullHours(),
+        businessId: clinicId,
+        updatedAt: new Date().toISOString(),
+      },
+    });
     tx.portfolioMeeting.findMany.mockResolvedValueOnce([reserved()]);
-    await expect(service.put(clinicId, 'OWNER', {
-      ...fullHours(), bufferBeforeMinutes: 15,
-    }, 'actor-id')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.put(
+        clinicId,
+        'OWNER',
+        {
+          ...fullHours(),
+          bufferBeforeMinutes: 15,
+        },
+        'actor-id',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

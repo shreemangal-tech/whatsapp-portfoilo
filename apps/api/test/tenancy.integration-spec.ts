@@ -42,12 +42,21 @@ describe('tenant context isolation', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
-    }).overrideProvider(MailService).useValue({
-      sendOwnerActivation: ({ email, token }: { email: string; token: string }) => {
-        verificationTokens.set(email, token);
-        return Promise.resolve();
-      },
-    }).compile();
+    })
+      .overrideProvider(MailService)
+      .useValue({
+        sendOwnerActivation: ({
+          email,
+          token,
+        }: {
+          email: string;
+          token: string;
+        }) => {
+          verificationTokens.set(email, token);
+          return Promise.resolve();
+        },
+      })
+      .compile();
     app = moduleRef.createNestApplication();
     configureApplication(app);
     database = app.get(DatabaseService);
@@ -178,73 +187,135 @@ describe('tenant context isolation', () => {
     const api = request(app.getHttpServer());
     const email = `self-${suffix}@example.test`;
     const registration = { name: 'Independent Owner', email };
-    await api.post('/api/v1/auth/business/register').send(registration).expect(202);
-    const pending = await database.client.user.findUniqueOrThrow({ where: { email } });
+    await api
+      .post('/api/v1/auth/business/register')
+      .send(registration)
+      .expect(202);
+    const pending = await database.client.user.findUniqueOrThrow({
+      where: { email },
+    });
     createdUserIds.push(pending.id);
     expect(pending.status).toBe('PENDING_VERIFICATION');
-    await api.post('/api/v1/auth/login').send({ identifier: email, password }).expect(401);
-    await api.post('/api/v1/auth/owner/activate/confirm').send({
-      token: verificationTokens.get(email), password,
-    }).expect(200);
-    const signedIn = await api.post('/api/v1/auth/login').send({ identifier: email, password }).expect(200);
+    await api
+      .post('/api/v1/auth/login')
+      .send({ identifier: email, password })
+      .expect(401);
+    await api
+      .post('/api/v1/auth/owner/activate/confirm')
+      .send({
+        token: verificationTokens.get(email),
+        password,
+      })
+      .expect(200);
+    const signedIn = await api
+      .post('/api/v1/auth/login')
+      .send({ identifier: email, password })
+      .expect(200);
     const { accessToken: token } = authResponseSchema.parse(signedIn.body);
     const headers = { Authorization: `Bearer ${token}` };
-    const body = { name: 'Independent Studio', timezone: 'America/New_York', currency: 'USD' };
-    const created = await api.post('/api/v1/business/workspaces').set(headers).send(body).expect(201);
+    const body = {
+      name: 'Independent Studio',
+      timezone: 'America/New_York',
+      currency: 'USD',
+    };
+    const created = await api
+      .post('/api/v1/business/workspaces')
+      .set(headers)
+      .send(body)
+      .expect(201);
     const membership = clinicMembershipSchema.parse(created.body);
     createdClinicIds.push(membership.clinic.id);
     expect(membership.role).toBe('OWNER');
-    await api.post('/api/v1/business/workspaces').set(headers).send(body).expect(409);
+    await api
+      .post('/api/v1/business/workspaces')
+      .set(headers)
+      .send(body)
+      .expect(409);
 
     const adminEmail = `platform-${suffix}@example.test`;
     const admin = await database.client.user.create({
       data: {
-        email: adminEmail, name: 'Platform Admin',
-        passwordHash: await new PasswordHasher().hash(password), platformRole: 'PLATFORM_OWNER',
+        email: adminEmail,
+        name: 'Platform Admin',
+        passwordHash: await new PasswordHasher().hash(password),
+        platformRole: 'PLATFORM_OWNER',
       },
     });
     createdUserIds.push(admin.id);
-    const adminLogin = await api.post('/api/v1/auth/login').send({ identifier: adminEmail, password }).expect(200);
+    const adminLogin = await api
+      .post('/api/v1/auth/login')
+      .send({ identifier: adminEmail, password })
+      .expect(200);
     const supportHeaders = {
       Authorization: `Bearer ${authResponseSchema.parse(adminLogin.body).accessToken}`,
       'X-Clinic-Id': membership.clinic.id,
     };
     await api.get('/api/v1/business/current').set(supportHeaders).expect(200);
     await api.get('/api/v1/conversations').set(supportHeaders).expect(200);
-    await api.patch('/api/v1/business/current').set(supportHeaders).send({ name: 'Forbidden change' }).expect(403);
+    await api
+      .patch('/api/v1/business/current')
+      .set(supportHeaders)
+      .send({ name: 'Forbidden change' })
+      .expect(403);
   });
 
   it('keeps legacy routes available until explicit owner activation and scopes activation to the tenant', async () => {
     const api = request(app.getHttpServer());
-    const owner = { Authorization: `Bearer ${ownerToken}`, 'X-Clinic-Id': otherClinicId };
-    const staff = { Authorization: `Bearer ${accessToken}`, 'X-Clinic-Id': ownClinicId };
+    const owner = {
+      Authorization: `Bearer ${ownerToken}`,
+      'X-Clinic-Id': otherClinicId,
+    };
+    const staff = {
+      Authorization: `Bearer ${accessToken}`,
+      'X-Clinic-Id': ownClinicId,
+    };
     const path = '/api/v1/business/current/activate';
     await api.get('/api/v1/clinics/current').set(owner).expect(200);
     await api.post(path).set(staff).expect(403);
-    await api.post(path).set({ ...owner, 'X-Clinic-Id': ownClinicId }).expect(403);
+    await api
+      .post(path)
+      .set({ ...owner, 'X-Clinic-Id': ownClinicId })
+      .expect(403);
     await api.post(path).set(owner).expect(400);
     await database.client.whatsAppConnection.create({
       data: {
-        clinicId: otherClinicId, provider: 'META', wabaId: suffix, phoneNumberId: suffix,
-        displayPhoneNumber: '+14155550101', tokenKeyVersion: 1,
-        accessTokenCiphertext: 'test-only', verifyTokenCiphertext: 'test-only',
-        connectionStatus: 'CONNECTED', credentialsStatus: 'VALIDATED', assetsStatus: 'VALIDATED',
-        subscriptionStatus: 'SUBSCRIBED', phoneRegistrationStatus: 'REGISTERED', callbackVerifiedAt: new Date(),
+        clinicId: otherClinicId,
+        provider: 'META',
+        wabaId: suffix,
+        phoneNumberId: suffix,
+        displayPhoneNumber: '+14155550101',
+        tokenKeyVersion: 1,
+        accessTokenCiphertext: 'test-only',
+        verifyTokenCiphertext: 'test-only',
+        connectionStatus: 'CONNECTED',
+        credentialsStatus: 'VALIDATED',
+        assetsStatus: 'VALIDATED',
+        subscriptionStatus: 'SUBSCRIBED',
+        phoneRegistrationStatus: 'REGISTERED',
+        callbackVerifiedAt: new Date(),
       },
     });
     try {
       const response = await api.post(path).set(owner).expect(201);
-      expect(businessProfileSchema.parse(response.body).assistantActive).toBe(true);
+      expect(businessProfileSchema.parse(response.body).assistantActive).toBe(
+        true,
+      );
       await api.post(path).set(owner).expect(201);
       await api.get('/api/v1/clinics/current').set(owner).expect(404);
       await api.get('/api/v1/clinics/current').set(staff).expect(200);
       await api.get('/api/v1/business/current').set(owner).expect(200);
-      expect(await database.client.auditLog.count({
-        where: { clinicId: otherClinicId, action: 'BUSINESS_WORKSPACE_ACTIVATED' },
-      })).toBe(1);
+      expect(
+        await database.client.auditLog.count({
+          where: {
+            clinicId: otherClinicId,
+            action: 'BUSINESS_WORKSPACE_ACTIVATED',
+          },
+        }),
+      ).toBe(1);
     } finally {
       await database.client.clinic.update({
-        where: { id: otherClinicId }, data: { portfolioActivatedAt: null, businessWorkspace: false },
+        where: { id: otherClinicId },
+        data: { portfolioActivatedAt: null, businessWorkspace: false },
       });
     }
   });
@@ -261,55 +332,103 @@ describe('tenant context isolation', () => {
         timezone: 'UTC',
         mode: 'INSTANT',
         policyJson: {
-          businessId: otherClinicId, timezone: 'UTC', mode: 'INSTANT',
-          bufferBeforeMinutes: 0, bufferAfterMinutes: 0, minimumNoticeMinutes: 0,
-          maximumAdvanceDays: 60, closedDates: [], updatedAt: new Date().toISOString(),
-          meetingTypes: [{ id: meetingTypeId, name: 'Consultation', durationMinutes: 30, active: true }],
+          businessId: otherClinicId,
+          timezone: 'UTC',
+          mode: 'INSTANT',
+          bufferBeforeMinutes: 0,
+          bufferAfterMinutes: 0,
+          minimumNoticeMinutes: 0,
+          maximumAdvanceDays: 60,
+          closedDates: [],
+          updatedAt: new Date().toISOString(),
+          meetingTypes: [
+            {
+              id: meetingTypeId,
+              name: 'Consultation',
+              durationMinutes: 30,
+              active: true,
+            },
+          ],
           weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
-            weekday, windows: [{ startMinute: 0, endMinute: 1440 }], breaks: [],
+            weekday,
+            windows: [{ startMinute: 0, endMinute: 1440 }],
+            breaks: [],
           })),
         },
       },
     });
     try {
       const meeting = await service.request(otherClinicId, {
-        meetingTypeId, customerName: 'Customer', customerPhone: '+14155550100',
-        startsAt: initial.toISOString(), idempotencyKey: randomUUID(),
+        meetingTypeId,
+        customerName: 'Customer',
+        customerPhone: '+14155550100',
+        startsAt: initial.toISOString(),
+        idempotencyKey: randomUUID(),
       });
-      const body = { startsAt: replacement.toISOString(), idempotencyKey: randomUUID() };
+      const body = {
+        startsAt: replacement.toISOString(),
+        idempotencyKey: randomUUID(),
+      };
       await database.client.$transaction(async (tx) => {
-        await expect(service.cancelForCustomer(tx, otherClinicId, '+14155550199', meeting.id))
-          .rejects.toThrow('Meeting not found');
-        await expect(service.rescheduleInTransaction(
-          tx, ownClinicId, meeting.id, body, { kind: 'CUSTOMER', phone: '+14155550100' },
-        )).rejects.toThrow('Meeting not found');
-        await expect(service.rescheduleInTransaction(
-          tx, otherClinicId, meeting.id,
-          { startsAt: '2000-01-01T10:00:00.000Z', idempotencyKey: randomUUID() },
-          { kind: 'CUSTOMER', phone: '+14155550100' },
-        )).rejects.toThrow('outside the booking window');
+        await expect(
+          service.cancelForCustomer(
+            tx,
+            otherClinicId,
+            '+14155550199',
+            meeting.id,
+          ),
+        ).rejects.toThrow('Meeting not found');
+        await expect(
+          service.rescheduleInTransaction(tx, ownClinicId, meeting.id, body, {
+            kind: 'CUSTOMER',
+            phone: '+14155550100',
+          }),
+        ).rejects.toThrow('Meeting not found');
+        await expect(
+          service.rescheduleInTransaction(
+            tx,
+            otherClinicId,
+            meeting.id,
+            {
+              startsAt: '2000-01-01T10:00:00.000Z',
+              idempotencyKey: randomUUID(),
+            },
+            { kind: 'CUSTOMER', phone: '+14155550100' },
+          ),
+        ).rejects.toThrow('outside the booking window');
       });
-      const beforeReplacement = await database.client.portfolioMeeting.findUniqueOrThrow({
-        where: { id: meeting.id },
-      });
+      const beforeReplacement =
+        await database.client.portfolioMeeting.findUniqueOrThrow({
+          where: { id: meeting.id },
+        });
       expect(beforeReplacement.status).toBe('CONFIRMED');
       const results = await Promise.all([
         service.reschedule(otherClinicId, 'OWNER', meeting.id, body),
         service.reschedule(otherClinicId, 'OWNER', meeting.id, body),
       ]);
-      expect(results[0]?.id).toBe(results[1]?.id);
-      expect(results[0]).toMatchObject({ status: 'CONFIRMED', startsAt: replacement });
+      expect(results[0].id).toBe(results[1].id);
+      expect(results[0]).toMatchObject({
+        status: 'CONFIRMED',
+        startsAt: replacement,
+      });
       const old = await database.client.portfolioMeeting.findUniqueOrThrow({
-        where: { id: meeting.id }, include: { notices: true },
+        where: { id: meeting.id },
+        include: { notices: true },
       });
       expect(old.status).toBe('CANCELLED');
       expect(old.notices).toHaveLength(3);
-      expect(old.notices.every((notice) => notice.status === 'CANCELLED')).toBe(true);
-      expect(await database.client.portfolioMeeting.count({
-        where: { clinicId: otherClinicId, status: 'CONFIRMED' },
-      })).toBe(1);
+      expect(old.notices.every((notice) => notice.status === 'CANCELLED')).toBe(
+        true,
+      );
+      expect(
+        await database.client.portfolioMeeting.count({
+          where: { clinicId: otherClinicId, status: 'CONFIRMED' },
+        }),
+      ).toBe(1);
     } finally {
-      await database.client.portfolioCalendar.delete({ where: { id: calendar.id } });
+      await database.client.portfolioCalendar.delete({
+        where: { id: calendar.id },
+      });
     }
   });
 
@@ -351,7 +470,11 @@ describe('tenant context isolation', () => {
       api
         .patch(path)
         .set(owner)
-        .send({ ownerName: 'Owner B', category: 'AGENCY', website: 'https://example.test' })
+        .send({
+          ownerName: 'Owner B',
+          category: 'AGENCY',
+          website: 'https://example.test',
+        })
         .expect(200),
     ]);
     await api.patch(path).set(owner).send({ website: null }).expect(200);

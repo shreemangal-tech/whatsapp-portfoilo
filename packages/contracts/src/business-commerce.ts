@@ -3,9 +3,17 @@ import { currencySchema } from './clinic.js';
 import { planBillingPeriodSchema, subscriptionStatusSchema } from './plans.js';
 
 const moneySchema = z.number().int().nonnegative().max(2_147_483_647);
-const codeSchema = z.string().trim().min(2).max(80)
+const codeSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(80)
   .regex(/^[A-Z0-9]+(?:_[A-Z0-9]+)*$/);
-const inputCodeSchema = z.string().trim().min(2).max(80)
+const inputCodeSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(80)
   .regex(/^[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)*$/);
 const isoSchema = z.iso.datetime({ offset: true });
 
@@ -18,7 +26,8 @@ export const businessPlanCreateSchema = z.strictObject({
   billingPeriod: planBillingPeriodSchema,
 });
 
-export const businessPlanUpdateSchema = businessPlanCreateSchema.partial()
+export const businessPlanUpdateSchema = businessPlanCreateSchema
+  .partial()
   .refine((input) => Object.keys(input).length > 0, 'Supply a change.');
 
 export const businessPlanSchema = z.strictObject({
@@ -34,15 +43,18 @@ export const businessPlanSchema = z.strictObject({
   updatedAt: z.iso.datetime(),
 });
 
-export const businessSubscriptionSaveSchema = z.strictObject({
-  planId: z.uuid(),
-  agreedPriceMinor: moneySchema.optional(),
-  startsAt: isoSchema,
-  endsAt: isoSchema,
-  status: subscriptionStatusSchema,
-}).refine((input) => Date.parse(input.endsAt) > Date.parse(input.startsAt), {
-  path: ['endsAt'], message: 'Subscription end must follow start.',
-});
+export const businessSubscriptionSaveSchema = z
+  .strictObject({
+    planId: z.uuid(),
+    agreedPriceMinor: moneySchema.optional(),
+    startsAt: isoSchema,
+    endsAt: isoSchema,
+    status: subscriptionStatusSchema,
+  })
+  .refine((input) => Date.parse(input.endsAt) > Date.parse(input.startsAt), {
+    path: ['endsAt'],
+    message: 'Subscription end must follow start.',
+  });
 
 export const businessSubscriptionSchema = z.strictObject({
   id: z.uuid(),
@@ -57,18 +69,21 @@ export const businessSubscriptionSchema = z.strictObject({
   updatedAt: z.iso.datetime(),
 });
 
-export const businessPaymentCreateSchema = z.strictObject({
-  idempotencyKey: z.uuid(),
-  amountMinor: z.number().int().positive().max(2_147_483_647),
-  method: z.enum(['UPI', 'BANK_TRANSFER', 'CASH', 'CHEQUE', 'OTHER']),
-  paidAt: isoSchema,
-  periodFrom: z.iso.date(),
-  periodTo: z.iso.date(),
-  reference: z.string().trim().max(120).nullable().optional(),
-  notes: z.string().trim().max(500).nullable().optional(),
-}).refine((input) => input.periodFrom <= input.periodTo, {
-  path: ['periodTo'], message: 'Payment period end must not precede start.',
-});
+export const businessPaymentCreateSchema = z
+  .strictObject({
+    idempotencyKey: z.uuid(),
+    amountMinor: z.number().int().positive().max(2_147_483_647),
+    method: z.enum(['UPI', 'BANK_TRANSFER', 'CASH', 'CHEQUE', 'OTHER']),
+    paidAt: isoSchema,
+    periodFrom: z.iso.date(),
+    periodTo: z.iso.date(),
+    reference: z.string().trim().max(120).nullable().optional(),
+    notes: z.string().trim().max(500).nullable().optional(),
+  })
+  .refine((input) => input.periodFrom <= input.periodTo, {
+    path: ['periodTo'],
+    message: 'Payment period end must not precede start.',
+  });
 
 export const businessPaymentSchema = z.strictObject({
   id: z.uuid(),

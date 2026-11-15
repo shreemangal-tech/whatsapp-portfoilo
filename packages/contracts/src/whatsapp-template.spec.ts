@@ -167,30 +167,63 @@ describe('business utility template mapping', () => {
   it('accepts an explicit status and date/time order', () => {
     const body = [{ type: 'BODY', text: 'Meeting {{1}} for {{2}}.' }];
     const mappings = ['MEETING_STATUS', 'MEETING_DATETIME'];
-    expect(businessMeetingTemplateMappings(body, mappings, 'BUSINESS_MEETING_STATUS')).toEqual(mappings);
+    expect(
+      businessMeetingTemplateMappings(
+        body,
+        mappings,
+        'BUSINESS_MEETING_STATUS',
+      ),
+    ).toEqual(mappings);
   });
 
   it('rejects links, non-positional parameters, and body text without a date/time placeholder', () => {
-    for (const text of ['Join at https://example.test {{1}}', 'Meeting {{when}}', 'Meeting {{2}}', 'Meeting time']) {
-      expect(businessMeetingTemplateMappings([{ type: 'BODY', text }], ['MEETING_DATETIME'], 'BUSINESS_MEETING_REMINDER')).toBeNull();
+    for (const text of [
+      'Join at https://example.test {{1}}',
+      'Meeting {{when}}',
+      'Meeting {{2}}',
+      'Meeting time',
+    ]) {
+      expect(
+        businessMeetingTemplateMappings(
+          [{ type: 'BODY', text }],
+          ['MEETING_DATETIME'],
+          'BUSINESS_MEETING_REMINDER',
+        ),
+      ).toBeNull();
     }
-    expect(businessMeetingTemplateMappings(
-      [{ type: 'BODY', text: 'Meeting {{1}}' }, { type: 'BUTTONS' }],
-      ['MEETING_DATETIME'], 'BUSINESS_MEETING_REMINDER',
-    )).toBeNull();
+    expect(
+      businessMeetingTemplateMappings(
+        [{ type: 'BODY', text: 'Meeting {{1}}' }, { type: 'BUTTONS' }],
+        ['MEETING_DATETIME'],
+        'BUSINESS_MEETING_REMINDER',
+      ),
+    ).toBeNull();
   });
 });
-
 
 describe('business inquiry follow-up templates', () => {
   it('uses the approved static body verbatim', () => {
     const body = 'Following up on the inquiry you sent.';
-    expect(businessInquiryFollowUpPreview([{ type: 'BODY', text: body }], [])).toBe(body);
+    expect(
+      businessInquiryFollowUpPreview([{ type: 'BODY', text: body }], []),
+    ).toBe(body);
   });
 
   it('rejects placeholders, links, and extra components', () => {
-    expect(businessInquiryFollowUpPreview([{ type: 'BODY', text: 'Hi {{1}}' }], [])).toBeNull();
-    expect(businessInquiryFollowUpPreview([{ type: 'BODY', text: 'https://example.test' }], [])).toBeNull();
-    expect(businessInquiryFollowUpPreview([{ type: 'BODY', text: 'Follow-up' }, { type: 'BUTTONS' }], [])).toBeNull();
+    expect(
+      businessInquiryFollowUpPreview([{ type: 'BODY', text: 'Hi {{1}}' }], []),
+    ).toBeNull();
+    expect(
+      businessInquiryFollowUpPreview(
+        [{ type: 'BODY', text: 'https://example.test' }],
+        [],
+      ),
+    ).toBeNull();
+    expect(
+      businessInquiryFollowUpPreview(
+        [{ type: 'BODY', text: 'Follow-up' }, { type: 'BUTTONS' }],
+        [],
+      ),
+    ).toBeNull();
   });
 });

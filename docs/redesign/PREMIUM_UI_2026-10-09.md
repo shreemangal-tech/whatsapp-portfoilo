@@ -54,9 +54,11 @@ distinct green operational success. Stakeholder visual approval remains open.
 | patient-portal.css            | `portal-*` privacy-safe patient presentation                                                   |
 | shell-v2.css                  | Desktop/tablet/phone shell, collapsible navigation, drawer sizing and shared decorative canvas |
 | record-deletion.css           | Deletion previews, password confirmation, restoration and record management                    |
+| portfolio-workspace.css       | Portfolio workspace and owner navigation                                                       |
+| portfolio-dashboard.css       | Portfolio dashboard, readiness and owner actions                                               |
 | booking-flow.css              | Guided booking, patient combobox, review/footer                                                |
 
-These 18 imports retain their existing order. Ownership is incremental: legacy
+The root imports retain their declared order. Ownership is incremental: legacy
 shared selectors are acknowledged, not globally deleted or moved to new cascade
 layers. Compatibility aliases remain until every consumer is traced.
 

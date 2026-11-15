@@ -2,10 +2,20 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { UnrecoverableError } from 'bullmq';
 import { DateTime } from 'luxon';
-import { businessInquiryFollowUpPreview, businessInquiryFollowUpPurpose, businessMeetingTemplateMappings } from '@clinic/contracts';
-import { customerServiceWindowClosed, providerInteractiveAction } from '@clinic/whatsapp';
+import {
+  businessInquiryFollowUpPreview,
+  businessInquiryFollowUpPurpose,
+  businessMeetingTemplateMappings,
+} from '@clinic/contracts';
+import {
+  customerServiceWindowClosed,
+  providerInteractiveAction,
+} from '@clinic/whatsapp';
 
-import { isPortfolioNoticeCurrent, isPortfolioReminder } from '../../portfolio/portfolio-reminder-policy.js';
+import {
+  isPortfolioNoticeCurrent,
+  isPortfolioReminder,
+} from '../../portfolio/portfolio-reminder-policy.js';
 import { WhatsAppMessagingPolicy } from './messaging-policy.service.js';
 import { DatabaseService } from '../../database/database.service.js';
 import { EntitlementService } from '../../entitlements/entitlement.service.js';
@@ -97,118 +107,193 @@ export class OutboundMessageProcessor {
     const parsed = outboundMessageContentSchema.safeParse(
       message.structuredPayloadJson,
     );
-    const claimed = await this.database.client.$transaction(async (transaction) => {
-      if (message.senderType === 'SYSTEM') {
-        await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${data.clinicId}::uuid FOR SHARE`;
-        const notice = await transaction.portfolioMeetingNotice.findFirst({
-          where: { clinicId: data.clinicId, messageId: message.id },
-          include: { meeting: true },
-        });
-        if (notice) {
-          let failureCode: string | undefined;
-          if (notice.status !== 'QUEUED' || !isPortfolioNoticeCurrent(notice.kind, notice.meeting, new Date(), notice.scheduledFor)) {
-            failureCode = 'BUSINESS_MEETING_CHANGED';
-          } else if (!(await this.entitlements.hasActiveFeatures(
-            data.clinicId, isPortfolioReminder(notice.kind) ? ['whatsapp', 'reminders'] : ['whatsapp'],
-            transaction,
-          ))) {
-            failureCode = 'PLAN_FEATURE_NOT_AVAILABLE';
-          } else if (parsed.success && parsed.data.type === 'TEMPLATE') {
-            const purpose = isPortfolioReminder(notice.kind)
-              ? 'BUSINESS_MEETING_REMINDER'
-              : 'BUSINESS_MEETING_STATUS';
-            const approved = await transaction.messageTemplate.findFirst({
+    const claimed = await this.database.client.$transaction(
+      async (transaction) => {
+        if (message.senderType === 'SYSTEM') {
+          await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${data.clinicId}::uuid FOR SHARE`;
+          const notice = await transaction.portfolioMeetingNotice.findFirst({
+            where: { clinicId: data.clinicId, messageId: message.id },
+            include: { meeting: true },
+          });
+          if (notice) {
+            let failureCode: string | undefined;
+            if (
+              notice.status !== 'QUEUED' ||
+              !isPortfolioNoticeCurrent(
+                notice.kind,
+                notice.meeting,
+                new Date(),
+                notice.scheduledFor,
+              )
+            ) {
+              failureCode = 'BUSINESS_MEETING_CHANGED';
+            } else if (
+              !(await this.entitlements.hasActiveFeatures(
+                data.clinicId,
+                isPortfolioReminder(notice.kind)
+                  ? ['whatsapp', 'reminders']
+                  : ['whatsapp'],
+                transaction,
+              ))
+            ) {
+              failureCode = 'PLAN_FEATURE_NOT_AVAILABLE';
+            } else if (parsed.success && parsed.data.type === 'TEMPLATE') {
+              const purpose = isPortfolioReminder(notice.kind)
+                ? 'BUSINESS_MEETING_REMINDER'
+                : 'BUSINESS_MEETING_STATUS';
+              const approved = await transaction.messageTemplate.findFirst({
+                where: {
+                  clinicId: data.clinicId,
+                  provider: 'META',
+                  providerTemplateName: parsed.data.templateName,
+                  languageCode: parsed.data.languageCode,
+                  approvalStatus: 'APPROVED',
+                  isActive: true,
+                  category: 'UTILITY',
+                  purpose,
+                },
+                select: {
+                  componentsJson: true,
+                  parameterMappingJson: true,
+                  updatedAt: true,
+                },
+              });
+              if (
+                !approved ||
+                approved.updatedAt > message.createdAt ||
+                !businessMeetingTemplateMappings(
+                  approved.componentsJson,
+                  approved.parameterMappingJson,
+                  purpose,
+                )
+              ) {
+                failureCode = 'BUSINESS_TEMPLATE_UNAVAILABLE';
+              }
+            }
+            if (failureCode) {
+              await transaction.message.updateMany({
+                where: {
+                  clinicId: data.clinicId,
+                  id: message.id,
+                  status: 'QUEUED',
+                  outboundSendState: 'NOT_STARTED',
+                },
+                data: {
+                  status: 'FAILED',
+                  outboundSendState: 'REJECTED',
+                  failureCode,
+                },
+              });
+              return { count: 0 };
+            }
+          }
+        }
+        if (
+          message.senderType === 'USER' &&
+          parsed.success &&
+          parsed.data.type === 'TEMPLATE'
+        ) {
+          await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${data.clinicId}::uuid FOR SHARE`;
+          const clinic = await transaction.clinic.findUnique({
+            where: { id: data.clinicId },
+            select: { portfolioActivatedAt: true, businessWorkspace: true },
+          });
+          if (clinic?.portfolioActivatedAt || clinic?.businessWorkspace) {
+            const conversation = await transaction.conversation.findFirst({
+              where: { clinicId: data.clinicId, id: message.conversationId },
+              select: {
+                lastInboundAt: true,
+                mode: true,
+                patient: { select: { whatsappE164: true } },
+              },
+            });
+            const openInquiry =
+              conversation?.lastInboundAt &&
+              conversation.mode === 'HUMAN' &&
+              customerServiceWindowClosed(
+                conversation.lastInboundAt,
+                new Date(),
+              ) &&
+              (await transaction.portfolioInquiry.findFirst({
+                where: {
+                  clinicId: data.clinicId,
+                  customerPhone: conversation.patient.whatsappE164,
+                  status: { in: ['NEW', 'FOLLOW_UP'] },
+                },
+                select: { id: true },
+              }));
+            if (!openInquiry) {
+              await transaction.message.updateMany({
+                where: {
+                  clinicId: data.clinicId,
+                  id: message.id,
+                  status: 'QUEUED',
+                  outboundSendState: 'NOT_STARTED',
+                },
+                data: {
+                  status: 'FAILED',
+                  outboundSendState: 'REJECTED',
+                  failureCode: 'BUSINESS_INQUIRY_CHANGED',
+                },
+              });
+              return { count: 0 };
+            }
+            const template = await transaction.messageTemplate.findFirst({
               where: {
                 clinicId: data.clinicId,
                 provider: 'META',
-                providerTemplateName: parsed.data.templateName,
-                languageCode: parsed.data.languageCode,
+                category: 'UTILITY',
                 approvalStatus: 'APPROVED',
                 isActive: true,
-                category: 'UTILITY',
-                purpose,
+                purpose: businessInquiryFollowUpPurpose,
+                providerTemplateName: parsed.data.templateName,
+                languageCode: parsed.data.languageCode,
+                updatedAt: { lte: message.createdAt },
               },
-              select: { componentsJson: true, parameterMappingJson: true, updatedAt: true },
+              select: { componentsJson: true, parameterMappingJson: true },
             });
-            if (!approved ||
-                approved.updatedAt > message.createdAt ||
-                !businessMeetingTemplateMappings(approved.componentsJson, approved.parameterMappingJson, purpose)) {
-              failureCode = 'BUSINESS_TEMPLATE_UNAVAILABLE';
+            if (
+              !template ||
+              !businessInquiryFollowUpPreview(
+                template.componentsJson,
+                template.parameterMappingJson,
+              )
+            ) {
+              await transaction.message.updateMany({
+                where: {
+                  clinicId: data.clinicId,
+                  id: message.id,
+                  status: 'QUEUED',
+                  outboundSendState: 'NOT_STARTED',
+                },
+                data: {
+                  status: 'FAILED',
+                  outboundSendState: 'REJECTED',
+                  failureCode: 'BUSINESS_TEMPLATE_UNAVAILABLE',
+                },
+              });
+              return { count: 0 };
             }
           }
-          if (failureCode) {
-            await transaction.message.updateMany({
-              where: {
-                clinicId: data.clinicId, id: message.id,
-                status: 'QUEUED', outboundSendState: 'NOT_STARTED',
-              },
-              data: { status: 'FAILED', outboundSendState: 'REJECTED', failureCode },
-            });
-            return { count: 0 };
-          }
         }
-      }
-      if (message.senderType === 'USER' && parsed.success && parsed.data.type === 'TEMPLATE') {
-        await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${data.clinicId}::uuid FOR SHARE`;
-        const clinic = await transaction.clinic.findUnique({
-          where: { id: data.clinicId }, select: { portfolioActivatedAt: true, businessWorkspace: true },
+        return transaction.message.updateMany({
+          data: {
+            failureCode: null,
+            failureMessage: null,
+            outboundSendAttempts: { increment: 1 },
+            outboundSendStartedAt: new Date(),
+            outboundSendState: 'SENDING',
+          },
+          where: {
+            clinicId: data.clinicId,
+            id: message.id,
+            outboundSendState: 'NOT_STARTED',
+            providerMessageId: null,
+            status: 'QUEUED',
+          },
         });
-        if (clinic?.portfolioActivatedAt || clinic?.businessWorkspace) {
-          const conversation = await transaction.conversation.findFirst({
-            where: { clinicId: data.clinicId, id: message.conversationId },
-            select: { lastInboundAt: true, mode: true, patient: { select: { whatsappE164: true } } },
-          });
-          const openInquiry = conversation?.lastInboundAt && conversation.mode === 'HUMAN' &&
-            customerServiceWindowClosed(conversation.lastInboundAt, new Date()) &&
-            await transaction.portfolioInquiry.findFirst({
-              where: {
-                clinicId: data.clinicId, customerPhone: conversation.patient.whatsappE164,
-                status: { in: ['NEW', 'FOLLOW_UP'] },
-              },
-              select: { id: true },
-            });
-          if (!openInquiry) {
-            await transaction.message.updateMany({
-              where: { clinicId: data.clinicId, id: message.id, status: 'QUEUED', outboundSendState: 'NOT_STARTED' },
-              data: { status: 'FAILED', outboundSendState: 'REJECTED', failureCode: 'BUSINESS_INQUIRY_CHANGED' },
-            });
-            return { count: 0 };
-          }
-          const template = await transaction.messageTemplate.findFirst({
-            where: {
-              clinicId: data.clinicId, provider: 'META', category: 'UTILITY',
-              approvalStatus: 'APPROVED', isActive: true, purpose: businessInquiryFollowUpPurpose,
-              providerTemplateName: parsed.data.templateName, languageCode: parsed.data.languageCode,
-              updatedAt: { lte: message.createdAt },
-            },
-            select: { componentsJson: true, parameterMappingJson: true },
-          });
-          if (!template || !businessInquiryFollowUpPreview(template.componentsJson, template.parameterMappingJson)) {
-            await transaction.message.updateMany({
-              where: { clinicId: data.clinicId, id: message.id, status: 'QUEUED', outboundSendState: 'NOT_STARTED' },
-              data: { status: 'FAILED', outboundSendState: 'REJECTED', failureCode: 'BUSINESS_TEMPLATE_UNAVAILABLE' },
-            });
-            return { count: 0 };
-          }
-        }
-      }
-      return transaction.message.updateMany({
-        data: {
-          failureCode: null,
-          failureMessage: null,
-          outboundSendAttempts: { increment: 1 },
-          outboundSendStartedAt: new Date(),
-          outboundSendState: 'SENDING',
-        },
-        where: {
-          clinicId: data.clinicId,
-          id: message.id,
-          outboundSendState: 'NOT_STARTED',
-          providerMessageId: null,
-          status: 'QUEUED',
-        },
-      });
-    });
+      },
+    );
     if (claimed.count === 0) {
       const current = await this.database.client.message.findFirst({
         where: { clinicId: data.clinicId, id: message.id },
@@ -291,7 +376,7 @@ export class OutboundMessageProcessor {
         patient: { select: { deletedAt: true, whatsappE164: true } },
       },
     });
-    if (!recipient || recipient.patient.deletedAt !== null) {
+    if (recipient?.patient.deletedAt !== null) {
       await this.fail(message.id, 'PATIENT_DELETED');
       throw new UnrecoverableError('PATIENT_DELETED');
     }
@@ -543,34 +628,40 @@ export class OutboundMessageProcessor {
     if (message === null) return;
 
     const failureCode = 'OUTBOUND_RETRY_EXHAUSTED';
-    const exhausted = await this.database.client.$transaction(async (transaction) => {
-      const updated = await transaction.message.updateMany({
-        data: {
-          failureCode,
-          failureMessage: 'The provider could not send this message after all retry attempts.',
-          outboundSendState: 'REJECTED',
-          status: 'FAILED',
-        },
-        where: {
-          clinicId: data.clinicId, id: message.id, status: 'QUEUED',
-          outboundSendState: 'NOT_STARTED', providerMessageId: null,
-        },
-      });
-      if (updated.count === 0) return false;
-      await transaction.reminderRecord.updateMany({
-        data: { lastError: failureCode, status: 'FAILED' },
-        where: { messageId: message.id, status: 'SCHEDULED' },
-      });
-      await transaction.appointmentNotification.updateMany({
-        data: { lastError: failureCode, status: 'FAILED' },
-        where: { messageId: message.id },
-      });
-      await transaction.whatsAppConnection.updateMany({
-        data: { lastErrorAt: new Date(), lastErrorCode: failureCode },
-        where: { clinicId: data.clinicId, id: data.whatsappConnectionId },
-      });
-      return true;
-    });
+    const exhausted = await this.database.client.$transaction(
+      async (transaction) => {
+        const updated = await transaction.message.updateMany({
+          data: {
+            failureCode,
+            failureMessage:
+              'The provider could not send this message after all retry attempts.',
+            outboundSendState: 'REJECTED',
+            status: 'FAILED',
+          },
+          where: {
+            clinicId: data.clinicId,
+            id: message.id,
+            status: 'QUEUED',
+            outboundSendState: 'NOT_STARTED',
+            providerMessageId: null,
+          },
+        });
+        if (updated.count === 0) return false;
+        await transaction.reminderRecord.updateMany({
+          data: { lastError: failureCode, status: 'FAILED' },
+          where: { messageId: message.id, status: 'SCHEDULED' },
+        });
+        await transaction.appointmentNotification.updateMany({
+          data: { lastError: failureCode, status: 'FAILED' },
+          where: { messageId: message.id },
+        });
+        await transaction.whatsAppConnection.updateMany({
+          data: { lastErrorAt: new Date(), lastErrorCode: failureCode },
+          where: { clinicId: data.clinicId, id: data.whatsappConnectionId },
+        });
+        return true;
+      },
+    );
     if (!exhausted) return;
     this.liveEvents.publish(
       message.clinicId,
@@ -594,7 +685,10 @@ export class OutboundMessageProcessor {
             outboundSendState: 'REJECTED',
           },
           where: {
-            id: messageId, status: 'QUEUED', outboundSendState: expectedState, providerMessageId: null,
+            id: messageId,
+            status: 'QUEUED',
+            outboundSendState: expectedState,
+            providerMessageId: null,
           },
         });
         if (updated.count === 0) return null;
@@ -607,7 +701,8 @@ export class OutboundMessageProcessor {
           where: { messageId },
         });
         return transaction.message.findUniqueOrThrow({
-          where: { id: messageId }, select: { clinicId: true, conversationId: true },
+          where: { id: messageId },
+          select: { clinicId: true, conversationId: true },
         });
       },
     );

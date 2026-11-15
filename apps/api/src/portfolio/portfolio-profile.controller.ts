@@ -15,7 +15,9 @@ export class PortfolioProfileController {
 
   @Post('activate')
   @RequireClinicPermissions('CLINIC_UPDATE')
-  @ApiOperation({ summary: 'Activate the owner-only business WhatsApp flow, idempotently' })
+  @ApiOperation({
+    summary: 'Activate the owner-only business WhatsApp flow, idempotently',
+  })
   activate(
     @CurrentClinic() clinic: ClinicContext,
     @CurrentUser() user: AuthenticatedUser,

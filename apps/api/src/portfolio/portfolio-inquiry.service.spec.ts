@@ -34,11 +34,13 @@ const setup = () => {
       findFirst: vi.fn().mockResolvedValue(null),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
-    $transaction: vi.fn(async (run: (transaction: typeof tx) => Promise<unknown>) => run(tx)),
+    $transaction: vi.fn(
+      async (run: (transaction: typeof tx) => Promise<unknown>) => run(tx),
+    ),
   };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
   return {
-    service: new PortfolioInquiryService({ client } as never, audit as never),
+    service: new PortfolioInquiryService({ client } as never, audit),
     client,
     tx,
     audit,
@@ -57,10 +59,16 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
   it('filters closed leads and pages on the tenant-scoped timestamp and ID', async () => {
     const { service, client } = setup();
     const beforeUpdatedAt = '2026-11-10T10:00:00.000Z';
-    await service.list(clinicId, { group: 'CLOSED', beforeUpdatedAt, beforeId: id, limit: '6' });
+    await service.list(clinicId, {
+      group: 'CLOSED',
+      beforeUpdatedAt,
+      beforeId: id,
+      limit: '6',
+    });
     expect(client.portfolioInquiry.findMany).toHaveBeenCalledWith({
       where: {
-        clinicId, status: { in: ['WON', 'LOST'] },
+        clinicId,
+        status: { in: ['WON', 'LOST'] },
         OR: [
           { updatedAt: { lt: new Date(beforeUpdatedAt) } },
           { updatedAt: new Date(beforeUpdatedAt), id: { lt: id } },
@@ -73,10 +81,19 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
 
   it('completes intake against the existing inbound event and tenant', async () => {
     const { service, tx } = setup();
-    await expect(service.completeGuidedInquiry(tx as never, clinicId, 'wamid.final', 'Customer', 'Delivery'))
-      .resolves.toBe(id);
+    await expect(
+      service.completeGuidedInquiry(
+        tx as never,
+        clinicId,
+        'wamid.final',
+        'Customer',
+        'Delivery',
+      ),
+    ).resolves.toBe(id);
     expect(tx.portfolioInquiryEvent.findUniqueOrThrow).toHaveBeenCalledWith({
-      where: { clinicId_sourceMessageId: { clinicId, sourceMessageId: 'wamid.final' } },
+      where: {
+        clinicId_sourceMessageId: { clinicId, sourceMessageId: 'wamid.final' },
+      },
       select: { inquiryId: true },
     });
     expect(tx.portfolioInquiry.updateMany).toHaveBeenCalledWith({
@@ -88,51 +105,92 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
 
   it('scopes detail and event history to the authenticated tenant', async () => {
     const { service, client } = setup();
-    await expect(service.get(clinicId, id)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.get(clinicId, id)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
     expect(client.portfolioInquiry.findFirst).toHaveBeenCalledWith({
       where: { clinicId, id },
-      include: { events: { orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }], take: 100 } },
+      include: {
+        events: {
+          orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+          take: 100,
+        },
+      },
     });
   });
 
   it('opens only the tenant-scoped WhatsApp conversation that created the inquiry', async () => {
     const { service, client } = setup();
-    client.portfolioInquiry.findFirst.mockResolvedValueOnce({ ...base, sourceMessageId: 'wamid.origin' });
-    client.message.findFirst.mockResolvedValueOnce({ conversationId: 'conversation' });
-    await expect(service.get(clinicId, id)).resolves.toMatchObject({ conversationId: 'conversation' });
+    client.portfolioInquiry.findFirst.mockResolvedValueOnce({
+      ...base,
+      sourceMessageId: 'wamid.origin',
+    });
+    client.message.findFirst.mockResolvedValueOnce({
+      conversationId: 'conversation',
+    });
+    await expect(service.get(clinicId, id)).resolves.toMatchObject({
+      conversationId: 'conversation',
+    });
     expect(client.message.findFirst).toHaveBeenCalledWith({
-      where: { clinicId, providerMessageId: 'wamid.origin', direction: 'INBOUND' },
+      where: {
+        clinicId,
+        providerMessageId: 'wamid.origin',
+        direction: 'INBOUND',
+      },
       select: { conversationId: true },
     });
   });
 
   it('forbids a non-owner update', async () => {
     const { service, client } = setup();
-    await expect(service.update(clinicId, 'STAFF', id, { status: 'WON' }, 'actor-id'))
-      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.update(clinicId, 'STAFF', id, { status: 'WON' }, 'actor-id'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 
   it('updates owner status and notes without altering customer events', async () => {
     const { service, tx } = setup();
-    await expect(service.update(clinicId, 'OWNER', id, { status: 'FOLLOW_UP' }, 'actor-id'))
-      .rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.update(
+        clinicId,
+        'OWNER',
+        id,
+        { status: 'FOLLOW_UP' },
+        'actor-id',
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
     expect(tx.portfolioInquiry.updateMany).not.toHaveBeenCalled();
   });
 
   it('records the actor, tenant and before/after values in the same write transaction', async () => {
     const { service, tx, client, audit } = setup();
-    tx.portfolioInquiry.findFirst.mockResolvedValueOnce({ status: 'NEW', notes: '' });
-    client.portfolioInquiry.findFirst.mockResolvedValueOnce(base);
-    await service.update(clinicId, 'OWNER', id, { status: 'FOLLOW_UP', notes: 'Called back' }, 'actor-id');
-    expect(tx.portfolioInquiry.updateMany).toHaveBeenCalledWith({
-      where: { clinicId, id }, data: { status: 'FOLLOW_UP', notes: 'Called back' },
+    tx.portfolioInquiry.findFirst.mockResolvedValueOnce({
+      status: 'NEW',
+      notes: '',
     });
-    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
-      action: 'BUSINESS_INQUIRY_UPDATED', actorUserId: 'actor-id', clinicId,
-      before: { status: 'NEW', notes: '' },
-      after: { status: 'FOLLOW_UP', notes: 'Called back' },
-    }));
+    client.portfolioInquiry.findFirst.mockResolvedValueOnce(base);
+    await service.update(
+      clinicId,
+      'OWNER',
+      id,
+      { status: 'FOLLOW_UP', notes: 'Called back' },
+      'actor-id',
+    );
+    expect(tx.portfolioInquiry.updateMany).toHaveBeenCalledWith({
+      where: { clinicId, id },
+      data: { status: 'FOLLOW_UP', notes: 'Called back' },
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        action: 'BUSINESS_INQUIRY_UPDATED',
+        actorUserId: 'actor-id',
+        clinicId,
+        before: { status: 'NEW', notes: '' },
+        after: { status: 'FOLLOW_UP', notes: 'Called back' },
+      }),
+    );
   });
 
   const inbound = {
@@ -150,20 +208,22 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
         clinicId,
         customerPhone: '+919999999999',
         sourceMessageId: inbound.sourceMessageId,
-      }),
+      }) as unknown,
     });
     expect(tx.portfolioInquiryEvent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         clinicId,
         inquiryId: id,
         sourceMessageId: inbound.sourceMessageId,
-      }),
+      }) as unknown,
     });
   });
 
   it('returns an existing case on duplicate webhook delivery', async () => {
     const { service, tx } = setup();
-    tx.portfolioInquiryEvent.findUnique.mockResolvedValueOnce({ inquiryId: id });
+    tx.portfolioInquiryEvent.findUnique.mockResolvedValueOnce({
+      inquiryId: id,
+    });
     await service.recordInbound(clinicId, inbound);
     expect(tx.portfolioInquiry.findFirstOrThrow).toHaveBeenCalledWith({
       where: { clinicId, id },
@@ -213,8 +273,9 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
 
   it('rejects an attempted tenant override before transaction', async () => {
     const { service, client } = setup();
-    await expect(service.recordInbound(clinicId, { ...inbound, clinicId: id }))
-      .rejects.toThrow();
+    await expect(
+      service.recordInbound(clinicId, { ...inbound, clinicId: id }),
+    ).rejects.toThrow();
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 });

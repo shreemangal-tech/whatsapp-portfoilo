@@ -52,10 +52,12 @@ export function isBusinessTemplateCandidate(template: {
   provider: string;
   purpose: string;
 }): boolean {
-  return template.provider === META_PROVIDER_NAME &&
+  return (
+    template.provider === META_PROVIDER_NAME &&
     template.category === 'UTILITY' &&
     (template.purpose === 'UNASSIGNED' ||
-      businessTemplatePurposeSchema.safeParse(template.purpose).success);
+      businessTemplatePurposeSchema.safeParse(template.purpose).success)
+  );
 }
 
 @Injectable()
@@ -462,11 +464,15 @@ export class MessageTemplateService {
           lastErrorCode: null,
         },
         where: {
-          clinicId, connectionStatus: 'CONNECTED', id: connection.id,
-          wabaId: connection.wabaId, accessTokenCiphertext: connection.accessTokenCiphertext,
+          clinicId,
+          connectionStatus: 'CONNECTED',
+          id: connection.id,
+          wabaId: connection.wabaId,
+          accessTokenCiphertext: connection.accessTokenCiphertext,
         },
       });
-      if (current.count !== 1) throw templateSyncUnavailable('WHATSAPP_CONNECTION_UNAVAILABLE');
+      if (current.count !== 1)
+        throw templateSyncUnavailable('WHATSAPP_CONNECTION_UNAVAILABLE');
       const before = await transaction.messageTemplate.findMany({
         where: { clinicId, provider: META_PROVIDER_NAME },
       });
@@ -600,9 +606,12 @@ export class MessageTemplateService {
         where: { clinicId, id: templateId },
       });
       if (before === null) throw templateNotFound();
-      if (businessOnly && (!isBusinessTemplateCandidate(before) ||
+      if (
+        businessOnly &&
+        (!isBusinessTemplateCandidate(before) ||
           before.approvalStatus !== 'APPROVED' ||
-          !businessTemplatePurposeSchema.safeParse(parsed.data.purpose).success)) {
+          !businessTemplatePurposeSchema.safeParse(parsed.data.purpose).success)
+      ) {
         throw invalidTemplateSettings();
       }
       const effectiveMappings =
@@ -819,17 +828,29 @@ export class MessageTemplateService {
     purpose: string,
   ): void {
     if (purpose === businessInquiryFollowUpPurpose) {
-      if (!businessInquiryFollowUpPreview(components, mappings)) throw invalidTemplateSettings();
+      if (!businessInquiryFollowUpPreview(components, mappings))
+        throw invalidTemplateSettings();
       return;
     }
-    const businessPurpose = businessMeetingTemplatePurposeSchema.safeParse(purpose);
+    const businessPurpose =
+      businessMeetingTemplatePurposeSchema.safeParse(purpose);
     if (businessPurpose.success) {
-      if (!businessMeetingTemplateMappings(components, mappings, businessPurpose.data)) {
+      if (
+        !businessMeetingTemplateMappings(
+          components,
+          mappings,
+          businessPurpose.data,
+        )
+      ) {
         throw invalidTemplateSettings();
       }
       return;
     }
-    if (mappings.some((source) => !templateParameterSourceSchema.safeParse(source).success)) {
+    if (
+      mappings.some(
+        (source) => !templateParameterSourceSchema.safeParse(source).success,
+      )
+    ) {
       throw invalidTemplateSettings();
     }
     if (purpose === 'APPOINTMENT_REMINDER') {

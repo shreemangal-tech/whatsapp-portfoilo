@@ -220,6 +220,11 @@ jobs:
           chown "$(id -u):$(id -g)" /github/home
           pnpm --filter @clinic/admin test:e2e
 
+      - name: Run portfolio business profile in its workspace mode
+        env:
+          NEXT_PUBLIC_WORKSPACE_MODE: portfolio
+        run: pnpm --filter @clinic/admin exec playwright test business-profile.spec.ts --project=chromium
+
       - name: Upload Admin browser test artifacts
         if: always()
         uses: actions/upload-artifact@v4

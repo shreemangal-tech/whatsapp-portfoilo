@@ -1,4 +1,7 @@
-import { defaultBusinessAssistantText, type BusinessAssistantItem } from '@clinic/contracts';
+import {
+  defaultBusinessAssistantText,
+  type BusinessAssistantItem,
+} from '@clinic/contracts';
 
 /**
  * Phase 4 deterministic business WhatsApp menu.
@@ -16,7 +19,7 @@ export type PortfolioMenuIntent =
   | 'CUSTOM'
   | 'UNKNOWN';
 
-export type PortfolioMenuProfile = {
+export interface PortfolioMenuProfile {
   name: string;
   description?: string | null;
   website?: string | null;
@@ -25,19 +28,19 @@ export type PortfolioMenuProfile = {
   address?: string | null;
   ownerName?: string | null;
   bookingMode?: 'INSTANT' | 'OWNER_APPROVAL' | 'REQUEST_ONLY';
-};
-export type PortfolioMenuMeetingType = {
+}
+export interface PortfolioMenuMeetingType {
   id: string;
   name: string;
   durationMinutes: number;
   active: boolean;
-};
-export type PortfolioMenuReply = {
+}
+export interface PortfolioMenuReply {
   intent: PortfolioMenuIntent;
   text: string;
   choices: readonly { id: string; title: string }[];
   handoff: boolean;
-};
+}
 
 const CHOICES = [
   { id: 'portfolio:book', title: 'Meetings & timings' },
@@ -47,41 +50,76 @@ const CHOICES = [
 ] as const;
 
 const intents: Readonly<Record<string, PortfolioMenuIntent>> = {
-  hi: 'WELCOME', hello: 'WELCOME', hey: 'WELCOME', menu: 'WELCOME',
-  start: 'WELCOME', 'portfolio:menu': 'WELCOME', '0': 'WELCOME',
-  '1': 'BOOK', book: 'BOOK', appointment: 'BOOK',
-  meeting: 'BOOK', meetings: 'BOOK', 'book a meeting': 'BOOK',
+  hi: 'WELCOME',
+  hello: 'WELCOME',
+  hey: 'WELCOME',
+  menu: 'WELCOME',
+  start: 'WELCOME',
+  'portfolio:menu': 'WELCOME',
+  '0': 'WELCOME',
+  '1': 'BOOK',
+  book: 'BOOK',
+  appointment: 'BOOK',
+  meeting: 'BOOK',
+  meetings: 'BOOK',
+  'book a meeting': 'BOOK',
   'schedule a meeting': 'BOOK',
   'portfolio:book': 'BOOK',
-  'my bookings': 'MY_BOOKINGS', 'my meetings': 'MY_BOOKINGS',
-  'inquiry': 'INQUIRY', 'new inquiry': 'INQUIRY',
-  '2': 'SERVICES', services: 'SERVICES', 'portfolio:services': 'SERVICES',
-  'what services do you offer': 'SERVICES', 'what do you do': 'SERVICES',
-  '3': 'BUSINESS_INFO', info: 'BUSINESS_INFO',
+  'my bookings': 'MY_BOOKINGS',
+  'my meetings': 'MY_BOOKINGS',
+  inquiry: 'INQUIRY',
+  'new inquiry': 'INQUIRY',
+  '2': 'SERVICES',
+  services: 'SERVICES',
+  'portfolio:services': 'SERVICES',
+  'what services do you offer': 'SERVICES',
+  'what do you do': 'SERVICES',
+  '3': 'BUSINESS_INFO',
+  info: 'BUSINESS_INFO',
   'where are you located': 'BUSINESS_INFO',
   'what is your address': 'BUSINESS_INFO',
   'contact details': 'BUSINESS_INFO',
   'portfolio:info': 'BUSINESS_INFO',
-  '4': 'TALK_TO_OWNER', owner: 'TALK_TO_OWNER',
-  human: 'TALK_TO_OWNER', agent: 'TALK_TO_OWNER',
+  '4': 'TALK_TO_OWNER',
+  owner: 'TALK_TO_OWNER',
+  human: 'TALK_TO_OWNER',
+  agent: 'TALK_TO_OWNER',
   'portfolio:owner': 'TALK_TO_OWNER',
 };
 
-export function classifyPortfolioMenuInput(input: unknown): PortfolioMenuIntent {
+export function classifyPortfolioMenuInput(
+  input: unknown,
+): PortfolioMenuIntent {
   if (typeof input !== 'string' || input.length > 256) return 'UNKNOWN';
   const key = input.trim().toLowerCase();
   const command = Object.hasOwn(intents, key) ? key : normalizedQuestion(key);
-  return Object.hasOwn(intents, command) ? intents[command] ?? 'UNKNOWN' : 'UNKNOWN';
+  return Object.hasOwn(intents, command)
+    ? (intents[command] ?? 'UNKNOWN')
+    : 'UNKNOWN';
 }
 
-function clean(value: string | null | undefined, maxLength: number): string | null {
+function clean(
+  value: string | null | undefined,
+  maxLength: number,
+): string | null {
+  // eslint-disable-next-line no-control-regex -- Strip non-printing characters before sending customer text.
   const normalized = value?.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
   return normalized ? normalized.slice(0, maxLength) : null;
 }
 
-function cleanMessage(value: string | undefined, maxLength: number): string | null {
-  const normalized = value?.replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim();
+function labelledDetail(label: string, value: string | null): string | null {
+  return value === null ? null : `${label}: ${value}`;
+}
+
+function cleanMessage(
+  value: string | undefined,
+  maxLength: number,
+): string | null {
+  const normalized = value
+    ?.replace(/\r\n?/g, '\n')
+    // eslint-disable-next-line no-control-regex -- Preserve newlines but strip other non-printing characters.
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ')
+    .trim();
   return normalized ? normalized.slice(0, maxLength) : null;
 }
 
@@ -92,8 +130,12 @@ export interface PortfolioAssistantContent {
 }
 
 function normalizedQuestion(raw: string): string {
-  return raw.normalize('NFKC').toLocaleLowerCase('en')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+  return raw
+    .normalize('NFKC')
+    .toLocaleLowerCase('en')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
 }
 
 /** Explicit menu IDs, numbered custom choices and free-text questions. */
@@ -101,11 +143,13 @@ export function findPortfolioAnswer(
   input: unknown,
   assistant?: PortfolioAssistantContent,
 ): BusinessAssistantItem | null {
-  if (typeof input !== 'string' || input.length > 500 || !assistant) return null;
+  if (typeof input !== 'string' || input.length > 500 || !assistant)
+    return null;
   const enabled = assistant.items.filter((item) => item.enabled);
-  const byId = input.trim().match(/^portfolio:answer:([a-f0-9-]{36})$/i);
-  if (byId) {
-    return enabled.find((item) => item.id.toLowerCase() === byId[1]!.toLowerCase()) ?? null;
+  const byId = /^portfolio:answer:([a-f0-9-]{36})$/i.exec(input.trim());
+  const answerId = byId?.[1]?.toLowerCase();
+  if (answerId) {
+    return enabled.find((item) => item.id.toLowerCase() === answerId) ?? null;
   }
   const selected = Number(input.trim());
   if (/^\d+$/.test(input.trim()) && selected >= 5) {
@@ -120,9 +164,14 @@ export function findPortfolioAnswer(
     for (const raw of [item.question, ...item.keywords]) {
       const trigger = normalizedQuestion(raw);
       const exact = question === trigger;
-      const phrase = trigger.length >= 4 &&
+      const phrase =
+        trigger.length >= 4 &&
         (' ' + question + ' ').includes(' ' + trigger + ' ');
-      const score = exact ? 10000 + trigger.length : phrase ? trigger.length : 0;
+      const score = exact
+        ? 10000 + trigger.length
+        : phrase
+          ? trigger.length
+          : 0;
       if (score > bestScore) {
         winner = item;
         bestScore = score;
@@ -156,14 +205,19 @@ export function buildPortfolioMenuReply(
   const answer = findPortfolioAnswer(input, assistant);
   if (answer) {
     return {
-      intent: 'CUSTOM', handoff: false,
+      intent: 'CUSTOM',
+      handoff: false,
       choices: [{ id: 'portfolio:menu', title: 'Main Menu' }],
-      text: cleanMessage(answer.answer, 1500) ?? defaultBusinessAssistantText.fallbackText,
+      text:
+        cleanMessage(answer.answer, 1500) ??
+        defaultBusinessAssistantText.fallbackText,
     };
   }
   if (intent === 'TALK_TO_OWNER') {
     return {
-      intent, handoff: true, choices: [],
+      intent,
+      handoff: true,
+      choices: [],
       text: 'Thank you. Your message will be shared with the business owner.',
     };
   }
@@ -178,11 +232,17 @@ export function buildPortfolioMenuReply(
   if (intent === 'BOOK') {
     const active = meetingTypes.filter((type) => type.active);
     return {
-      intent, handoff: false, choices: [{ id: 'portfolio:menu', title: 'Main Menu' }],
+      intent,
+      handoff: false,
+      choices: [{ id: 'portfolio:menu', title: 'Main Menu' }],
       text: active.length
-        ? `Available meeting types at ${name}:\n${active.slice(0, 20).map((type, index) =>
-          `${index + 1}. ${clean(type.name, 80) ?? 'Meeting'} (${type.durationMinutes} min)`
-        ).join('\n')}\n\nChoose a meeting type to continue booking.`
+        ? `Available meeting types at ${name}:\n${active
+            .slice(0, 20)
+            .map(
+              (type, index) =>
+                `${String(index + 1)}. ${clean(type.name, 80) ?? 'Meeting'} (${String(type.durationMinutes)} min)`,
+            )
+            .join('\n')}\n\nChoose a meeting type to continue booking.`
         : 'Online booking is not configured yet. Choose Talk to Owner for help.',
     };
   }
@@ -190,48 +250,78 @@ export function buildPortfolioMenuReply(
     const active = meetingTypes.filter((type) => type.active);
     const about = clean(profile.description, 500);
     const options = active.length
-      ? 'Available consultation or meeting options:\n' + active.slice(0, 20).map((type) =>
-        '• ' + (clean(type.name, 80) ?? 'Meeting') + ' — ' + type.durationMinutes + ' minutes'
-      ).join('\n')
+      ? 'Available consultation or meeting options:\n' +
+        active
+          .slice(0, 20)
+          .map(
+            (type) =>
+              '• ' +
+              (clean(type.name, 80) ?? 'Meeting') +
+              ' — ' +
+              String(type.durationMinutes) +
+              ' minutes',
+          )
+          .join('\n')
       : null;
     const details = [about, options].filter(Boolean);
     return {
-      intent, handoff: false, choices,
-      text: name + '\n' + (details.length
-        ? details.join('\n\n')
-        : 'Tell us what you are looking for, and our team can help.') +
+      intent,
+      handoff: false,
+      choices,
+      text:
+        name +
+        '\n' +
+        (details.length
+          ? details.join('\n\n')
+          : 'Tell us what you are looking for, and our team can help.') +
         '\n\nYou can also type a question in your own words.',
     };
   }
   if (intent === 'BUSINESS_INFO') {
     const fields = [
-      profile.ownerName ? `Owner: ${clean(profile.ownerName, 120)}` : null,
+      labelledDetail('Owner', clean(profile.ownerName, 120)),
       clean(profile.description, 500),
-      profile.address ? `Address: ${clean(profile.address, 300)}` : null,
-      profile.website ? `Website: ${clean(profile.website, 500)}` : null,
-      profile.phone ? `Phone: ${clean(profile.phone, 30)}` : null,
-      profile.email ? `Email: ${clean(profile.email, 254)}` : null,
+      labelledDetail('Address', clean(profile.address, 300)),
+      labelledDetail('Website', clean(profile.website, 500)),
+      labelledDetail('Phone', clean(profile.phone, 30)),
+      labelledDetail('Email', clean(profile.email, 254)),
     ].filter(Boolean);
     return {
-      intent, handoff: false, choices,
+      intent,
+      handoff: false,
+      choices,
       text: `${name}\n${fields.length ? fields.join('\n') : 'Contact the owner for more information.'}`,
     };
   }
-  const optionsText = choices.map((choice) => {
-    const builtIn = CHOICES.findIndex((item) => item.id === choice.id);
-    const number = builtIn >= 0 ? builtIn + 1 :
-      customChoices.findIndex((item) => item.id === choice.id) + 5;
-    return number + '. ' + choice.title;
-  }).join('\n');
+  const optionsText = choices
+    .map((choice) => {
+      const builtIn = CHOICES.findIndex((item) => item.id === choice.id);
+      const number =
+        builtIn >= 0
+          ? builtIn + 1
+          : customChoices.findIndex((item) => item.id === choice.id) + 5;
+      return String(number) + '. ' + choice.title;
+    })
+    .join('\n');
   const footer = optionsText
-    ? '\n' + optionsText + '\n\nReply MY BOOKINGS to manage a meeting or INQUIRY to contact the business. You can also type a question.'
+    ? '\n' +
+      optionsText +
+      '\n\nReply MY BOOKINGS to manage a meeting or INQUIRY to contact the business. You can also type a question.'
     : '\nType your question in your own words.';
   return {
-    intent, handoff: false, choices,
-    text: intent === 'UNKNOWN'
-      ? (cleanMessage(assistant?.fallbackText, 500) ?? defaultBusinessAssistantText.fallbackText) +
-        '\nReply MENU to see the options.'
-      : 'Welcome to ' + name + '!\n' +
-        (cleanMessage(assistant?.welcomeText, 500) ?? defaultBusinessAssistantText.welcomeText) + footer,
+    intent,
+    handoff: false,
+    choices,
+    text:
+      intent === 'UNKNOWN'
+        ? (cleanMessage(assistant?.fallbackText, 500) ??
+            defaultBusinessAssistantText.fallbackText) +
+          '\nReply MENU to see the options.'
+        : 'Welcome to ' +
+          name +
+          '!\n' +
+          (cleanMessage(assistant?.welcomeText, 500) ??
+            defaultBusinessAssistantText.welcomeText) +
+          footer,
   };
 }

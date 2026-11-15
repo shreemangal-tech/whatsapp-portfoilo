@@ -222,7 +222,9 @@ export function SettingsWorkspace({
     const access = { clinicId, signal: controller.signal, token };
 
     void Promise.all([
-      portfolio ? Promise.resolve(null) : apiRequest('/clinics/current', clinicProfileSchema, access),
+      portfolio
+        ? Promise.resolve(null)
+        : apiRequest('/clinics/current', clinicProfileSchema, access),
       optionalRequest(
         canManageWhatsApp
           ? apiRequest('/whatsapp/connection', whatsappConnectionSchema, access)
@@ -323,21 +325,30 @@ export function SettingsWorkspace({
     token,
   ]);
 
-  const visibleNav = navItems.filter(
-    ({ id, requiredFeature, requiredPermission }) =>
-      (portfolio
-        ? id === 'business' || id === 'assistant' || id === 'booking' || id === 'whatsapp'
-        : id !== 'business' && id !== 'assistant') &&
-      (!portfolio || id !== 'booking' || clinicRole === 'OWNER') &&
-      ((id !== 'business' && id !== 'assistant') || clinicRole === 'OWNER') &&
-      (requiredPermission === undefined ||
-        permissionSet.has(requiredPermission)) &&
-      (requiredFeature === undefined || featureSet.has(requiredFeature)),
-  ).map((item) =>
-    portfolio && item.id === 'booking'
-      ? { ...item, label: 'Availability & meetings', text: 'Hours, meeting types, approval' }
-      : item,
-  );
+  const visibleNav = navItems
+    .filter(
+      ({ id, requiredFeature, requiredPermission }) =>
+        (portfolio
+          ? id === 'business' ||
+            id === 'assistant' ||
+            id === 'booking' ||
+            id === 'whatsapp'
+          : id !== 'business' && id !== 'assistant') &&
+        (!portfolio || id !== 'booking' || clinicRole === 'OWNER') &&
+        ((id !== 'business' && id !== 'assistant') || clinicRole === 'OWNER') &&
+        (requiredPermission === undefined ||
+          permissionSet.has(requiredPermission)) &&
+        (requiredFeature === undefined || featureSet.has(requiredFeature)),
+    )
+    .map((item) =>
+      portfolio && item.id === 'booking'
+        ? {
+            ...item,
+            label: 'Availability & meetings',
+            text: 'Hours, meeting types, approval',
+          }
+        : item,
+    );
 
   useEffect(() => {
     if (visibleNav.some(({ id }) => id === section)) return;
@@ -392,7 +403,13 @@ export function SettingsWorkspace({
         <nav aria-label="Settings sections" className="settings-v2-nav">
           <div className="settings-v2-nav-heading">
             <strong>Settings</strong>
-            <span>{portfolio ? (clinicRole === 'OWNER' ? 'Business owner' : 'Business team') : clinicRoleLabel(clinicRole)}</span>
+            <span>
+              {portfolio
+                ? clinicRole === 'OWNER'
+                  ? 'Business owner'
+                  : 'Business team'
+                : clinicRoleLabel(clinicRole)}
+            </span>
           </div>
           {visibleNav.map(({ icon: Icon, id, label, text }) => (
             <MaterialButton
@@ -453,34 +470,36 @@ export function SettingsWorkspace({
                 </SettingsNotice>
               )}
               <SettingsDirtyProvider onDirtyChange={setHasUnsavedChanges}>
-                {readOnly && <p role="status">Read-only platform support view</p>}
+                {readOnly && (
+                  <p role="status">Read-only platform support view</p>
+                )}
                 <fieldset className="min-w-0 border-0 p-0" disabled={readOnly}>
-                <SettingsContent
-                  readOnly={readOnly}
-                  access={{ clinicId, token }}
-                  canManagePermissions={canManagePermissions}
-                  canManageTeam={canManageTeam}
-                  canManageWhatsApp={canManageWhatsApp}
-                  canUpdateClinic={canUpdateClinic}
-                  clinicRole={clinicRole}
-                  connection={state.connection}
-                  doctors={state.doctors}
-                  failedAreas={state.failedAreas}
-                  messageCapabilities={state.messageCapabilities}
-                  onNavigate={requestSection}
-                  onOpenCatalog={onOpenCatalog}
-                  onSaved={() => {
-                    setReload((value) => value + 1);
-                  }}
-                  portfolio={portfolio}
-                  profile={state.profile}
-                  remindersEnabled={
-                    featureSet.has('whatsapp') && featureSet.has('reminders')
-                  }
-                  section={section}
-                  services={state.services}
-                  team={state.team}
-                />
+                  <SettingsContent
+                    readOnly={readOnly}
+                    access={{ clinicId, token }}
+                    canManagePermissions={canManagePermissions}
+                    canManageTeam={canManageTeam}
+                    canManageWhatsApp={canManageWhatsApp}
+                    canUpdateClinic={canUpdateClinic}
+                    clinicRole={clinicRole}
+                    connection={state.connection}
+                    doctors={state.doctors}
+                    failedAreas={state.failedAreas}
+                    messageCapabilities={state.messageCapabilities}
+                    onNavigate={requestSection}
+                    onOpenCatalog={onOpenCatalog}
+                    onSaved={() => {
+                      setReload((value) => value + 1);
+                    }}
+                    portfolio={portfolio}
+                    profile={state.profile}
+                    remindersEnabled={
+                      featureSet.has('whatsapp') && featureSet.has('reminders')
+                    }
+                    section={section}
+                    services={state.services}
+                    team={state.team}
+                  />
                 </fieldset>
               </SettingsDirtyProvider>
             </>
@@ -558,13 +577,26 @@ function SettingsContent({
         key={access.clinicId}
         access={access}
         connection={connection}
-        onOpenWhatsApp={() => onNavigate('whatsapp')}
+        onOpenWhatsApp={() => {
+          onNavigate('whatsapp');
+        }}
         onSaved={onSaved}
       />
     );
   }
-  if (section === 'assistant' && portfolio && clinicRole === 'OWNER' && canUpdateClinic) {
-    return <SettingsBusinessAssistant key={access.clinicId} access={access} onSaved={onSaved} />;
+  if (
+    section === 'assistant' &&
+    portfolio &&
+    clinicRole === 'OWNER' &&
+    canUpdateClinic
+  ) {
+    return (
+      <SettingsBusinessAssistant
+        key={access.clinicId}
+        access={access}
+        onSaved={onSaved}
+      />
+    );
   }
   if (section === 'clinic' && canUpdateClinic && profile) {
     return (
@@ -584,8 +616,21 @@ function SettingsContent({
       />
     );
   }
-  if (section === 'booking' && canUpdateClinic && portfolio && clinicRole === 'OWNER') {
-    return <SettingsBusinessBooking access={access} onOpenProfile={() => onNavigate('business')} onSaved={onSaved} />;
+  if (
+    section === 'booking' &&
+    canUpdateClinic &&
+    portfolio &&
+    clinicRole === 'OWNER'
+  ) {
+    return (
+      <SettingsBusinessBooking
+        access={access}
+        onOpenProfile={() => {
+          onNavigate('business');
+        }}
+        onSaved={onSaved}
+      />
+    );
   }
   if (section === 'booking' && canUpdateClinic && profile) {
     return (
@@ -645,7 +690,12 @@ function SettingsContent({
     );
   }
   if (!profile) {
-    return <SettingsSectionUnavailable title="Business settings unavailable" text="Your role does not include this business setting." />;
+    return (
+      <SettingsSectionUnavailable
+        title="Business settings unavailable"
+        text="Your role does not include this business setting."
+      />
+    );
   }
   return (
     <SettingsOverview

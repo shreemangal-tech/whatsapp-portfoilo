@@ -12,7 +12,14 @@ export interface PortfolioMeeting {
   startsAt: string;
   endsAt: string;
   status: 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CANCELLED';
-  notices?: { kind: string; status: string; lastError: string | null; scheduledFor: string }[] | undefined;
+  notices?:
+    | {
+        kind: string;
+        status: string;
+        lastError: string | null;
+        scheduledFor: string;
+      }[]
+    | undefined;
 }
 
 export interface PortfolioMeetingCalendarProps {
@@ -164,21 +171,37 @@ export function PortfolioMeetingCalendar({
                 </span>
               </div>
               {meeting.notices && meeting.notices.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-2" aria-label="WhatsApp delivery updates">
+                <div
+                  className="mt-3 flex flex-wrap gap-2"
+                  aria-label="WhatsApp delivery updates"
+                >
                   {meeting.notices.map((notice) => (
                     <span
                       key={notice.kind}
                       className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-700"
                       title={notice.lastError ?? undefined}
                     >
-                      {notice.kind === 'DAY_BEFORE' ? '24-hour reminder' :
-                        notice.kind === 'HOUR_BEFORE' ? '1-hour reminder' :
-                          'Customer update'}: {notice.status === 'SENT' ? 'Sent' :
-                          notice.status === 'MANUAL_REQUIRED' ? 'Manual follow-up needed' :
-                            notice.status === 'QUEUED' ? (notice.lastError === 'OUTBOUND_DELIVERY_UNCERTAIN' ? 'Awaiting provider status' : 'Queued') :
-                              notice.status === 'PENDING' ? 'Scheduled' :
-                                notice.status === 'FAILED' ? 'Needs attention' :
-                                  notice.status === 'CANCELLED' ? 'Cancelled' : notice.status}
+                      {notice.kind === 'DAY_BEFORE'
+                        ? '24-hour reminder'
+                        : notice.kind === 'HOUR_BEFORE'
+                          ? '1-hour reminder'
+                          : 'Customer update'}
+                      :{' '}
+                      {notice.status === 'SENT'
+                        ? 'Sent'
+                        : notice.status === 'MANUAL_REQUIRED'
+                          ? 'Manual follow-up needed'
+                          : notice.status === 'QUEUED'
+                            ? notice.lastError === 'OUTBOUND_DELIVERY_UNCERTAIN'
+                              ? 'Awaiting provider status'
+                              : 'Queued'
+                            : notice.status === 'PENDING'
+                              ? 'Scheduled'
+                              : notice.status === 'FAILED'
+                                ? 'Needs attention'
+                                : notice.status === 'CANCELLED'
+                                  ? 'Cancelled'
+                                  : notice.status}
                     </span>
                   ))}
                 </div>
@@ -191,15 +214,17 @@ export function PortfolioMeetingCalendar({
                   type="button"
                   className="mt-2 min-h-11 rounded-lg border border-slate-300 px-3 text-sm"
                   onClick={() => {
-                    if (!navigator.clipboard?.writeText) {
-                      setActionError('Clipboard is unavailable. Please select and copy the text above.');
+                    if (!('clipboard' in navigator)) {
+                      setActionError(
+                        'Clipboard is unavailable. Please select and copy the text above.',
+                      );
                       return;
                     }
-                    void navigator.clipboard.writeText(
-                      formatBusinessMeetingNotice(meeting, timezone),
-                    ).catch(() => {
-                      setActionError('Could not copy the customer message.');
-                    });
+                    void navigator.clipboard
+                      .writeText(formatBusinessMeetingNotice(meeting, timezone))
+                      .catch(() => {
+                        setActionError('Could not copy the customer message.');
+                      });
                   }}
                 >
                   Copy customer message
@@ -230,11 +255,18 @@ export function PortfolioMeetingCalendar({
                       </>
                     )}
                     {onReschedule && meeting.meetingTypeId && (
-                      <button type="button" disabled={Boolean(busyMeetingId)}
+                      <button
+                        type="button"
+                        disabled={Boolean(busyMeetingId)}
                         onClick={() => {
-                          if (meeting.meetingTypeId) onReschedule({ id: meeting.id, meetingTypeId: meeting.meetingTypeId });
+                          if (meeting.meetingTypeId)
+                            onReschedule({
+                              id: meeting.id,
+                              meetingTypeId: meeting.meetingTypeId,
+                            });
                         }}
-                        className="min-h-11 rounded-lg border px-4 text-sm font-medium disabled:opacity-50">
+                        className="min-h-11 rounded-lg border px-4 text-sm font-medium disabled:opacity-50"
+                      >
                         Reschedule
                       </button>
                     )}

@@ -63,7 +63,11 @@ export class ConversationAutomationService {
   }> {
     if (conversation.mode === 'HUMAN') return { status: 'BYPASSED_HUMAN' };
     const portfolioResponse = await this.portfolio?.process(
-      transaction, conversation, content, occurredAt, sourceMessageId,
+      transaction,
+      conversation,
+      content,
+      occurredAt,
+      sourceMessageId,
     );
     if (portfolioResponse) return portfolioResponse;
     const state = conversationStateSchema.safeParse(conversation.botState);

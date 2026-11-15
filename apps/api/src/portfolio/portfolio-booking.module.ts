@@ -11,10 +11,7 @@ import { PortfolioMeetingNotificationService } from './portfolio-meeting-notific
 
 @Module({
   imports: [AuditModule, AuthModule, TenancyModule, WhatsAppModule],
-  controllers: [
-    PortfolioBookingController,
-    PortfolioMeetingsController,
-  ],
+  controllers: [PortfolioBookingController, PortfolioMeetingsController],
   providers: [
     PortfolioBookingService,
     PortfolioMeetingsService,

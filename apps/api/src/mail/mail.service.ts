@@ -27,7 +27,9 @@ export class MailService {
     return this.provider.send({
       html: `<p>Hello ${safeName},</p><p>${this.escapeHtml(introduction)}</p><p><a href="${safeUrl}">Verify your email and create your password</a></p><p>This secure link expires in 24 hours and can be used once.</p>`,
       idempotencyKey: input.idempotencyKey,
-      subject: input.clinicName ? 'Activate your clinic owner account' : 'Verify your owner email address',
+      subject: input.clinicName
+        ? 'Activate your clinic owner account'
+        : 'Verify your owner email address',
       text: `Hello ${input.name},\n\n${introduction} Verify your email and create your password:\n${activationUrl}\n\nThis secure link expires in 24 hours and can be used once.`,
       to: input.email,
     });

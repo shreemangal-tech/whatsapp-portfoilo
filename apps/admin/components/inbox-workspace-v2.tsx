@@ -102,14 +102,25 @@ export function InboxWorkspace({
       return;
     }
     const controller = new AbortController();
-    void apiRequest('/whatsapp/connection', whatsappConnectionSchema.nullable(), {
-      clinicId, signal: controller.signal, token,
-    }).then((connection) => {
-      if (!controller.signal.aborted) setConnectionReady(whatsappReady(connection));
-    }).catch(() => {
-      if (!controller.signal.aborted) setConnectionReady(null);
-    });
-    return () => controller.abort();
+    void apiRequest(
+      '/whatsapp/connection',
+      whatsappConnectionSchema.nullable(),
+      {
+        clinicId,
+        signal: controller.signal,
+        token,
+      },
+    )
+      .then((connection) => {
+        if (!controller.signal.aborted)
+          setConnectionReady(whatsappReady(connection));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setConnectionReady(null);
+      });
+    return () => {
+      controller.abort();
+    };
   }, [clinicId, portfolio, token, listReload]);
 
   useEffect(() => {
@@ -591,7 +602,10 @@ export function InboxWorkspace({
     }
   }
 
-  async function sendTemplate(templateId: string, customerConsentConfirmed?: boolean): Promise<boolean> {
+  async function sendTemplate(
+    templateId: string,
+    customerConsentConfirmed?: boolean,
+  ): Promise<boolean> {
     if (!canWrite || selectedId === '' || templateId === '') return false;
     setPendingAction('template');
     setActionError('');
@@ -600,7 +614,10 @@ export function InboxWorkspace({
         `/conversations/${selectedId}/template-messages`,
         queuedManualMessageSchema,
         {
-          body: { templateId, ...(portfolio ? { customerConsentConfirmed } : {}) },
+          body: {
+            templateId,
+            ...(portfolio ? { customerConsentConfirmed } : {}),
+          },
           clinicId,
           method: 'POST',
           token,
@@ -738,7 +755,7 @@ export function InboxWorkspace({
         <InboxConversationList
           collection={collection}
           connectionReady={connectionReady}
-          onOpenSettings={onOpenSettings}
+          {...(onOpenSettings ? { onOpenSettings } : {})}
           loadingMore={loadingMoreConversations}
           nowMs={nowMs}
           onLoadMore={() => void loadMoreConversations()}

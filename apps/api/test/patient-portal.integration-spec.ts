@@ -413,6 +413,12 @@ describe('patient portal grant and session security', () => {
     expect(setCookie(logout)).toContain(`${PORTAL_SESSION_COOKIE_NAME}=;`);
     await read(timeToken, 401);
 
+    const queueTime = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'America/Los_Angeles',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
     const tokenAppointmentId = await createAppointment('TOKEN_QUEUE');
     const tokenGrant = await grants.issueForAppointment(
       clinicId,
@@ -435,7 +441,10 @@ describe('patient portal grant and session security', () => {
         queueStatus: 'OPEN',
         yourTokenNumber: 1,
       },
-      tokenSession: { endLocalTime: '13:00', startLocalTime: '10:00' },
+      tokenSession: {
+        endLocalTime: queueTime.format(future(3, 20)),
+        startLocalTime: queueTime.format(future(3, 17)),
+      },
     });
   });
 

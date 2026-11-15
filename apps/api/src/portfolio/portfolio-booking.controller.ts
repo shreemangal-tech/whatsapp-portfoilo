@@ -1,6 +1,9 @@
 import { Body, Controller, Get, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { AuthenticatedUser, BusinessBookingPolicy } from '@clinic/contracts';
+import type {
+  AuthenticatedUser,
+  BusinessBookingPolicy,
+} from '@clinic/contracts';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CurrentClinic } from '../tenancy/clinic-context.decorator.js';
 import type { ClinicContext } from '../tenancy/clinic-context.types.js';
@@ -15,7 +18,9 @@ export class PortfolioBookingController {
 
   @Get()
   @RequireClinicPermissions('CLINIC_READ')
-  @ApiOperation({ summary: 'Get the current business single-owner booking policy' })
+  @ApiOperation({
+    summary: 'Get the current business single-owner booking policy',
+  })
   get(@CurrentClinic() clinic: ClinicContext): Promise<BusinessBookingPolicy> {
     return this.booking.get(clinic.clinicId);
   }

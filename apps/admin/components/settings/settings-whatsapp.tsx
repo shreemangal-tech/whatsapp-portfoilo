@@ -170,7 +170,8 @@ export function SettingsWhatsapp({
             {portfolio
               ? 'Connect your WhatsApp Business number through Meta, or ask your setup provider for help.'
               : 'Your setup provider needs to connect your WhatsApp Business number.'}
-            {!portfolio && ' Clinic staff do not need to enter Meta IDs or access tokens.'}
+            {!portfolio &&
+              ' Clinic staff do not need to enter Meta IDs or access tokens.'}
           </p>
         </SettingsNotice>
       )}
@@ -190,7 +191,11 @@ export function SettingsWhatsapp({
                     : 'Not ready'
               }
               tone={connection.ready ? 'success' : 'attention'}
-              label={portfolio ? "Receive customer messages" : "Receive patient messages"}
+              label={
+                portfolio
+                  ? 'Receive customer messages'
+                  : 'Receive patient messages'
+              }
               text={
                 connection.hasRecentWebhook
                   ? `Recent message activity · ${formatSettingsTimestamp(connection.lastWebhookAt)}`
@@ -245,9 +250,15 @@ export function SettingsWhatsapp({
       )}
 
       {canConfigureBusinessTemplates && !readOnly && !connection?.ready && (
-        <WhatsAppEmbeddedSignup businessOwner
-          clinic={{ id: access.clinicId, whatsappStatus: connection?.connectionStatus ?? null }}
-          onStatusRefresh={onSaved} token={access.token} />
+        <WhatsAppEmbeddedSignup
+          businessOwner
+          clinic={{
+            id: access.clinicId,
+            whatsappStatus: connection?.connectionStatus ?? null,
+          }}
+          onStatusRefresh={onSaved}
+          token={access.token}
+        />
       )}
       {canConfigureBusinessTemplates && connection?.ready && (
         <SettingsBusinessTemplates key={access.clinicId} access={access} />

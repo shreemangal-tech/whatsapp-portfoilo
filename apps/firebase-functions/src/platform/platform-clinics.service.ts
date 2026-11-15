@@ -44,7 +44,11 @@ export class PlatformClinicsService {
   async provision(actor: FirebaseActor, raw: unknown) {
     const parsed = provisionClinicSchema
       .extend({
-        clinic: provisionClinicSchema.shape.clinic.strict(),
+        clinic: provisionClinicSchema.shape.clinic
+          .extend({
+            slug: provisionClinicSchema.shape.clinic.shape.slug.unwrap(),
+          })
+          .strict(),
         owner: provisionClinicSchema.shape.owner.strict(),
       })
       .strict()

@@ -23,48 +23,100 @@ function validateItems(
   const ids = new Set<string>();
   const triggers = new Set<string>();
   const reserved = new Set([
-    'hi', 'hello', 'hey', 'start', 'menu', 'book', 'appointment',
-    'services', 'info', 'owner', 'human', 'agent',
-    'more', 'next', 'previous', 'back', '0', '1', '2', '3', '4',
+    'hi',
+    'hello',
+    'hey',
+    'start',
+    'menu',
+    'book',
+    'appointment',
+    'services',
+    'info',
+    'owner',
+    'human',
+    'agent',
+    'more',
+    'next',
+    'previous',
+    'back',
+    '0',
+    '1',
+    '2',
+    '3',
+    '4',
   ]);
   let menuCount = 0;
   for (const [index, item] of items.entries()) {
     if (ids.has(item.id)) {
-      context.addIssue({ code: 'custom', path: ['items', index, 'id'], message: 'Duplicate question ID.' });
+      context.addIssue({
+        code: 'custom',
+        path: ['items', index, 'id'],
+        message: 'Duplicate question ID.',
+      });
     }
     ids.add(item.id);
     if (!item.enabled) continue;
     if (item.showInMenu) menuCount += 1;
     for (const raw of [item.question, ...item.keywords]) {
-      const trigger = raw.normalize('NFKC').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      const trigger = raw
+        .normalize('NFKC')
+        .toLocaleLowerCase('en')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim();
       if (trigger.length < 2) {
-        context.addIssue({ code: 'custom', path: ['items', index, 'keywords'], message: 'Use a descriptive phrase containing letters or numbers.' });
+        context.addIssue({
+          code: 'custom',
+          path: ['items', index, 'keywords'],
+          message: 'Use a descriptive phrase containing letters or numbers.',
+        });
       }
       if (reserved.has(trigger) || raw.toLowerCase().startsWith('portfolio:')) {
-        context.addIssue({ code: 'custom', path: ['items', index, 'keywords'], message: 'This phrase is reserved for WhatsApp menu controls.' });
+        context.addIssue({
+          code: 'custom',
+          path: ['items', index, 'keywords'],
+          message: 'This phrase is reserved for WhatsApp menu controls.',
+        });
       }
       if (triggers.has(trigger)) {
-        context.addIssue({ code: 'custom', path: ['items', index, 'keywords'], message: 'Questions and keywords must be unique across active answers.' });
+        context.addIssue({
+          code: 'custom',
+          path: ['items', index, 'keywords'],
+          message:
+            'Questions and keywords must be unique across active answers.',
+        });
       }
       triggers.add(trigger);
     }
   }
   if (menuCount > 8) {
-    context.addIssue({ code: 'custom', path: ['items'], message: 'Publish no more than eight custom menu options.' });
+    context.addIssue({
+      code: 'custom',
+      path: ['items'],
+      message: 'Publish no more than eight custom menu options.',
+    });
   }
 }
 
-export const updateBusinessAssistantConfigSchema = editableFields.superRefine(validateItems);
-export const businessAssistantConfigSchema = editableFields.extend({
-  businessId: z.uuid(),
-  updatedAt: z.iso.datetime(),
-}).superRefine(validateItems);
+export const updateBusinessAssistantConfigSchema =
+  editableFields.superRefine(validateItems);
+export const businessAssistantConfigSchema = editableFields
+  .extend({
+    businessId: z.uuid(),
+    updatedAt: z.iso.datetime(),
+  })
+  .superRefine(validateItems);
 
 export const defaultBusinessAssistantText = {
-  welcomeText: 'Welcome! Choose an option below, or type your question in your own words.',
-  fallbackText: 'Thanks for your question. Your message has been received. The business owner can reply here.',
+  welcomeText:
+    'Welcome! Choose an option below, or type your question in your own words.',
+  fallbackText:
+    'Thanks for your question. Your message has been received. The business owner can reply here.',
 } as const;
 
 export type BusinessAssistantItem = z.infer<typeof businessAssistantItemSchema>;
-export type BusinessAssistantConfig = z.infer<typeof businessAssistantConfigSchema>;
-export type UpdateBusinessAssistantConfig = z.infer<typeof updateBusinessAssistantConfigSchema>;
+export type BusinessAssistantConfig = z.infer<
+  typeof businessAssistantConfigSchema
+>;
+export type UpdateBusinessAssistantConfig = z.infer<
+  typeof updateBusinessAssistantConfigSchema
+>;

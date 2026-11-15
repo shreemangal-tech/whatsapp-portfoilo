@@ -1,4 +1,15 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type {
   AuthenticatedUser,
@@ -18,28 +29,39 @@ export class BusinessCommerceController {
   constructor(private readonly commerce: BusinessCommerceService) {}
 
   @Get('business-plans')
-  plans(): Promise<BusinessPlan[]> { return this.commerce.plans(); }
+  plans(): Promise<BusinessPlan[]> {
+    return this.commerce.plans();
+  }
 
   @Post('business-plans')
-  createPlan(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown): Promise<BusinessPlan> {
+  createPlan(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown,
+  ): Promise<BusinessPlan> {
     return this.commerce.createPlan(user.id, body);
   }
 
   @Patch('business-plans/:id')
   updatePlan(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id', new ParseUUIDPipe()) id: string, @Body() body: unknown,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: unknown,
   ): Promise<BusinessPlan> {
     return this.commerce.updatePlan(id, user.id, body);
   }
 
   @Post('business-plans/:id/archive')
-  archivePlan(@CurrentUser() user: AuthenticatedUser, @Param('id', new ParseUUIDPipe()) id: string): Promise<BusinessPlan> {
+  archivePlan(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<BusinessPlan> {
     return this.commerce.archivePlan(id, user.id);
   }
 
   @Get('business-subscriptions')
-  subscriptions(): Promise<BusinessSubscription[]> { return this.commerce.subscriptions(); }
+  subscriptions(): Promise<BusinessSubscription[]> {
+    return this.commerce.subscriptions();
+  }
 
   @Put('businesses/:businessId/subscription')
   saveSubscription(
@@ -51,8 +73,15 @@ export class BusinessCommerceController {
   }
 
   @Get('business-payments')
-  payments(@Query('businessId') businessId?: string): Promise<BusinessPayment[]> {
-    if (businessId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(businessId)) {
+  payments(
+    @Query('businessId') businessId?: string,
+  ): Promise<BusinessPayment[]> {
+    if (
+      businessId &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        businessId,
+      )
+    ) {
       // Query is optional, but must never accept arbitrary filter strings.
       throw new BadRequestException('Invalid businessId filter.');
     }

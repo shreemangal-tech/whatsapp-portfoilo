@@ -1,11 +1,14 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import {
   businessAssistantConfigSchema,
   defaultBusinessAssistantText,
   updateBusinessAssistantConfigSchema,
   type BusinessAssistantConfig,
 } from '@clinic/contracts';
-import type { Prisma } from '@clinic/database';
 import { z } from 'zod';
 
 import { AuditService } from '../audit/audit.service.js';
@@ -13,7 +16,8 @@ import { currentRequestId } from '../common/request-context.js';
 import { DatabaseService } from '../database/database.service.js';
 
 function requireOwner(role: string): void {
-  if (role !== 'OWNER') throw new ForbiddenException('Business owner access required.');
+  if (role !== 'OWNER')
+    throw new ForbiddenException('Business owner access required.');
 }
 
 /** A single tenant-owned configuration controls menus and free-text answers. */
@@ -24,15 +28,20 @@ export class PortfolioAssistantService {
     private readonly audit: AuditService,
   ) {}
 
-  async get(businessId: string, role: string): Promise<BusinessAssistantConfig> {
+  async get(
+    businessId: string,
+    role: string,
+  ): Promise<BusinessAssistantConfig> {
     requireOwner(role);
     const saved = await this.database.client.portfolioAssistant.findUnique({
       where: { clinicId: businessId },
     });
     return businessAssistantConfigSchema.parse({
       businessId,
-      welcomeText: saved?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
-      fallbackText: saved?.fallbackText ?? defaultBusinessAssistantText.fallbackText,
+      welcomeText:
+        saved?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
+      fallbackText:
+        saved?.fallbackText ?? defaultBusinessAssistantText.fallbackText,
       items: saved?.itemsJson ?? [],
       updatedAt: (saved?.updatedAt ?? new Date()).toISOString(),
     });
@@ -46,22 +55,25 @@ export class PortfolioAssistantService {
   ): Promise<BusinessAssistantConfig> {
     requireOwner(role);
     const parsed = updateBusinessAssistantConfigSchema.safeParse(raw);
-    if (!parsed.success) throw new BadRequestException(z.treeifyError(parsed.error));
+    if (!parsed.success)
+      throw new BadRequestException(z.treeifyError(parsed.error));
     return this.database.client.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${businessId}::uuid FOR UPDATE`;
-      const previous = await tx.portfolioAssistant.findUnique({ where: { clinicId: businessId } });
+      const previous = await tx.portfolioAssistant.findUnique({
+        where: { clinicId: businessId },
+      });
       const saved = await tx.portfolioAssistant.upsert({
         where: { clinicId: businessId },
         create: {
           clinicId: businessId,
           welcomeText: parsed.data.welcomeText,
           fallbackText: parsed.data.fallbackText,
-          itemsJson: parsed.data.items as unknown as Prisma.InputJsonValue,
+          itemsJson: parsed.data.items,
         },
         update: {
           welcomeText: parsed.data.welcomeText,
           fallbackText: parsed.data.fallbackText,
-          itemsJson: parsed.data.items as unknown as Prisma.InputJsonValue,
+          itemsJson: parsed.data.items,
         },
       });
       const after = businessAssistantConfigSchema.parse({
@@ -74,11 +86,14 @@ export class PortfolioAssistantService {
       await this.audit.record(tx, {
         action: 'BUSINESS_ASSISTANT_UPDATED',
         actorUserId,
-        before: previous === null ? { configured: false } : {
-          welcomeText: previous.welcomeText,
-          fallbackText: previous.fallbackText,
-          items: previous.itemsJson,
-        },
+        before:
+          previous === null
+            ? { configured: false }
+            : {
+                welcomeText: previous.welcomeText,
+                fallbackText: previous.fallbackText,
+                items: previous.itemsJson,
+              },
         after: parsed.data,
         clinicId: businessId,
         entityId: businessId,

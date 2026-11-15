@@ -40,10 +40,10 @@ for (const width of [1440, 375]) {
     });
 
     await page.goto('/?view=Settings');
-    await page.getByLabel('Email or login ID').fill('owner@example.test');
     await page
-      .getByLabel('Password', { exact: true })
-      .fill('synthetic-password');
+      .getByLabel(/Email address|Email or login ID/)
+      .fill('owner@example.test');
+    await page.locator('input[type=password]').fill('synthetic-password');
     await page.getByRole('button', { name: 'Sign in securely' }).click();
     if (width === 375) {
       await page

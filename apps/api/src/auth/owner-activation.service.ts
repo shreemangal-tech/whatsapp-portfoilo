@@ -1,6 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 
 import {
   businessSignupSchema,
@@ -35,7 +40,8 @@ export class OwnerActivationService {
 
   async register(raw: unknown): Promise<OwnerActivationRequestResponse> {
     const parsed = businessSignupSchema.safeParse(raw);
-    if (!parsed.success) throw new BadRequestException('Enter a valid name and email address.');
+    if (!parsed.success)
+      throw new BadRequestException('Enter a valid name and email address.');
     const { email, name } = parsed.data;
     const owner = await this.database.client.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'business-signup:' + email}, 0))::text`;
@@ -44,12 +50,20 @@ export class OwnerActivationService {
         select: { id: true, status: true, businessSignupAt: true },
       });
       if (existing) {
-        return existing.status === 'PENDING_VERIFICATION' && existing.businessSignupAt ? existing : null;
+        return existing.status === 'PENDING_VERIFICATION' &&
+          existing.businessSignupAt
+          ? existing
+          : null;
       }
       // A simultaneous provider invitation can claim the same email. The
       // unique constraint preserves one account and no signup data overwrites it.
       const [created] = await tx.user.createManyAndReturn({
-        data: { email, name, status: 'PENDING_VERIFICATION', businessSignupAt: new Date() },
+        data: {
+          email,
+          name,
+          status: 'PENDING_VERIFICATION',
+          businessSignupAt: new Date(),
+        },
         select: { id: true },
         skipDuplicates: true,
       });
@@ -61,7 +75,8 @@ export class OwnerActivationService {
       await this.issueForOwner(owner.id);
     }
     return ownerActivationRequestResponseSchema.parse({
-      message: 'If the account is eligible, we will attempt to email a verification link. If it does not arrive, use Resend activation or try again later.',
+      message:
+        'If the account is eligible, we will attempt to email a verification link. If it does not arrive, use Resend activation or try again later.',
     });
   }
 

@@ -1,12 +1,20 @@
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { PortfolioMeetingsService } from './portfolio-meetings.service.js';
 
 const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
 const meetingId = 'd8d68d8d-2a48-4f92-a36e-a71628a26061';
 const meeting = {
-  id: meetingId, clinicId, meetingTypeId: '9c67d993-332d-465d-85ae-9494e96bc983',
-  customerName: 'Client', customerPhone: '+919999999999',
+  id: meetingId,
+  clinicId,
+  meetingTypeId: '9c67d993-332d-465d-85ae-9494e96bc983',
+  customerName: 'Client',
+  customerPhone: '+919999999999',
   startsAt: new Date('2026-12-01T10:00:00Z'),
   endsAt: new Date('2026-12-01T10:30:00Z'),
   reservedStartsAt: new Date('2026-12-01T10:00:00Z'),
@@ -20,90 +28,134 @@ const setup = () => {
       findUnique: vi.fn().mockResolvedValue(null),
       findFirst: vi.fn().mockResolvedValue(meeting),
       create: vi.fn().mockResolvedValue(meeting),
-      update: vi.fn().mockImplementation(async (input: { data: { status: string } }) => ({ ...meeting, status: input.data.status })),
+      update: vi
+        .fn()
+        .mockImplementation((input: { data: { status: string } }) => ({
+          ...meeting,
+          status: input.data.status,
+        })),
     },
     portfolioCalendar: { findUnique: vi.fn().mockResolvedValue(null) },
-    portfolioMeetingNotice: { create: vi.fn().mockResolvedValue({}), updateMany: vi.fn().mockResolvedValue({ count: 0 }), findMany: vi.fn().mockResolvedValue([]), update: vi.fn().mockResolvedValue({}) },
+    portfolioMeetingNotice: {
+      create: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      update: vi.fn().mockResolvedValue({}),
+    },
     message: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
   };
   const client = {
     portfolioMeeting: { findMany: vi.fn().mockResolvedValue([]) },
     portfolioCalendar: { findUnique: vi.fn().mockResolvedValue(null) },
-    $transaction: vi.fn(async (fn: (transaction: typeof tx) => Promise<unknown>) => fn(tx)),
+    $transaction: vi.fn(
+      async (fn: (transaction: typeof tx) => Promise<unknown>) => fn(tx),
+    ),
   };
-  return { service: new PortfolioMeetingsService({ client } as never), tx, client };
+  return {
+    service: new PortfolioMeetingsService({ client } as never),
+    tx,
+    client,
+  };
 };
 describe('Single-owner portfolio meetings (code-only tests)', () => {
   it('lists meetings scoped to authenticated business', async () => {
     const { service, client } = setup();
     await service.list(clinicId);
     expect(client.portfolioMeeting.findMany).toHaveBeenCalledWith({
-      where: { clinicId }, orderBy: { startsAt: 'asc' },
-      include: { notices: {
-        select: { kind: true, status: true, lastError: true, scheduledFor: true },
-        orderBy: { scheduledFor: 'asc' },
-      } }, take: 100,
+      where: { clinicId },
+      orderBy: { startsAt: 'asc' },
+      include: {
+        notices: {
+          select: {
+            kind: true,
+            status: true,
+            lastError: true,
+            scheduledFor: true,
+          },
+          orderBy: { scheduledFor: 'asc' },
+        },
+      },
+      take: 100,
     });
   });
   it('limits upcoming confirmed meetings to the current business', async () => {
     const { service, client } = setup();
     await service.list(clinicId, {
-      status: 'CONFIRMED', upcoming: 'true', limit: '5',
+      status: 'CONFIRMED',
+      upcoming: 'true',
+      limit: '5',
     });
     expect(client.portfolioMeeting.findMany).toHaveBeenCalledWith({
       where: {
         clinicId,
         status: 'CONFIRMED',
-        startsAt: { gte: expect.any(Date) },
+        startsAt: { gte: expect.any(Date) as unknown },
       },
       orderBy: { startsAt: 'asc' },
-      include: { notices: {
-        select: { kind: true, status: true, lastError: true, scheduledFor: true },
-        orderBy: { scheduledFor: 'asc' },
-      } },
+      include: {
+        notices: {
+          select: {
+            kind: true,
+            status: true,
+            lastError: true,
+            scheduledFor: true,
+          },
+          orderBy: { scheduledFor: 'asc' },
+        },
+      },
       take: 5,
     });
   });
   it('returns the newest historical meetings first without hiding the future schedule', async () => {
     const { service, client } = setup();
     await service.list(clinicId, { upcoming: 'false' });
-    expect(client.portfolioMeeting.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { clinicId, startsAt: { lt: expect.any(Date) } },
-      orderBy: { startsAt: 'desc' },
-    }));
+    expect(client.portfolioMeeting.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { clinicId, startsAt: { lt: expect.any(Date) as unknown } },
+        orderBy: { startsAt: 'desc' },
+      }),
+    );
   });
 
   it('rejects rescheduling another tenant’s meeting before writing a replacement', async () => {
     const { service, tx } = setup();
     tx.portfolioMeeting.findFirst.mockResolvedValueOnce(null);
-    await expect(service.reschedule(clinicId, 'OWNER', meetingId, {
-      startsAt: '2099-12-01T10:30:00.000Z', idempotencyKey: 'reschedule-1',
-    })).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.reschedule(clinicId, 'OWNER', meetingId, {
+        startsAt: '2099-12-01T10:30:00.000Z',
+        idempotencyKey: 'reschedule-1',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
     expect(tx.portfolioMeeting.update).not.toHaveBeenCalled();
     expect(tx.portfolioMeeting.create).not.toHaveBeenCalled();
   });
 
   it('rejects malformed dashboard meeting filters before querying data', async () => {
     const { service, client } = setup();
-    await expect(service.list(clinicId, { status: 'DOCTOR', limit: 5 }))
-      .rejects.toBeInstanceOf(BadRequestException);
-    await expect(service.list(clinicId, { status: 'PENDING', limit: 101 }))
-      .rejects.toBeInstanceOf(BadRequestException);
-    await expect(service.list(clinicId, { status: 'PENDING', clinicId: meetingId }))
-      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.list(clinicId, { status: 'DOCTOR', limit: 5 }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.list(clinicId, { status: 'PENDING', limit: 101 }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.list(clinicId, { status: 'PENDING', clinicId: meetingId }),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(client.portfolioMeeting.findMany).not.toHaveBeenCalled();
   });
   it('rejects non-owner decisions before database access', async () => {
     const { service, client } = setup();
-    await expect(service.decide(clinicId, 'STAFF', meetingId, { status: 'CONFIRMED' }))
-      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.decide(clinicId, 'STAFF', meetingId, { status: 'CONFIRMED' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     expect(client.$transaction).not.toHaveBeenCalled();
   });
   it('rejects a meeting from another tenant without updating', async () => {
     const { service, tx } = setup();
     tx.portfolioMeeting.findFirst.mockResolvedValueOnce(null);
-    await expect(service.decide(clinicId, 'OWNER', meetingId, { status: 'CANCELLED' }))
-      .rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.decide(clinicId, 'OWNER', meetingId, { status: 'CANCELLED' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
     expect(tx.portfolioMeeting.findFirst).toHaveBeenCalledWith({
       where: { id: meetingId, clinicId },
     });
@@ -113,56 +165,83 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
     const { service, tx } = setup();
     await service.decide(clinicId, 'OWNER', meetingId, { status: 'CANCELLED' });
     expect(tx.portfolioMeeting.update).toHaveBeenCalledWith({
-      where: { id: meetingId }, data: { status: 'CANCELLED' },
+      where: { id: meetingId },
+      data: { status: 'CANCELLED' },
     });
     expect(tx.portfolioMeetingNotice.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ clinicId, meetingId, kind: 'CANCELLED' }),
+      data: expect.objectContaining({
+        clinicId,
+        meetingId,
+        kind: 'CANCELLED',
+      }) as unknown,
     });
   });
   it('reports an unchanged decision so customer messages are not duplicated', async () => {
     const { service, tx } = setup();
     tx.portfolioMeeting.findFirst.mockResolvedValueOnce({
-      ...meeting, status: 'CONFIRMED',
-    });
-    const result = await service.decideWithTransition(clinicId, 'OWNER', meetingId, {
+      ...meeting,
       status: 'CONFIRMED',
     });
+    const result = await service.decideWithTransition(
+      clinicId,
+      'OWNER',
+      meetingId,
+      {
+        status: 'CONFIRMED',
+      },
+    );
     expect(result.changed).toBe(false);
     expect(tx.portfolioMeeting.update).not.toHaveBeenCalled();
   });
 
   it('does not approve an already rejected meeting', async () => {
     const { service, tx } = setup();
-    tx.portfolioMeeting.findFirst.mockResolvedValueOnce({ ...meeting, status: 'REJECTED' });
-    await expect(service.decide(clinicId, 'OWNER', meetingId, { status: 'CONFIRMED' }))
-      .rejects.toBeInstanceOf(ConflictException);
+    tx.portfolioMeeting.findFirst.mockResolvedValueOnce({
+      ...meeting,
+      status: 'REJECTED',
+    });
+    await expect(
+      service.decide(clinicId, 'OWNER', meetingId, { status: 'CONFIRMED' }),
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(tx.portfolioMeeting.update).not.toHaveBeenCalled();
   });
   it('rejects invalid request data without starting transaction', async () => {
     const { service, client } = setup();
-    await expect(service.request(clinicId, { customerName: 'Client', clinicId }))
-      .rejects.toThrow();
+    await expect(
+      service.request(clinicId, { customerName: 'Client', clinicId }),
+    ).rejects.toThrow();
     expect(client.$transaction).not.toHaveBeenCalled();
   });
   it('does not create a meeting in inquiry-only mode', async () => {
     const { service, tx } = setup();
     tx.portfolioCalendar.findUnique.mockResolvedValueOnce({
       policyJson: {
-        businessId: clinicId, mode: 'REQUEST_ONLY', timezone: 'Asia/Kolkata',
-        bufferBeforeMinutes: 0, bufferAfterMinutes: 0,
-        minimumNoticeMinutes: 0, maximumAdvanceDays: 60,
+        businessId: clinicId,
+        mode: 'REQUEST_ONLY',
+        timezone: 'Asia/Kolkata',
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
+        minimumNoticeMinutes: 0,
+        maximumAdvanceDays: 60,
         meetingTypes: [],
         weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
-          weekday, windows: [], breaks: [],
+          weekday,
+          windows: [],
+          breaks: [],
         })),
-        closedDates: [], updatedAt: new Date().toISOString(),
+        closedDates: [],
+        updatedAt: new Date().toISOString(),
       },
     });
-    await expect(service.request(clinicId, {
-      meetingTypeId: meeting.meetingTypeId,
-      customerName: 'Client', customerPhone: '+919999999999',
-      startsAt: '2026-12-01T10:00:00Z', idempotencyKey: 'booking-001',
-    })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.request(clinicId, {
+        meetingTypeId: meeting.meetingTypeId,
+        customerName: 'Client',
+        customerPhone: '+919999999999',
+        startsAt: '2026-12-01T10:00:00Z',
+        idempotencyKey: 'booking-001',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.portfolioMeeting.create).not.toHaveBeenCalled();
   });
 
@@ -173,24 +252,31 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
       date: '2026-12-01',
     });
     expect(result).toEqual([]);
-    expect(client.portfolioCalendar.findUnique).toHaveBeenCalledWith({ where: { clinicId } });
+    expect(client.portfolioCalendar.findUnique).toHaveBeenCalledWith({
+      where: { clinicId },
+    });
   });
 
   it('rejects malformed slot queries before database access', async () => {
     const { service, client } = setup();
-    await expect(service.slots(clinicId, { meetingTypeId: 'not-a-uuid', date: '2026-12-01' }))
-      .rejects.toThrow();
+    await expect(
+      service.slots(clinicId, {
+        meetingTypeId: 'not-a-uuid',
+        date: '2026-12-01',
+      }),
+    ).rejects.toThrow();
     expect(client.portfolioCalendar.findUnique).not.toHaveBeenCalled();
   });
 
   it('rejects slot queries with caller-provided tenant identity', async () => {
     const { service, client } = setup();
-    await expect(service.slots(clinicId, {
-      meetingTypeId: meeting.meetingTypeId,
-      date: '2026-12-01',
-      clinicId: 'different',
-    })).rejects.toThrow();
+    await expect(
+      service.slots(clinicId, {
+        meetingTypeId: meeting.meetingTypeId,
+        date: '2026-12-01',
+        clinicId: 'different',
+      }),
+    ).rejects.toThrow();
     expect(client.portfolioCalendar.findUnique).not.toHaveBeenCalled();
   });
-
 });

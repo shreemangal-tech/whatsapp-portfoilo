@@ -363,10 +363,11 @@ export class AuthService {
   }): boolean {
     return (
       user.emailVerifiedAt === null &&
-      (user.businessSignupAt != null || user.memberships.some(
-        (membership) =>
-          membership.role === 'OWNER' && membership.status === 'ACTIVE',
-      ))
+      (user.businessSignupAt != null ||
+        user.memberships.some(
+          (membership) =>
+            membership.role === 'OWNER' && membership.status === 'ACTIVE',
+        ))
     );
   }
 

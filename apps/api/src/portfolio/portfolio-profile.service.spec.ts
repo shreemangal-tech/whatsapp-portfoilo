@@ -24,13 +24,20 @@ describe('PostgreSQL business profile', () => {
       $queryRaw: vi.fn().mockResolvedValue([]),
       clinic: {
         findUniqueOrThrow: vi.fn().mockResolvedValue(clinic),
-        update: vi.fn().mockImplementation(async ({ data }: { data: object }) => ({ ...clinic, ...data })),
+        update: vi.fn().mockImplementation(({ data }: { data: object }) => ({
+          ...clinic,
+          ...data,
+        })),
       },
       appointment: { findFirst: vi.fn().mockResolvedValue(null) },
       whatsAppConnection: {
         findUnique: vi.fn().mockResolvedValue({
-          connectionStatus: 'CONNECTED', credentialsStatus: 'VALIDATED', assetsStatus: 'VALIDATED',
-          callbackVerifiedAt: clinic.updatedAt, subscriptionStatus: 'SUBSCRIBED', phoneRegistrationStatus: 'REGISTERED',
+          connectionStatus: 'CONNECTED',
+          credentialsStatus: 'VALIDATED',
+          assetsStatus: 'VALIDATED',
+          callbackVerifiedAt: clinic.updatedAt,
+          subscriptionStatus: 'SUBSCRIBED',
+          phoneRegistrationStatus: 'REGISTERED',
         }),
       },
       portfolioMeeting: {
@@ -41,7 +48,10 @@ describe('PostgreSQL business profile', () => {
         update: vi.fn().mockResolvedValue({}),
       },
       portfolioProfile: {
-        create: vi.fn().mockImplementation(async ({ data }: { data: object }) => ({ ...data, updatedAt: clinic.updatedAt })),
+        create: vi.fn().mockImplementation(({ data }: { data: object }) => ({
+          ...data,
+          updatedAt: clinic.updatedAt,
+        })),
         upsert: vi
           .fn()
           .mockImplementation(async ({ create }: { create: object }) =>
@@ -72,12 +82,20 @@ describe('PostgreSQL business profile', () => {
     expect(result.assistantActive).toBe(true);
     expect(tx.clinic.update).toHaveBeenCalledWith({
       where: { id: clinicId },
-      data: { portfolioActivatedAt: expect.any(Date), businessWorkspace: true },
+      data: {
+        portfolioActivatedAt: expect.any(Date) as unknown,
+        businessWorkspace: true,
+      },
     });
     expect(tx.portfolioProfile.create).not.toHaveBeenCalled();
-    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
-      action: 'BUSINESS_WORKSPACE_ACTIVATED', clinicId, actorUserId,
-    }));
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        action: 'BUSINESS_WORKSPACE_ACTIVATED',
+        clinicId,
+        actorUserId,
+      }),
+    );
   });
 
   it('preserves an existing business profile without duplicating setup', async () => {
@@ -86,8 +104,11 @@ describe('PostgreSQL business profile', () => {
       ...clinic,
       portfolioActivatedAt: clinic.updatedAt,
       portfolioProfile: {
-        ownerName: 'Existing Owner', category: 'AGENCY',
-        description: 'Existing description', website: null, address: null,
+        ownerName: 'Existing Owner',
+        category: 'AGENCY',
+        description: 'Existing description',
+        website: null,
+        address: null,
         updatedAt: clinic.updatedAt,
       },
     });
@@ -99,7 +120,9 @@ describe('PostgreSQL business profile', () => {
   it('does not switch a legacy tenant with active scheduled work', async () => {
     const { service, tx, audit } = setup();
     tx.appointment.findFirst.mockResolvedValueOnce({ id: 'legacy-booking' });
-    await expect(service.activate(clinicId, 'OWNER', actorUserId)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.activate(clinicId, 'OWNER', actorUserId),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.clinic.update).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
@@ -107,14 +130,18 @@ describe('PostgreSQL business profile', () => {
   it('waits for the verified Meta connection before changing routing', async () => {
     const { service, tx, audit } = setup();
     tx.whatsAppConnection.findUnique.mockResolvedValueOnce(null);
-    await expect(service.activate(clinicId, 'OWNER', actorUserId)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.activate(clinicId, 'OWNER', actorUserId),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.clinic.update).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
   it('forbids non-owner business activation', async () => {
     const { service, client } = setup();
-    await expect(service.activate(clinicId, 'STAFF', actorUserId)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.activate(clinicId, 'STAFF', actorUserId),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 
@@ -183,30 +210,53 @@ describe('PostgreSQL business profile', () => {
     const { service, tx } = setup();
     tx.portfolioCalendar.findUnique.mockResolvedValueOnce({
       policyJson: {
-        mode: 'REQUEST_ONLY', businessId: clinicId, timezone: 'Asia/Kolkata',
-        bufferBeforeMinutes: 0, bufferAfterMinutes: 0,
-        minimumNoticeMinutes: 60, maximumAdvanceDays: 60, meetingTypes: [],
+        mode: 'REQUEST_ONLY',
+        businessId: clinicId,
+        timezone: 'Asia/Kolkata',
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
+        minimumNoticeMinutes: 60,
+        maximumAdvanceDays: 60,
+        meetingTypes: [],
         weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
-          weekday, windows: [], breaks: [],
+          weekday,
+          windows: [],
+          breaks: [],
         })),
-        closedDates: [], updatedAt: new Date().toISOString(),
+        closedDates: [],
+        updatedAt: new Date().toISOString(),
       },
     });
-    await service.patch(clinicId, 'OWNER', { timezone: 'Europe/London' }, actorUserId);
+    await service.patch(
+      clinicId,
+      'OWNER',
+      { timezone: 'Europe/London' },
+      actorUserId,
+    );
     expect(tx.clinic.update).toHaveBeenCalledWith({
-      where: { id: clinicId }, data: { timezone: 'Europe/London' },
+      where: { id: clinicId },
+      data: { timezone: 'Europe/London' },
     });
     expect(tx.portfolioCalendar.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ timezone: 'Europe/London' }) }),
+      expect.objectContaining({
+        data: expect.objectContaining({ timezone: 'Europe/London' }) as unknown,
+      }),
     );
   });
 
   it('prevents timezone edits from moving future confirmed meetings', async () => {
     const { service, tx } = setup();
     tx.portfolioMeeting.findFirst.mockResolvedValueOnce({ id: 'scheduled' });
-    await expect(service.patch(clinicId, 'OWNER', {
-      timezone: 'Europe/London',
-    }, actorUserId)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.patch(
+        clinicId,
+        'OWNER',
+        {
+          timezone: 'Europe/London',
+        },
+        actorUserId,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.clinic.update).not.toHaveBeenCalled();
     expect(tx.portfolioProfile.upsert).not.toHaveBeenCalled();
   });

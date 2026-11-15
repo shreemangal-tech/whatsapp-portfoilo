@@ -80,7 +80,11 @@ export class ConversationsController {
     @CurrentClinic() clinic: ClinicContext,
     @Param('id', new ParseUUIDPipe()) conversationId: string,
   ): Promise<ConversationDetail> {
-    return this.conversations.get(clinic.clinicId, conversationId, clinic.portfolioWorkspace);
+    return this.conversations.get(
+      clinic.clinicId,
+      conversationId,
+      clinic.portfolioWorkspace,
+    );
   }
 
   @Get(':id/messages')
@@ -139,7 +143,11 @@ export class ConversationsController {
     @CurrentClinic() clinic: ClinicContext,
     @Param('id', new ParseUUIDPipe()) conversationId: string,
   ): Promise<ConversationTemplateOption[]> {
-    return this.conversations.templates(clinic.clinicId, conversationId, clinic.portfolioWorkspace);
+    return this.conversations.templates(
+      clinic.clinicId,
+      conversationId,
+      clinic.portfolioWorkspace,
+    );
   }
 
   @Post(':id/template-messages')

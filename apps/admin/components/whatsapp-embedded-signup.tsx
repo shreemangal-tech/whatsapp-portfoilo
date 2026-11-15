@@ -85,9 +85,16 @@ export function WhatsAppEmbeddedSignup({
   ): Promise<void> {
     try {
       const session = await apiRequest(
-        businessOwner ? '/whatsapp/connection/signup-session' : `/platform/clinics/${clinicId}/whatsapp/signup-session`,
+        businessOwner
+          ? '/whatsapp/connection/signup-session'
+          : `/platform/clinics/${clinicId}/whatsapp/signup-session`,
         embeddedSignupSessionSchema,
-        { method: 'POST', signal: controller.signal, token: accessToken, ...(businessOwner ? { clinicId } : {}) },
+        {
+          method: 'POST',
+          signal: controller.signal,
+          token: accessToken,
+          ...(businessOwner ? { clinicId } : {}),
+        },
       );
       assertCurrentAttempt(clinicId, currentClinicIdRef.current, controller);
       const nextPrepared = await prepareEmbeddedSignup(session);
@@ -114,12 +121,18 @@ export function WhatsAppEmbeddedSignup({
       setPhase('idle');
       const clientMessage = embeddedSignupErrorMessage(reason);
       const message = clientMessage ?? errorMessage(reason);
-      const blocked = /not configured for this platform|meta.assets.missing|embedded signup.*not configured/i.test(message);
+      const blocked =
+        /not configured for this platform|meta.assets.missing|embedded signup.*not configured/i.test(
+          message,
+        );
       setConfigurationBlocked(blocked);
-      setError(blocked ? businessOwner
-        ? 'WhatsApp provider setup is incomplete. Please contact your service provider to finish configuration.'
-        : 'Platform Meta Embedded Signup configuration is incomplete. Configure the Meta app, signup configuration, and callback settings before trying again.'
-        : message);
+      setError(
+        blocked
+          ? businessOwner
+            ? 'WhatsApp provider setup is incomplete. Please contact your service provider to finish configuration.'
+            : 'Platform Meta Embedded Signup configuration is incomplete. Configure the Meta app, signup configuration, and callback settings before trying again.'
+          : message,
+      );
     }
   }
 
@@ -163,7 +176,9 @@ export function WhatsAppEmbeddedSignup({
           );
           setPhase('connecting');
           const connection = await apiRequest(
-            businessOwner ? '/whatsapp/connection/complete-signup' : `/platform/clinics/${clinicId}/whatsapp/complete-signup`,
+            businessOwner
+              ? '/whatsapp/connection/complete-signup'
+              : `/platform/clinics/${clinicId}/whatsapp/complete-signup`,
             whatsappConnectionSchema,
             {
               body: {
@@ -244,7 +259,9 @@ export function WhatsAppEmbeddedSignup({
             <h2>WhatsApp connection</h2>
             <p>
               {connected
-                ? businessOwner ? 'WhatsApp is connected for this business.' : 'WhatsApp is connected for this clinic.'
+                ? businessOwner
+                  ? 'WhatsApp is connected for this business.'
+                  : 'WhatsApp is connected for this clinic.'
                 : pending
                   ? 'Meta setup has started but is not connected yet.'
                   : `Connect this ${businessOwner || portfolio ? 'business' : 'clinic'} securely through Meta.`}
@@ -264,7 +281,13 @@ export function WhatsAppEmbeddedSignup({
             {busy && (
               <LoaderCircle aria-hidden="true" className="spin" size={17} />
             )}
-            {busy ? phaseLabel : configurationBlocked ? 'Provider setup needed' : prepared === null ? 'Try again' : actionLabel}
+            {busy
+              ? phaseLabel
+              : configurationBlocked
+                ? 'Provider setup needed'
+                : prepared === null
+                  ? 'Try again'
+                  : actionLabel}
           </MaterialButton>
         )}
         {pending && (
@@ -287,7 +310,13 @@ export function WhatsAppEmbeddedSignup({
             <CircleAlert aria-hidden="true" size={17} /> {error}
           </div>
         )}
-        {configurationBlocked && <p role="status">{businessOwner ? 'Ask your platform provider to resolve this before retrying. You can return to this page later.' : 'Admin action: verify Meta App ID, Embedded Signup Config ID, callback URL and webhook configuration. Reload after fixing the platform configuration.'}</p>}
+        {configurationBlocked && (
+          <p role="status">
+            {businessOwner
+              ? 'Ask your platform provider to resolve this before retrying. You can return to this page later.'
+              : 'Admin action: verify Meta App ID, Embedded Signup Config ID, callback URL and webhook configuration. Reload after fixing the platform configuration.'}
+          </p>
+        )}
         {notice !== '' && <div className="success-banner">{notice}</div>}
       </div>
     </MaterialPanel>

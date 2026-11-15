@@ -92,7 +92,7 @@ export function SettingsForm({
   dirty: boolean;
   error?: string | null;
   onReset?: () => void;
-  onSubmit: () => Promise<void | boolean>;
+  onSubmit: () => Promise<void> | Promise<boolean | undefined>;
   saveLabel?: string;
   successLabel?: string;
   noValidate?: boolean;

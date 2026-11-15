@@ -22,24 +22,39 @@ type State =
   | { status: 'ready'; saved: BusinessBookingPolicy; draft: Draft };
 
 const weekdays = [
-  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
 ] as const;
 const minuteOptions = Array.from({ length: 97 }, (_, i) => i * 15);
-const selectableMinutes = (current: number, isEnd: boolean) => Array.from(
-  new Set([...minuteOptions.filter((minute) => isEnd ? minute > 0 : minute < 1440), current]),
-).sort((a, b) => a - b);
+const selectableMinutes = (current: number, isEnd: boolean) =>
+  Array.from(
+    new Set([
+      ...minuteOptions.filter((minute) => (isEnd ? minute > 0 : minute < 1440)),
+      current,
+    ]),
+  ).sort((a, b) => a - b);
 
 function toTime(minute: number): string {
   return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 }
 
 function toDraft(policy: BusinessBookingPolicy): Draft {
-  const {
-    businessId: _businessId,
-    updatedAt: _updatedAt,
-    ...draft
-  } = policy;
-  return structuredClone(draft);
+  return structuredClone({
+    mode: policy.mode,
+    timezone: policy.timezone,
+    bufferBeforeMinutes: policy.bufferBeforeMinutes,
+    bufferAfterMinutes: policy.bufferAfterMinutes,
+    minimumNoticeMinutes: policy.minimumNoticeMinutes,
+    maximumAdvanceDays: policy.maximumAdvanceDays,
+    meetingTypes: policy.meetingTypes,
+    weeklyHours: policy.weeklyHours,
+    closedDates: policy.closedDates,
+  });
 }
 
 function numberField(
@@ -89,13 +104,19 @@ function RangeEditor({
               className="settings-v2-input"
               value={range.startMinute}
               onChange={(event) => {
-                onChange(ranges.map((item, i) =>
-                  i === index ? { ...item, startMinute: Number(event.target.value) } : item,
-                ));
+                onChange(
+                  ranges.map((item, i) =>
+                    i === index
+                      ? { ...item, startMinute: Number(event.target.value) }
+                      : item,
+                  ),
+                );
               }}
             >
               {selectableMinutes(range.startMinute, false).map((minute) => (
-                <option key={minute} value={minute}>{toTime(minute)}</option>
+                <option key={minute} value={minute}>
+                  {toTime(minute)}
+                </option>
               ))}
             </select>
           </label>
@@ -105,20 +126,28 @@ function RangeEditor({
               className="settings-v2-input"
               value={range.endMinute}
               onChange={(event) => {
-                onChange(ranges.map((item, i) =>
-                  i === index ? { ...item, endMinute: Number(event.target.value) } : item,
-                ));
+                onChange(
+                  ranges.map((item, i) =>
+                    i === index
+                      ? { ...item, endMinute: Number(event.target.value) }
+                      : item,
+                  ),
+                );
               }}
             >
               {selectableMinutes(range.endMinute, true).map((minute) => (
-                <option key={minute} value={minute}>{toTime(minute)}</option>
+                <option key={minute} value={minute}>
+                  {toTime(minute)}
+                </option>
               ))}
             </select>
           </label>
           <MaterialButton
             type="button"
             variant="outlined"
-            onClick={() => onChange(ranges.filter((_, i) => i !== index))}
+            onClick={() => {
+              onChange(ranges.filter((_, i) => i !== index));
+            }}
           >
             Remove {label.toLowerCase().slice(0, -1)}
           </MaterialButton>
@@ -128,9 +157,14 @@ function RangeEditor({
         <MaterialButton
           type="button"
           variant="outlined"
-          onClick={() => onChange([...ranges, kind === 'break'
-            ? { startMinute: 720, endMinute: 780 }
-            : { startMinute: 540, endMinute: 1020 }])}
+          onClick={() => {
+            onChange([
+              ...ranges,
+              kind === 'break'
+                ? { startMinute: 720, endMinute: 780 }
+                : { startMinute: 540, endMinute: 1020 },
+            ]);
+          }}
         >
           Add {label.toLowerCase().slice(0, -1)}
         </MaterialButton>
@@ -155,10 +189,14 @@ export function SettingsBusinessBooking({
 
   useEffect(() => {
     const controller = new AbortController();
-    void apiRequest('/business/current/booking-policy', businessBookingPolicySchema, {
-      ...access,
-      signal: controller.signal,
-    })
+    void apiRequest(
+      '/business/current/booking-policy',
+      businessBookingPolicySchema,
+      {
+        ...access,
+        signal: controller.signal,
+      },
+    )
       .then((policy) => {
         if (!controller.signal.aborted) {
           setState({ status: 'ready', saved: policy, draft: toDraft(policy) });
@@ -169,7 +207,9 @@ export function SettingsBusinessBooking({
           setState({ status: 'error', message: errorMessage(error) });
         }
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+    };
   }, [access.clinicId, access.token, reload]);
 
   if (state.status === 'loading') {
@@ -196,13 +236,16 @@ export function SettingsBusinessBooking({
   const { saved, draft } = state;
   const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(saved));
   const validation = updateBusinessBookingPolicySchema.safeParse(draft);
-  const validationError = dirty && !validation.success
-    ? validation.error.issues[0]?.message ?? 'Check your booking settings.'
-    : null;
+  const validationError =
+    dirty && !validation.success
+      ? (validation.error.issues[0]?.message ?? 'Check your booking settings.')
+      : null;
   const update = (change: Partial<Draft>) => {
-    setState((previous) => previous.status === 'ready'
-      ? { ...previous, draft: { ...previous.draft, ...change } }
-      : previous);
+    setState((previous) =>
+      previous.status === 'ready'
+        ? { ...previous, draft: { ...previous.draft, ...change } }
+        : previous,
+    );
   };
   const updateDay = (weekday: number, change: Partial<WorkingDay>) => {
     update({
@@ -220,7 +263,10 @@ export function SettingsBusinessBooking({
   };
 
   return (
-    <section aria-labelledby="portfolio-booking-title" className="settings-v2-section">
+    <section
+      aria-labelledby="portfolio-booking-title"
+      className="settings-v2-section"
+    >
       <header className="settings-v2-card-heading">
         <h2 id="portfolio-booking-title">Availability and meetings</h2>
         <p>
@@ -232,7 +278,9 @@ export function SettingsBusinessBooking({
         dirty={dirty}
         error={validationError}
         saveLabel="Save availability"
-        onReset={() => setState({ status: 'ready', saved, draft: toDraft(saved) })}
+        onReset={() => {
+          setState({ status: 'ready', saved, draft: toDraft(saved) });
+        }}
         onSubmit={async () => {
           if (!validation.success) return;
           const updated = await apiRequest(
@@ -240,7 +288,11 @@ export function SettingsBusinessBooking({
             businessBookingPolicySchema,
             { ...access, method: 'PUT', body: validation.data },
           );
-          setState({ status: 'ready', saved: updated, draft: toDraft(updated) });
+          setState({
+            status: 'ready',
+            saved: updated,
+            draft: toDraft(updated),
+          });
           onSaved();
         }}
       >
@@ -259,27 +311,70 @@ export function SettingsBusinessBooking({
                 }}
               >
                 <option value="OWNER_APPROVAL">Request my approval</option>
-                <option value="INSTANT">Confirm immediately when available</option>
-                <option value="REQUEST_ONLY">Inquiries only — disable booking</option>
+                <option value="INSTANT">
+                  Confirm immediately when available
+                </option>
+                <option value="REQUEST_ONLY">
+                  Inquiries only — disable booking
+                </option>
               </select>
             </label>
             <p className="text-sm text-slate-600">
               Business timezone: {draft.timezone}.{' '}
-              <MaterialButton type="button" variant="outlined" onClick={onOpenProfile}>Change timezone in Business profile</MaterialButton>
-              {' '}Save or discard unsaved changes before switching sections.
+              <MaterialButton
+                type="button"
+                variant="outlined"
+                onClick={onOpenProfile}
+              >
+                Change timezone in Business profile
+              </MaterialButton>{' '}
+              Save or discard unsaved changes before switching sections.
             </p>
             <details>
-              <summary className="cursor-pointer font-medium">Advanced scheduling rules</summary>
-              <p className="text-sm text-slate-600">A 15-minute buffer before and after a 30-minute meeting blocks 60 minutes of your calendar.</p>
+              <summary className="cursor-pointer font-medium">
+                Advanced scheduling rules
+              </summary>
+              <p className="text-sm text-slate-600">
+                A 15-minute buffer before and after a 30-minute meeting blocks
+                60 minutes of your calendar.
+              </p>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {numberField('Buffer before (minutes)', draft.bufferBeforeMinutes, 0, 120,
-                (value) => update({ bufferBeforeMinutes: value }))}
-              {numberField('Buffer after (minutes)', draft.bufferAfterMinutes, 0, 120,
-                (value) => update({ bufferAfterMinutes: value }))}
-              {numberField('Minimum notice (minutes)', draft.minimumNoticeMinutes, 0, 43200,
-                (value) => update({ minimumNoticeMinutes: value }))}
-              {numberField('Book up to (days ahead)', draft.maximumAdvanceDays, 1, 365,
-                (value) => update({ maximumAdvanceDays: value }))}
+                {numberField(
+                  'Buffer before (minutes)',
+                  draft.bufferBeforeMinutes,
+                  0,
+                  120,
+                  (value) => {
+                    update({ bufferBeforeMinutes: value });
+                  },
+                )}
+                {numberField(
+                  'Buffer after (minutes)',
+                  draft.bufferAfterMinutes,
+                  0,
+                  120,
+                  (value) => {
+                    update({ bufferAfterMinutes: value });
+                  },
+                )}
+                {numberField(
+                  'Minimum notice (minutes)',
+                  draft.minimumNoticeMinutes,
+                  0,
+                  43200,
+                  (value) => {
+                    update({ minimumNoticeMinutes: value });
+                  },
+                )}
+                {numberField(
+                  'Book up to (days ahead)',
+                  draft.maximumAdvanceDays,
+                  1,
+                  365,
+                  (value) => {
+                    update({ maximumAdvanceDays: value });
+                  },
+                )}
               </div>
             </details>
           </SettingsCard>
@@ -289,32 +384,50 @@ export function SettingsBusinessBooking({
           >
             <div className="grid gap-3">
               {draft.meetingTypes.map((type) => (
-                <div className="grid gap-2 rounded-xl border border-slate-200 p-3" key={type.id}>
+                <div
+                  className="grid gap-2 rounded-xl border border-slate-200 p-3"
+                  key={type.id}
+                >
                   <label className="settings-v2-field">
                     <span>Meeting name</span>
                     <input
                       className="settings-v2-input"
                       maxLength={100}
                       value={type.name}
-                      onChange={(event) => updateType(type.id, { name: event.target.value })}
+                      onChange={(event) => {
+                        updateType(type.id, { name: event.target.value });
+                      }}
                     />
                   </label>
-                  {numberField('Duration (minutes)', type.durationMinutes, 5, 480,
-                    (value) => updateType(type.id, { durationMinutes: value }))}
+                  {numberField(
+                    'Duration (minutes)',
+                    type.durationMinutes,
+                    5,
+                    480,
+                    (value) => {
+                      updateType(type.id, { durationMinutes: value });
+                    },
+                  )}
                   <label className="flex items-center gap-2">
                     <input
                       type="checkbox"
                       checked={type.active}
-                      onChange={(event) => updateType(type.id, { active: event.target.checked })}
+                      onChange={(event) => {
+                        updateType(type.id, { active: event.target.checked });
+                      }}
                     />
                     Active for booking
                   </label>
                   <MaterialButton
                     type="button"
                     variant="outlined"
-                    onClick={() => update({
-                      meetingTypes: draft.meetingTypes.filter((item) => item.id !== type.id),
-                    })}
+                    onClick={() => {
+                      update({
+                        meetingTypes: draft.meetingTypes.filter(
+                          (item) => item.id !== type.id,
+                        ),
+                      });
+                    }}
                   >
                     Remove meeting type
                   </MaterialButton>
@@ -324,14 +437,19 @@ export function SettingsBusinessBooking({
                 <MaterialButton
                   type="button"
                   variant="outlined"
-                  onClick={() => update({
-                    meetingTypes: [...draft.meetingTypes, {
-                      id: crypto.randomUUID(),
-                      name: 'New meeting',
-                      durationMinutes: 30,
-                      active: true,
-                    }],
-                  })}
+                  onClick={() => {
+                    update({
+                      meetingTypes: [
+                        ...draft.meetingTypes,
+                        {
+                          id: crypto.randomUUID(),
+                          name: 'New meeting',
+                          durationMinutes: 30,
+                          active: true,
+                        },
+                      ],
+                    });
+                  }}
                 >
                   Add meeting type
                 </MaterialButton>
@@ -343,35 +461,75 @@ export function SettingsBusinessBooking({
             description="Choose when customers can request meetings. Days without working hours are closed."
           >
             <div className="flex flex-wrap gap-2 mb-3">
-              <MaterialButton type="button" variant="outlined" onClick={() => update({
-                weeklyHours: draft.weeklyHours.map((day) => day.weekday >= 1 && day.weekday <= 5
-                  ? { ...day, windows: [{ startMinute: 540, endMinute: 1020 }], breaks: [] }
-                  : day),
-              })}>Set Mon–Fri 9 AM–5 PM</MaterialButton>
-              <MaterialButton type="button" variant="outlined" disabled={!draft.weeklyHours.find((day) => day.weekday === 1)?.windows.length}
+              <MaterialButton
+                type="button"
+                variant="outlined"
                 onClick={() => {
-                  const monday = draft.weeklyHours.find((day) => day.weekday === 1);
+                  update({
+                    weeklyHours: draft.weeklyHours.map((day) =>
+                      day.weekday >= 1 && day.weekday <= 5
+                        ? {
+                            ...day,
+                            windows: [{ startMinute: 540, endMinute: 1020 }],
+                            breaks: [],
+                          }
+                        : day,
+                    ),
+                  });
+                }}
+              >
+                Set Mon–Fri 9 AM–5 PM
+              </MaterialButton>
+              <MaterialButton
+                type="button"
+                variant="outlined"
+                disabled={
+                  !draft.weeklyHours.find((day) => day.weekday === 1)?.windows
+                    .length
+                }
+                onClick={() => {
+                  const monday = draft.weeklyHours.find(
+                    (day) => day.weekday === 1,
+                  );
                   if (!monday) return;
-                  update({ weeklyHours: draft.weeklyHours.map((day) => day.weekday >= 1 && day.weekday <= 5
-                    ? { ...day, windows: structuredClone(monday.windows), breaks: structuredClone(monday.breaks) }
-                    : day) });
-                }}>Copy Monday to weekdays</MaterialButton>
+                  update({
+                    weeklyHours: draft.weeklyHours.map((day) =>
+                      day.weekday >= 1 && day.weekday <= 5
+                        ? {
+                            ...day,
+                            windows: structuredClone(monday.windows),
+                            breaks: structuredClone(monday.breaks),
+                          }
+                        : day,
+                    ),
+                  });
+                }}
+              >
+                Copy Monday to weekdays
+              </MaterialButton>
             </div>
             <div className="grid gap-4">
               {draft.weeklyHours.map((day) => (
-                <div className="grid gap-3 rounded-xl border border-slate-200 p-3" key={day.weekday}>
+                <div
+                  className="grid gap-3 rounded-xl border border-slate-200 p-3"
+                  key={day.weekday}
+                >
                   <h3>{weekdays[day.weekday]}</h3>
                   <RangeEditor
                     label="Working hours"
                     kind="work"
                     ranges={day.windows}
-                    onChange={(windows) => updateDay(day.weekday, { windows })}
+                    onChange={(windows) => {
+                      updateDay(day.weekday, { windows });
+                    }}
                   />
                   <RangeEditor
                     label="Break times"
                     kind="break"
                     ranges={day.breaks}
-                    onChange={(breaks) => updateDay(day.weekday, { breaks })}
+                    onChange={(breaks) => {
+                      updateDay(day.weekday, { breaks });
+                    }}
                   />
                 </div>
               ))}
@@ -388,16 +546,23 @@ export function SettingsBusinessBooking({
                   className="settings-v2-input"
                   type="date"
                   value={closedDate}
-                  onChange={(event) => setClosedDate(event.target.value)}
+                  onChange={(event) => {
+                    setClosedDate(event.target.value);
+                  }}
                 />
               </label>
               <MaterialButton
                 type="button"
                 variant="outlined"
-                disabled={!closedDate || draft.closedDates.includes(closedDate) ||
-                  draft.closedDates.length >= 366}
+                disabled={
+                  !closedDate ||
+                  draft.closedDates.includes(closedDate) ||
+                  draft.closedDates.length >= 366
+                }
                 onClick={() => {
-                  update({ closedDates: [...draft.closedDates, closedDate].sort() });
+                  update({
+                    closedDates: [...draft.closedDates, closedDate].sort(),
+                  });
                   setClosedDate('');
                 }}
               >
@@ -406,14 +571,21 @@ export function SettingsBusinessBooking({
             </div>
             <ul className="mt-3 grid gap-2">
               {draft.closedDates.map((date) => (
-                <li className="flex items-center justify-between gap-3" key={date}>
+                <li
+                  className="flex items-center justify-between gap-3"
+                  key={date}
+                >
                   <span>{date}</span>
                   <MaterialButton
                     type="button"
                     variant="outlined"
-                    onClick={() => update({
-                      closedDates: draft.closedDates.filter((item) => item !== date),
-                    })}
+                    onClick={() => {
+                      update({
+                        closedDates: draft.closedDates.filter(
+                          (item) => item !== date,
+                        ),
+                      });
+                    }}
                   >
                     Remove
                   </MaterialButton>

@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const port = process.env.ADMIN_E2E_PORT ?? '3107';
+const workspaceMode = process.env.NEXT_PUBLIC_WORKSPACE_MODE ?? 'clinic';
 
 export default defineConfig({
   expect: { timeout: 10_000 },
@@ -13,7 +14,10 @@ export default defineConfig({
   workers: 1,
   testDir: './e2e',
   // Static Hosting headers require the dedicated Hosting emulator configuration.
-  testIgnore: ['**/firebase-hosting.spec.ts'],
+  testIgnore: [
+    '**/firebase-hosting.spec.ts',
+    ...(workspaceMode === 'clinic' ? ['**/business-profile.spec.ts'] : []),
+  ],
   use: {
     baseURL: process.env.ADMIN_BASE_URL ?? `http://localhost:${port}`,
     colorScheme: 'light',
@@ -28,8 +32,7 @@ export default defineConfig({
     env: {
       ADMIN_NEXT_DIST_DIR: '.next-playwright',
       DESIGN_SYSTEM_PREVIEW_ENABLED: 'true',
-      NEXT_PUBLIC_WORKSPACE_MODE:
-        process.env.NEXT_PUBLIC_WORKSPACE_MODE ?? 'clinic',
+      NEXT_PUBLIC_WORKSPACE_MODE: workspaceMode,
     },
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

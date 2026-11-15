@@ -62,7 +62,9 @@ export function PlatformWorkspace({
   token: string;
 }) {
   const [clinics, setClinics] = useState<PlatformClinic[]>([]);
-  const [businessSubscriptions, setBusinessSubscriptions] = useState<BusinessSubscription[] | null>(null);
+  const [businessSubscriptions, setBusinessSubscriptions] = useState<
+    BusinessSubscription[] | null
+  >(null);
   const [selectedClinicId, setSelectedClinicId] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -108,28 +110,47 @@ export function PlatformWorkspace({
   useEffect(() => {
     if (!portfolio) return;
     const controller = new AbortController();
-    void apiRequest('/platform/business-subscriptions', businessSubscriptionSchema.array(), {
-      token, signal: controller.signal,
-    }).then((items) => {
-      if (!controller.signal.aborted) setBusinessSubscriptions(items);
-    }).catch(() => {
-      if (!controller.signal.aborted) setBusinessSubscriptions(null);
-    });
-    return () => controller.abort();
+    void apiRequest(
+      '/platform/business-subscriptions',
+      businessSubscriptionSchema.array(),
+      {
+        token,
+        signal: controller.signal,
+      },
+    )
+      .then((items) => {
+        if (!controller.signal.aborted) setBusinessSubscriptions(items);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setBusinessSubscriptions(null);
+      });
+    return () => {
+      controller.abort();
+    };
   }, [portfolio, token]);
 
   const selectedClinic = useMemo(
     () => clinics.find(({ id }) => id === selectedClinicId),
     [clinics, selectedClinicId],
   );
-  const selectedSubscription = businessSubscriptions?.find((item) => item.business.id === selectedClinicId);
-  const nextBusinessStep = !selectedClinic ? null :
-    selectedClinic.status !== 'ACTIVE' ? 'Restore account access' :
-    selectedClinic.ownerStatus !== 'ACTIVE' ? 'Verify business owner' :
-    businessSubscriptions === null ? 'Check subscription status' :
-    !selectedSubscription ? 'Assign a business plan' :
-    selectedSubscription.status !== 'ACTIVE' ? 'Resolve subscription status' :
-    selectedClinic.whatsappStatus !== 'CONNECTED' ? 'Connect WhatsApp' : null;
+  const selectedSubscription = businessSubscriptions?.find(
+    (item) => item.business.id === selectedClinicId,
+  );
+  const nextBusinessStep = !selectedClinic
+    ? null
+    : selectedClinic.status !== 'ACTIVE'
+      ? 'Restore account access'
+      : selectedClinic.ownerStatus !== 'ACTIVE'
+        ? 'Verify business owner'
+        : businessSubscriptions === null
+          ? 'Check subscription status'
+          : !selectedSubscription
+            ? 'Assign a business plan'
+            : selectedSubscription.status !== 'ACTIVE'
+              ? 'Resolve subscription status'
+              : selectedClinic.whatsappStatus !== 'CONNECTED'
+                ? 'Connect WhatsApp'
+                : null;
   const filteredClinics = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     if (query === '') return clinics;
@@ -183,22 +204,26 @@ export function PlatformWorkspace({
     setSubmitting(true);
     setError('');
     setNotice('');
-    void apiRequest(portfolio ? '/platform/businesses' : '/platform/clinics', provisionedClinicSchema, {
-      body: {
-        clinic: {
-          currency: form.currency,
-          name: form.clinicName,
-          ...(portfolio ? {} : { slug: clinicSlug(form.clinicName) }),
-          timezone: form.timezone,
+    void apiRequest(
+      portfolio ? '/platform/businesses' : '/platform/clinics',
+      provisionedClinicSchema,
+      {
+        body: {
+          clinic: {
+            currency: form.currency,
+            name: form.clinicName,
+            ...(portfolio ? {} : { slug: clinicSlug(form.clinicName) }),
+            timezone: form.timezone,
+          },
+          owner: {
+            email: form.ownerEmail,
+            name: form.ownerName,
+          },
         },
-        owner: {
-          email: form.ownerEmail,
-          name: form.ownerName,
-        },
+        method: 'POST',
+        token,
       },
-      method: 'POST',
-      token,
-    })
+    )
       .then((created) => {
         setNotice(
           created.activationEmailSent
@@ -311,24 +336,28 @@ export function PlatformWorkspace({
         <div>
           <p className="section-kicker">Provider workspace</p>
           <h1>{portfolio ? 'Businesses' : 'Clinics'}</h1>
-          <p>{portfolio
-            ? 'Manage business workspaces, owner access and WhatsApp setup.'
-            : 'Select a clinic to review setup or open its full operations workspace.'}</p>
+          <p>
+            {portfolio
+              ? 'Manage business workspaces, owner access and WhatsApp setup.'
+              : 'Select a clinic to review setup or open its full operations workspace.'}
+          </p>
         </div>
         <div className="record-management-heading-actions">
-          {!portfolio && <DeletedRecordsButton
-            access={{ platform: true, token, clinicId: selectedClinicId }}
-            resource="clinics"
-            onChanged={load}
-            resources={[
-              'patients',
-              'doctors',
-              'services',
-              'staff',
-              'clinics',
-              'plans',
-            ]}
-          />}
+          {!portfolio && (
+            <DeletedRecordsButton
+              access={{ platform: true, token, clinicId: selectedClinicId }}
+              resource="clinics"
+              onChanged={load}
+              resources={[
+                'patients',
+                'doctors',
+                'services',
+                'staff',
+                'clinics',
+                'plans',
+              ]}
+            />
+          )}
           <MaterialButton
             variant="contained"
             color="primary"
@@ -382,14 +411,24 @@ export function PlatformWorkspace({
               />
             </label>
             <TimezoneSelect
-              {...(portfolio ? { label: 'Business timezone', helpText: 'Meetings use this timezone.' } : {})}
+              {...(portfolio
+                ? {
+                    label: 'Business timezone',
+                    helpText: 'Meetings use this timezone.',
+                  }
+                : {})}
               value={form.timezone}
               onChange={(timezone) => {
                 setForm({ ...form, timezone });
               }}
             />
             <CurrencySelect
-              {...(portfolio ? { label: 'Business currency', helpText: 'Choose the currency for this business.' } : {})}
+              {...(portfolio
+                ? {
+                    label: 'Business currency',
+                    helpText: 'Choose the currency for this business.',
+                  }
+                : {})}
               value={form.currency}
               onChange={(currency) => {
                 setForm({ ...form, currency });
@@ -424,7 +463,11 @@ export function PlatformWorkspace({
             ) : (
               <CirclePlus size={17} />
             )}{' '}
-            {submitting ? 'Creating…' : portfolio ? 'Create business' : 'Create clinic'}
+            {submitting
+              ? 'Creating…'
+              : portfolio
+                ? 'Create business'
+                : 'Create clinic'}
           </MaterialButton>
         </form>
       )}
@@ -437,7 +480,10 @@ export function PlatformWorkspace({
       {notice !== '' && <div className="success-banner">{notice}</div>}
 
       <div className="provider-clinic-layout">
-        <section className="clinic-directory" aria-label={portfolio ? 'Businesses' : 'Clinics'}>
+        <section
+          className="clinic-directory"
+          aria-label={portfolio ? 'Businesses' : 'Clinics'}
+        >
           <div className="clinic-directory-heading">
             <div>
               <h2>{portfolio ? 'Your businesses' : 'Your clinics'}</h2>
@@ -445,7 +491,9 @@ export function PlatformWorkspace({
             </div>
           </div>
           <label className="platform-clinic-search clinic-field-frame">
-            <span className="sr-only">{portfolio ? 'Search businesses' : 'Search clinics'}</span>
+            <span className="sr-only">
+              {portfolio ? 'Search businesses' : 'Search clinics'}
+            </span>
             <Search aria-hidden="true" size={17} />
             <MaterialInput
               onChange={(event) => {
@@ -458,19 +506,32 @@ export function PlatformWorkspace({
           </label>
           {loading ? (
             <p className="muted-copy">
-              <LoaderCircle className="spin" size={17} /> Loading {portfolio ? 'businesses' : 'clinics'}…
+              <LoaderCircle className="spin" size={17} /> Loading{' '}
+              {portfolio ? 'businesses' : 'clinics'}…
             </p>
           ) : clinics.length === 0 ? (
             <div className="clinic-directory-empty">
               <Building2 size={26} />
-              <strong>{portfolio ? 'No businesses yet' : 'No clinics yet'}</strong>
-              <p>{portfolio ? 'Use Add business to create the first business workspace.' : 'Use Add clinic to create the first clinic workspace.'}</p>
+              <strong>
+                {portfolio ? 'No businesses yet' : 'No clinics yet'}
+              </strong>
+              <p>
+                {portfolio
+                  ? 'Use Add business to create the first business workspace.'
+                  : 'Use Add clinic to create the first clinic workspace.'}
+              </p>
             </div>
           ) : filteredClinics.length === 0 ? (
             <div className="clinic-directory-empty">
               <Search aria-hidden="true" size={26} />
-              <strong>{portfolio ? 'No matching businesses' : 'No matching clinics'}</strong>
-              <p>{portfolio ? 'Try a business name or owner email.' : 'Try a clinic name, slug or owner email.'}</p>
+              <strong>
+                {portfolio ? 'No matching businesses' : 'No matching clinics'}
+              </strong>
+              <p>
+                {portfolio
+                  ? 'Try a business name or owner email.'
+                  : 'Try a clinic name, slug or owner email.'}
+              </p>
             </div>
           ) : (
             <div className="clinic-directory-list">
@@ -510,7 +571,11 @@ export function PlatformWorkspace({
             <div className="clinic-detail-empty">
               <Building2 size={30} />
               <h2>{portfolio ? 'Select a business' : 'Select a clinic'}</h2>
-              <p>{portfolio ? 'Choose a business to manage its setup.' : 'Choose a clinic from the list to manage its setup.'}</p>
+              <p>
+                {portfolio
+                  ? 'Choose a business to manage its setup.'
+                  : 'Choose a clinic from the list to manage its setup.'}
+              </p>
             </div>
           ) : (
             <>
@@ -520,7 +585,9 @@ export function PlatformWorkspace({
                     {selectedClinic.name.slice(0, 2).toUpperCase()}
                   </span>
                   <div>
-                    <p className="section-kicker">{portfolio ? 'Business workspace' : 'Clinic workspace'}</p>
+                    <p className="section-kicker">
+                      {portfolio ? 'Business workspace' : 'Clinic workspace'}
+                    </p>
                     <h2>{selectedClinic.name}</h2>
                   </div>
                 </div>
@@ -542,8 +609,16 @@ export function PlatformWorkspace({
                 </div>
               </div>
               <details className="clinic-detail-section">
-                <summary>{portfolio ? 'Business actions' : 'Clinic actions'} · account access</summary>
-                <p className="field-help">Suspended blocks access temporarily; inactive marks this {portfolio ? 'business' : 'clinic'} as no longer operating. Both can be restored. These controls do not cancel subscriptions or disconnect WhatsApp automatically.</p>
+                <summary>
+                  {portfolio ? 'Business actions' : 'Clinic actions'} · account
+                  access
+                </summary>
+                <p className="field-help">
+                  Suspended blocks access temporarily; inactive marks this{' '}
+                  {portfolio ? 'business' : 'clinic'} as no longer operating.
+                  Both can be restored. These controls do not cancel
+                  subscriptions or disconnect WhatsApp automatically.
+                </p>
                 <div className="platform-invitation-buttons">
                   {selectedClinic.status === 'ACTIVE' ? (
                     <>
@@ -621,15 +696,59 @@ export function PlatformWorkspace({
                 />
               </div>
               {portfolio && (
-                <section className="settings-v2-notice info" role="status" aria-label="Business readiness">
-                  <strong>{nextBusinessStep ? `Next step: ${nextBusinessStep}` : 'Business setup prerequisites are ready'}</strong>
-                  <p>Account: {clinicStatusLabel(selectedClinic.status)} (access only) · Owner: {invitationLabel(selectedClinic)} · Subscription: {businessSubscriptions === null ? 'Unable to verify' : selectedSubscription ? selectedSubscription.status.replace(/_/g, ' ') : 'Not assigned'} · WhatsApp: {connectionLabel(selectedClinic.whatsappStatus)}.</p>
-                  {onOpenBilling && (nextBusinessStep === 'Assign a business plan' || nextBusinessStep === 'Resolve subscription status' || nextBusinessStep === 'Check subscription status') && (
-                    <MaterialButton type="button" variant="contained" color="primary" onClick={() => onOpenBilling(selectedClinic.id)}>Open billing for this business</MaterialButton>
+                <section
+                  className="settings-v2-notice info"
+                  role="status"
+                  aria-label="Business readiness"
+                >
+                  <strong>
+                    {nextBusinessStep
+                      ? `Next step: ${nextBusinessStep}`
+                      : 'Business setup prerequisites are ready'}
+                  </strong>
+                  <p>
+                    Account: {clinicStatusLabel(selectedClinic.status)} (access
+                    only) · Owner: {invitationLabel(selectedClinic)} ·
+                    Subscription:{' '}
+                    {businessSubscriptions === null
+                      ? 'Unable to verify'
+                      : selectedSubscription
+                        ? selectedSubscription.status.replace(/_/g, ' ')
+                        : 'Not assigned'}{' '}
+                    · WhatsApp: {connectionLabel(selectedClinic.whatsappStatus)}
+                    .
+                  </p>
+                  {onOpenBilling &&
+                    (nextBusinessStep === 'Assign a business plan' ||
+                      nextBusinessStep === 'Resolve subscription status' ||
+                      nextBusinessStep === 'Check subscription status') && (
+                      <MaterialButton
+                        type="button"
+                        variant="contained"
+                        color="primary"
+                        onClick={() => {
+                          onOpenBilling(selectedClinic.id);
+                        }}
+                      >
+                        Open billing for this business
+                      </MaterialButton>
+                    )}
+                  {nextBusinessStep === 'Connect WhatsApp' && (
+                    <p>
+                      Complete the WhatsApp connection below before customer
+                      messages can arrive.
+                    </p>
                   )}
-                  {nextBusinessStep === 'Connect WhatsApp' && <p>Complete the WhatsApp connection below before customer messages can arrive.</p>}
-                  <p>To review booking and saved answers, open the owner's read-only workspace.</p>
-                  {nextBusinessStep === 'Verify business owner' && <p>Check the invitation controls below to resend or update the owner's verification email.</p>}
+                  <p>
+                    To review booking and saved answers, open the owner's
+                    read-only workspace.
+                  </p>
+                  {nextBusinessStep === 'Verify business owner' && (
+                    <p>
+                      Check the invitation controls below to resend or update
+                      the owner's verification email.
+                    </p>
+                  )}
                 </section>
               )}
               {selectedClinic.ownerStatus === 'PENDING_VERIFICATION' && (
@@ -741,11 +860,13 @@ export function PlatformWorkspace({
                 onStatusRefresh={load}
                 token={token}
               />
-              {!portfolio && <ProviderMessageSetup
-                clinic={selectedClinic}
-                onConnectionStatusChanged={load}
-                token={token}
-              />}
+              {!portfolio && (
+                <ProviderMessageSetup
+                  clinic={selectedClinic}
+                  onConnectionStatusChanged={load}
+                  token={token}
+                />
+              )}
             </>
           )}
         </MaterialPanel>
@@ -769,7 +890,10 @@ export function PlatformWorkspace({
   );
 }
 
-function lifecycleAction(status: PlatformClinic['status'], portfolio: boolean): string {
+function lifecycleAction(
+  status: PlatformClinic['status'],
+  portfolio: boolean,
+): string {
   const noun = portfolio ? 'business' : 'clinic';
   return status === 'ACTIVE'
     ? `Reactivate ${noun}`
@@ -778,14 +902,20 @@ function lifecycleAction(status: PlatformClinic['status'], portfolio: boolean): 
       : `Mark ${noun} inactive`;
 }
 
-function lifecycleConsequence(status: PlatformClinic['status'], portfolio: boolean): string {
+function lifecycleConsequence(
+  status: PlatformClinic['status'],
+  portfolio: boolean,
+): string {
   const noun = portfolio ? 'business' : 'clinic';
   return status === 'ACTIVE'
     ? `restore ${noun} access`
     : `block ${noun} access until it is reactivated`;
 }
 
-function lifecycleTitle(status: PlatformClinic['status'], portfolio: boolean): string {
+function lifecycleTitle(
+  status: PlatformClinic['status'],
+  portfolio: boolean,
+): string {
   const noun = portfolio ? 'business' : 'clinic';
   return status === 'ACTIVE'
     ? `Reactivate this ${noun}?`

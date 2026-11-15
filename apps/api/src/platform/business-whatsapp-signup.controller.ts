@@ -14,7 +14,10 @@ export class BusinessWhatsAppSignupController {
 
   @Post('signup-session')
   @RequireClinicPermissions('WHATSAPP_MANAGE')
-  begin(@CurrentClinic() clinic: ClinicContext, @CurrentUser() user: AuthenticatedUser) {
+  begin(
+    @CurrentClinic() clinic: ClinicContext,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
     this.requireBusinessOwner(clinic);
     return this.platform.createSignupSession(clinic.clinicId, user.id);
   }

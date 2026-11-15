@@ -1,4 +1,14 @@
-import { Body, Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentClinic } from '../tenancy/clinic-context.decorator.js';
 import type { ClinicContext } from '../tenancy/clinic-context.types.js';
@@ -17,14 +27,18 @@ export class PortfolioMeetingsController {
 
   @Get()
   @RequireClinicPermissions('CLINIC_READ')
-  @ApiOperation({ summary: 'List meetings for the authenticated business only' })
+  @ApiOperation({
+    summary: 'List meetings for the authenticated business only',
+  })
   list(@CurrentClinic() clinic: ClinicContext, @Query() query: unknown) {
     return this.meetings.list(clinic.clinicId, query);
   }
 
   @Get('slots')
   @RequireClinicPermissions('CLINIC_READ')
-  @ApiOperation({ summary: 'Get available UTC start times for a meeting type and local date' })
+  @ApiOperation({
+    summary: 'Get available UTC start times for a meeting type and local date',
+  })
   slots(
     @CurrentClinic() clinic: ClinicContext,
     @Query('meetingTypeId') meetingTypeId: string,
@@ -35,24 +49,39 @@ export class PortfolioMeetingsController {
 
   @Post()
   @RequireClinicPermissions('CLINIC_UPDATE')
-  @ApiOperation({ summary: 'Create a meeting request on the one owner calendar' })
+  @ApiOperation({
+    summary: 'Create a meeting request on the one owner calendar',
+  })
   request(@CurrentClinic() clinic: ClinicContext, @Body() input: unknown) {
     if (clinic.role !== 'OWNER') {
-      throw new ForbiddenException('Only the owner can create meetings from the workspace.');
+      throw new ForbiddenException(
+        'Only the owner can create meetings from the workspace.',
+      );
     }
     return this.meetings.request(clinic.clinicId, input);
   }
 
   @Post(':id/reschedule')
   @RequireClinicPermissions('CLINIC_UPDATE')
-  @ApiOperation({ summary: 'Replace a future meeting with a confirmed time and invalidate its previous reminders' })
+  @ApiOperation({
+    summary:
+      'Replace a future meeting with a confirmed time and invalidate its previous reminders',
+  })
   async reschedule(
     @CurrentClinic() clinic: ClinicContext,
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() input: unknown,
   ) {
-    const meeting = await this.meetings.reschedule(clinic.clinicId, clinic.role, id, input);
-    return { ...meeting, customerNotification: await this.notifications.notify(meeting) };
+    const meeting = await this.meetings.reschedule(
+      clinic.clinicId,
+      clinic.role,
+      id,
+      input,
+    );
+    return {
+      ...meeting,
+      customerNotification: await this.notifications.notify(meeting),
+    };
   }
 
   @Patch(':id/decision')
@@ -64,9 +93,13 @@ export class PortfolioMeetingsController {
     @Body() input: unknown,
   ) {
     const { meeting, changed } = await this.meetings.decideWithTransition(
-      clinic.clinicId, clinic.role, id, input,
+      clinic.clinicId,
+      clinic.role,
+      id,
+      input,
     );
-    if (!changed) return { ...meeting, customerNotification: { state: 'UNCHANGED' } };
+    if (!changed)
+      return { ...meeting, customerNotification: { state: 'UNCHANGED' } };
     const customerNotification = await this.notifications.notify(meeting);
     return { ...meeting, customerNotification };
   }

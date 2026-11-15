@@ -1,6 +1,9 @@
 import { Body, Controller, Get, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { AuthenticatedUser, BusinessAssistantConfig } from '@clinic/contracts';
+import type {
+  AuthenticatedUser,
+  BusinessAssistantConfig,
+} from '@clinic/contracts';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CurrentClinic } from '../tenancy/clinic-context.decorator.js';
@@ -16,14 +19,20 @@ export class PortfolioAssistantController {
 
   @Get()
   @RequireClinicPermissions('CLINIC_READ')
-  @ApiOperation({ summary: 'Read owner-authored business menu and FAQ replies' })
-  get(@CurrentClinic() clinic: ClinicContext): Promise<BusinessAssistantConfig> {
+  @ApiOperation({
+    summary: 'Read owner-authored business menu and FAQ replies',
+  })
+  get(
+    @CurrentClinic() clinic: ClinicContext,
+  ): Promise<BusinessAssistantConfig> {
     return this.assistant.get(clinic.clinicId, clinic.role);
   }
 
   @Put()
   @RequireClinicPermissions('CLINIC_UPDATE')
-  @ApiOperation({ summary: 'Replace the current business menu and FAQ replies' })
+  @ApiOperation({
+    summary: 'Replace the current business menu and FAQ replies',
+  })
   put(
     @CurrentClinic() clinic: ClinicContext,
     @CurrentUser() user: AuthenticatedUser,

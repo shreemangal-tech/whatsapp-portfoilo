@@ -23,8 +23,16 @@ import {
 import { z, type ZodType } from 'zod';
 import type { LucideIcon } from 'lucide-react';
 
-import { ApiRequestError, apiRequest, errorMessage } from '../../lib/api-client';
-import { bookingReadiness, whatsappReady as isWhatsappReady, type PortfolioSetupTarget } from '../../lib/portfolio-readiness';
+import {
+  ApiRequestError,
+  apiRequest,
+  errorMessage,
+} from '../../lib/api-client';
+import {
+  bookingReadiness,
+  whatsappReady as isWhatsappReady,
+  type PortfolioSetupTarget,
+} from '../../lib/portfolio-readiness';
 import { MaterialButton } from '../ui/material-controls';
 
 const summarySchema = z.object({
@@ -51,7 +59,13 @@ const inquirySchema = z.object({
 const inquiryDetailSchema = inquirySchema.extend({
   notes: z.string(),
   conversationId: z.uuid().nullable(),
-  events: z.array(z.object({ id: z.uuid(), content: z.string(), receivedAt: z.iso.datetime() })),
+  events: z.array(
+    z.object({
+      id: z.uuid(),
+      content: z.string(),
+      receivedAt: z.iso.datetime(),
+    }),
+  ),
 });
 const meetingsSchema = meetingSchema.array();
 const inquiriesSchema = inquirySchema.array();
@@ -102,12 +116,15 @@ function useBusinessData<T>(
       pending = true;
       try {
         const data = await apiRequest(path, schema, {
-          clinicId: access.clinicId, token: access.token, signal: controller.signal,
+          clinicId: access.clinicId,
+          token: access.token,
+          signal: controller.signal,
         });
         if (!controller.signal.aborted) setState({ status: 'ready', data });
       } catch (reason) {
         if (controller.signal.aborted) return;
-        if (reason instanceof ApiRequestError && reason.status === 401) onUnauthorized();
+        if (reason instanceof ApiRequestError && reason.status === 401)
+          onUnauthorized();
         setState({ status: 'error', message: businessErrorMessage(reason) });
       } finally {
         pending = false;
@@ -115,29 +132,58 @@ function useBusinessData<T>(
     }
 
     void load();
-    const interval = refreshMs === undefined ? undefined : window.setInterval(() => {
-      if (!document.hidden) void load();
-    }, refreshMs);
+    const interval =
+      refreshMs === undefined
+        ? undefined
+        : window.setInterval(() => {
+            if (!document.hidden) void load();
+          }, refreshMs);
     return () => {
       controller.abort();
       if (interval !== undefined) window.clearInterval(interval);
     };
-  }, [access.clinicId, access.token, enabled, onUnauthorized, path, refreshMs, revision, schema]);
+  }, [
+    access.clinicId,
+    access.token,
+    enabled,
+    onUnauthorized,
+    path,
+    refreshMs,
+    revision,
+    schema,
+  ]);
 
-  return { state, reload: () => setRevision((value) => value + 1) };
+  return {
+    state,
+    reload: () => {
+      setRevision((value) => value + 1);
+    },
+  };
 }
 
 export function PortfolioInquiryAlert({
-  onReview, onUnauthorized, ...access
+  onReview,
+  onUnauthorized,
+  ...access
 }: Access & { onReview: () => void; onUnauthorized: () => void }) {
   const { state } = useBusinessData(
-    '/business/current/summary', summarySchema, access, onUnauthorized, true, 60_000,
+    '/business/current/summary',
+    summarySchema,
+    access,
+    onUnauthorized,
+    true,
+    60_000,
   );
   const count = state.status === 'ready' ? state.data.newInquiries : 0;
   return (
     <div aria-live="polite">
       {count > 0 && (
-        <MaterialButton className="m-3" type="button" variant="outlined" onClick={onReview}>
+        <MaterialButton
+          className="m-3"
+          type="button"
+          variant="outlined"
+          onClick={onReview}
+        >
           {count} new {count === 1 ? 'inquiry' : 'inquiries'} · Review
         </MaterialButton>
       )}
@@ -163,7 +209,11 @@ function localTime(date: string | Date, timezone: string): string {
 }
 
 function LoadingCard({ label }: { label: string }) {
-  return <div className="portfolio-dash-loading" role="status">Loading {label}…</div>;
+  return (
+    <div className="portfolio-dash-loading" role="status">
+      Loading {label}…
+    </div>
+  );
 }
 
 function ErrorCard({
@@ -217,26 +267,74 @@ export function PortfolioDashboard({
   const inquiryQuery = new URLSearchParams({
     group: showClosed ? 'CLOSED' : 'OPEN',
     limit: String(INQUIRY_PAGE_SIZE + 1),
-    ...(cursor ? { beforeUpdatedAt: cursor.updatedAt, beforeId: cursor.id } : {}),
+    ...(cursor
+      ? { beforeUpdatedAt: cursor.updatedAt, beforeId: cursor.id }
+      : {}),
   });
-  const summary = useBusinessData('/business/current/summary', summarySchema, access, onUnauthorized, true, 60_000);
-  const upcomingMeetings = useBusinessData('/business/current/meetings?status=CONFIRMED&upcoming=true&limit=5', meetingsSchema, access, onUnauthorized);
-  const pendingMeetings = useBusinessData('/business/current/meetings?status=PENDING&upcoming=true&limit=4', meetingsSchema, access, onUnauthorized);
-  const inquiries = useBusinessData(`/business/current/inquiries?${inquiryQuery.toString()}`, inquiriesSchema, access, onUnauthorized);
-  const booking = useBusinessData('/business/current/booking-policy', businessBookingPolicySchema, access, onUnauthorized);
-  const assistant = useBusinessData('/business/current/assistant', businessAssistantConfigSchema, access, onUnauthorized);
-  const connection = useBusinessData('/whatsapp/connection', connectionSchema, access, onUnauthorized, canManageWhatsApp);
+  const summary = useBusinessData(
+    '/business/current/summary',
+    summarySchema,
+    access,
+    onUnauthorized,
+    true,
+    60_000,
+  );
+  const upcomingMeetings = useBusinessData(
+    '/business/current/meetings?status=CONFIRMED&upcoming=true&limit=5',
+    meetingsSchema,
+    access,
+    onUnauthorized,
+  );
+  const pendingMeetings = useBusinessData(
+    '/business/current/meetings?status=PENDING&upcoming=true&limit=4',
+    meetingsSchema,
+    access,
+    onUnauthorized,
+  );
+  const inquiries = useBusinessData(
+    `/business/current/inquiries?${inquiryQuery.toString()}`,
+    inquiriesSchema,
+    access,
+    onUnauthorized,
+  );
+  const booking = useBusinessData(
+    '/business/current/booking-policy',
+    businessBookingPolicySchema,
+    access,
+    onUnauthorized,
+  );
+  const assistant = useBusinessData(
+    '/business/current/assistant',
+    businessAssistantConfigSchema,
+    access,
+    onUnauthorized,
+  );
+  const connection = useBusinessData(
+    '/whatsapp/connection',
+    connectionSchema,
+    access,
+    onUnauthorized,
+    canManageWhatsApp,
+  );
 
   const [selectedInquiry, setSelectedInquiry] = useState<string | null>(null);
   const [inquiryPending, setInquiryPending] = useState(false);
-  const [inquiryMessage, setInquiryMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [inquiryMessage, setInquiryMessage] = useState<{
+    text: string;
+    error: boolean;
+  } | null>(null);
 
-  async function updateInquiry(id: string, status: 'NEW' | 'FOLLOW_UP' | 'WON' | 'LOST') {
+  async function updateInquiry(
+    id: string,
+    status: 'NEW' | 'FOLLOW_UP' | 'WON' | 'LOST',
+  ) {
     setInquiryPending(true);
     setInquiryMessage(null);
     try {
       await apiRequest(`/business/current/inquiries/${id}`, inquirySchema, {
-        ...access, method: 'PATCH', body: { status },
+        ...access,
+        method: 'PATCH',
+        body: { status },
       });
       setInquiryMessage({ text: 'Inquiry updated.', error: false });
       setInquiryPages([]);
@@ -250,15 +348,22 @@ export function PortfolioDashboard({
     }
   }
 
-  const pending = pendingMeetings.state.status === 'ready' ? pendingMeetings.state.data : [];
-  const upcoming = upcomingMeetings.state.status === 'ready' ? upcomingMeetings.state.data : [];
-  const inquiryRows = inquiries.state.status === 'ready' ? inquiries.state.data : [];
+  const pending =
+    pendingMeetings.state.status === 'ready' ? pendingMeetings.state.data : [];
+  const upcoming =
+    upcomingMeetings.state.status === 'ready'
+      ? upcomingMeetings.state.data
+      : [];
+  const nextMeeting = upcoming[0];
+  const inquiryRows =
+    inquiries.state.status === 'ready' ? inquiries.state.data : [];
   const recentInquiries = inquiryRows.slice(0, INQUIRY_PAGE_SIZE);
-  const nextCursor = inquiryRows.length > INQUIRY_PAGE_SIZE ? recentInquiries.at(-1) : undefined;
-  const policy: BusinessBookingPolicy | null = booking.state.status === 'ready'
-    ? booking.state.data : null;
-  const whatsApp: WhatsappConnection | null = connection.state.status === 'ready'
-    ? connection.state.data : null;
+  const nextCursor =
+    inquiryRows.length > INQUIRY_PAGE_SIZE ? recentInquiries.at(-1) : undefined;
+  const policy: BusinessBookingPolicy | null =
+    booking.state.status === 'ready' ? booking.state.data : null;
+  const whatsApp: WhatsappConnection | null =
+    connection.state.status === 'ready' ? connection.state.data : null;
   // Show connected only after every configured Meta readiness gate succeeds.
   const whatsappReady = isWhatsappReady(whatsApp);
   const bookingStatus = bookingReadiness(policy);
@@ -269,52 +374,123 @@ export function PortfolioDashboard({
     day: 'numeric',
     year: 'numeric',
   }).format(new Date());
-  const publishedAnswers = assistant.state.status === 'ready'
-    ? assistant.state.data.items.filter((item) => item.enabled).length : null;
-  const nextStep: { title: string; detail: string; action: string; target: PortfolioSetupTarget } | null =
+  const publishedAnswers =
+    assistant.state.status === 'ready'
+      ? assistant.state.data.items.filter((item) => item.enabled).length
+      : null;
+  const nextStep: {
+    title: string;
+    detail: string;
+    action: string;
+    target: PortfolioSetupTarget;
+  } | null =
     canManageWhatsApp && connection.state.status === 'ready' && !whatsappReady
-      ? { title: 'Connect WhatsApp to receive messages', detail: 'Replies may be saved, but no messages can be delivered until Meta connection is ready.', action: 'Connect WhatsApp', target: 'whatsapp' }
+      ? {
+          title: 'Connect WhatsApp to receive messages',
+          detail:
+            'Replies may be saved, but no messages can be delivered until Meta connection is ready.',
+          action: 'Connect WhatsApp',
+          target: 'whatsapp',
+        }
       : booking.state.status === 'ready' && !bookingStatus.ready
-        ? { title: 'Finish meeting availability', detail: bookingStatus.detail, action: bookingStatus.action ?? 'Configure availability', target: 'booking' }
+        ? {
+            title: 'Finish meeting availability',
+            detail: bookingStatus.detail,
+            action: bookingStatus.action ?? 'Configure availability',
+            target: 'booking',
+          }
         : publishedAnswers === 0
-          ? { title: 'Add your first customer answer', detail: 'Publish an answer so customers can find your business information.', action: 'Add questions & replies', target: 'assistant' }
+          ? {
+              title: 'Add your first customer answer',
+              detail:
+                'Publish an answer so customers can find your business information.',
+              action: 'Add questions & replies',
+              target: 'assistant',
+            }
           : null;
 
   return (
-    <div className="workspace-content portfolio-page portfolio-dashboard" aria-label="Business dashboard">
+    <div
+      className="workspace-content portfolio-page portfolio-dashboard"
+      aria-label="Business dashboard"
+    >
       {!readOnly && nextStep && onOpenSettings && (
-        <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 mb-4" aria-label="Next setup step" role="status">
-          <p className="text-sm font-semibold text-amber-900">NEXT SETUP STEP</p>
-          <h2 className="text-lg font-semibold text-slate-900">{nextStep.title}</h2>
+        <section
+          className="rounded-xl border border-amber-300 bg-amber-50 p-4 mb-4"
+          aria-label="Next setup step"
+          role="status"
+        >
+          <p className="text-sm font-semibold text-amber-900">
+            NEXT SETUP STEP
+          </p>
+          <h2 className="text-lg font-semibold text-slate-900">
+            {nextStep.title}
+          </h2>
           <p className="text-sm text-slate-700">{nextStep.detail}</p>
-          <MaterialButton type="button" variant="contained" onClick={() => onOpenSettings(nextStep.target)}>{nextStep.action} <ArrowUpRight size={16} aria-hidden="true" /></MaterialButton>
+          <MaterialButton
+            type="button"
+            variant="contained"
+            onClick={() => {
+              onOpenSettings(nextStep.target);
+            }}
+          >
+            {nextStep.action} <ArrowUpRight size={16} aria-hidden="true" />
+          </MaterialButton>
         </section>
       )}
-      <section className="portfolio-dash-hero" aria-labelledby="business-dashboard-heading">
+      <section
+        className="portfolio-dash-hero"
+        aria-labelledby="business-dashboard-heading"
+      >
         <div className="portfolio-dash-hero-copy">
-          <span className="portfolio-dash-kicker">BUSINESS OVERVIEW · {today}</span>
+          <span className="portfolio-dash-kicker">
+            BUSINESS OVERVIEW · {today}
+          </span>
           <h1 id="business-dashboard-heading">Welcome to {businessName}</h1>
-          <p>Customer questions, conversations and meeting requests — all organized around your business.</p>
+          <p>
+            Customer questions, conversations and meeting requests — all
+            organized around your business.
+          </p>
           <div className="portfolio-dash-hero-actions">
             {onOpenSettings && (
-              <MaterialButton type="button" onClick={() => onOpenSettings()} className="portfolio-dash-primary-action">
+              <MaterialButton
+                type="button"
+                onClick={() => {
+                  onOpenSettings();
+                }}
+                className="portfolio-dash-primary-action"
+              >
                 <Settings2 size={17} aria-hidden="true" /> Business settings
               </MaterialButton>
             )}
             {!nextStep && onOpenInbox && (
-              <MaterialButton type="button" variant="outlined" onClick={() => onOpenInbox()} className="portfolio-dash-secondary-action">
+              <MaterialButton
+                type="button"
+                variant="outlined"
+                onClick={() => {
+                  onOpenInbox();
+                }}
+                className="portfolio-dash-secondary-action"
+              >
                 <MessageCircleMore size={17} aria-hidden="true" /> Open inbox
               </MaterialButton>
             )}
             {!nextStep && onOpenCalendar && (
-              <MaterialButton type="button" variant="outlined" onClick={onOpenCalendar} className="portfolio-dash-secondary-action">
+              <MaterialButton
+                type="button"
+                variant="outlined"
+                onClick={onOpenCalendar}
+                className="portfolio-dash-secondary-action"
+              >
                 <CalendarDays size={17} aria-hidden="true" /> Meetings
               </MaterialButton>
             )}
           </div>
         </div>
         <div className="portfolio-dash-hero-aside">
-          <span className="portfolio-dash-hero-aside-icon"><CalendarCheck2 size={24} aria-hidden="true" /></span>
+          <span className="portfolio-dash-hero-aside-icon">
+            <CalendarCheck2 size={24} aria-hidden="true" />
+          </span>
           <small>NEXT CONFIRMED MEETING</small>
           {upcomingMeetings.state.status === 'loading' ? (
             <span>Checking your schedule…</span>
@@ -323,10 +499,13 @@ export function PortfolioDashboard({
               <strong>Schedule unavailable</strong>
               <span>Refresh to check your next confirmed meeting.</span>
             </>
-          ) : upcoming.length > 0 ? (
+          ) : nextMeeting ? (
             <>
-              <strong>{localTime(upcoming[0]!.startsAt, timezone)}</strong>
-              <span>{localDate(upcoming[0]!.startsAt, timezone)} · {upcoming[0]!.customerName}</span>
+              <strong>{localTime(nextMeeting.startsAt, timezone)}</strong>
+              <span>
+                {localDate(nextMeeting.startsAt, timezone)} ·{' '}
+                {nextMeeting.customerName}
+              </span>
             </>
           ) : (
             <>
@@ -337,180 +516,438 @@ export function PortfolioDashboard({
         </div>
       </section>
 
-      <section className="portfolio-dash-overview" aria-labelledby="portfolio-dash-stats-title">
+      <section
+        className="portfolio-dash-overview"
+        aria-labelledby="portfolio-dash-stats-title"
+      >
         <div className="portfolio-dash-section-head">
-          <div><span className="portfolio-dash-kicker">AT A GLANCE</span><h2 id="portfolio-dash-stats-title">Your business today</h2></div>
-          <button type="button" className="portfolio-dash-icon-button" aria-label="Refresh dashboard"
-            onClick={() => { summary.reload(); upcomingMeetings.reload(); pendingMeetings.reload(); inquiries.reload(); booking.reload(); assistant.reload(); connection.reload(); }}>
+          <div>
+            <span className="portfolio-dash-kicker">AT A GLANCE</span>
+            <h2 id="portfolio-dash-stats-title">Your business today</h2>
+          </div>
+          <button
+            type="button"
+            className="portfolio-dash-icon-button"
+            aria-label="Refresh dashboard"
+            onClick={() => {
+              summary.reload();
+              upcomingMeetings.reload();
+              pendingMeetings.reload();
+              inquiries.reload();
+              booking.reload();
+              assistant.reload();
+              connection.reload();
+            }}
+          >
             <RefreshCw size={17} aria-hidden="true" />
           </button>
         </div>
         <div className="portfolio-dash-metrics">
-          <Metric title="Meetings today" value={summary.state.status === 'ready' ? summary.state.data.todayMeetings : null}
-            caption="Confirmed for today" icon={CalendarCheck2} tone="green" onClick={onOpenCalendar} />
-          <Metric title="Pending requests" value={summary.state.status === 'ready' ? summary.state.data.pendingMeetings : null}
-            caption="Need your approval" icon={Clock3} tone="amber" onClick={onOpenCalendar} />
-          <Metric title="New inquiries" value={summary.state.status === 'ready' ? summary.state.data.newInquiries : null}
-            caption="Waiting to be reviewed" icon={Inbox} tone="blue" onClick={onOpenInbox} />
-          <Metric title="Answers ready" value={publishedAnswers}
-            caption="Customer questions covered" icon={MessageCircleMore} tone="purple" onClick={() => onOpenSettings()} />
+          <Metric
+            title="Meetings today"
+            value={
+              summary.state.status === 'ready'
+                ? summary.state.data.todayMeetings
+                : null
+            }
+            caption="Confirmed for today"
+            icon={CalendarCheck2}
+            tone="green"
+            onClick={onOpenCalendar}
+          />
+          <Metric
+            title="Pending requests"
+            value={
+              summary.state.status === 'ready'
+                ? summary.state.data.pendingMeetings
+                : null
+            }
+            caption="Need your approval"
+            icon={Clock3}
+            tone="amber"
+            onClick={onOpenCalendar}
+          />
+          <Metric
+            title="New inquiries"
+            value={
+              summary.state.status === 'ready'
+                ? summary.state.data.newInquiries
+                : null
+            }
+            caption="Waiting to be reviewed"
+            icon={Inbox}
+            tone="blue"
+            onClick={onOpenInbox}
+          />
+          <Metric
+            title="Answers ready"
+            value={publishedAnswers}
+            caption="Customer questions covered"
+            icon={MessageCircleMore}
+            tone="purple"
+            onClick={onOpenSettings}
+          />
         </div>
-        {summary.state.status === 'error' && <ErrorCard label="overview" message={summary.state.message} onRetry={summary.reload} />}
+        {summary.state.status === 'error' && (
+          <ErrorCard
+            label="overview"
+            message={summary.state.message}
+            onRetry={summary.reload}
+          />
+        )}
       </section>
 
       <div className="portfolio-dash-main-grid">
-        <section className="portfolio-dash-panel" aria-labelledby="portfolio-dash-upcoming-title">
+        <section
+          className="portfolio-dash-panel"
+          aria-labelledby="portfolio-dash-upcoming-title"
+        >
           <div className="portfolio-dash-panel-head">
-            <div><span className="portfolio-dash-kicker">SCHEDULE</span><h2 id="portfolio-dash-upcoming-title">Upcoming meetings</h2></div>
-            {onOpenCalendar && <button className="portfolio-dash-text-link" type="button" onClick={onOpenCalendar}>View calendar <ArrowUpRight size={16} aria-hidden="true" /></button>}
-          </div>
-          {upcomingMeetings.state.status === 'loading' ? <LoadingCard label="meetings" /> :
-            upcomingMeetings.state.status === 'error' ? <ErrorCard label="meetings" message={upcomingMeetings.state.message} onRetry={upcomingMeetings.reload} /> :
-            upcoming.length === 0 ? <Empty>No confirmed meetings coming up. New bookings will appear here.</Empty> : (
-              <ol className="portfolio-dash-rows">
-                {upcoming.map((meeting) => (
-                  <li className="portfolio-dash-meeting" key={meeting.id}>
-                    <span className="portfolio-dash-date-badge"><strong>{localTime(meeting.startsAt, timezone)}</strong><small>{localDate(meeting.startsAt, timezone)}</small></span>
-                    <div className="portfolio-dash-row-content"><strong>{meeting.customerName}</strong><span>Meeting confirmed</span></div>
-                    <span className="portfolio-dash-status confirmed">Confirmed</span>
-                  </li>
-                ))}
-              </ol>
+            <div>
+              <span className="portfolio-dash-kicker">SCHEDULE</span>
+              <h2 id="portfolio-dash-upcoming-title">Upcoming meetings</h2>
+            </div>
+            {onOpenCalendar && (
+              <button
+                className="portfolio-dash-text-link"
+                type="button"
+                onClick={onOpenCalendar}
+              >
+                View calendar <ArrowUpRight size={16} aria-hidden="true" />
+              </button>
             )}
+          </div>
+          {upcomingMeetings.state.status === 'loading' ? (
+            <LoadingCard label="meetings" />
+          ) : upcomingMeetings.state.status === 'error' ? (
+            <ErrorCard
+              label="meetings"
+              message={upcomingMeetings.state.message}
+              onRetry={upcomingMeetings.reload}
+            />
+          ) : upcoming.length === 0 ? (
+            <Empty>
+              No confirmed meetings coming up. New bookings will appear here.
+            </Empty>
+          ) : (
+            <ol className="portfolio-dash-rows">
+              {upcoming.map((meeting) => (
+                <li className="portfolio-dash-meeting" key={meeting.id}>
+                  <span className="portfolio-dash-date-badge">
+                    <strong>{localTime(meeting.startsAt, timezone)}</strong>
+                    <small>{localDate(meeting.startsAt, timezone)}</small>
+                  </span>
+                  <div className="portfolio-dash-row-content">
+                    <strong>{meeting.customerName}</strong>
+                    <span>Meeting confirmed</span>
+                  </div>
+                  <span className="portfolio-dash-status confirmed">
+                    Confirmed
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
         </section>
 
-        <section className="portfolio-dash-panel" aria-labelledby="portfolio-dash-requests-title">
+        <section
+          className="portfolio-dash-panel"
+          aria-labelledby="portfolio-dash-requests-title"
+        >
           <div className="portfolio-dash-panel-head">
-            <div><span className="portfolio-dash-kicker">ACTION REQUIRED</span><h2 id="portfolio-dash-requests-title">Meeting requests</h2></div>
-            {onOpenCalendar && <button className="portfolio-dash-text-link" type="button" onClick={onOpenCalendar}>Review all <ArrowUpRight size={16} aria-hidden="true" /></button>}
-          </div>
-          {pendingMeetings.state.status === 'loading' ? <LoadingCard label="requests" /> :
-            pendingMeetings.state.status === 'error' ? <ErrorCard label="requests" message={pendingMeetings.state.message} onRetry={pendingMeetings.reload} /> :
-            pending.length === 0 ? <Empty>You’re all caught up. Meeting requests waiting for approval will appear here.</Empty> : (
-              <ul className="portfolio-dash-rows">
-                {pending.map((meeting) => (
-                  <li className="portfolio-dash-meeting" key={meeting.id}>
-                    <span className="portfolio-dash-avatar" aria-hidden="true">{meeting.customerName.charAt(0).toUpperCase()}</span>
-                    <div className="portfolio-dash-row-content"><strong>{meeting.customerName}</strong><span>{localDate(meeting.startsAt, timezone)} · {localTime(meeting.startsAt, timezone)}</span></div>
-                    <span className="portfolio-dash-status waiting">Pending</span>
-                  </li>
-                ))}
-              </ul>
+            <div>
+              <span className="portfolio-dash-kicker">ACTION REQUIRED</span>
+              <h2 id="portfolio-dash-requests-title">Meeting requests</h2>
+            </div>
+            {onOpenCalendar && (
+              <button
+                className="portfolio-dash-text-link"
+                type="button"
+                onClick={onOpenCalendar}
+              >
+                Review all <ArrowUpRight size={16} aria-hidden="true" />
+              </button>
             )}
+          </div>
+          {pendingMeetings.state.status === 'loading' ? (
+            <LoadingCard label="requests" />
+          ) : pendingMeetings.state.status === 'error' ? (
+            <ErrorCard
+              label="requests"
+              message={pendingMeetings.state.message}
+              onRetry={pendingMeetings.reload}
+            />
+          ) : pending.length === 0 ? (
+            <Empty>
+              You’re all caught up. Meeting requests waiting for approval will
+              appear here.
+            </Empty>
+          ) : (
+            <ul className="portfolio-dash-rows">
+              {pending.map((meeting) => (
+                <li className="portfolio-dash-meeting" key={meeting.id}>
+                  <span className="portfolio-dash-avatar" aria-hidden="true">
+                    {meeting.customerName.charAt(0).toUpperCase()}
+                  </span>
+                  <div className="portfolio-dash-row-content">
+                    <strong>{meeting.customerName}</strong>
+                    <span>
+                      {localDate(meeting.startsAt, timezone)} ·{' '}
+                      {localTime(meeting.startsAt, timezone)}
+                    </span>
+                  </div>
+                  <span className="portfolio-dash-status waiting">Pending</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
-        <section className="portfolio-dash-panel" aria-labelledby="portfolio-dash-inquiries-title">
+        <section
+          className="portfolio-dash-panel"
+          aria-labelledby="portfolio-dash-inquiries-title"
+        >
           <div className="portfolio-dash-panel-head">
-            <div><span className="portfolio-dash-kicker">CUSTOMERS</span><h2 id="portfolio-dash-inquiries-title">Recent inquiries</h2></div>
-            {onOpenInbox && <button className="portfolio-dash-text-link" type="button" onClick={() => onOpenInbox()}>Open inbox <ArrowUpRight size={16} aria-hidden="true" /></button>}
+            <div>
+              <span className="portfolio-dash-kicker">CUSTOMERS</span>
+              <h2 id="portfolio-dash-inquiries-title">Recent inquiries</h2>
+            </div>
+            {onOpenInbox && (
+              <button
+                className="portfolio-dash-text-link"
+                type="button"
+                onClick={() => {
+                  onOpenInbox();
+                }}
+              >
+                Open inbox <ArrowUpRight size={16} aria-hidden="true" />
+              </button>
+            )}
           </div>
           <label className="flex min-h-11 items-center gap-2">
-            <input type="checkbox" checked={showClosed} onChange={(event) => {
-              setShowClosed(event.target.checked);
-              setInquiryPages([]);
-              setSelectedInquiry(null);
-            }} />
+            <input
+              type="checkbox"
+              checked={showClosed}
+              onChange={(event) => {
+                setShowClosed(event.target.checked);
+                setInquiryPages([]);
+                setSelectedInquiry(null);
+              }}
+            />
             Show closed inquiries
           </label>
-          {inquiryMessage && <p role={inquiryMessage.error ? 'alert' : 'status'}>{inquiryMessage.text}</p>}
-          {inquiries.state.status === 'loading' ? <LoadingCard label="inquiries" /> :
-            inquiries.state.status === 'error' ? <ErrorCard label="inquiries" message={inquiries.state.message} onRetry={inquiries.reload} /> :
-            recentInquiries.length === 0 ? <Empty>{showClosed ? 'No recently closed inquiries.' : 'No open inquiries. New customer messages will appear here.'}</Empty> : (
-              <ul className="portfolio-dash-rows">
-                {recentInquiries.map((inquiry) => (
-                  <li className="portfolio-dash-meeting" key={inquiry.id}>
-                    <span className="portfolio-dash-avatar message" aria-hidden="true"><MessageCircleMore size={18} /></span>
-                    <div className="portfolio-dash-row-content">
-                      <button type="button" className="min-h-11 text-left font-semibold underline focus-visible:outline-2"
-                        aria-expanded={selectedInquiry === inquiry.id}
-                        onClick={() => setSelectedInquiry(selectedInquiry === inquiry.id ? null : inquiry.id)}>
-                        {inquiry.customerName || inquiry.customerPhone}
-                      </button>
-                      <span>{inquiry.subject || 'Customer inquiry'}</span>
-                    </div>
-                    <select
-                      aria-label={`Status for ${inquiry.customerName || inquiry.customerPhone}`}
-                      className="min-h-11 rounded-md border border-slate-300 bg-white px-2 text-sm"
-                      disabled={readOnly || inquiryPending}
-                      value={inquiry.status}
-                      onChange={(event) => {
-                        const status = event.target.value;
-                        if (status === 'NEW' || status === 'FOLLOW_UP' || status === 'WON' || status === 'LOST') {
-                          void updateInquiry(inquiry.id, status);
-                        }
+          {inquiryMessage && (
+            <p role={inquiryMessage.error ? 'alert' : 'status'}>
+              {inquiryMessage.text}
+            </p>
+          )}
+          {inquiries.state.status === 'loading' ? (
+            <LoadingCard label="inquiries" />
+          ) : inquiries.state.status === 'error' ? (
+            <ErrorCard
+              label="inquiries"
+              message={inquiries.state.message}
+              onRetry={inquiries.reload}
+            />
+          ) : recentInquiries.length === 0 ? (
+            <Empty>
+              {showClosed
+                ? 'No recently closed inquiries.'
+                : 'No open inquiries. New customer messages will appear here.'}
+            </Empty>
+          ) : (
+            <ul className="portfolio-dash-rows">
+              {recentInquiries.map((inquiry) => (
+                <li className="portfolio-dash-meeting" key={inquiry.id}>
+                  <span
+                    className="portfolio-dash-avatar message"
+                    aria-hidden="true"
+                  >
+                    <MessageCircleMore size={18} />
+                  </span>
+                  <div className="portfolio-dash-row-content">
+                    <button
+                      type="button"
+                      className="min-h-11 text-left font-semibold underline focus-visible:outline-2"
+                      aria-expanded={selectedInquiry === inquiry.id}
+                      onClick={() => {
+                        setSelectedInquiry(
+                          selectedInquiry === inquiry.id ? null : inquiry.id,
+                        );
                       }}
                     >
-                      <option value="NEW">New</option>
-                      <option value="FOLLOW_UP">Follow-up</option>
-                      <option value="WON">Won</option>
-                      <option value="LOST">Closed</option>
-                    </select>
-                  </li>
-                ))}
-              </ul>
-            )}
+                      {inquiry.customerName?.trim()
+                        ? inquiry.customerName
+                        : inquiry.customerPhone}
+                    </button>
+                    <span>{inquiry.subject || 'Customer inquiry'}</span>
+                  </div>
+                  <select
+                    aria-label={`Status for ${inquiry.customerName?.trim() ? inquiry.customerName : inquiry.customerPhone}`}
+                    className="min-h-11 rounded-md border border-slate-300 bg-white px-2 text-sm"
+                    disabled={readOnly || inquiryPending}
+                    value={inquiry.status}
+                    onChange={(event) => {
+                      const status = event.target.value;
+                      if (
+                        status === 'NEW' ||
+                        status === 'FOLLOW_UP' ||
+                        status === 'WON' ||
+                        status === 'LOST'
+                      ) {
+                        void updateInquiry(inquiry.id, status);
+                      }
+                    }}
+                  >
+                    <option value="NEW">New</option>
+                    <option value="FOLLOW_UP">Follow-up</option>
+                    <option value="WON">Won</option>
+                    <option value="LOST">Closed</option>
+                  </select>
+                </li>
+              ))}
+            </ul>
+          )}
           {(inquiryPages.length > 0 || nextCursor) && (
             <nav className="flex flex-wrap gap-2" aria-label="Inquiry pages">
-              <MaterialButton type="button" variant="outlined"
+              <MaterialButton
+                type="button"
+                variant="outlined"
                 disabled={inquiryPages.length === 0 || inquiryPending}
                 onClick={() => {
                   setSelectedInquiry(null);
                   setInquiryPages((pages) => pages.slice(0, -1));
-                }}>
+                }}
+              >
                 Previous
               </MaterialButton>
-              <MaterialButton type="button" variant="outlined"
+              <MaterialButton
+                type="button"
+                variant="outlined"
                 disabled={!nextCursor || inquiryPending}
                 onClick={() => {
                   if (!nextCursor) return;
                   setSelectedInquiry(null);
                   setInquiryPages((pages) => [...pages, nextCursor]);
-                }}>
+                }}
+              >
                 Next
               </MaterialButton>
             </nav>
           )}
           {selectedInquiry && (
-            <InquiryDetails key={selectedInquiry} {...access} id={selectedInquiry}
-              onUnauthorized={onUnauthorized} onOpenInbox={onOpenInbox} readOnly={readOnly} />
+            <InquiryDetails
+              key={selectedInquiry}
+              {...access}
+              id={selectedInquiry}
+              onUnauthorized={onUnauthorized}
+              onOpenInbox={onOpenInbox}
+              readOnly={readOnly}
+            />
           )}
         </section>
 
-        <section className="portfolio-dash-panel portfolio-dash-setup" aria-labelledby="portfolio-dash-setup-title">
+        <section
+          className="portfolio-dash-panel portfolio-dash-setup"
+          aria-labelledby="portfolio-dash-setup-title"
+        >
           <div className="portfolio-dash-panel-head">
-            <div><span className="portfolio-dash-kicker">YOUR SETUP</span><h2 id="portfolio-dash-setup-title">Business readiness</h2></div>
-            {onOpenSettings && <button className="portfolio-dash-text-link" type="button" onClick={() => onOpenSettings()}>Settings <ArrowUpRight size={16} aria-hidden="true" /></button>}
+            <div>
+              <span className="portfolio-dash-kicker">YOUR SETUP</span>
+              <h2 id="portfolio-dash-setup-title">Business readiness</h2>
+            </div>
+            {onOpenSettings && (
+              <button
+                className="portfolio-dash-text-link"
+                type="button"
+                onClick={() => {
+                  onOpenSettings();
+                }}
+              >
+                Settings <ArrowUpRight size={16} aria-hidden="true" />
+              </button>
+            )}
           </div>
           <div className="portfolio-dash-readiness">
             <div className="portfolio-dash-readiness-row">
-              <span className="portfolio-dash-readiness-icon"><CalendarDays size={19} aria-hidden="true" /></span>
-              <div><strong>Booking availability</strong><small>{booking.state.status === 'ready'
-                ? bookingStatus.detail
-                : booking.state.status === 'error' ? 'Booking settings unavailable' : 'Checking availability…'}</small></div>
-              {booking.state.status === 'ready' && <span className={`portfolio-dash-status ${bookingStatus.ready ? 'confirmed' : 'waiting'}`}>{bookingStatus.label}</span>}
+              <span className="portfolio-dash-readiness-icon">
+                <CalendarDays size={19} aria-hidden="true" />
+              </span>
+              <div>
+                <strong>Booking availability</strong>
+                <small>
+                  {booking.state.status === 'ready'
+                    ? bookingStatus.detail
+                    : booking.state.status === 'error'
+                      ? 'Booking settings unavailable'
+                      : 'Checking availability…'}
+                </small>
+              </div>
+              {booking.state.status === 'ready' && (
+                <span
+                  className={`portfolio-dash-status ${bookingStatus.ready ? 'confirmed' : 'waiting'}`}
+                >
+                  {bookingStatus.label}
+                </span>
+              )}
             </div>
             <div className="portfolio-dash-readiness-row">
-              <span className="portfolio-dash-readiness-icon whatsapp"><MessageCircleMore size={19} aria-hidden="true" /></span>
-              <div><strong>WhatsApp Business</strong><small>{!canManageWhatsApp ? 'View connection in Settings'
-                : connection.state.status === 'loading' ? 'Checking connection…'
-                : connection.state.status === 'error' ? 'Connection status unavailable'
-                : whatsappReady ? (whatsApp?.displayPhoneNumber ?? 'Business number connected')
-                : 'Connection needs attention'}</small></div>
-              {canManageWhatsApp && connection.state.status === 'ready' &&
-                <span className={`portfolio-dash-status ${whatsappReady ? 'confirmed' : 'waiting'}`}>{whatsappReady ? 'Connected' : 'Review'}</span>}
+              <span className="portfolio-dash-readiness-icon whatsapp">
+                <MessageCircleMore size={19} aria-hidden="true" />
+              </span>
+              <div>
+                <strong>WhatsApp Business</strong>
+                <small>
+                  {!canManageWhatsApp
+                    ? 'View connection in Settings'
+                    : connection.state.status === 'loading'
+                      ? 'Checking connection…'
+                      : connection.state.status === 'error'
+                        ? 'Connection status unavailable'
+                        : whatsappReady
+                          ? (whatsApp?.displayPhoneNumber ??
+                            'Business number connected')
+                          : 'Connection needs attention'}
+                </small>
+              </div>
+              {canManageWhatsApp && connection.state.status === 'ready' && (
+                <span
+                  className={`portfolio-dash-status ${whatsappReady ? 'confirmed' : 'waiting'}`}
+                >
+                  {whatsappReady ? 'Connected' : 'Review'}
+                </span>
+              )}
             </div>
             <div className="portfolio-dash-readiness-row">
-              <span className="portfolio-dash-readiness-icon"><ShieldCheck size={19} aria-hidden="true" /></span>
-              <div><strong>Business timezone</strong><small>{timezone}</small></div>
+              <span className="portfolio-dash-readiness-icon">
+                <ShieldCheck size={19} aria-hidden="true" />
+              </span>
+              <div>
+                <strong>Business timezone</strong>
+                <small>{timezone}</small>
+              </div>
               <span className="portfolio-dash-status neutral">Local</span>
             </div>
           </div>
-          {onOpenSettings && <MaterialButton type="button" variant="outlined" className="portfolio-dash-settings-button" onClick={() => onOpenSettings()}>
-            <Settings2 size={17} aria-hidden="true" /> Manage business settings <ArrowUpRight size={17} aria-hidden="true" />
-          </MaterialButton>}
+          {onOpenSettings && (
+            <MaterialButton
+              type="button"
+              variant="outlined"
+              className="portfolio-dash-settings-button"
+              onClick={() => {
+                onOpenSettings();
+              }}
+            >
+              <Settings2 size={17} aria-hidden="true" /> Manage business
+              settings <ArrowUpRight size={17} aria-hidden="true" />
+            </MaterialButton>
+          )}
         </section>
       </div>
-      <p className="portfolio-dash-footer"><CheckCircle2 size={16} aria-hidden="true" /> Calendar times are shown in {timezone}. No meeting-link provider is required.</p>
+      <p className="portfolio-dash-footer">
+        <CheckCircle2 size={16} aria-hidden="true" /> Calendar times are shown
+        in {timezone}. No meeting-link provider is required.
+      </p>
     </div>
   );
 }
@@ -534,22 +971,39 @@ function Metric({
 }) {
   const body = (
     <>
-      <span className={`portfolio-dash-metric-icon ${tone}`}><Icon size={19} aria-hidden="true" /></span>
+      <span className={`portfolio-dash-metric-icon ${tone}`}>
+        <Icon size={19} aria-hidden="true" />
+      </span>
       <span className="portfolio-dash-metric-name">{title}</span>
-      <strong className="portfolio-dash-metric-value">{value === null ? '—' : value}</strong>
+      <strong className="portfolio-dash-metric-value">{value ?? '—'}</strong>
       <span className="portfolio-dash-metric-caption">{caption}</span>
     </>
   );
   return onClick ? (
-    <button type="button" className="portfolio-dash-metric clickable" onClick={onClick} aria-label={`${title}: ${value ?? 'unavailable'}. Open section`}>
-      {body}<ArrowUpRight className="portfolio-dash-metric-arrow" size={16} aria-hidden="true" />
+    <button
+      type="button"
+      className="portfolio-dash-metric clickable"
+      onClick={onClick}
+      aria-label={`${title}: ${String(value ?? 'unavailable')}. Open section`}
+    >
+      {body}
+      <ArrowUpRight
+        className="portfolio-dash-metric-arrow"
+        size={16}
+        aria-hidden="true"
+      />
     </button>
-  ) : <div className="portfolio-dash-metric">{body}</div>;
+  ) : (
+    <div className="portfolio-dash-metric">{body}</div>
+  );
 }
 
-
 function InquiryDetails({
-  id, onUnauthorized, onOpenInbox, readOnly, ...access
+  id,
+  onUnauthorized,
+  onOpenInbox,
+  readOnly,
+  ...access
 }: Access & {
   id: string;
   readOnly: boolean;
@@ -557,10 +1011,17 @@ function InquiryDetails({
   onOpenInbox: ((conversationId?: string) => void) | undefined;
 }) {
   const path = `/business/current/inquiries/${id}`;
-  const details = useBusinessData(path, inquiryDetailSchema, access, onUnauthorized);
+  const details = useBusinessData(
+    path,
+    inquiryDetailSchema,
+    access,
+    onUnauthorized,
+  );
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(
+    null,
+  );
 
   async function save() {
     if (draft === null) return;
@@ -568,7 +1029,9 @@ function InquiryDetails({
     setNotice(null);
     try {
       const result = await apiRequest(path, inquiryDetailSchema, {
-        ...access, method: 'PATCH', body: { notes: draft },
+        ...access,
+        method: 'PATCH',
+        body: { notes: draft },
       });
       setDraft(result.notes);
       setNotice({ text: 'Private note saved.', error: false });
@@ -579,34 +1042,73 @@ function InquiryDetails({
     }
   }
 
-  if (details.state.status === 'loading') return <LoadingCard label="inquiry details" />;
+  if (details.state.status === 'loading')
+    return <LoadingCard label="inquiry details" />;
   if (details.state.status === 'error') {
-    return <ErrorCard label="inquiry details" message={details.state.message} onRetry={details.reload} />;
+    return (
+      <ErrorCard
+        label="inquiry details"
+        message={details.state.message}
+        onRetry={details.reload}
+      />
+    );
   }
   const inquiry = details.state.data;
   return (
-    <section aria-label="Inquiry details" className="mt-3 grid gap-3 rounded-lg border p-3">
+    <section
+      aria-label="Inquiry details"
+      className="mt-3 grid gap-3 rounded-lg border p-3"
+    >
       <h3>Inquiry details</h3>
       {inquiry.events.length > 0 && (
         <ul className="grid max-h-48 gap-2 overflow-auto">
-          {inquiry.events.map((event) => <li key={event.id} className="break-words">{event.content}</li>)}
+          {inquiry.events.map((event) => (
+            <li key={event.id} className="break-words">
+              {event.content}
+            </li>
+          ))}
         </ul>
       )}
       {inquiry.conversationId && onOpenInbox && (
-        <MaterialButton type="button" variant="outlined" onClick={() => onOpenInbox(inquiry.conversationId ?? undefined)}>
+        <MaterialButton
+          type="button"
+          variant="outlined"
+          onClick={() => {
+            onOpenInbox(inquiry.conversationId ?? undefined);
+          }}
+        >
           Open conversation
         </MaterialButton>
       )}
-      <form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <form
+        className="grid gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
         <label>
           Private note
-          <textarea className="block w-full rounded border p-2" maxLength={2000}
-            value={draft ?? inquiry.notes} onChange={(event) => setDraft(event.target.value)} readOnly={readOnly} disabled={busy} />
+          <textarea
+            className="block w-full rounded border p-2"
+            maxLength={2000}
+            value={draft ?? inquiry.notes}
+            onChange={(event) => {
+              setDraft(event.target.value);
+            }}
+            readOnly={readOnly}
+            disabled={busy}
+          />
         </label>
-        <MaterialButton type="submit" disabled={readOnly || busy || draft === null}>
+        <MaterialButton
+          type="submit"
+          disabled={readOnly || busy || draft === null}
+        >
           {busy ? 'Saving…' : 'Save note'}
         </MaterialButton>
-        {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+        {notice && (
+          <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>
+        )}
       </form>
     </section>
   );

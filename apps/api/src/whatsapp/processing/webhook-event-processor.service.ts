@@ -405,19 +405,31 @@ export class WebhookEventProcessor {
       where: { id: clinicId },
       select: { businessWorkspace: true, portfolioActivatedAt: true },
     });
-    const isBusiness = clinic?.businessWorkspace || clinic?.portfolioActivatedAt;
-    if (clinicIsActive && patient.deletedAt == null && isBusiness && this.portfolioInquiries) {
-      await this.portfolioInquiries.recordInboundInTransaction(transaction, clinicId, {
-        customerPhone: event.fromE164,
-        subject: (this.inboxText(event.content) ??
-          `[${event.content.type} message]`).slice(0, 500),
-        sourceMessageId: event.providerEventId,
-        receivedAt: event.occurredAt,
-      });
+    const isBusiness =
+      clinic?.businessWorkspace === true ||
+      clinic?.portfolioActivatedAt != null;
+    if (
+      clinicIsActive &&
+      patient.deletedAt == null &&
+      isBusiness &&
+      this.portfolioInquiries
+    ) {
+      await this.portfolioInquiries.recordInboundInTransaction(
+        transaction,
+        clinicId,
+        {
+          customerPhone: event.fromE164,
+          subject: (
+            this.inboxText(event.content) ?? `[${event.content.type} message]`
+          ).slice(0, 500),
+          sourceMessageId: event.providerEventId,
+          receivedAt: event.occurredAt,
+        },
+      );
     }
     if (
       !clinicIsActive ||
-      (isBusiness && !clinic?.portfolioActivatedAt) ||
+      (isBusiness && !clinic.portfolioActivatedAt) ||
       !automationAllowed ||
       isLateInbound ||
       customerServiceWindowClosed(occurredAt, new Date()) ||
@@ -536,9 +548,13 @@ export class WebhookEventProcessor {
     });
     await transaction.portfolioMeetingNotice.updateMany({
       where: { clinicId, messageId: message.id, status: { not: 'CANCELLED' } },
-      data: status === 'FAILED'
-        ? { status: 'FAILED', lastError: event.failure?.code ?? 'PROVIDER_DELIVERY_FAILED' }
-        : { status: 'SENT', lastError: null },
+      data:
+        status === 'FAILED'
+          ? {
+              status: 'FAILED',
+              lastError: event.failure?.code ?? 'PROVIDER_DELIVERY_FAILED',
+            }
+          : { status: 'SENT', lastError: null },
     });
     if (firstAcknowledgement) {
       const occurredAt = new Date(event.occurredAt);

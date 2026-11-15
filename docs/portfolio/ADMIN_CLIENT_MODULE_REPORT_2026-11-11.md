@@ -380,17 +380,17 @@ Sources — apps/api/src/tenancy/legacy-clinic-only.decorator.ts, apps/api/src/t
 
 ## Confirmed defect register
 
-| ID | Priority | Confirmed condition | Practical consequence | Required correction |
-| --- | --- | --- | --- | --- |
-| F01 | P1 | Bootstrap admin fails password-reset eligibility | Admin cannot use the normal recovery flow | Add secured platform recovery with identity verification |
-| F02 | P1 | Signup discards FAILED delivery result | Client waits for an email that was not sent | Truthful, enumeration-safe failure and retry UI |
-| F03 | P1 | Provider always creates a new User | Existing self-registered client cannot be provisioned | Lock and link eligible unassigned accounts |
-| F04 | P1 | Provider slug derived solely from name is unique | Unrelated same-name businesses conflict | Server-generated collision-resistant identity |
-| F05 | P1 | Slug helper removes all Devanagari characters | Hindi-only business name fails onboarding | Unicode-friendly names with independent identity |
-| F06 | P2 | Portfolio platform list/navigation says Clinics | Generic business positioning is confusing | Portfolio-specific terminology throughout |
-| F07 | P1 | Plan editor markets staff/doctor features | Admin cannot confidently describe a one-owner package | Portfolio plan presentation and verified entitlement mapping |
-| F08 | P1 | Booking policy PUT rejects all edits with any future confirmed meeting | Busy owner cannot add a holiday or change future availability without cancelling/rescheduling bookings | Validate actual conflicts and preserve existing reservations |
-| F09 | P1 | Inquiry updates and booking-policy writes lack actor/audit calls | No accountable history for important owner changes | Actor propagation and transactionally recorded audit events |
+| ID  | Priority | Confirmed condition                                                    | Practical consequence                                                                                  | Required correction                                          |
+| --- | -------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| F01 | P1       | Bootstrap admin fails password-reset eligibility                       | Admin cannot use the normal recovery flow                                                              | Add secured platform recovery with identity verification     |
+| F02 | P1       | Signup discards FAILED delivery result                                 | Client waits for an email that was not sent                                                            | Truthful, enumeration-safe failure and retry UI              |
+| F03 | P1       | Provider always creates a new User                                     | Existing self-registered client cannot be provisioned                                                  | Lock and link eligible unassigned accounts                   |
+| F04 | P1       | Provider slug derived solely from name is unique                       | Unrelated same-name businesses conflict                                                                | Server-generated collision-resistant identity                |
+| F05 | P1       | Slug helper removes all Devanagari characters                          | Hindi-only business name fails onboarding                                                              | Unicode-friendly names with independent identity             |
+| F06 | P2       | Portfolio platform list/navigation says Clinics                        | Generic business positioning is confusing                                                              | Portfolio-specific terminology throughout                    |
+| F07 | P1       | Plan editor markets staff/doctor features                              | Admin cannot confidently describe a one-owner package                                                  | Portfolio plan presentation and verified entitlement mapping |
+| F08 | P1       | Booking policy PUT rejects all edits with any future confirmed meeting | Busy owner cannot add a holiday or change future availability without cancelling/rescheduling bookings | Validate actual conflicts and preserve existing reservations |
+| F09 | P1       | Inquiry updates and booking-policy writes lack actor/audit calls       | No accountable history for important owner changes                                                     | Actor propagation and transactionally recorded audit events  |
 
 F01–F06 have reproduction details in ADMIN_CLIENT_AUDIT_2026-11-11.md. F07 is directly visible in platform-plans-workspace.tsx plan descriptions and doctor/receptionist inputs. F08 follows PortfolioBookingService.put's unconditional future-meeting check. F09 follows PortfolioInquiryController.update/PortfolioInquiryService.update and PortfolioBookingController.put/PortfolioBookingService.put, which do not accept actorUserId or call AuditService. Profile and FAQ paths demonstrate the existing audited pattern that can be reused.
 

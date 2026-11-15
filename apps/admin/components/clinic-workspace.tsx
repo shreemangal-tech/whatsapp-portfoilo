@@ -63,7 +63,10 @@ import {
 import { clinicRoleLabel } from '../lib/clinic-role';
 import { CreateBusinessWorkspace } from './portfolio/create-business-workspace';
 import { PortfolioCalendar } from './portfolio/portfolio-owner-workspace';
-import { PortfolioDashboard, PortfolioInquiryAlert } from './portfolio/portfolio-dashboard';
+import {
+  PortfolioDashboard,
+  PortfolioInquiryAlert,
+} from './portfolio/portfolio-dashboard';
 import { AppVersion } from './app-version';
 import { SettingsConfirmDialog } from './settings/settings-ui';
 
@@ -111,11 +114,17 @@ const PlatformPlansWorkspace = dynamic(
   { loading: () => <WorkspaceSectionLoading /> },
 );
 const BusinessPlansWorkspace = dynamic(
-  () => import('./business-commerce-workspace').then((mod) => mod.BusinessPlansWorkspace),
+  () =>
+    import('./business-commerce-workspace').then(
+      (mod) => mod.BusinessPlansWorkspace,
+    ),
   { loading: () => <WorkspaceSectionLoading /> },
 );
 const BusinessBillingWorkspace = dynamic(
-  () => import('./business-commerce-workspace').then((mod) => mod.BusinessBillingWorkspace),
+  () =>
+    import('./business-commerce-workspace').then(
+      (mod) => mod.BusinessBillingWorkspace,
+    ),
   { loading: () => <WorkspaceSectionLoading /> },
 );
 const PlatformWorkspace = dynamic(
@@ -233,7 +242,9 @@ export function ClinicWorkspace({
 }) {
   const [navigationCollapsed, setNavigationCollapsed] = useState(false);
   const [activeView, setActiveView] = useState<MainView>('Appointments');
-  const [settingsSectionTarget, setSettingsSectionTarget] = useState<PortfolioSetupTarget | undefined>();
+  const [settingsSectionTarget, setSettingsSectionTarget] = useState<
+    PortfolioSetupTarget | undefined
+  >();
   const activeViewRef = useRef(activeView);
   useEffect(() => {
     activeViewRef.current = activeView;
@@ -258,7 +269,8 @@ export function ClinicWorkspace({
   const [doctorSelfDirty, setDoctorSelfDirty] = useState(false);
   const [plansDirty, setPlansDirty] = useState(false);
   const [billingDirty, setBillingDirty] = useState(false);
-  const [selectedBillingBusinessId, setSelectedBillingBusinessId] = useState('');
+  const [selectedBillingBusinessId, setSelectedBillingBusinessId] =
+    useState('');
   const [startPlanCreation, setStartPlanCreation] = useState(false);
   const [pendingWorkspaceChange, setPendingWorkspaceChange] =
     useState<PendingWorkspaceChange | null>(null);
@@ -326,7 +338,8 @@ export function ClinicWorkspace({
           if (
             isMainView(requestedView) &&
             (requestedView === 'Clinics' ||
-              requestedView === 'Plans' || requestedView === 'Billing')
+              requestedView === 'Plans' ||
+              requestedView === 'Billing')
           ) {
             setActiveView(requestedView);
           } else {
@@ -519,10 +532,12 @@ export function ClinicWorkspace({
     memberships.find((item) => item.clinic.id === clinicId);
   // Every business member stays in the business shell; inherited clinic views
   // must never leak through a URL, role, plan change or navigation fallback.
-  const portfolioSupport = portfolio && platformOwner && (
-    platformClinic?.portfolioWorkspace === true ||
-    (clinicContextState.status === 'ready' && clinicContextState.context.readOnlySupport === true)
-  );
+  const portfolioSupport =
+    portfolio &&
+    platformOwner &&
+    (platformClinic?.portfolioWorkspace === true ||
+      (clinicContextState.status === 'ready' &&
+        clinicContextState.context.readOnlySupport === true));
   const portfolioOwner = portfolio && (!platformOwner || portfolioSupport);
   const permissions =
     clinicContextState.status === 'ready'
@@ -557,7 +572,9 @@ export function ClinicWorkspace({
   const providerNavigation = platformNavigation;
   const navigationGroups: NavigationGroupDefinition[] = portfolioOwner
     ? [
-        ...(platformOwner ? [{ items: providerNavigation, label: 'Platform' }] : []),
+        ...(platformOwner
+          ? [{ items: providerNavigation, label: 'Platform' }]
+          : []),
         {
           items: [...operationItems, ...administrationItems],
           label: 'Workspace',
@@ -589,7 +606,7 @@ export function ClinicWorkspace({
       const params = new URLSearchParams(window.location.search);
       const urlView = params.get('view');
       const targetView = stateView ?? urlView;
-       if (!isMainView(targetView)) {
+      if (!isMainView(targetView)) {
         syncUrlView(activeView, 'replace');
         return;
       }
@@ -909,7 +926,11 @@ export function ClinicWorkspace({
                     ? 'Business workspace'
                     : 'Clinic workspace'}
               </small>
-              <span className="shell-current-view">{portfolio && activeView === 'Clinics' ? 'Businesses' : activeView}</span>
+              <span className="shell-current-view">
+                {portfolio && activeView === 'Clinics'
+                  ? 'Businesses'
+                  : activeView}
+              </span>
             </div>
             {platformOwner ? (
               platformClinic === null || isPlatformView ? (
@@ -917,7 +938,9 @@ export function ClinicWorkspace({
               ) : (
                 <div className="platform-clinic-context">
                   <span>
-                    <small>{portfolio ? 'Managing business' : 'Managing clinic'}</small>
+                    <small>
+                      {portfolio ? 'Managing business' : 'Managing clinic'}
+                    </small>
                     <strong>{platformClinic.name}</strong>
                   </span>
                   <MaterialButton
@@ -928,7 +951,8 @@ export function ClinicWorkspace({
                       requestViewChange('Clinics');
                     }}
                   >
-                    <Building2 aria-hidden="true" size={16} /> {portfolio ? 'All businesses' : 'All clinics'}
+                    <Building2 aria-hidden="true" size={16} />{' '}
+                    {portfolio ? 'All businesses' : 'All clinics'}
                   </MaterialButton>
                 </div>
               )
@@ -993,55 +1017,109 @@ export function ClinicWorkspace({
         </header>
 
         {portfolioSupport && platformClinic && (
-          <section className="settings-v2-notice info" role="status" aria-label="Read-only business support">
-            <strong>Viewing business: {platformClinic.name} · Read-only platform support</strong>
-            <p>You are inspecting this client's workspace. Customer messages and booking decisions cannot be changed from support mode.</p>
-            <nav className="platform-invitation-buttons" aria-label="Business support sections">
-              {(['Dashboard', 'Inbox', 'Calendar', 'Settings'] as const).map((view) => (
-                <MaterialButton key={view} type="button" variant={activeView === view ? 'contained' : 'outlined'} onClick={() => requestViewChange(view)}>{view}</MaterialButton>
-              ))}
-              <MaterialButton type="button" variant="outlined" onClick={() => requestViewChange('Clinics')}>Return to businesses</MaterialButton>
+          <section
+            className="settings-v2-notice info"
+            role="status"
+            aria-label="Read-only business support"
+          >
+            <strong>
+              Viewing business: {platformClinic.name} · Read-only platform
+              support
+            </strong>
+            <p>
+              You are inspecting this client's workspace. Customer messages and
+              booking decisions cannot be changed from support mode.
+            </p>
+            <nav
+              className="platform-invitation-buttons"
+              aria-label="Business support sections"
+            >
+              {(['Dashboard', 'Inbox', 'Calendar', 'Settings'] as const).map(
+                (view) => (
+                  <MaterialButton
+                    key={view}
+                    type="button"
+                    variant={activeView === view ? 'contained' : 'outlined'}
+                    onClick={() => {
+                      requestViewChange(view);
+                    }}
+                  >
+                    {view}
+                  </MaterialButton>
+                ),
+              )}
+              <MaterialButton
+                type="button"
+                variant="outlined"
+                onClick={() => {
+                  requestViewChange('Clinics');
+                }}
+              >
+                Return to businesses
+              </MaterialButton>
             </nav>
           </section>
         )}
 
-        {portfolioOwner && activeView !== 'Dashboard' && operationItems.includes(dashboardItem) && (
-          <PortfolioInquiryAlert
-            key={clinicId}
-            clinicId={clinicId}
-            token={session.session.accessToken}
-            onReview={() => requestViewChange('Dashboard')}
-            onUnauthorized={handleUnauthorized}
-          />
-        )}
+        {portfolioOwner &&
+          activeView !== 'Dashboard' &&
+          operationItems.includes(dashboardItem) && (
+            <PortfolioInquiryAlert
+              key={clinicId}
+              clinicId={clinicId}
+              token={session.session.accessToken}
+              onReview={() => {
+                requestViewChange('Dashboard');
+              }}
+              onUnauthorized={handleUnauthorized}
+            />
+          )}
         {platformOwner && (isPlatformView || platformClinic === null) ? (
           activeView === 'Billing' ? (
-            portfolio ? <BusinessBillingWorkspace
-              token={session.session.accessToken}
-              onDirtyChange={setBillingDirty}
-              onOpenPlans={() => { setStartPlanCreation(true); requestViewChange('Plans'); }}
-              selectedBusinessId={selectedBillingBusinessId}
-              onSelectedBusinessChange={setSelectedBillingBusinessId}
-            /> : <PlatformBillingWorkspace
-              token={session.session.accessToken}
-              onDirtyChange={setBillingDirty}
-            />
+            portfolio ? (
+              <BusinessBillingWorkspace
+                token={session.session.accessToken}
+                onDirtyChange={setBillingDirty}
+                onOpenPlans={() => {
+                  setStartPlanCreation(true);
+                  requestViewChange('Plans');
+                }}
+                selectedBusinessId={selectedBillingBusinessId}
+                onSelectedBusinessChange={setSelectedBillingBusinessId}
+              />
+            ) : (
+              <PlatformBillingWorkspace
+                token={session.session.accessToken}
+                onDirtyChange={setBillingDirty}
+              />
+            )
           ) : activeView === 'Plans' ? (
-            portfolio ? <BusinessPlansWorkspace
-              token={session.session.accessToken}
-              onDirtyChange={setPlansDirty}
-              onOpenBilling={() => requestViewChange('Billing')}
-              startNewPlan={startPlanCreation}
-              onStartConsumed={() => setStartPlanCreation(false)}
-            /> : <PlatformPlansWorkspace
-              token={session.session.accessToken}
-              onDirtyChange={setPlansDirty}
-            />
+            portfolio ? (
+              <BusinessPlansWorkspace
+                token={session.session.accessToken}
+                onDirtyChange={setPlansDirty}
+                onOpenBilling={() => {
+                  requestViewChange('Billing');
+                }}
+                startNewPlan={startPlanCreation}
+                onStartConsumed={() => {
+                  setStartPlanCreation(false);
+                }}
+              />
+            ) : (
+              <PlatformPlansWorkspace
+                token={session.session.accessToken}
+                onDirtyChange={setPlansDirty}
+              />
+            )
           ) : (
             <PlatformWorkspace
               portfolio={portfolio}
               onOpenClinic={openPlatformClinic}
-              onOpenBilling={(businessId) => { setSelectedBillingBusinessId(businessId); requestViewChange('Billing'); }}
+              onOpenBilling={(businessId) => {
+                setSelectedBillingBusinessId(businessId);
+                requestViewChange('Billing');
+              }}
               token={session.session.accessToken}
             />
           )
@@ -1056,12 +1134,15 @@ export function ClinicWorkspace({
           <WorkspaceSectionLoading />
         ) : clinic === undefined && portfolio && !platformOwner ? (
           <div className="workspace-content">
-            <CreateBusinessWorkspace token={session.session.accessToken} onCreated={(membership) => {
-              setMemberships([membership]);
-              setClinicId(membership.clinic.id);
-              setActiveView('Dashboard');
-              syncUrlView('Dashboard', 'replace');
-            }} />
+            <CreateBusinessWorkspace
+              token={session.session.accessToken}
+              onCreated={(membership) => {
+                setMemberships([membership]);
+                setClinicId(membership.clinic.id);
+                setActiveView('Dashboard');
+                syncUrlView('Dashboard', 'replace');
+              }}
+            />
           </div>
         ) : clinic === undefined ? (
           <div className="workspace-content">
@@ -1119,7 +1200,9 @@ export function ClinicWorkspace({
             }
             onOpenCalendar={
               operationItems.includes(calendarItem)
-                ? () => requestViewChange('Calendar')
+                ? () => {
+                    requestViewChange('Calendar');
+                  }
                 : undefined
             }
             onOpenInbox={
@@ -1139,9 +1222,13 @@ export function ClinicWorkspace({
             clinicId={clinicId}
             token={session.session.accessToken}
             timezone={clinic.clinic.timezone}
-            onOpenSettings={administrationItems.includes(settingsItem) ? openPortfolioSettings : undefined}
+            {...(administrationItems.includes(settingsItem)
+              ? { onOpenSettings: openPortfolioSettings }
+              : {})}
             canDecide={
-              !portfolioSupport && clinic.role === 'OWNER' && permissions.includes('CLINIC_UPDATE')
+              !portfolioSupport &&
+              clinic.role === 'OWNER' &&
+              permissions.includes('CLINIC_UPDATE')
             }
           />
         ) : activeView === 'Dashboard' ? (
@@ -1188,9 +1275,16 @@ export function ClinicWorkspace({
         ) : activeView === 'Inbox' ? (
           <InboxWorkspace
             portfolio={portfolioOwner}
-            onOpenSettings={portfolioOwner && administrationItems.includes(settingsItem) ? () => openPortfolioSettings('whatsapp') : undefined}
+            {...(portfolioOwner && administrationItems.includes(settingsItem)
+              ? {
+                  onOpenSettings: () => {
+                    openPortfolioSettings('whatsapp');
+                  },
+                }
+              : {})}
             canWrite={
-              !portfolioSupport && clinicAccess(permissions, effectivePlanFeatures).conversationWrite
+              !portfolioSupport &&
+              clinicAccess(permissions, effectivePlanFeatures).conversationWrite
             }
             clinicId={clinicId}
             clinicTimezone={clinic.clinic.timezone}
@@ -1263,13 +1357,17 @@ export function ClinicWorkspace({
           settingsAvailable(permissions, entitlement) ? (
           <SettingsWorkspace
             portfolio={portfolioOwner}
-            initialSection={portfolioOwner ? settingsSectionTarget : undefined}
+            {...(portfolioOwner && settingsSectionTarget
+              ? { initialSection: settingsSectionTarget }
+              : {})}
             readOnly={portfolioSupport}
             clinicId={clinicId}
             clinicRole={clinic.role}
             key={clinicId}
             permissions={permissions}
-            planFeatures={portfolioSupport ? ['whatsapp'] : effectivePlanFeatures}
+            planFeatures={
+              portfolioSupport ? ['whatsapp'] : effectivePlanFeatures
+            }
             token={session.session.accessToken}
             onDirtyChange={setSettingsDirty}
             onUnauthorized={handleUnauthorized}
@@ -1453,14 +1551,18 @@ function NavigationGroup({
             aria-current={active ? 'page' : undefined}
             className={active ? 'nav-item active' : 'nav-item'}
             key={itemLabel}
-            title={portfolio && itemLabel === 'Clinics' ? 'Businesses' : itemLabel}
+            title={
+              portfolio && itemLabel === 'Clinics' ? 'Businesses' : itemLabel
+            }
             type="button"
             onClick={() => {
               onNavigate(itemLabel);
             }}
           >
             <Icon aria-hidden="true" size={19} />
-            <span>{portfolio && itemLabel === 'Clinics' ? 'Businesses' : itemLabel}</span>
+            <span>
+              {portfolio && itemLabel === 'Clinics' ? 'Businesses' : itemLabel}
+            </span>
           </MaterialButton>
         );
       })}
@@ -1554,14 +1656,21 @@ export function LoginPanel({
     }
   }
 
-  async function register(event: SyntheticEvent<HTMLFormElement>): Promise<void> {
+  async function register(
+    event: SyntheticEvent<HTMLFormElement>,
+  ): Promise<void> {
     event.preventDefault();
     setPending(true);
     setError('');
     try {
-      const result = await apiRequest('/auth/business/register', ownerActivationRequestResponseSchema, {
-        method: 'POST', body: { name: signupName, email: identifier },
-      });
+      const result = await apiRequest(
+        '/auth/business/register',
+        ownerActivationRequestResponseSchema,
+        {
+          method: 'POST',
+          body: { name: signupName, email: identifier },
+        },
+      );
       setNotice(result.message);
       // Stay on the recovery path so a delivery failure never traps the owner.
       setMode('resend');
@@ -1682,17 +1791,21 @@ export function LoginPanel({
               : 'Welcome back'}
         </p>
         <h2 id="sign-in-title">
-          {mode === 'register' ? 'Create your owner account' : mode === 'activate'
-            ? 'Create your owner password'
-            : mode === 'resend'
-              ? (portfolio ? 'Resend verification email' : 'Resend owner activation')
-              : mode === 'forgot'
-                ? 'Reset your password'
-                : mode === 'reset'
-                  ? 'Create a new password'
-                  : portfolio
-                    ? 'Sign in to your workspace'
-                    : 'Sign in to your clinic'}
+          {mode === 'register'
+            ? 'Create your owner account'
+            : mode === 'activate'
+              ? 'Create your owner password'
+              : mode === 'resend'
+                ? portfolio
+                  ? 'Resend verification email'
+                  : 'Resend owner activation'
+                : mode === 'forgot'
+                  ? 'Reset your password'
+                  : mode === 'reset'
+                    ? 'Create a new password'
+                    : portfolio
+                      ? 'Sign in to your workspace'
+                      : 'Sign in to your clinic'}
         </h2>
         <p>
           {mode === 'activate'
@@ -1701,7 +1814,9 @@ export function LoginPanel({
               ? 'Enter your verified owner email to receive a secure reset link.'
               : mode === 'reset'
                 ? 'Choose a secure new password. All existing sessions will be signed out.'
-                : portfolio ? 'Sign in with your email. If your provider invited you, use their verification link; you do not need to register again.' : 'Use your email or login ID to continue.'}
+                : portfolio
+                  ? 'Sign in with your email. If your provider invited you, use their verification link; you do not need to register again.'
+                  : 'Use your email or login ID to continue.'}
         </p>
         <form
           onSubmit={(event) =>
@@ -1713,14 +1828,23 @@ export function LoginPanel({
                   ? forgot(event)
                   : mode === 'reset'
                     ? reset(event)
-                    : mode === 'register' ? register(event) : submit(event))
+                    : mode === 'register'
+                      ? register(event)
+                      : submit(event))
           }
         >
           {mode === 'register' && (
             <label>
               <span>Your name</span>
-              <MaterialInput required maxLength={120} autoComplete="name" value={signupName}
-                onChange={(event) => setSignupName(event.target.value)} />
+              <MaterialInput
+                required
+                maxLength={120}
+                autoComplete="name"
+                value={signupName}
+                onChange={(event) => {
+                  setSignupName(event.target.value);
+                }}
+              />
             </label>
           )}
           {mode !== 'activate' && mode !== 'reset' && (
@@ -1728,14 +1852,22 @@ export function LoginPanel({
               <span>
                 {mode === 'resend' || mode === 'forgot' || mode === 'register'
                   ? 'Owner email address'
-                  : portfolio ? 'Email address' : 'Email or login ID'}
+                  : portfolio
+                    ? 'Email address'
+                    : 'Email or login ID'}
               </span>
               <MaterialInput
                 autoComplete={
-                  mode === 'resend' || mode === 'forgot' || mode === 'register' ? 'email' : 'username'
+                  mode === 'resend' || mode === 'forgot' || mode === 'register'
+                    ? 'email'
+                    : 'username'
                 }
                 required
-                type={mode === 'resend' || mode === 'forgot' || mode === 'register' ? 'email' : 'text'}
+                type={
+                  mode === 'resend' || mode === 'forgot' || mode === 'register'
+                    ? 'email'
+                    : 'text'
+                }
                 value={identifier}
                 onChange={(event) => {
                   setIdentifier(event.target.value);
@@ -1813,21 +1945,29 @@ export function LoginPanel({
               : mode === 'activate'
                 ? 'Activate account'
                 : mode === 'resend'
-                  ? (portfolio ? 'Send verification email' : 'Send activation email')
+                  ? portfolio
+                    ? 'Send verification email'
+                    : 'Send activation email'
                   : mode === 'forgot'
                     ? 'Send reset link'
                     : mode === 'reset'
                       ? 'Reset password'
-                      : mode === 'register' ? 'Send verification link' : 'Sign in securely'}
+                      : mode === 'register'
+                        ? 'Send verification link'
+                        : 'Sign in securely'}
           </MaterialButton>
           {mode === 'sign-in' && (
             <>
               {portfolio && (
-                <MaterialButton variant="outlined" type="button" onClick={() => {
-                  setError('');
-                  setNotice('');
-                  setMode('register');
-                }}>
+                <MaterialButton
+                  variant="outlined"
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setNotice('');
+                    setMode('register');
+                  }}
+                >
                   Register a new business
                 </MaterialButton>
               )}
@@ -1855,11 +1995,16 @@ export function LoginPanel({
                   setMode('resend');
                 }}
               >
-                {portfolio ? 'Resend verification email' : 'Resend owner activation'}
+                {portfolio
+                  ? 'Resend verification email'
+                  : 'Resend owner activation'}
               </MaterialButton>
             </>
           )}
-          {(mode === 'resend' || mode === 'forgot' || mode === 'reset' || mode === 'register') && (
+          {(mode === 'resend' ||
+            mode === 'forgot' ||
+            mode === 'reset' ||
+            mode === 'register') && (
             <MaterialButton
               variant="outlined"
               color="secondary"
@@ -2066,16 +2211,14 @@ function operationItemsForAccess(
 ): NavItem[] {
   const items: NavItem[] = [];
   if (portfolio) {
-    if (role === 'OWNER' && permissions.includes('CLINIC_READ')) items.push(dashboardItem);
+    if (role === 'OWNER' && permissions.includes('CLINIC_READ'))
+      items.push(dashboardItem);
     if (
       permissions.includes('CONVERSATION_READ') &&
       (support || hasFeature(entitlement, 'whatsapp'))
     )
       items.push(inboxItem);
-    if (
-      permissions.includes('CLINIC_READ')
-    )
-      items.push(calendarItem);
+    if (permissions.includes('CLINIC_READ')) items.push(calendarItem);
     return items;
   }
   if (
@@ -2180,8 +2323,16 @@ function viewAllowedForAccess(
     return isPlatformOwner;
   const portfolioMember = portfolio;
   const allowedItems = [
-    ...operationItemsForAccess(role, permissions, entitlement, portfolioMember, isPlatformOwner && portfolioMember),
-    ...(portfolioMember ? [] : clinicSetupItemsForAccess(permissions, entitlement)),
+    ...operationItemsForAccess(
+      role,
+      permissions,
+      entitlement,
+      portfolioMember,
+      isPlatformOwner && portfolioMember,
+    ),
+    ...(portfolioMember
+      ? []
+      : clinicSetupItemsForAccess(permissions, entitlement)),
   ];
   if (allowedItems.some((item) => item.label === view)) return true;
   return view === 'Settings' && settingsAvailable(permissions, entitlement);
@@ -2229,7 +2380,10 @@ function effectiveFeatures(
   );
 }
 
-function unavailableAccessMessage(entitlement: PlanEntitlement | null, portfolio = false): string {
+function unavailableAccessMessage(
+  entitlement: PlanEntitlement | null,
+  portfolio = false,
+): string {
   if (entitlement?.source === 'UNASSIGNED') {
     return portfolio
       ? 'A workspace administrator must activate the business subscription before paid features can be used.'

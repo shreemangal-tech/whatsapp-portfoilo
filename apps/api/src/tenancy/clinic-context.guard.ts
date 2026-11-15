@@ -1,4 +1,10 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 
 import { Reflector } from '@nestjs/core';
 
@@ -32,20 +38,33 @@ export class ClinicContextGuard implements CanActivate {
       throw tenantMismatch();
     }
 
-    const legacyOnly = this.reflector.getAllAndOverride<boolean>(LEGACY_CLINIC_ONLY, [
-      context.getHandler(), context.getClass(),
-    ]);
+    const legacyOnly = this.reflector.getAllAndOverride<boolean>(
+      LEGACY_CLINIC_ONLY,
+      [context.getHandler(), context.getClass()],
+    );
     if (request.authenticatedUser.platformRole === 'PLATFORM_OWNER') {
       const clinic = await this.database.client.clinic.findFirst({
-        select: { currency: true, id: true, timezone: true, portfolioActivatedAt: true, businessWorkspace: true },
+        select: {
+          currency: true,
+          id: true,
+          timezone: true,
+          portfolioActivatedAt: true,
+          businessWorkspace: true,
+        },
         where: { id: clinicId, status: ClinicStatus.ACTIVE },
       });
       if (clinic === null) throw tenantMismatch();
       const portfolioActive = clinic.portfolioActivatedAt != null;
-      const readOnlySupport = portfolioActive || clinic.businessWorkspace === true;
+      const readOnlySupport = portfolioActive || clinic.businessWorkspace;
       if (readOnlySupport && legacyOnly) throw new NotFoundException();
-      if (readOnlySupport && request.method !== 'GET' && request.method !== 'HEAD') {
-        throw new ForbiddenException('Platform support access is read-only for business workspaces.');
+      if (
+        readOnlySupport &&
+        request.method !== 'GET' &&
+        request.method !== 'HEAD'
+      ) {
+        throw new ForbiddenException(
+          'Platform support access is read-only for business workspaces.',
+        );
       }
       request.clinicContext = {
         clinicId: clinic.id,
@@ -63,7 +82,14 @@ export class ClinicContextGuard implements CanActivate {
 
     const membership = await this.database.client.clinicUser.findFirst({
       select: {
-        clinic: { select: { currency: true, timezone: true, portfolioActivatedAt: true, businessWorkspace: true } },
+        clinic: {
+          select: {
+            currency: true,
+            timezone: true,
+            portfolioActivatedAt: true,
+            businessWorkspace: true,
+          },
+        },
         clinicId: true,
         id: true,
         permissions: {
@@ -81,8 +107,10 @@ export class ClinicContextGuard implements CanActivate {
     });
     if (membership === null) throw tenantMismatch();
     const portfolioActive = membership.clinic.portfolioActivatedAt != null;
-    const portfolioWorkspace = portfolioActive || membership.clinic.businessWorkspace === true;
-    if (portfolioWorkspace && membership.role !== 'OWNER') throw tenantMismatch();
+    const portfolioWorkspace =
+      portfolioActive || membership.clinic.businessWorkspace;
+    if (portfolioWorkspace && membership.role !== 'OWNER')
+      throw tenantMismatch();
     if (portfolioWorkspace && legacyOnly) throw new NotFoundException();
 
     request.clinicContext = {

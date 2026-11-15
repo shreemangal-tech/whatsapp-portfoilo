@@ -1,9 +1,9 @@
 /** Customer-facing meeting status copy. No meeting URL or external provider is used. */
-export type BusinessMeetingNotice = {
+export interface BusinessMeetingNotice {
   status: 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CANCELLED';
   startsAt: Date | string;
   endsAt: Date | string;
-};
+}
 
 export function formatBusinessMeetingNotice(
   meeting: BusinessMeetingNotice,

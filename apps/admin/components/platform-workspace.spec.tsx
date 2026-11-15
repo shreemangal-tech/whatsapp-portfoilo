@@ -53,12 +53,27 @@ describe('Portfolio provider dashboard (code-only tests)', () => {
       slug: 'business-abc123',
       portfolioWorkspace: true,
     };
-    vi.spyOn(apiClient, 'apiRequest').mockResolvedValue([clinic(), portfolioBusiness]);
-    render(<PlatformWorkspace portfolio token="platform-token" onOpenClinic={vi.fn()} />);
-    expect(await screen.findByRole('heading', { name: 'Businesses' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Your businesses' })).toBeTruthy();
-    expect(screen.getByText('श्री मंगल')).toBeTruthy();
-    expect(screen.queryByText('North Star Clinic')).toBeNull();
+    vi.spyOn(apiClient, 'apiRequest')
+      .mockResolvedValueOnce([clinic(), portfolioBusiness])
+      .mockResolvedValueOnce([]);
+    render(
+      <PlatformWorkspace
+        portfolio
+        token="platform-token"
+        onOpenClinic={vi.fn()}
+      />,
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Businesses' }),
+    ).toBeTruthy();
+    const directory = within(
+      await screen.findByRole('region', { name: 'Businesses' }),
+    );
+    expect(await directory.findByText('श्री मंगल')).toBeTruthy();
+    expect(
+      directory.getByRole('heading', { name: 'Your businesses' }),
+    ).toBeTruthy();
+    expect(directory.queryByText('North Star Clinic')).toBeNull();
     expect(screen.queryByText('Doctors')).toBeNull();
     expect(screen.queryByText('Patients')).toBeNull();
     expect(screen.getByRole('button', { name: 'Add business' })).toBeTruthy();

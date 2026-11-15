@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { PortfolioDashboard } from './portfolio-dashboard';
 
@@ -11,10 +11,10 @@ const renderDashboard = () =>
       businessName="Acme Consulting"
       timezone="Asia/Kolkata"
       canManageWhatsApp={false}
-      onUnauthorized={() => {}}
-      onOpenCalendar={() => {}}
-      onOpenInbox={() => {}}
-      onOpenSettings={() => {}}
+      onUnauthorized={vi.fn()}
+      onOpenCalendar={vi.fn()}
+      onOpenInbox={vi.fn()}
+      onOpenSettings={vi.fn()}
     />,
   );
 

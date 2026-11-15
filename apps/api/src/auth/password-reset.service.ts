@@ -39,8 +39,15 @@ export class PasswordResetService {
         OR: [
           // Bootstrap Platform Owners prove mailbox control using the one-time reset link.
           { platformRole: 'PLATFORM_OWNER' },
-          { emailVerifiedAt: { not: null }, businessSignupAt: { not: null }, memberships: { none: {} } },
-          { emailVerifiedAt: { not: null }, memberships: { some: { role: 'OWNER', status: 'ACTIVE' } } },
+          {
+            emailVerifiedAt: { not: null },
+            businessSignupAt: { not: null },
+            memberships: { none: {} },
+          },
+          {
+            emailVerifiedAt: { not: null },
+            memberships: { some: { role: 'OWNER', status: 'ACTIVE' } },
+          },
         ],
       },
     });
@@ -77,8 +84,11 @@ export class PasswordResetService {
           record.expiresAt <= now ||
           record.user.status !== 'ACTIVE' ||
           record.user.email === null ||
-          (record.user.platformRole !== 'PLATFORM_OWNER' && record.user.emailVerifiedAt === null) ||
-          (record.user.platformRole !== 'PLATFORM_OWNER' && record.user.memberships.length === 0 && !record.user.businessSignupAt)
+          (record.user.platformRole !== 'PLATFORM_OWNER' &&
+            record.user.emailVerifiedAt === null) ||
+          (record.user.platformRole !== 'PLATFORM_OWNER' &&
+            record.user.memberships.length === 0 &&
+            !record.user.businessSignupAt)
         ) {
           return false;
         }
@@ -91,7 +101,8 @@ export class PasswordResetService {
           data: {
             mustChangePassword: false,
             passwordHash,
-            ...(record.user.platformRole === 'PLATFORM_OWNER' && record.user.emailVerifiedAt === null
+            ...(record.user.platformRole === 'PLATFORM_OWNER' &&
+            record.user.emailVerifiedAt === null
               ? { emailVerifiedAt: now }
               : {}),
           },
@@ -105,11 +116,14 @@ export class PasswordResetService {
           data: { revokedAt: now },
           where: { revokedAt: null, userId: record.userId },
         });
-        for (const membership of record.user.memberships.length ? record.user.memberships : [undefined]) {
+        for (const membership of record.user.memberships.length
+          ? record.user.memberships
+          : [undefined]) {
           await this.audit.record(transaction, {
-            action: record.user.platformRole === 'PLATFORM_OWNER'
-              ? 'PLATFORM_OWNER_PASSWORD_RESET'
-              : 'OWNER_PASSWORD_RESET',
+            action:
+              record.user.platformRole === 'PLATFORM_OWNER'
+                ? 'PLATFORM_OWNER_PASSWORD_RESET'
+                : 'OWNER_PASSWORD_RESET',
             actorUserId: record.userId,
             after: { activeSessionsRevoked: true, passwordChanged: true },
             before: { activeSessionsRevoked: false, passwordChanged: false },

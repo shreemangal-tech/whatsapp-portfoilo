@@ -12,17 +12,24 @@ describe('Anonymous business registration (code-only tests)', () => {
     };
     const database = {
       client: {
-        $transaction: vi.fn(async (run: (value: typeof tx) => Promise<unknown>) => run(tx)),
+        $transaction: vi.fn(
+          async (run: (value: typeof tx) => Promise<unknown>) => run(tx),
+        ),
       },
     };
     const service = new OwnerActivationService(
-      database as never, {} as never, {} as never, {} as never,
+      database as never,
+      {} as never,
+      {} as never,
+      {} as never,
     );
     const attempted = vi.spyOn(service, 'issueForOwner').mockResolvedValue({
-      status: 'FAILED', attemptedAt: new Date(),
+      status: 'FAILED',
+      attemptedAt: new Date(),
     });
     const response = await service.register({
-      name: 'Business Owner', email: 'owner@example.com',
+      name: 'Business Owner',
+      email: 'owner@example.com',
     });
     expect(attempted).toHaveBeenCalledWith('new-user');
     expect(response.message).not.toMatch(/has been sent|check your email/i);
@@ -32,15 +39,31 @@ describe('Anonymous business registration (code-only tests)', () => {
   it('does not reveal whether an address already belongs to another account', async () => {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([]),
-      user: { findFirst: vi.fn().mockResolvedValue({
-        id: 'existing', status: 'ACTIVE', businessSignupAt: null,
-      }) },
+      user: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'existing',
+          status: 'ACTIVE',
+          businessSignupAt: null,
+        }),
+      },
     };
-    const service = new OwnerActivationService({
-      client: { $transaction: vi.fn(async (run: (value: typeof tx) => Promise<unknown>) => run(tx)) },
-    } as never, {} as never, {} as never, {} as never);
+    const service = new OwnerActivationService(
+      {
+        client: {
+          $transaction: vi.fn(
+            async (run: (value: typeof tx) => Promise<unknown>) => run(tx),
+          ),
+        },
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
     const attempt = vi.spyOn(service, 'issueForOwner');
-    const result = await service.register({ name: 'Another Owner', email: 'owner@example.com' });
+    const result = await service.register({
+      name: 'Another Owner',
+      email: 'owner@example.com',
+    });
     expect(result.message).toMatch(/if the account is eligible/i);
     expect(attempt).not.toHaveBeenCalled();
   });
