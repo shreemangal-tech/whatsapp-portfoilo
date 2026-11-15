@@ -444,6 +444,7 @@ export function SettingsBusinessAssistant({
                     <MaterialButton
                       type="button"
                       variant="outlined"
+                      aria-label={`Remove question ${String(index + 1)}`}
                       className={styles.removeButton}
                       onClick={() => {
                         updateDraft({

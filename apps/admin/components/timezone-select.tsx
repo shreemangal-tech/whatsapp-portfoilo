@@ -5,8 +5,8 @@ import {
 } from '../lib/clinic-form-options';
 
 export function TimezoneSelect({
-  label = 'Clinic timezone',
-  helpText = 'Doctor schedules and appointment times use this timezone.',
+  label = 'Timezone',
+  helpText = 'Schedules and meeting times use this timezone.',
   onChange,
   value,
 }: {
@@ -20,7 +20,7 @@ export function TimezoneSelect({
   );
 
   return (
-    <label>
+    <label className="clinic-select-field">
       <span>{label}</span>
       <MaterialSelect
         required
@@ -30,7 +30,11 @@ export function TimezoneSelect({
           onChange(event.target.value);
         }}
       >
-        {!isListed && <option value={value}>{value}</option>}
+        {!isListed && (
+          <option value={value} disabled={value === ''}>
+            {value === '' ? 'Select timezone…' : value}
+          </option>
+        )}
         {clinicTimezoneOptions.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
@@ -46,8 +50,8 @@ export function TimezoneSelect({
 
 export function CurrencySelect({
   helpId = 'clinic-currency-help',
-  helpText = 'Doctor and service fees use this currency.',
-  label = 'Clinic currency',
+  helpText = 'Service pricing and fees use this currency.',
+  label = 'Currency',
   onChange,
   value,
 }: {
@@ -61,7 +65,7 @@ export function CurrencySelect({
     (option) => option.value === value,
   );
   return (
-    <label>
+    <label className="clinic-select-field">
       <span>{label}</span>
       <MaterialSelect
         required
@@ -72,7 +76,11 @@ export function CurrencySelect({
           onChange(event.target.value);
         }}
       >
-        {!isListed && <option value={value}>{value}</option>}
+        {!isListed && (
+          <option value={value} disabled={value === ''}>
+            {value === '' ? 'Select currency…' : value}
+          </option>
+        )}
         {clinicCurrencyOptions.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}

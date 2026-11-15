@@ -179,4 +179,15 @@ describe('structured API errors', () => {
       ),
     ).toBe('This clinic needs a subscription before paid modules can be used.');
   });
+
+  it('formats 429 and ThrottlerException gracefully for users', () => {
+    expect(
+      errorMessage(
+        new ApiRequestError(
+          'ThrottlerException: Too Many Requests',
+          429,
+        ),
+      ),
+    ).toBe('Too many requests. Please wait a moment and try again.');
+  });
 });

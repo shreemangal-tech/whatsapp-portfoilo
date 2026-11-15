@@ -1389,9 +1389,11 @@ export function ClinicWorkspace({
         <div className="mobile-navigation-primary">
           {mobilePrimaryItems.map(({ icon: Icon, label }) => {
             const active = label === activeView;
+            const displayLabel =
+              portfolio && label === 'Clinics' ? 'Businesses' : label;
             return (
               <MaterialButton
-                aria-label={label}
+                aria-label={displayLabel}
                 aria-current={active ? 'page' : undefined}
                 className={
                   active ? 'mobile-nav-item active' : 'mobile-nav-item'
@@ -1404,7 +1406,7 @@ export function ClinicWorkspace({
               >
                 <Icon aria-hidden="true" size={20} />
                 <span aria-hidden="true">
-                  {label === 'Appointments' ? 'Appts' : label}
+                  {label === 'Appointments' ? 'Appts' : displayLabel}
                 </span>
               </MaterialButton>
             );
@@ -1463,6 +1465,8 @@ export function ClinicWorkspace({
             <div className="mobile-more-items">
               {mobileOverflowItems.map(({ icon: Icon, label }, index) => {
                 const active = label === activeView;
+                const displayLabel =
+                  portfolio && label === 'Clinics' ? 'Businesses' : label;
                 return (
                   <MaterialButton
                     ref={index === 0 ? mobileMoreFirstItemRef : undefined}
@@ -1478,7 +1482,7 @@ export function ClinicWorkspace({
                     }}
                   >
                     <Icon aria-hidden="true" size={19} />
-                    <span>{label}</span>
+                    <span>{displayLabel}</span>
                   </MaterialButton>
                 );
               })}
@@ -1957,7 +1961,7 @@ export function LoginPanel({
                         : 'Sign in securely'}
           </MaterialButton>
           {mode === 'sign-in' && (
-            <>
+            <div className="login-secondary-actions">
               {portfolio && (
                 <MaterialButton
                   variant="outlined"
@@ -1971,35 +1975,37 @@ export function LoginPanel({
                   Register a new business
                 </MaterialButton>
               )}
-              <MaterialButton
-                variant="outlined"
-                color="secondary"
-                className="secondary-action-button"
-                type="button"
-                onClick={() => {
-                  setError('');
-                  setNotice('');
-                  setMode('forgot');
-                }}
-              >
-                Forgot password?
-              </MaterialButton>
-              <MaterialButton
-                variant="outlined"
-                color="secondary"
-                className="secondary-action-button"
-                type="button"
-                onClick={() => {
-                  setError('');
-                  setNotice('');
-                  setMode('resend');
-                }}
-              >
-                {portfolio
-                  ? 'Resend verification email'
-                  : 'Resend owner activation'}
-              </MaterialButton>
-            </>
+              <div className="login-account-links">
+                <MaterialButton
+                  variant="outlined"
+                  color="secondary"
+                  className="secondary-action-button"
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setNotice('');
+                    setMode('forgot');
+                  }}
+                >
+                  Forgot password?
+                </MaterialButton>
+                <MaterialButton
+                  variant="outlined"
+                  color="secondary"
+                  className="secondary-action-button"
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setNotice('');
+                    setMode('resend');
+                  }}
+                >
+                  {portfolio
+                    ? 'Resend verification email'
+                    : 'Resend owner activation'}
+                </MaterialButton>
+              </div>
+            </div>
           )}
           {(mode === 'resend' ||
             mode === 'forgot' ||
@@ -2082,14 +2088,18 @@ export function RequiredPasswordChangePanel({
         <p className="section-kicker">
           {portfolio ? 'WhatsApp Portfolio' : 'Clinic Reception'}
         </p>
-        <h1 id="password-change-title">Protect your staff account.</h1>
+        <h1 id="password-change-title">
+          {portfolio ? 'Protect your business account.' : 'Protect your staff account.'}
+        </h1>
         <p>
           Replace your temporary password to continue. Your new password is
           private.
         </p>
         <div className="login-assurance">
-          <Check aria-hidden="true" size={18} /> Required once after account
-          creation or an Owner reset
+          <Check aria-hidden="true" size={18} />{' '}
+          {portfolio
+            ? 'Required once after account creation or password reset'
+            : 'Required once after account creation or an Owner reset'}
         </div>
         <AppVersion className="login-version" />
       </section>

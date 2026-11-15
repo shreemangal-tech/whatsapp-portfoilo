@@ -112,6 +112,9 @@ export function errorMessage(error: unknown): string {
       if (status === 'CANCELLED')
         return 'This clinic subscription is cancelled.';
     }
+    if (error.status === 429 || error.message.includes('ThrottlerException')) {
+      return 'Too many requests. Please wait a moment and try again.';
+    }
     return error.message;
   }
   if (error instanceof ZodError) {
@@ -206,7 +209,9 @@ async function responseError(response: Response): Promise<ApiRequestError> {
         typeof payload.message === 'string' &&
         payload.message.trim() !== ''
       ) {
-        message = payload.message;
+        message = payload.message.includes('ThrottlerException')
+          ? 'Too many requests. Please wait a moment and try again.'
+          : payload.message;
       } else if (
         Array.isArray(payload.message) &&
         payload.message.every((item) => typeof item === 'string')

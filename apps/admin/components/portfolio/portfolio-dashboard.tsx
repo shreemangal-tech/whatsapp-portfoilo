@@ -737,7 +737,10 @@ export function PortfolioDashboard({
             Show closed inquiries
           </label>
           {inquiryMessage && (
-            <p role={inquiryMessage.error ? 'alert' : 'status'}>
+            <p
+              role={inquiryMessage.error ? 'alert' : 'status'}
+              className={inquiryMessage.error ? 'text-xs text-red-700 font-medium' : 'text-xs text-emerald-700 font-medium'}
+            >
               {inquiryMessage.text}
             </p>
           )}
@@ -1028,12 +1031,12 @@ function InquiryDetails({
     setBusy(true);
     setNotice(null);
     try {
-      const result = await apiRequest(path, inquiryDetailSchema, {
+      await apiRequest(path, inquiryDetailSchema, {
         ...access,
         method: 'PATCH',
         body: { notes: draft },
       });
-      setDraft(result.notes);
+      setDraft(null);
       setNotice({ text: 'Private note saved.', error: false });
     } catch (error) {
       setNotice({ text: businessErrorMessage(error), error: true });
@@ -1054,13 +1057,21 @@ function InquiryDetails({
     );
   }
   const inquiry = details.state.data;
+  const isDirty = draft !== null && draft !== inquiry.notes;
   return (
     <section
       aria-label="Inquiry details"
       className="mt-3 grid gap-3 rounded-lg border p-3"
     >
-      <h3>Inquiry details</h3>
-      {inquiry.events.length > 0 && (
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+        <h3 className="text-base font-semibold text-slate-900">
+          Inquiry: {inquiry.customerName?.trim() ? inquiry.customerName : inquiry.customerPhone}
+        </h3>
+        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+          {inquiry.customerPhone}
+        </span>
+      </div>
+      {inquiry.events.length > 0 ? (
         <ul className="grid max-h-48 gap-2 overflow-auto">
           {inquiry.events.map((event) => (
             <li key={event.id} className="break-words">
@@ -1068,6 +1079,8 @@ function InquiryDetails({
             </li>
           ))}
         </ul>
+      ) : (
+        <p className="text-sm text-slate-500">No message history recorded for this inquiry.</p>
       )}
       {inquiry.conversationId && onOpenInbox && (
         <MaterialButton
@@ -1081,17 +1094,18 @@ function InquiryDetails({
         </MaterialButton>
       )}
       <form
-        className="grid gap-2"
+        className="grid gap-2.5"
         onSubmit={(event) => {
           event.preventDefault();
           void save();
         }}
       >
-        <label>
+        <label className="grid gap-1.5 text-xs font-semibold text-slate-700">
           Private note
           <textarea
-            className="block w-full rounded border p-2"
+            className="block w-full rounded border border-slate-300 p-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
             maxLength={2000}
+            rows={3}
             value={draft ?? inquiry.notes}
             onChange={(event) => {
               setDraft(event.target.value);
@@ -1100,14 +1114,23 @@ function InquiryDetails({
             disabled={busy}
           />
         </label>
-        <MaterialButton
-          type="submit"
-          disabled={readOnly || busy || draft === null}
-        >
-          {busy ? 'Saving…' : 'Save note'}
-        </MaterialButton>
+        <div>
+          <MaterialButton
+            type="submit"
+            variant="contained"
+            color="primary"
+            disabled={readOnly || busy || !isDirty}
+          >
+            {busy ? 'Saving…' : 'Save note'}
+          </MaterialButton>
+        </div>
         {notice && (
-          <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>
+          <p
+            role={notice.error ? 'alert' : 'status'}
+            className={notice.error ? 'text-xs text-red-700 font-medium' : 'text-xs text-emerald-700 font-medium'}
+          >
+            {notice.text}
+          </p>
         )}
       </form>
     </section>

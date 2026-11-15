@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { CircleAlert } from 'lucide-react';
 import {
   clinicMembershipSchema,
   type ClinicMembership,
@@ -18,8 +19,8 @@ export function CreateBusinessWorkspace({
   onCreated: (membership: ClinicMembership) => void;
 }) {
   const [name, setName] = useState('');
-  const [timezone, setTimezone] = useState('');
-  const [currency, setCurrency] = useState('');
+  const [timezone, setTimezone] = useState('Asia/Kolkata');
+  const [currency, setCurrency] = useState('INR');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -43,18 +44,18 @@ export function CreateBusinessWorkspace({
 
   return (
     <section
-      className="collection-state"
+      className="create-workspace-panel"
       aria-labelledby="create-business-title"
     >
       <h2 id="create-business-title">Create your business workspace</h2>
       <form
-        className="form-grid"
+        className="form-grid create-workspace-form"
         onSubmit={(event) => {
           event.preventDefault();
           void save();
         }}
       >
-        <label>
+        <label className="form-field-full">
           <span>Business name</span>
           <MaterialInput
             required
@@ -77,13 +78,21 @@ export function CreateBusinessWorkspace({
           value={currency}
           onChange={setCurrency}
         />
-        {error && <p role="alert">{error}</p>}
-        <MaterialButton
-          type="submit"
-          disabled={busy || !name.trim() || !timezone || !currency}
-        >
-          {busy ? 'Creating…' : 'Create business'}
-        </MaterialButton>
+        {error && (
+          <div className="inline-error form-field-full" role="alert">
+            <CircleAlert size={16} /> {error}
+          </div>
+        )}
+        <div className="form-field-full create-workspace-action">
+          <MaterialButton
+            type="submit"
+            variant="contained"
+            color="primary"
+            disabled={busy || !name.trim() || !timezone || !currency}
+          >
+            {busy ? 'Creating…' : 'Create business'}
+          </MaterialButton>
+        </div>
       </form>
     </section>
   );

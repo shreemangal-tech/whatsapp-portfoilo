@@ -12,6 +12,9 @@
   .platform-workspace .clinic-fact-grid .clinic-fact:last-child {
     display: none;
   }
+  .portfolio-shell .platform-workspace .clinic-fact-grid .clinic-fact:last-child {
+    display: flex;
+  }
   .provider-message-setup {
     align-content: start;
   }
@@ -218,6 +221,336 @@
     .platform-workspace .clinic-fact {
       flex-direction: column;
       gap: 0.4rem;
+    }
+  }
+
+  /* Business commerce workspaces: Plans catalog and Billing */
+  .platform-heading-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    flex: 0 0 auto;
+  }
+
+  .business-plans-container {
+    width: 100%;
+  }
+
+  .business-catalog-panel {
+    width: 100%;
+    padding: 1.5rem;
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    background: #fff;
+    box-shadow: 0 12px 32px rgb(26 68 58 / 6%);
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  .business-plans-list {
+    display: grid;
+    gap: 0.85rem;
+  }
+
+  .business-plan-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding: 1.15rem 1.35rem;
+    border: 1px solid var(--line);
+    border-radius: 0.85rem;
+    background: #fbfcfb;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .business-plan-row:hover {
+    border-color: rgba(23, 122, 98, 0.3);
+    box-shadow: 0 4px 14px rgb(26 68 58 / 5%);
+  }
+
+  .business-plan-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .business-plan-icon-wrapper {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    flex: 0 0 auto;
+    border-radius: 0.75rem;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .business-plan-content {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .business-plan-header-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem 0.85rem;
+  }
+
+  .business-plan-name {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 750;
+    color: var(--ink);
+    line-height: 1.3;
+  }
+
+  .business-plan-pricing {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--accent-strong);
+  }
+
+  .business-plan-cycle {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .business-plan-status-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: var(--font-size-xs);
+    font-weight: 750;
+    text-transform: capitalize;
+  }
+
+  .business-plan-status-pill.active {
+    background: #ddf3e6;
+    color: #186940;
+  }
+
+  .business-plan-status-pill.archived {
+    background: #f1f5f3;
+    color: #556860;
+  }
+
+  .business-plan-status-pill.locked {
+    background: #e6f0ff;
+    color: #225aa5;
+  }
+
+  .business-plan-meta-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.85rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+
+  .business-plan-code-tag {
+    display: inline-block;
+    padding: 0.15rem 0.45rem;
+    border-radius: 0.35rem;
+    background: #edf2f0;
+    color: var(--ink);
+    font-family: var(--font-mono, monospace);
+    font-size: 0.76rem;
+    font-weight: 600;
+  }
+
+  .business-plan-desc {
+    color: var(--muted);
+    line-height: 1.4;
+  }
+
+  .business-plan-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 0 0 auto;
+  }
+
+  /* Business billing workspace layout */
+  .business-select-panel {
+    margin-bottom: 1.25rem;
+  }
+
+  .business-select-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    max-width: 32rem;
+  }
+
+  .business-select-field > span {
+    font-size: 0.8rem;
+    font-weight: 750;
+    color: var(--muted);
+  }
+
+  .business-select-field select,
+  .business-select-field .clinic-text-control {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.6rem 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 0.65rem;
+    background: white;
+    color: var(--ink);
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
+
+  .business-billing-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  .business-billing-card {
+    padding: 1.5rem;
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    background: white;
+    box-shadow: 0 12px 32px rgb(26 68 58 / 6%);
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  .business-subscription-form {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .form-field-full {
+    grid-column: 1 / -1;
+  }
+
+  .form-submit-row {
+    margin-top: 0.25rem;
+  }
+
+  .payment-draft-form {
+    display: grid;
+    gap: 1rem;
+    padding: 1.15rem;
+    border: 1px solid var(--line);
+    border-radius: 0.85rem;
+    background: #fbfcfb;
+    margin-bottom: 0.5rem;
+  }
+
+  .payment-form-actions {
+    margin-top: 0.25rem;
+  }
+
+  .business-ledger-list {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .business-ledger-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.85rem;
+    padding: 0.95rem 1.1rem;
+    border: 1px solid var(--line);
+    border-radius: 0.8rem;
+    background: #fbfcfb;
+  }
+
+  .business-ledger-icon {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    flex: 0 0 auto;
+    border-radius: 0.6rem;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .business-ledger-details {
+    display: grid;
+    flex: 1 1 auto;
+    gap: 0.3rem;
+    min-width: 0;
+  }
+
+  .business-ledger-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .business-ledger-amount {
+    font-size: 1rem;
+    font-weight: 750;
+    color: var(--ink);
+  }
+
+  .business-ledger-method {
+    display: inline-block;
+    padding: 0.2rem 0.5rem;
+    border-radius: 999px;
+    background: #eef5f2;
+    color: var(--accent-strong);
+    font-size: var(--font-size-xs);
+    font-weight: 750;
+  }
+
+  .business-ledger-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.85rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  .business-ledger-ref {
+    margin: 0.15rem 0 0;
+    color: var(--muted);
+    font-size: 0.76rem;
+    font-family: var(--font-mono, monospace);
+  }
+
+  @media (max-width: 1060px) {
+    .business-billing-grid {
+      grid-template-columns: 1fr;
+      gap: 1.25rem;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .business-plan-row {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.85rem;
+    }
+
+    .business-plan-actions {
+      justify-content: flex-end;
+    }
+
+    .platform-heading-actions {
+      width: 100%;
+    }
+
+    .platform-heading-actions > button {
+      flex: 1 1 auto;
     }
   }
 }

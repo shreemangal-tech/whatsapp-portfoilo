@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { formatBusinessMeetingNotice } from '@clinic/contracts';
 import { errorMessage } from '../../lib/api-client';
+import { SettingsConfirmDialog } from '../settings/settings-ui';
 
 export interface PortfolioMeeting {
   id: string;
@@ -49,6 +50,10 @@ export function PortfolioMeetingCalendar({
 }: PortfolioMeetingCalendarProps) {
   const [selectedDay, setSelectedDay] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    meeting: PortfolioMeeting;
+    status: 'REJECTED' | 'CANCELLED';
+  } | null>(null);
   const formatter = useMemo(
     () =>
       new Intl.DateTimeFormat('en-CA', {
@@ -239,7 +244,9 @@ export function PortfolioMeetingCalendar({
                         <button
                           type="button"
                           disabled={Boolean(busyMeetingId)}
-                          onClick={() => void decide(meeting.id, 'CONFIRMED')}
+                          onClick={() => {
+                            void decide(meeting.id, 'CONFIRMED');
+                          }}
                           className="min-h-11 rounded-lg bg-slate-900 px-4 text-sm font-medium text-white disabled:opacity-50"
                         >
                           Approve
@@ -247,42 +254,91 @@ export function PortfolioMeetingCalendar({
                         <button
                           type="button"
                           disabled={Boolean(busyMeetingId)}
-                          onClick={() => void decide(meeting.id, 'REJECTED')}
-                          className="min-h-11 rounded-lg border px-4 text-sm font-medium disabled:opacity-50"
+                          onClick={() => {
+                            setConfirmAction({
+                              meeting,
+                              status: 'REJECTED',
+                            });
+                          }}
+                          className="min-h-11 rounded-lg border px-4 text-sm font-medium text-red-700 disabled:opacity-50"
                         >
                           Reject
                         </button>
                       </>
                     )}
-                    {onReschedule && meeting.meetingTypeId && (
-                      <button
-                        type="button"
-                        disabled={Boolean(busyMeetingId)}
-                        onClick={() => {
-                          if (meeting.meetingTypeId)
-                            onReschedule({
-                              id: meeting.id,
-                              meetingTypeId: meeting.meetingTypeId,
+                    {meeting.status === 'CONFIRMED' && (
+                      <>
+                        {onReschedule && meeting.meetingTypeId && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyMeetingId)}
+                            onClick={() => {
+                              if (meeting.meetingTypeId) {
+                                onReschedule({
+                                  id: meeting.id,
+                                  meetingTypeId: meeting.meetingTypeId,
+                                });
+                              }
+                            }}
+                            className="min-h-11 rounded-lg border px-4 text-sm font-medium disabled:opacity-50"
+                          >
+                            Reschedule
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={Boolean(busyMeetingId)}
+                          onClick={() => {
+                            setConfirmAction({
+                              meeting,
+                              status: 'CANCELLED',
                             });
-                        }}
-                        className="min-h-11 rounded-lg border px-4 text-sm font-medium disabled:opacity-50"
-                      >
-                        Reschedule
-                      </button>
+                          }}
+                          className="min-h-11 rounded-lg border px-4 text-sm font-medium text-red-700 disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </>
                     )}
-                    <button
-                      type="button"
-                      disabled={Boolean(busyMeetingId)}
-                      onClick={() => void decide(meeting.id, 'CANCELLED')}
-                      className="min-h-11 rounded-lg border px-4 text-sm font-medium text-red-700 disabled:opacity-50"
-                    >
-                      Cancel
-                    </button>
                   </div>
                 )}
             </li>
           ))}
         </ul>
+      )}
+      {confirmAction && (
+        <SettingsConfirmDialog
+          cancelLabel={
+            confirmAction.status === 'CANCELLED'
+              ? 'Keep meeting'
+              : 'Keep request'
+          }
+          confirmLabel={
+            confirmAction.status === 'CANCELLED'
+              ? 'Cancel meeting'
+              : 'Reject request'
+          }
+          danger
+          description={
+            confirmAction.status === 'CANCELLED'
+              ? `Are you sure you want to cancel the meeting with ${confirmAction.meeting.customerName}? A cancellation notification will be sent to the customer.`
+              : `Are you sure you want to decline the meeting request from ${confirmAction.meeting.customerName}?`
+          }
+          onCancel={() => {
+            setConfirmAction(null);
+          }}
+          onConfirm={() => {
+            const target = confirmAction;
+            setConfirmAction(null);
+            void decide(target.meeting.id, target.status);
+          }}
+          pending={Boolean(busyMeetingId)}
+          title={
+            confirmAction.status === 'CANCELLED'
+              ? `Cancel meeting with ${confirmAction.meeting.customerName}?`
+              : `Reject request from ${confirmAction.meeting.customerName}?`
+          }
+        />
       )}
     </section>
   );
