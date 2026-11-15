@@ -601,6 +601,10 @@ export function ClinicWorkspace({
   const mobileOverflowItems = navigationItems.slice(4);
 
   useEffect(() => {
+    if (portfolio) window.scrollTo(0, 0);
+  }, [activeView, clinicId, portfolio]);
+
+  useEffect(() => {
     function handlePopState(event: PopStateEvent) {
       const stateView = (event.state as { view?: string } | null)?.view;
       const params = new URLSearchParams(window.location.search);
@@ -836,7 +840,7 @@ export function ClinicWorkspace({
 
   return (
     <div
-      className={`workspace-shell desktop-workspace-shell${portfolioOwner ? ' portfolio-shell' : ''}${navigationCollapsed ? ' navigation-collapsed' : ''}`}
+      className={`workspace-shell desktop-workspace-shell${portfolio ? ' portfolio-shell' : ''}${navigationCollapsed ? ' navigation-collapsed' : ''}`}
     >
       <aside className="sidebar desktop-sidebar">
         <div className="sidebar-brand-header">
@@ -893,17 +897,13 @@ export function ClinicWorkspace({
             />
           ))}
         </nav>
-        <div className="privacy-note">
-          <span className="privacy-dot" />
-          {portfolioOwner
-            ? 'Business workspace'
-            : 'Appointment operations only'}
-          <small>
-            {portfolioOwner
-              ? 'Meetings and conversations'
-              : 'No clinical records stored'}
-          </small>
-        </div>
+        {!portfolio && (
+          <div className="privacy-note">
+            <span className="privacy-dot" />
+            Appointment operations only
+            <small>No clinical records stored</small>
+          </div>
+        )}
         <AppVersion className="sidebar-version" />
       </aside>
 
@@ -933,8 +933,10 @@ export function ClinicWorkspace({
               </span>
             </div>
             {platformOwner ? (
-              platformClinic === null || isPlatformView ? (
-                <span className="muted-copy">Platform administration</span>
+              platformClinic === null || isPlatformView || portfolioSupport ? (
+                portfolio ? null : (
+                  <span className="muted-copy">Platform administration</span>
+                )
               ) : (
                 <div className="platform-clinic-context">
                   <span>
@@ -1016,48 +1018,26 @@ export function ClinicWorkspace({
           </div>
         </header>
 
-        {portfolioSupport && platformClinic && (
+        {portfolioSupport && platformClinic && !isPlatformView && (
           <section
-            className="settings-v2-notice info"
-            role="status"
-            aria-label="Read-only business support"
+            className="portfolio-support-banner"
+            aria-label="Business support"
           >
-            <strong>
-              Viewing business: {platformClinic.name} · Read-only platform
-              support
-            </strong>
-            <p>
-              You are inspecting this client's workspace. Customer messages and
-              booking decisions cannot be changed from support mode.
-            </p>
-            <nav
-              className="platform-invitation-buttons"
-              aria-label="Business support sections"
+            <div role="status">
+              <strong>
+                {platformClinic.name} · Read-only platform support
+              </strong>
+              <p>Customer messages and booking decisions are view-only.</p>
+            </div>
+            <MaterialButton
+              type="button"
+              variant="outlined"
+              onClick={() => {
+                requestViewChange('Clinics');
+              }}
             >
-              {(['Dashboard', 'Inbox', 'Calendar', 'Settings'] as const).map(
-                (view) => (
-                  <MaterialButton
-                    key={view}
-                    type="button"
-                    variant={activeView === view ? 'contained' : 'outlined'}
-                    onClick={() => {
-                      requestViewChange(view);
-                    }}
-                  >
-                    {view}
-                  </MaterialButton>
-                ),
-              )}
-              <MaterialButton
-                type="button"
-                variant="outlined"
-                onClick={() => {
-                  requestViewChange('Clinics');
-                }}
-              >
-                Return to businesses
-              </MaterialButton>
-            </nav>
+              All businesses
+            </MaterialButton>
           </section>
         )}
 
@@ -1065,7 +1045,7 @@ export function ClinicWorkspace({
           activeView !== 'Dashboard' &&
           operationItems.includes(dashboardItem) && (
             <PortfolioInquiryAlert
-              key={clinicId}
+              key={`inquiry-alert-${clinicId}`}
               clinicId={clinicId}
               token={session.session.accessToken}
               onReview={() => {
@@ -1411,7 +1391,7 @@ export function ClinicWorkspace({
               </MaterialButton>
             );
           })}
-          {!portfolioOwner && (
+          {(!portfolio || mobileOverflowItems.length > 0) && (
             <MaterialButton
               ref={mobileMoreButtonRef}
               aria-controls="mobile-more-navigation"
@@ -1820,7 +1800,7 @@ export function LoginPanel({
                 ? 'Choose a secure new password. All existing sessions will be signed out.'
                 : portfolio
                   ? 'Sign in with your email. If your provider invited you, use their verification link; you do not need to register again.'
-                  : 'Use your email or login ID to continue.'}
+                  : 'Use your email or clinic login ID to continue.'}
         </p>
         <form
           onSubmit={(event) =>
@@ -2089,7 +2069,9 @@ export function RequiredPasswordChangePanel({
           {portfolio ? 'WhatsApp Portfolio' : 'Clinic Reception'}
         </p>
         <h1 id="password-change-title">
-          {portfolio ? 'Protect your business account.' : 'Protect your staff account.'}
+          {portfolio
+            ? 'Protect your business account.'
+            : 'Protect your staff account.'}
         </h1>
         <p>
           Replace your temporary password to continue. Your new password is

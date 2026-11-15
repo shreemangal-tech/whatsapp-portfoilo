@@ -2,7 +2,7 @@
 
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { requiredPlanFeatures } from '@clinic/contracts';
 
@@ -995,5 +995,162 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         'The provider could not send this message after all retry attempts.',
       status: 'FAILED',
     });
+  });
+
+  it('resolves an unmatched business question after queueing and hands off when AI has no answer', async () => {
+    await database.client.clinic.update({
+      where: { id: clinicId },
+      data: { businessWorkspace: true, portfolioActivatedAt: new Date() },
+    });
+    await database.client.conversation.update({
+      where: { id: conversationId },
+      data: { mode: 'BOT' },
+    });
+    await database.client.portfolioAssistant.create({
+      data: {
+        clinicId,
+        aiEnabled: true,
+        welcomeText: 'Welcome!',
+        fallbackText: 'The owner can help with that.',
+        itemsJson: [
+          {
+            id: randomUUID(),
+            enabled: true,
+            showInMenu: true,
+            question: 'Do you accept UPI?',
+            answer: 'We accept UPI.',
+            keywords: [],
+          },
+          {
+            id: randomUUID(),
+            enabled: false,
+            showInMenu: false,
+            question: 'What is the private partner discount?',
+            answer: 'Internal discount.',
+            keywords: [],
+          },
+        ],
+      },
+    });
+    vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
+    vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+    const openRouter = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', openRouter);
+    try {
+      async function receive(text: string) {
+        const source = `wamid.ai.${randomUUID()}`;
+        const webhook = await database.client.webhookEvent.create({
+          data: {
+            clinicId,
+            eventKey: source,
+            payloadHash: randomUUID().replaceAll('-', ''),
+            payloadJson: {
+              content: { type: 'TEXT', text },
+              fromE164: '+14155550100',
+              occurredAt: new Date().toISOString(),
+              phoneNumberId: '800000000001',
+              providerEventId: source,
+              type: 'INBOUND_MESSAGE',
+            },
+            provider: META_PROVIDER_NAME,
+            whatsappConnectionId: connectionId,
+          },
+        });
+        const oldJobs = new Set(queue.jobs.keys());
+        await webhookProcessor.process({
+          clinicId,
+          webhookEventId: webhook.id,
+          whatsappConnectionId: connectionId,
+        });
+        const job = [...queue.jobs.values()].find(
+          (candidate) => !oldJobs.has(candidate.messageId),
+        );
+        if (!job) throw new Error('Expected a queued business reply.');
+        return { job, source };
+      }
+
+      const direct = await receive('Do you accept UPI?');
+      await processor.process(direct.job);
+      expect(openRouter).not.toHaveBeenCalled();
+
+      openRouter.mockResolvedValueOnce(
+        Response.json({
+          choices: [{ finish_reason: 'stop', message: { content: '[1]' } }],
+        }),
+      );
+      const unknown = await receive(
+        'Can I use Google Pay? My email is customer@example.test',
+      );
+      expect(openRouter).not.toHaveBeenCalled();
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: unknown.job.messageId },
+          select: { structuredPayloadJson: true },
+        }),
+      ).resolves.toMatchObject({
+        structuredPayloadJson: { portfolioAiSource: unknown.source },
+      });
+      await processor.process(unknown.job);
+      await processor.process(unknown.job);
+      expect(openRouter).toHaveBeenCalledTimes(1);
+      const requestBody = openRouter.mock.calls[0]?.[1]?.body;
+      expect(requestBody).toEqual(expect.stringContaining('We accept UPI.'));
+      expect(requestBody).not.toEqual(
+        expect.stringContaining('Internal discount.'),
+      );
+      expect(requestBody).not.toEqual(
+        expect.stringContaining('customer@example.test'),
+      );
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: unknown.job.messageId },
+          select: { textBody: true, status: true },
+        }),
+      ).resolves.toEqual({ textBody: 'We accept UPI.', status: 'SENT' });
+
+      const superseded = await receive('Is Google Pay accepted here?');
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: { mode: 'HUMAN' },
+      });
+      await processor.process(superseded.job);
+      expect(openRouter).toHaveBeenCalledTimes(1);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: superseded.job.messageId },
+          select: { status: true, failureCode: true },
+        }),
+      ).resolves.toEqual({
+        status: 'FAILED',
+        failureCode: 'BUSINESS_AI_REPLY_SUPERSEDED',
+      });
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: { mode: 'BOT' },
+      });
+
+      openRouter.mockResolvedValueOnce(new Response(null, { status: 429 }));
+      const fallback = await receive('Can I sell some old furniture?');
+      await processor.process(fallback.job);
+      expect(openRouter).toHaveBeenCalledTimes(2);
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+          select: { mode: true },
+        }),
+      ).resolves.toEqual({ mode: 'HUMAN' });
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: fallback.job.messageId },
+          select: { status: true, textBody: true },
+        }),
+      ).resolves.toMatchObject({
+        status: 'SENT',
+        textBody: expect.stringContaining('The owner can help') as unknown,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 });

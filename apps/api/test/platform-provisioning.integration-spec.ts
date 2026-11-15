@@ -1107,6 +1107,52 @@ describe('Platform Owner and clinic-owner provisioning', () => {
     });
     expect(stored).toMatchObject({ purpose: 'PATIENT_CONTACT' });
   });
+
+  it('generates a slug for the business form and still requires one for clinics', async () => {
+    if (platformAccessToken === undefined)
+      throw new Error('Expected a Platform Owner token.');
+    const input = {
+      clinic: {
+        name: 'Business without a slug',
+        timezone: 'Asia/Kolkata',
+        currency: 'INR',
+      },
+      owner: {
+        email: `business-owner-${suffix}@example.test`,
+        name: 'Business Owner',
+      },
+    };
+
+    await request(app.getHttpServer())
+      .post('/api/v1/platform/clinics')
+      .set('Authorization', `Bearer ${platformAccessToken}`)
+      .send(input)
+      .expect(409);
+
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/platform/businesses')
+      .set('Authorization', `Bearer ${platformAccessToken}`)
+      .send(input)
+      .expect(201);
+    const business = provisionedClinicSchema.parse(response.body);
+
+    try {
+      const stored = await database.client.clinic.findUniqueOrThrow({
+        select: { businessWorkspace: true, slug: true },
+        where: { id: business.clinicId },
+      });
+      expect(stored.businessWorkspace).toBe(true);
+      expect(stored.slug).toMatch(/^business-without-a-slug-[a-f0-9]{12}$/);
+    } finally {
+      await database.client.auditLog.deleteMany({
+        where: { clinicId: business.clinicId },
+      });
+      await database.client.clinic.delete({ where: { id: business.clinicId } });
+      await database.client.user.delete({
+        where: { id: business.ownerUserId },
+      });
+    }
+  });
 });
 
 function activationToken(message: CapturedActivation | undefined): string {

@@ -5,6 +5,7 @@ import {
   IsString,
   Length,
   Matches,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -26,9 +27,10 @@ class ProvisionClinicDetailsDto {
   @Length(1, 160)
   name!: string;
 
+  @ValidateIf((_details: unknown, slug: unknown) => slug !== undefined)
   @IsString()
   @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
-  slug!: string;
+  slug?: string;
 
   @IsString()
   @Length(1, 100)

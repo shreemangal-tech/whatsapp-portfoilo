@@ -11,6 +11,7 @@ import {
 } from '@clinic/contracts';
 import { z } from 'zod';
 
+import { isOpenRouterConfigured } from './portfolio-openrouter.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -38,6 +39,8 @@ export class PortfolioAssistantService {
     });
     return businessAssistantConfigSchema.parse({
       businessId,
+      aiEnabled: saved?.aiEnabled ?? false,
+      aiAvailable: isOpenRouterConfigured(),
       welcomeText:
         saved?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
       fallbackText:
@@ -62,15 +65,28 @@ export class PortfolioAssistantService {
       const previous = await tx.portfolioAssistant.findUnique({
         where: { clinicId: businessId },
       });
+      if (
+        parsed.data.aiEnabled === true &&
+        previous?.aiEnabled !== true &&
+        !isOpenRouterConfigured()
+      ) {
+        throw new BadRequestException(
+          'AI replies are unavailable until OpenRouter is configured.',
+        );
+      }
       const saved = await tx.portfolioAssistant.upsert({
         where: { clinicId: businessId },
         create: {
           clinicId: businessId,
+          aiEnabled: parsed.data.aiEnabled ?? false,
           welcomeText: parsed.data.welcomeText,
           fallbackText: parsed.data.fallbackText,
           itemsJson: parsed.data.items,
         },
         update: {
+          ...(parsed.data.aiEnabled === undefined
+            ? {}
+            : { aiEnabled: parsed.data.aiEnabled }),
           welcomeText: parsed.data.welcomeText,
           fallbackText: parsed.data.fallbackText,
           itemsJson: parsed.data.items,
@@ -78,6 +94,8 @@ export class PortfolioAssistantService {
       });
       const after = businessAssistantConfigSchema.parse({
         businessId,
+        aiEnabled: saved.aiEnabled,
+        aiAvailable: isOpenRouterConfigured(),
         welcomeText: saved.welcomeText,
         fallbackText: saved.fallbackText,
         items: saved.itemsJson,
@@ -90,11 +108,12 @@ export class PortfolioAssistantService {
           previous === null
             ? { configured: false }
             : {
+                aiEnabled: previous.aiEnabled,
                 welcomeText: previous.welcomeText,
                 fallbackText: previous.fallbackText,
                 items: previous.itemsJson,
               },
-        after: parsed.data,
+        after: { ...parsed.data, aiEnabled: saved.aiEnabled },
         clinicId: businessId,
         entityId: businessId,
         entityType: 'BusinessAssistant',

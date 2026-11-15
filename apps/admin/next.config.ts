@@ -7,6 +7,9 @@ import {
 
 const nextConfig: NextConfig = {
   distDir: process.env.ADMIN_NEXT_DIST_DIR ?? '.next',
+  ...(process.env.ADMIN_NEXT_DIST_DIR === '.next-playwright' && {
+    devIndicators: false,
+  }),
   async headers() {
     return [
       {

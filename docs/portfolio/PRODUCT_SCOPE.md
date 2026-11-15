@@ -1,10 +1,10 @@
-# WhatsApp Portfolio — deterministic V1 product scope
+# WhatsApp Portfolio — V1 product scope
 
 ## Product
 
 A personal WhatsApp receptionist for a **single business owner per tenant**. Examples: CEO, consultant, freelancer, individual salon professional. SaaS supports many separate businesses, but each business has one bookable owner and one connected WhatsApp Business number. This is **not** the multi-doctor clinic product.
 
-**V1 does not use AI, LLMs, transcription, vector databases, RAG, or automated free-form generation.**
+Owners can enable OpenRouter to match unmatched WhatsApp questions to published business profile facts and saved answers. The calendar handles live availability and booking decisions.
 
 ## Owner journey
 
@@ -15,13 +15,13 @@ A personal WhatsApp receptionist for a **single business owner per tenant**. Exa
 5. Owner previews the menu and runs a test before going live.
 6. Owner uses four screens: **Today, Inbox, Calendar, Settings**.
 
-## Customer journey (deterministic)
+## Customer journey
 
 - Book a meeting/appointment: select a meeting type, date, and live slot; confirm identity and booking.
 - My bookings: view, cancel, reschedule using existing safe workflows.
 - Business inquiry: guided form for name, business/company (optional), inquiry topic, message and preferred contact, then owner receives a structured new-lead notification.
 - Business information: verified configured description, hours, services, price _if configured_, location/contact.
-- Talk to owner: human handoff pauses automated replies.
+- Talk to owner: human handoff pauses automated replies. When AI replies are enabled and no published answer can be selected, the saved fallback hands the conversation to the owner.
 
 ## Booking policy
 
@@ -41,13 +41,13 @@ A personal WhatsApp receptionist for a **single business owner per tenant**. Exa
 ## Technical reuse
 
 - Reuse tested Receptionio identity/session, membership security, Meta connection and signature validation, idempotent durable inbound/outbound processing, message statuses, live inbox, deterministic scheduling, reminder cancellation, audit and rate limiting.
-- Initial **Firebase-native** implementation target (per previous deployment direction); PostgreSQL source remains untouched until an explicit migration/deprecation plan and tests exist.
+- Current Portfolio releases use PostgreSQL. The earlier Firebase work remains available for compatibility.
 - Keep internal `clinicId` identifiers while migrating; expose **Business** labels in the new UI and new contracts. Never accept a tenant ID from the browser as authorization.
 - Preserve existing data compatibility and avoid destructive schema changes.
 
 ## Product guardrails
 
-- No AI SDK or API key.
+- Keep the OpenRouter key on the backend. Send a bounded current question and published business facts.
 - No pretending a test WhatsApp number is production-connected.
 - No fictional calendar integrations: Google/Outlook sync is later work requiring OAuth and conflict tests.
 - No promise of payment/deposit capabilities in V1.

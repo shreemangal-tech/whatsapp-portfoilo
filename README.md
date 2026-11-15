@@ -1,6 +1,6 @@
 # WhatsApp Portfolio
 
-**In active development — non-AI personal business receptionist**
+**In active development — personal business WhatsApp receptionist**
 
 One business owner, one booking calendar, one connected WhatsApp Business number per tenant. Intended for executives, independent consultants, freelancers, and solo salon professionals. Separate businesses remain isolated from each other.
 
@@ -11,7 +11,7 @@ This repository started as an import of [Clinic WhatsApp Receptionist](https://g
 - Secure owner login and tenant-specific business profile
 - Business name, owner identity, type, about text, public contact
 - Single-owner meetings, availability and booking policy
-- Deterministic WhatsApp menus and inquiry capture (no AI or LLM)
+- WhatsApp menus and inquiry capture, with optional OpenRouter matching for business questions
 - Leads, owner inbox, human takeover and manual responses
 - Confirm/reschedule/cancel meeting and reminders
 - Minimal owner workspace: Today, Inbox, Calendar, Settings
@@ -48,9 +48,21 @@ pnpm build
 
 Consult existing [Receptionio setup notes](docs/PROJECT_STRUCTURE_AND_HOSTING_GUIDE.md) for the inherited runtime. Do not enable real Meta sending or production Firebase without validated credentials and pilot testing.
 
+## OpenRouter for business questions
+
+Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` in the private environment for
+the PostgreSQL API and WhatsApp worker. Apply Prisma migrations before restarting
+those services. In **Settings → Questions & replies**, publish your business
+answers, enable **AI replies**, and publish the setting.
+
+The worker asks OpenRouter to choose among the business's published answers and
+public profile facts for an unmatched text question. Direct matches and booking
+commands use the existing flow. If OpenRouter cannot select an answer, the app
+uses the configured fallback and marks the conversation for owner follow-up.
+
 ## Security rules
 
-- No AI integration in V1.
+- Enable OpenRouter per business. Keep API keys out of the browser, Git and logs.
 - No patient/clinical data collection beyond the inherited operational records during migration.
 - No cross-tenant access, duplicate bookings, or fake WhatsApp CONNECTED statuses.
 - Do not commit secrets or use sample/seed records in production logic.

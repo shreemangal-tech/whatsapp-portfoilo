@@ -804,6 +804,9 @@ test('P13 keeps Platform clinics searchable, responsive, and explicitly confirme
   await expect(
     page.getByRole('heading', { name: /North Star Clinic With/ }),
   ).toBeVisible();
+  await page
+    .getByText('Clinic actions · account access', { exact: true })
+    .click();
   await page.getByRole('button', { name: 'Suspend clinic' }).click();
   await expect(
     page.getByRole('dialog', { name: 'Suspend this clinic?' }),

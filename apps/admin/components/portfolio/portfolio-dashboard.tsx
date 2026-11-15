@@ -443,14 +443,8 @@ export function PortfolioDashboard({
         aria-labelledby="business-dashboard-heading"
       >
         <div className="portfolio-dash-hero-copy">
-          <span className="portfolio-dash-kicker">
-            BUSINESS OVERVIEW · {today}
-          </span>
+          <span className="portfolio-dash-kicker">{today}</span>
           <h1 id="business-dashboard-heading">Welcome to {businessName}</h1>
-          <p>
-            Customer questions, conversations and meeting requests — all
-            organized around your business.
-          </p>
           <div className="portfolio-dash-hero-actions">
             {onOpenSettings && (
               <MaterialButton
@@ -739,7 +733,11 @@ export function PortfolioDashboard({
           {inquiryMessage && (
             <p
               role={inquiryMessage.error ? 'alert' : 'status'}
-              className={inquiryMessage.error ? 'text-xs text-red-700 font-medium' : 'text-xs text-emerald-700 font-medium'}
+              className={
+                inquiryMessage.error
+                  ? 'text-xs text-red-700 font-medium'
+                  : 'text-xs text-emerald-700 font-medium'
+              }
             >
               {inquiryMessage.text}
             </p>
@@ -1065,7 +1063,10 @@ function InquiryDetails({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
         <h3 className="text-base font-semibold text-slate-900">
-          Inquiry: {inquiry.customerName?.trim() ? inquiry.customerName : inquiry.customerPhone}
+          Inquiry:{' '}
+          {inquiry.customerName?.trim()
+            ? inquiry.customerName
+            : inquiry.customerPhone}
         </h3>
         <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
           {inquiry.customerPhone}
@@ -1080,7 +1081,9 @@ function InquiryDetails({
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-slate-500">No message history recorded for this inquiry.</p>
+        <p className="text-sm text-slate-500">
+          No message history recorded for this inquiry.
+        </p>
       )}
       {inquiry.conversationId && onOpenInbox && (
         <MaterialButton
@@ -1127,7 +1130,11 @@ function InquiryDetails({
         {notice && (
           <p
             role={notice.error ? 'alert' : 'status'}
-            className={notice.error ? 'text-xs text-red-700 font-medium' : 'text-xs text-emerald-700 font-medium'}
+            className={
+              notice.error
+                ? 'text-xs text-red-700 font-medium'
+                : 'text-xs text-emerald-700 font-medium'
+            }
           >
             {notice.text}
           </p>

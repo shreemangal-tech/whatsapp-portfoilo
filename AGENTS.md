@@ -1,4 +1,4 @@
-# AGENTS.md — WhatsApp Portfolio (no AI in V1)
+# AGENTS.md — WhatsApp Portfolio
 
 ## Mission
 
@@ -12,11 +12,11 @@ The legacy `MASTER_DEVELOPMENT_PLAN.md` and `CODEX_START_HERE.md` describe the i
 
 ## Product invariants
 
-- **No AI, LLM, vector store, external AI API, generative replies or transcription in V1.**
+- Business owners can opt into OpenRouter for unmatched text questions. It selects published business facts, while the existing calendar and booking flow handle availability and decisions. Keep OpenRouter credentials server-side.
 - One bookable owner/resource per business tenant; no selectable doctors/team calendars/token queue.
 - Many isolated businesses supported. Do not confuse one-to-one scheduling with single global tenant.
 - Reuse existing secure authentication, provider adapter, webhook ingestion, durable delivery, messaging policy and scheduling safety.
-- New application targets Firebase-native; do not destructively delete PostgreSQL or existing legacy behavior.
+- Use PostgreSQL for current Portfolio work. Preserve the inherited Firebase and clinic paths.
 - Client business/clinic ID is only a selector verified against authenticated membership.
 - Owner-only profile and booking controls enforce permissions server-side.
 - Inquiries are distinct from bookings, and never silently create an appointment.

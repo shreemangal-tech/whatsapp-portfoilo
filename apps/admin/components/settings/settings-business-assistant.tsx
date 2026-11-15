@@ -30,7 +30,8 @@ import styles from './settings-business-assistant.module.css';
 type DraftItem = Omit<BusinessAssistantItem, 'keywords'> & {
   keywordsText: string;
 };
-type Draft = Omit<UpdateBusinessAssistantConfig, 'items'> & {
+type Draft = Omit<UpdateBusinessAssistantConfig, 'items' | 'aiEnabled'> & {
+  aiEnabled: boolean;
   items: DraftItem[];
 };
 type State =
@@ -40,6 +41,7 @@ type State =
 
 function asDraft(saved: BusinessAssistantConfig): Draft {
   return {
+    aiEnabled: saved.aiEnabled ?? false,
     welcomeText: saved.welcomeText,
     fallbackText: saved.fallbackText,
     items: saved.items.map((item) => ({
@@ -51,6 +53,7 @@ function asDraft(saved: BusinessAssistantConfig): Draft {
 
 function normalize(draft: Draft): UpdateBusinessAssistantConfig {
   return {
+    aiEnabled: draft.aiEnabled,
     welcomeText: draft.welcomeText.trim(),
     fallbackText: draft.fallbackText.trim(),
     items: draft.items.map(({ keywordsText, ...item }) => ({
@@ -168,7 +171,7 @@ export function SettingsBusinessAssistant({
       <SettingsSectionHeader
         eyebrow="Your business, your answers"
         title="Questions & replies"
-        description="Add what customers ask you most. WhatsApp can answer matching questions automatically, and every other message remains in your inbox. No AI subscription needed."
+        description="Add what customers ask you most. WhatsApp can answer matching questions automatically, and every other message remains in your inbox. You can also enable AI replies for questions without a direct match."
       />
       <SettingsForm
         dirty={dirty}
@@ -217,6 +220,26 @@ export function SettingsBusinessAssistant({
           onSaved();
         }}
       >
+        <SettingsCard
+          title="AI replies"
+          description={
+            saved.aiAvailable
+              ? 'OpenRouter matches customer questions to published business information. It receives the current question and saved facts. Unanswered questions go to the owner.'
+              : 'Ask your platform administrator to configure OpenRouter to enable AI replies.'
+          }
+        >
+          <label>
+            <input
+              type="checkbox"
+              checked={draft.aiEnabled}
+              disabled={!saved.aiAvailable && !draft.aiEnabled}
+              onChange={(event) => {
+                updateDraft({ aiEnabled: event.target.checked });
+              }}
+            />
+            Enable AI replies
+          </label>
+        </SettingsCard>
         <div className={styles.introGrid}>
           <SettingsCard
             title="Welcome & unknown questions"

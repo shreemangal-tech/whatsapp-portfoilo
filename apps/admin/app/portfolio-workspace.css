@@ -24,13 +24,97 @@
     color: #124d3d;
   }
 
-  .portfolio-shell .privacy-note {
-    border-color: rgb(199 240 220 / 16%);
-    background: rgb(199 240 220 / 6%);
-  }
-
   .portfolio-shell .desktop-topbar {
     background: #fff;
+  }
+
+  .portfolio-shell .sidebar-version {
+    margin-top: auto;
+  }
+
+  .portfolio-shell .shell-page-context > small {
+    font-size: var(--font-size-xs);
+  }
+
+  .portfolio-shell .shell-current-view {
+    font-size: 1.125rem;
+  }
+
+  .portfolio-support-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+    width: min(100%, 92rem);
+    margin-inline: auto;
+    padding: 0.75rem clamp(1rem, 3vw, 2.75rem);
+    border-bottom: 1px solid #d6e7df;
+    background: #edf7f2;
+    color: #174d3d;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+
+  .portfolio-support-banner p,
+  .business-readiness p {
+    margin: 0.25rem 0 0;
+  }
+
+  .portfolio-shell .provider-clinic-layout {
+    min-height: 0;
+    box-shadow: none;
+  }
+
+  .portfolio-shell .clinic-directory {
+    background: #f8fbf9;
+  }
+
+  .portfolio-shell .clinic-directory-list button small {
+    white-space: normal;
+  }
+
+  .portfolio-shell .clinic-detail-header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .portfolio-shell .clinic-detail-header h2,
+  .portfolio-shell .clinic-fact strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .portfolio-shell .clinic-detail-header > div {
+    min-width: 0;
+  }
+
+  .portfolio-shell .platform-clinic-header-actions {
+    justify-content: flex-start;
+  }
+
+  .portfolio-shell .clinic-detail-section summary {
+    padding-block: 0.4rem;
+    color: var(--ink);
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  .business-readiness {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 1rem;
+    border: 1px solid #d6e7df;
+    border-radius: 0.75rem;
+    background: #edf7f2;
+    color: #174d3d;
+    font-size: 0.875rem;
+  }
+
+  .business-readiness p {
+    flex-basis: 100%;
   }
 
   .portfolio-business-name {
@@ -277,21 +361,24 @@
     padding-inline: 1.5rem;
   }
 
-  /* Auth sign-in layout refinements */
-  .login-secondary-actions {
+  .login-secondary-actions,
+  .login-account-links {
+    display: contents;
+  }
+
+  .portfolio-login .login-secondary-actions {
     display: grid;
     gap: 0.75rem;
     margin-top: 0.35rem;
   }
 
-  .login-account-links {
+  .portfolio-login .login-account-links {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.65rem;
   }
 
-  .login-account-links button,
-  .login-account-links .secondary-action-button {
+  .portfolio-login .login-account-links button {
     white-space: normal;
     text-align: center;
     line-height: 1.25;
@@ -301,7 +388,7 @@
   }
 
   @media (max-width: 520px) {
-    .login-account-links {
+    .portfolio-login .login-account-links {
       grid-template-columns: 1fr;
     }
   }

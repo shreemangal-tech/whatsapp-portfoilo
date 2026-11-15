@@ -187,17 +187,16 @@
     top: 0.75rem;
     left: 0.75rem;
     padding: 0.7rem 0.9rem;
-    transform: translateY(calc(-100% - 1rem));
+    clip-path: inset(50%);
     border-radius: 0.65rem;
     background: var(--navy);
     color: #fff;
     font-weight: 750;
     text-decoration: none;
-    transition: transform 120ms ease-out;
   }
 
   .skip-link:focus {
-    transform: translateY(0);
+    clip-path: none;
   }
 
   .workspace-shell {
@@ -3931,8 +3930,14 @@
     border-top: 1px solid var(--line);
   }
 
-  .clinic-detail-section-heading > div {
-    justify-content: flex-start;
+  .clinic-detail-section-heading > div:has(> .detail-icon) {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .clinic-detail-section-heading .detail-icon {
+    flex-shrink: 0;
   }
 
   .clinic-detail-section-heading h2 {

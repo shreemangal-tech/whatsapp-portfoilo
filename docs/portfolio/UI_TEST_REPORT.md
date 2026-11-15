@@ -1,5 +1,7 @@
 # WhatsApp Portfolio — Complete UI Testing & UI-Only Fixes Report
 
+This historical report references the retired SQL seed and preview audit. The Portfolio browser tests now use isolated API fixtures.
+
 ## Execution Context & Test Build Details
 - **Repository**: `shreemangal-tech/whatsapp-portfoilo`
 - **Branch**: `codex/admin-client-audit-20261111`

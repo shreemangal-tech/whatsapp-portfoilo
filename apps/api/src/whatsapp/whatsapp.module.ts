@@ -6,6 +6,7 @@ import { AuditModule } from '../audit/audit.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { LiveEventsModule } from '../live-events/live-events.module.js';
 import { TenancyModule } from '../tenancy/tenancy.module.js';
+import { PortfolioOpenRouterService } from '../portfolio/portfolio-openrouter.service.js';
 import { PortfolioInquiryModule } from '../portfolio/portfolio-inquiry.module.js';
 
 import {
@@ -93,6 +94,7 @@ import { ReadReceiptWorker } from './read-receipts/read-receipt.worker.js';
     OutboundMessageService,
     OutboundMessageDispatcher,
     OutboundMessageProcessor,
+    PortfolioOpenRouterService,
     OutboundMessageWorker,
     BullMqReadReceiptQueue,
     { provide: READ_RECEIPT_QUEUE, useExisting: BullMqReadReceiptQueue },

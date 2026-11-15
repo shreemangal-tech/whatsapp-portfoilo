@@ -11,6 +11,7 @@ export const businessAssistantItemSchema = z.strictObject({
 });
 
 const editableFields = z.strictObject({
+  aiEnabled: z.boolean().optional(),
   welcomeText: z.string().trim().min(1).max(500),
   fallbackText: z.string().trim().min(1).max(500),
   items: z.array(businessAssistantItemSchema).max(25),
@@ -101,6 +102,7 @@ export const updateBusinessAssistantConfigSchema =
   editableFields.superRefine(validateItems);
 export const businessAssistantConfigSchema = editableFields
   .extend({
+    aiAvailable: z.boolean().optional(),
     businessId: z.uuid(),
     updatedAt: z.iso.datetime(),
   })

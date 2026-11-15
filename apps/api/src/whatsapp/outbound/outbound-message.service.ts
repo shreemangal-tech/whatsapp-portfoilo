@@ -28,6 +28,7 @@ export interface QueueOutboundMessageInput {
   conversationId: string;
   senderType: 'BOT' | 'SYSTEM' | 'USER';
   sentByUserId?: string;
+  portfolioAiSource?: string;
 }
 
 @Injectable()
@@ -164,7 +165,12 @@ export class OutboundMessageService {
                 : parsed.data.type,
         senderType: rawInput.senderType,
         status: connectionAvailable ? 'QUEUED' : 'FAILED',
-        structuredPayloadJson: parsed.data,
+        structuredPayloadJson:
+          rawInput.senderType === 'BOT' &&
+          parsed.data.type === 'TEXT' &&
+          rawInput.portfolioAiSource
+            ? { ...parsed.data, portfolioAiSource: rawInput.portfolioAiSource }
+            : parsed.data,
         ...(parsed.data.type === 'TEXT' ? { textBody: parsed.data.text } : {}),
         ...(rawInput.sentByUserId === undefined
           ? {}

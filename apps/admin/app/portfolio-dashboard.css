@@ -18,7 +18,7 @@
     align-items: center;
     isolation: isolate;
     overflow: hidden;
-    padding: clamp(1.5rem, 3.6vw, 2.65rem);
+    padding: clamp(1.25rem, 3vw, 2.25rem);
     border-radius: 1.4rem;
     background: linear-gradient(112deg, #0b2925 0%, #164b3d 62%, #286a51 100%);
     box-shadow: 0 18px 42px rgb(16 54 43 / 12%);
@@ -45,18 +45,10 @@
     max-width: 48rem;
     margin: 0.7rem 0;
     color: #fff;
-    font-size: clamp(1.8rem, 3.7vw, 3.15rem);
+    font-size: clamp(1.75rem, 3vw, 2.65rem);
     line-height: 1.08;
     letter-spacing: -0.045em;
     overflow-wrap: anywhere;
-  }
-
-  .portfolio-dash-hero-copy > p {
-    max-width: 36rem;
-    margin: 0;
-    color: #d4e9dc;
-    font-size: clamp(0.92rem, 1.5vw, 1.02rem);
-    line-height: 1.65;
   }
 
   .portfolio-dash-kicker {
@@ -265,11 +257,9 @@
 
   .portfolio-dash-panel {
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
     align-content: start;
     gap: 1rem;
     min-width: 0;
-    min-height: 16.5rem;
     padding: clamp(1rem, 2vw, 1.5rem);
     border: 1px solid var(--dash-line);
     border-radius: 1rem;

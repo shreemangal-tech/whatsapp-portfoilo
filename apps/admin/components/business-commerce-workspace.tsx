@@ -246,15 +246,11 @@ export function BusinessPlansWorkspace({
   }
 
   return (
-    <div className="workspace-content platform-workspace">
+    <div className="workspace-content platform-workspace business-commerce">
       <section className="page-heading platform-heading">
         <div>
-          <p className="section-kicker">Provider · Business subscriptions</p>
           <h1>Business plans</h1>
-          <p>
-            Set up a reusable price catalog for startups and businesses.
-            Existing WhatsApp services remain unchanged by billing settings.
-          </p>
+          <p>Manage the plans available to your businesses.</p>
         </div>
         <div className="platform-heading-actions">
           {onOpenBilling && (
@@ -263,7 +259,7 @@ export function BusinessPlansWorkspace({
               type="button"
               onClick={onOpenBilling}
             >
-              Return to business billing
+              Go to billing
             </MaterialButton>
           )}
           <MaterialButton
@@ -378,30 +374,10 @@ export function BusinessPlansWorkspace({
                 Plans currently record prices and subscription periods. They do
                 not individually switch these capabilities on or off.
               </p>
-              {!editing && (
-                <MaterialButton
-                  type="button"
-                  variant="outlined"
-                  onClick={() => {
-                    setForm((current) => ({
-                      ...current,
-                      name: 'WhatsApp Business Starter',
-                      code: 'WHATSAPP_STARTER',
-                      description:
-                        'Business profile, Inbox, FAQ replies and owner meetings. WhatsApp connection required.',
-                    }));
-                  }}
-                >
-                  Fill WhatsApp starter details
-                </MaterialButton>
-              )}
             </div>
             <p className="field-help">
               Price preview: {previewMoney(form.price, form.currency)} /{' '}
-              {form.billingPeriod === 'YEARLY' ? 'year' : 'month'}. Enter 999 to
-              charge 999 in the chosen currency. This plan records billing
-              terms; owner workspace permissions and WhatsApp readiness are
-              configured separately.
+              {form.billingPeriod === 'YEARLY' ? 'year' : 'month'}.
             </p>
             <div className="platform-invitation-buttons">
               <MaterialButton
@@ -427,91 +403,91 @@ export function BusinessPlansWorkspace({
           </form>
         </MaterialPanel>
       )}
-      <div className="business-plans-container">
-        <MaterialPanel className="clinic-detail-panel business-catalog-panel">
-          <div className="clinic-detail-section-heading">
-            <div>
-              <h2>Plan catalog</h2>
-              <p>
-                {loading
-                  ? 'Loading…'
-                  : `${String(plans.length)} plans · active and archived`}
-              </p>
-            </div>
-          </div>
-          {plans.length === 0 && !loading && (
-            <p className="muted-copy">
-              No business plans yet. Create a billing plan to assign to
-              businesses. Each business still needs its own WhatsApp setup.
+      <MaterialPanel className="business-catalog-panel">
+        <div className="clinic-detail-section-heading">
+          <div>
+            <h2>Plan catalog</h2>
+            <p>
+              {loading
+                ? 'Loading…'
+                : `${String(plans.length)} ${plans.length === 1 ? 'plan' : 'plans'}`}
             </p>
-          )}
-          <div className="business-plans-list">
-            {plans.map((plan) => (
-              <div className="business-plan-row" key={plan.id}>
-                <div className="business-plan-main">
-                  <div className="business-plan-icon-wrapper">
-                    <BadgeDollarSign aria-hidden="true" size={22} />
+          </div>
+        </div>
+        {plans.length === 0 && !loading && (
+          <p className="muted-copy">
+            No business plans yet. Create a billing plan to assign to
+            businesses. Each business still needs its own WhatsApp setup.
+          </p>
+        )}
+        <div className="business-plans-list">
+          {plans.map((plan) => (
+            <div className="business-plan-row" key={plan.id}>
+              <div className="business-plan-main">
+                <div className="business-plan-icon-wrapper">
+                  <BadgeDollarSign aria-hidden="true" size={22} />
+                </div>
+                <div className="business-plan-content">
+                  <div className="business-plan-header-line">
+                    <h3 className="business-plan-name">{plan.name}</h3>
+                    <span className="business-plan-pricing">
+                      {money(plan.priceMinor, plan.currency)}
+                      <span className="business-plan-cycle">
+                        /{plan.billingPeriod.toLowerCase()}
+                      </span>
+                    </span>
+                    <span
+                      className={`business-plan-status-pill ${plan.isActive ? 'active' : 'archived'}`}
+                    >
+                      {plan.isActive ? 'Active' : 'Archived'}
+                    </span>
+                    {assignedPlanIds.includes(plan.id) && (
+                      <span className="business-plan-status-pill locked">
+                        Assigned / locked
+                      </span>
+                    )}
                   </div>
-                  <div className="business-plan-content">
-                    <div className="business-plan-header-line">
-                      <h3 className="business-plan-name">{plan.name}</h3>
-                      <span className="business-plan-pricing">
-                        {money(plan.priceMinor, plan.currency)}
-                        <span className="business-plan-cycle">
-                          /{plan.billingPeriod.toLowerCase()}
-                        </span>
+                  <div className="business-plan-meta-line">
+                    <span className="business-plan-code-tag">{plan.code}</span>
+                    {plan.description && (
+                      <span className="business-plan-desc">
+                        {plan.description}
                       </span>
-                      <span
-                        className={`business-plan-status-pill ${plan.isActive ? 'active' : 'archived'}`}
-                      >
-                        {plan.isActive ? 'Active' : 'Archived'}
-                      </span>
-                      {assignedPlanIds.includes(plan.id) && (
-                        <span className="business-plan-status-pill locked">
-                          Assigned / locked
-                        </span>
-                      )}
-                    </div>
-                    <div className="business-plan-meta-line">
-                      <span className="business-plan-code-tag">{plan.code}</span>
-                      {plan.description && (
-                        <span className="business-plan-desc">{plan.description}</span>
-                      )}
-                    </div>
+                    )}
                   </div>
                 </div>
-                {plan.isActive && (
-                  <div className="business-plan-actions">
-                    {!assignedPlanIds.includes(plan.id) && (
-                      <MaterialButton
-                        type="button"
-                        variant="outlined"
-                        size="small"
-                        disabled={pending}
-                        onClick={() => {
-                          open(plan);
-                        }}
-                      >
-                        Edit
-                      </MaterialButton>
-                    )}
+              </div>
+              {plan.isActive && (
+                <div className="business-plan-actions">
+                  {!assignedPlanIds.includes(plan.id) && (
                     <MaterialButton
                       type="button"
                       variant="outlined"
                       size="small"
-                      color="secondary"
                       disabled={pending}
-                      onClick={() => void archive(plan)}
+                      onClick={() => {
+                        open(plan);
+                      }}
                     >
-                      Archive
+                      Edit
                     </MaterialButton>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </MaterialPanel>
-      </div>
+                  )}
+                  <MaterialButton
+                    type="button"
+                    variant="outlined"
+                    size="small"
+                    color="secondary"
+                    disabled={pending}
+                    onClick={() => void archive(plan)}
+                  >
+                    Archive
+                  </MaterialButton>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </MaterialPanel>
     </div>
   );
 }
@@ -624,6 +600,7 @@ export function BusinessBillingWorkspace({
     }
     let active = true;
     setPaymentLoading(true);
+    setPayments([]);
     void apiRequest(
       `/platform/business-payments?businessId=${encodeURIComponent(businessId)}`,
       businessPaymentSchema.array(),
@@ -686,7 +663,7 @@ export function BusinessBillingWorkspace({
 
   async function saveSubscription(event: SubmitEvent) {
     event.preventDefault();
-    if (!selected) return;
+    if (!selected || paymentDraft !== null || pending) return;
     setPending(true);
     setError('');
     setNotice('');
@@ -712,7 +689,10 @@ export function BusinessBillingWorkspace({
       setNotice(
         `${selected.name}: subscription ${result.status.toLowerCase()} saved.`,
       );
-      load();
+      setSubscriptions((current) => [
+        ...current.filter((item) => item.business.id !== result.business.id),
+        result,
+      ]);
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
@@ -722,7 +702,7 @@ export function BusinessBillingWorkspace({
 
   async function recordPayment(event: SubmitEvent) {
     event.preventDefault();
-    if (!subscription || !paymentDraft) return;
+    if (!subscription || !paymentDraft || pending) return;
     setPending(true);
     setError('');
     setNotice('');
@@ -745,12 +725,9 @@ export function BusinessBillingWorkspace({
           },
         },
       );
-      setNotice(
-        'Payment recorded. Subscription dates and status were not automatically changed.',
-      );
+      setNotice('Payment recorded.');
       setPaymentDraft(null);
       setPaymentVersion((version) => version + 1);
-      load();
     } catch (reason) {
       // Keep the same idempotency key across retries.
       setError(errorMessage(reason));
@@ -760,10 +737,9 @@ export function BusinessBillingWorkspace({
   }
 
   return (
-    <div className="workspace-content platform-workspace">
+    <div className="workspace-content platform-workspace business-commerce">
       <section className="page-heading platform-heading">
         <div>
-          <p className="section-kicker">Provider · Business billing</p>
           <h1>Business billing</h1>
           <p>
             Assign plans, manage the subscription period and record offline
@@ -772,21 +748,13 @@ export function BusinessBillingWorkspace({
         </div>
       </section>
       <ErrorNotice error={error} notice={notice} />
-      <MaterialPanel className="create-clinic-panel business-select-panel">
-        <div className="clinic-detail-section-heading">
-          <div>
-            <h2>Select a business</h2>
-            <p>
-              {loading
-                ? 'Loading…'
-                : `${String(businesses.length)} businesses available`}
-            </p>
-          </div>
-        </div>
-        <label className="business-select-field">
-          <span>Business workspace</span>
+      <MaterialPanel className="business-select-panel">
+        <div className="business-select-field">
+          <label htmlFor="billing-business">Business workspace</label>
           <MaterialSelect
+            id="billing-business"
             value={businessId}
+            disabled={loading || pending || businesses.length === 0}
             onChange={(e) => {
               if (
                 (dirty || paymentDraft !== null) &&
@@ -795,21 +763,27 @@ export function BusinessBillingWorkspace({
                 )
               )
                 return;
+              setError('');
+              setNotice('');
               setBusinessId(e.target.value);
             }}
           >
-            {businesses.length === 0 && <option value="">No businesses</option>}
+            {businesses.length === 0 && (
+              <option value="">
+                {loading ? 'Loading businesses…' : 'No businesses'}
+              </option>
+            )}
             {businesses.map((business) => (
               <option key={business.id} value={business.id}>
                 {business.name}
               </option>
             ))}
           </MaterialSelect>
-        </label>
+        </div>
       </MaterialPanel>
       {selected && (
         <div className="business-billing-grid">
-          <MaterialPanel className="clinic-detail-panel business-billing-card">
+          <MaterialPanel className="business-billing-card">
             <div className="clinic-detail-section-heading">
               <div>
                 <h2>
@@ -840,7 +814,10 @@ export function BusinessBillingWorkspace({
                 )}
               </div>
             )}
-            <form onSubmit={(event) => void saveSubscription(event)} className="business-subscription-form">
+            <form
+              onSubmit={(event) => void saveSubscription(event)}
+              className="business-subscription-form"
+            >
               <div className="form-grid">
                 <label className="form-field-full">
                   <span>Business plan</span>
@@ -951,6 +928,7 @@ export function BusinessBillingWorkspace({
                   type="submit"
                   disabled={
                     pending ||
+                    paymentDraft !== null ||
                     !subscriptionDraft.planId ||
                     eligiblePlans.length === 0
                   }
@@ -967,7 +945,7 @@ export function BusinessBillingWorkspace({
               automatically suspend WhatsApp or renew subscriptions.
             </p>
           </MaterialPanel>
-          <MaterialPanel className="clinic-detail-panel business-billing-card">
+          <MaterialPanel className="business-billing-card">
             <div className="clinic-detail-section-heading">
               <div>
                 <h2>
@@ -981,6 +959,7 @@ export function BusinessBillingWorkspace({
                 <MaterialButton
                   variant="outlined"
                   size="small"
+                  disabled={pending}
                   type="button"
                   onClick={() => {
                     const paidThrough = new Date(subscription.endsAt);
@@ -1005,7 +984,10 @@ export function BusinessBillingWorkspace({
             ) : (
               <>
                 {paymentDraft && (
-                  <form onSubmit={(event) => void recordPayment(event)} className="payment-draft-form">
+                  <form
+                    onSubmit={(event) => void recordPayment(event)}
+                    className="payment-draft-form"
+                  >
                     <div className="form-grid">
                       <label>
                         <span>Amount ({subscription.currency})</span>

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { UnrecoverableError } from 'bullmq';
 import { DateTime } from 'luxon';
@@ -16,6 +16,10 @@ import {
   isPortfolioNoticeCurrent,
   isPortfolioReminder,
 } from '../../portfolio/portfolio-reminder-policy.js';
+import {
+  getPortfolioAiSource,
+  PortfolioOpenRouterService,
+} from '../../portfolio/portfolio-openrouter.service.js';
 import { WhatsAppMessagingPolicy } from './messaging-policy.service.js';
 import { DatabaseService } from '../../database/database.service.js';
 import { EntitlementService } from '../../entitlements/entitlement.service.js';
@@ -61,6 +65,7 @@ export class OutboundMessageProcessor {
     @Inject(WHATSAPP_PROVIDER_CONFIG)
     private readonly providerConfig: WhatsAppProviderConfig,
     private readonly messagingPolicy: WhatsAppMessagingPolicy,
+    @Optional() private readonly portfolioAi?: PortfolioOpenRouterService,
   ) {}
 
   async process(data: OutboundMessageJobData): Promise<void> {
@@ -386,71 +391,116 @@ export class OutboundMessageProcessor {
       await this.fail(message.id, 'MESSAGING_WINDOW_CLOSED');
       throw new UnrecoverableError('MESSAGING_WINDOW_CLOSED');
     }
+    let content = parsed.data;
+    const aiSource = getPortfolioAiSource(message.structuredPayloadJson);
+    if (
+      content.type === 'TEXT' &&
+      message.senderType === 'BOT' &&
+      aiSource &&
+      this.portfolioAi
+    ) {
+      let prepared;
+      try {
+        prepared = await this.portfolioAi.prepare({
+          clinicId: data.clinicId,
+          conversationId: message.conversationId,
+          messageId: message.id,
+          source: aiSource,
+          fallback: content,
+        });
+      } catch (error) {
+        // The Meta send has not started. A database failure here can safely retry.
+        await this.database.client.message.updateMany({
+          where: {
+            clinicId: data.clinicId,
+            id: message.id,
+            status: 'QUEUED',
+            outboundSendState: 'SENDING',
+          },
+          data: {
+            outboundSendState: 'NOT_STARTED',
+            outboundSendStartedAt: null,
+          },
+        });
+        throw error;
+      }
+      if (prepared === null) {
+        await this.fail(message.id, 'BUSINESS_AI_REPLY_SUPERSEDED');
+        return;
+      }
+      content = prepared;
+      try {
+        this.messagingPolicy.assertCanSend(content, recipient.lastInboundAt);
+      } catch {
+        await this.fail(message.id, 'MESSAGING_WINDOW_CLOSED');
+        throw new UnrecoverableError('MESSAGING_WINDOW_CLOSED');
+      }
+    }
     const toE164 = recipient.patient.whatsappE164;
     try {
       const result: SendResult =
-        parsed.data.type === 'APPOINTMENT_CONFIRMATION'
+        content.type === 'APPOINTMENT_CONFIRMATION'
           ? await this.sendAppointmentConfirmation(
               data.clinicId,
               message.id,
-              parsed.data,
+              content,
               providerConnection,
               toE164,
             )
-          : parsed.data.type === 'TEXT'
+          : content.type === 'TEXT'
             ? await this.provider.sendText({
                 clientCorrelationId: message.id,
                 connection: providerConnection,
-                ...(parsed.data.previewUrl === undefined
+                ...(content.previewUrl === undefined
                   ? {}
-                  : { previewUrl: parsed.data.previewUrl }),
-                ...(parsed.data.replyToProviderMessageId === undefined
+                  : { previewUrl: content.previewUrl }),
+                ...(content.replyToProviderMessageId === undefined
                   ? {}
                   : {
                       replyToProviderMessageId:
-                        parsed.data.replyToProviderMessageId,
+                        content.replyToProviderMessageId,
                     }),
-                text: parsed.data.text,
+                text: content.text,
                 toE164,
               })
-            : parsed.data.type === 'INTERACTIVE'
+            : content.type === 'INTERACTIVE'
               ? await this.provider.sendInteractive({
-                  action: this.providerAction(parsed.data.action),
-                  body: parsed.data.body,
+                  action: this.providerAction(content.action),
+                  body: content.body,
                   clientCorrelationId: message.id,
                   connection: providerConnection,
-                  ...(parsed.data.footer === undefined
+                  ...(content.footer === undefined
                     ? {}
-                    : { footer: parsed.data.footer }),
-                  ...(parsed.data.header === undefined
+                    : { footer: content.footer }),
+                  ...(content.header === undefined
                     ? {}
-                    : { header: parsed.data.header }),
-                  ...(parsed.data.replyToProviderMessageId === undefined
+                    : { header: content.header }),
+                  ...(content.replyToProviderMessageId === undefined
                     ? {}
                     : {
                         replyToProviderMessageId:
-                          parsed.data.replyToProviderMessageId,
+                          content.replyToProviderMessageId,
                       }),
                   toE164,
                 })
-              : parsed.data.type === 'AUTHENTICATION_TEMPLATE'
+              : content.type === 'AUTHENTICATION_TEMPLATE'
                 ? await this.provider.sendAuthenticationTemplate({
                     clientCorrelationId: message.id,
                     code: this.credentialCipher.decrypt(
-                      parsed.data.encryptedCode,
-                      parsed.data.keyVersion,
+                      content.encryptedCode,
+                      content.keyVersion,
                     ),
                     connection: providerConnection,
-                    languageCode: parsed.data.languageCode,
-                    templateName: parsed.data.templateName,
+                    languageCode: content.languageCode,
+                    templateName: content.templateName,
                     toE164,
                   })
                 : await this.provider.sendTemplate({
                     clientCorrelationId: message.id,
-                    ...(parsed.data.components === undefined
+                    ...(content.components === undefined
                       ? {}
                       : {
-                          components: parsed.data.components.map(
+                          components: content.components.map(
                             (component) =>
                               ({
                                 ...(component.index === undefined
@@ -465,14 +515,14 @@ export class OutboundMessageProcessor {
                           ),
                         }),
                     connection: providerConnection,
-                    languageCode: parsed.data.languageCode,
-                    ...(parsed.data.replyToProviderMessageId === undefined
+                    languageCode: content.languageCode,
+                    ...(content.replyToProviderMessageId === undefined
                       ? {}
                       : {
                           replyToProviderMessageId:
-                            parsed.data.replyToProviderMessageId,
+                            content.replyToProviderMessageId,
                         }),
-                    templateName: parsed.data.templateName,
+                    templateName: content.templateName,
                     toE164,
                   });
       const sentAt = new Date();
@@ -680,7 +730,10 @@ export class OutboundMessageProcessor {
         const updated = await transaction.message.updateMany({
           data: {
             failureCode: code,
-            failureMessage: 'The outbound message cannot be sent.',
+            failureMessage:
+              code === 'BUSINESS_AI_REPLY_SUPERSEDED'
+                ? 'A newer message or an owner takeover superseded this AI reply.'
+                : 'The outbound message cannot be sent.',
             status: 'FAILED',
             outboundSendState: 'REJECTED',
           },

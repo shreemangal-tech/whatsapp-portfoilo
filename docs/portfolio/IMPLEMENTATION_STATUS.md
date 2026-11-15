@@ -2,6 +2,41 @@
 
 Updated: 2026-11-10. Branch: `feature/personal-business-portfolio-v1`.
 
+## OpenRouter business replies — 2026-11-15
+
+- PostgreSQL stores an opt-in per business. Owners manage it in **Settings →
+  Questions & replies**. The API and worker receive the key and model through
+  their private environment.
+- The existing outbound worker resolves unmatched questions after the inbound
+  transaction commits. OpenRouter selects published facts. WhatsApp sends the
+  corresponding saved text or the fallback, with owner handoff when needed.
+  The worker suppresses a pending reply if an owner takes over or a newer
+  inbound message arrives.
+- Verified the migration on fresh PostgreSQL, 40 webhook and outbound
+  integration tests with provider responses stubbed, and the Chromium owner
+  settings journey. Live OpenRouter and Meta delivery require configured
+  credentials and a pilot conversation.
+
+## Responsive workspace review — 2026-11-15
+
+- Updated the shared Portfolio shell, business directory, plan catalog, billing
+  forms and dashboard. Support navigation uses the desktop sidebar and mobile
+  More menu, with the active business and read-only status in the banner.
+- The production-build Playwright checks exercised business search, plan creation,
+  subscription assignment, payment recording, switching businesses, mobile
+  support calendar navigation and owner profile editing. The billing layout was
+  checked from 320 to 1920 px in Chromium, Firefox and WebKit with deterministic
+  API fixtures.
+- The clinic Chromium regression run passed 101 cases. Three cases passed on
+  rerun after correcting the account-action test and restoring the clinic
+  sign-in layout. The local baseline capture and Portfolio-only test were skipped
+  in clinic mode.
+- Lint, typecheck, unit tests and the production build passed. All 43 PostgreSQL
+  migrations applied to a fresh test database. Database integration passed 13
+  tests and API integration passed 245 tests.
+- Live Meta signup, WhatsApp delivery and registration email remain open for
+  provider acceptance.
+
 ## Local stabilization — 2026-11-15
 
 - Resolved production build and TypeScript failures in the admin workspace and API test fixtures.

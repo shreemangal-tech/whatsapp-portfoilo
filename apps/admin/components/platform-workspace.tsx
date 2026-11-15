@@ -16,7 +16,6 @@ import {
   LoaderCircle,
   MapPin,
   Mail,
-  MessageSquareText,
   Search,
   UsersRound,
   X,
@@ -334,7 +333,7 @@ export function PlatformWorkspace({
     <div className="workspace-content platform-workspace">
       <section className="page-heading platform-heading">
         <div>
-          <p className="section-kicker">Provider workspace</p>
+          {!portfolio && <p className="section-kicker">Provider workspace</p>}
           <h1>{portfolio ? 'Businesses' : 'Clinics'}</h1>
           <p>
             {portfolio
@@ -689,16 +688,23 @@ export function PlatformWorkspace({
                   label="Owner invitation"
                   value={invitationLabel(selectedClinic)}
                 />
-                <ClinicFact
-                  icon={MessageSquareText}
-                  label="WhatsApp"
-                  value={connectionLabel(selectedClinic.whatsappStatus)}
-                />
+                {portfolio && (
+                  <ClinicFact
+                    icon={Coins}
+                    label="Subscription"
+                    value={
+                      businessSubscriptions === null
+                        ? 'Unable to verify'
+                        : (selectedSubscription?.status
+                            .replace(/_/g, ' ')
+                            .toLowerCase() ?? 'Not assigned')
+                    }
+                  />
+                )}
               </div>
               {portfolio && (
                 <section
-                  className="settings-v2-notice info"
-                  role="status"
+                  className="business-readiness"
                   aria-label="Business readiness"
                 >
                   <strong>
@@ -706,18 +712,6 @@ export function PlatformWorkspace({
                       ? `Next step: ${nextBusinessStep}`
                       : 'Business setup prerequisites are ready'}
                   </strong>
-                  <p>
-                    Account: {clinicStatusLabel(selectedClinic.status)} (access
-                    only) · Owner: {invitationLabel(selectedClinic)} ·
-                    Subscription:{' '}
-                    {businessSubscriptions === null
-                      ? 'Unable to verify'
-                      : selectedSubscription
-                        ? selectedSubscription.status.replace(/_/g, ' ')
-                        : 'Not assigned'}{' '}
-                    · WhatsApp: {connectionLabel(selectedClinic.whatsappStatus)}
-                    .
-                  </p>
                   {onOpenBilling &&
                     (nextBusinessStep === 'Assign a business plan' ||
                       nextBusinessStep === 'Resolve subscription status' ||
@@ -737,16 +731,6 @@ export function PlatformWorkspace({
                     <p>
                       Complete the WhatsApp connection below before customer
                       messages can arrive.
-                    </p>
-                  )}
-                  <p>
-                    To review booking and saved answers, open the owner's
-                    read-only workspace.
-                  </p>
-                  {nextBusinessStep === 'Verify business owner' && (
-                    <p>
-                      Check the invitation controls below to resend or update
-                      the owner's verification email.
                     </p>
                   )}
                 </section>

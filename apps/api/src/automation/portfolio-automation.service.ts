@@ -15,6 +15,7 @@ import type { Prisma } from '@clinic/database';
 import { z } from 'zod';
 
 import { AuditService } from '../audit/audit.service.js';
+import { isOpenRouterConfigured } from '../portfolio/portfolio-openrouter.service.js';
 import { currentRequestId } from '../common/request-context.js';
 import { PortfolioInquiryService } from '../portfolio/portfolio-inquiry.service.js';
 import { PortfolioMeetingsService } from '../portfolio/portfolio-meetings.service.js';
@@ -85,7 +86,7 @@ function meetingLocalTime(instant: string, timezone: string): string {
 }
 
 /**
- * Business-only deterministic conversation branch. Called from the existing
+ * Business conversation branch. Called from the existing
  * verified webhook transaction, which already locks the conversation and
  * stages replies through the normal Meta/outbound queue.
  */
@@ -103,7 +104,11 @@ export class PortfolioAutomationService {
     content: ProviderInboundContent,
     occurredAt: Date,
     sourceMessageId?: string,
-  ): Promise<{ response: OutboundMessageContent; status: 'PROCESSED' } | null> {
+  ): Promise<{
+    response: OutboundMessageContent;
+    status: 'PROCESSED';
+    portfolioAiSource?: string;
+  } | null> {
     const clinic = await tx.clinic.findUniqueOrThrow({
       where: { id: conversation.clinicId },
       select: {
@@ -180,6 +185,7 @@ export class PortfolioAutomationService {
     let next = activeState ?? initial;
     let reply: string;
     let handoff = false;
+    let portfolioAiSource: string | undefined;
     const customerPhone = async () =>
       (
         await tx.patient.findFirstOrThrow({
@@ -581,6 +587,17 @@ export class PortfolioAutomationService {
         );
         handoff = menu.handoff;
         reply = menu.text;
+        if (
+          menu.intent === 'UNKNOWN' &&
+          content.type === 'TEXT' &&
+          incoming &&
+          sourceMessageId &&
+          parsedAssistant.success &&
+          assistantRow?.aiEnabled &&
+          isOpenRouterConfigured()
+        ) {
+          portfolioAiSource = sourceMessageId;
+        }
       }
     }
 
@@ -605,7 +622,11 @@ export class PortfolioAutomationService {
         requestId: currentRequestId(),
       });
     }
-    return { response: { type: 'TEXT', text: reply }, status: 'PROCESSED' };
+    return {
+      response: { type: 'TEXT', text: reply },
+      status: 'PROCESSED',
+      ...(portfolioAiSource ? { portfolioAiSource } : {}),
+    };
   }
 
   private bookingTime(startsAt: Date, timezone: string): string {

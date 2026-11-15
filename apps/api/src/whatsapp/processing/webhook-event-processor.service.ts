@@ -41,6 +41,7 @@ class WebhookProcessingError extends Error {
 interface InboundPersistenceResult {
   ignored: boolean;
   response?: OutboundMessageContent;
+  portfolioAiSource?: string;
 }
 
 @Injectable()
@@ -160,6 +161,9 @@ export class WebhookEventProcessor {
                   content: inbound.response,
                   conversationId: conversation.id,
                   senderType: 'BOT',
+                  ...(inbound.portfolioAiSource
+                    ? { portfolioAiSource: inbound.portfolioAiSource }
+                    : {}),
                 },
               );
               if (inbound.response.type === 'APPOINTMENT_CONFIRMATION') {
@@ -446,6 +450,9 @@ export class WebhookEventProcessor {
     );
     return {
       ignored: false,
+      ...(automation.portfolioAiSource
+        ? { portfolioAiSource: automation.portfolioAiSource }
+        : {}),
       ...(automation.response === undefined
         ? {}
         : { response: automation.response }),
