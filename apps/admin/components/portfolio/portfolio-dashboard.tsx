@@ -525,14 +525,6 @@ export function PortfolioDashboard({
         </div>
       </section>
 
-      {canManageDay && !readOnly && (
-        <PortfolioDayTasks
-          {...access}
-          onUnauthorized={onUnauthorized}
-          today={taskDate}
-        />
-      )}
-
       <section
         className="portfolio-dash-overview"
         aria-labelledby="portfolio-dash-stats-title"
@@ -1002,6 +994,16 @@ export function PortfolioDashboard({
           </div>
         </section>
       </div>
+
+      {/* Customer actions and readiness come before optional personal planning. */}
+      {canManageDay && !readOnly && (
+        <PortfolioDayTasks
+          {...access}
+          onUnauthorized={onUnauthorized}
+          today={taskDate}
+        />
+      )}
+
     </div>
   );
 }
