@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { businessAssistantItemSchema, type BusinessAssistantItem } from '@clinic/contracts';
+import {
+  businessAssistantItemSchema,
+  type BusinessAssistantItem,
+} from '@clinic/contracts';
 import type { Prisma } from '@clinic/database';
 import type { OutboundMessageContent } from '@clinic/whatsapp';
 import { z } from 'zod';
@@ -64,9 +67,15 @@ export function buildBusinessFacts(
       answer: profile.description,
     });
   if (profile.website)
-    facts.push({ question: 'What is the business website?', answer: profile.website });
+    facts.push({
+      question: 'What is the business website?',
+      answer: profile.website,
+    });
   if (profile.address)
-    facts.push({ question: 'Where is the business located?', answer: profile.address });
+    facts.push({
+      question: 'Where is the business located?',
+      answer: profile.address,
+    });
   return facts;
 }
 
@@ -221,7 +230,10 @@ export class PortfolioOpenRouterService {
       .array(businessAssistantItemSchema)
       .max(25)
       .safeParse(assistant?.itemsJson);
-    const facts = buildBusinessFacts(items.success ? items.data : [], profile ?? {});
+    const facts = buildBusinessFacts(
+      items.success ? items.data : [],
+      profile ?? {},
+    );
     const answer = assistant?.aiEnabled
       ? await selectBusinessAnswer(inbound.textBody, facts)
       : null;

@@ -479,7 +479,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.side-question',
     );
-    expect(result?.response).toHaveProperty('text', 'Delivery is free over ₹500.');
+    expect(result?.response).toHaveProperty(
+      'text',
+      'Delivery is free over ₹500.',
+    );
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
