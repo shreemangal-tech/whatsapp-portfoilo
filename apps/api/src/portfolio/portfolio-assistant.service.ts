@@ -72,17 +72,21 @@ export class PortfolioAssistantService {
       throw new BadRequestException(z.treeifyError(parsed.error));
 
     const { question, draft } = parsed.data;
-    // Live WhatsApp also prioritizes owner-authored exact/keyword answers.
-    const direct = findPortfolioAnswer(question, draft);
-    if (direct) return { source: 'SAVED_ANSWER', reply: direct.answer };
-
-    if (classifyPortfolioMenuInput(question) !== 'UNKNOWN')
+    // Greeting and transactional commands have dedicated, trusted flows.
+    if (
+      ['WELCOME', 'BOOK', 'MY_BOOKINGS', 'INQUIRY', 'TALK_TO_OWNER'].includes(
+        classifyPortfolioMenuInput(question),
+      )
+    ) {
       return {
         source: 'BUILT_IN',
         reply:
-          'This uses the live WhatsApp menu or booking calendar. This preview tests saved business answers only.',
+          'This is a WhatsApp greeting or a verified booking/owner action. No AI message is simulated.',
       };
+    }
 
+    // With AI enabled, *every* meaningful business question is composed from
+    // approved facts, including direct keyword or FAQ matches.
     if (draft.aiEnabled && isOpenRouterConfigured()) {
       const profile = await this.database.client.portfolioProfile.findUnique({
         where: { clinicId: businessId },
@@ -93,8 +97,12 @@ export class PortfolioAssistantService {
         buildBusinessFacts(draft.items, profile ?? {}),
       );
       if (answer) return { source: 'AI_MATCH', reply: answer };
+      return { source: 'FALLBACK', reply: draft.fallbackText };
     }
 
+    // Explicitly disabled/unconfigured AI keeps the existing free FAQ path.
+    const direct = findPortfolioAnswer(question, draft);
+    if (direct) return { source: 'SAVED_ANSWER', reply: direct.answer };
     return { source: 'FALLBACK', reply: draft.fallbackText };
   }
 
