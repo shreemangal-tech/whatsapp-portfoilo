@@ -4,12 +4,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-afterEach(cleanup);
-
 import {
   PortfolioMeetingCalendar,
   type PortfolioMeeting,
 } from './portfolio-meeting-calendar';
+
+afterEach(cleanup);
 
 describe('PortfolioMeetingCalendar', () => {
   const sampleConfirmedMeeting: PortfolioMeeting = {
@@ -97,7 +97,9 @@ describe('PortfolioMeetingCalendar', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
     const dialog = screen.getByRole('dialog');
-    expect(dialog.textContent).toContain('The app will try to notify the customer');
+    expect(dialog.textContent).toContain(
+      'The app will try to notify the customer',
+    );
     expect(dialog.textContent).toContain('manual follow-up may be needed');
     expect(dialog.textContent).not.toContain('will be sent to the customer');
   });
