@@ -585,7 +585,11 @@ export function PortfolioDashboard({
             caption="Waiting to be reviewed"
             icon={Inbox}
             tone="blue"
-            onClick={onOpenInbox}
+            onClick={() => {
+              const heading = document.getElementById('portfolio-dash-inquiries-title');
+              heading?.scrollIntoView({ block: 'start' });
+              heading?.focus();
+            }}
           />
           <Metric
             title="Answers ready"
@@ -593,7 +597,9 @@ export function PortfolioDashboard({
             caption="Customer questions covered"
             icon={MessageCircleMore}
             tone="purple"
-            onClick={onOpenSettings}
+            onClick={
+              onOpenSettings ? () => onOpenSettings('assistant') : undefined
+            }
           />
         </div>
         {summary.state.status === 'error' && (
@@ -767,7 +773,9 @@ export function PortfolioDashboard({
         >
           <div className="portfolio-dash-panel-head">
             <div>
-              <h2 id="portfolio-dash-inquiries-title">Recent inquiries</h2>
+              <h2 id="portfolio-dash-inquiries-title" tabIndex={-1}>
+                Recent inquiries
+              </h2>
             </div>
             {onOpenInbox && (
               <button
