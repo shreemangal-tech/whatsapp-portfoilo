@@ -597,8 +597,13 @@ export function ClinicWorkspace({
             : []),
         ];
   const navigationItems = navigationGroups.flatMap(({ items }) => items);
-  const mobilePrimaryItems = navigationItems.slice(0, 4);
-  const mobileOverflowItems = navigationItems.slice(4);
+  // A platform owner supporting a business needs its customer actions on mobile,
+  // not the platform administration links that lead the desktop sidebar.
+  const mobileNavigationItems = portfolioOwner
+    ? [...operationItems, ...administrationItems, ...(platformOwner ? providerNavigation : [])]
+    : navigationItems;
+  const mobilePrimaryItems = mobileNavigationItems.slice(0, 4);
+  const mobileOverflowItems = mobileNavigationItems.slice(4);
 
   useEffect(() => {
     if (portfolio) window.scrollTo(0, 0);
