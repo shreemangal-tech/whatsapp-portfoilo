@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PortfolioDashboard } from './portfolio-dashboard';
 
-const renderDashboard = () =>
+const renderDashboard = (canManageDay = false) =>
   renderToStaticMarkup(
     <PortfolioDashboard
       clinicId="a66c1172-46d1-42ba-a173-10407f9c44e3"
@@ -11,6 +11,7 @@ const renderDashboard = () =>
       businessName="Acme Consulting"
       timezone="Asia/Kolkata"
       canManageWhatsApp={false}
+      canManageDay={canManageDay}
       onUnauthorized={vi.fn()}
       onOpenCalendar={vi.fn()}
       onOpenInbox={vi.fn()}
@@ -27,6 +28,18 @@ describe('Portfolio business dashboard (code-only tests)', () => {
     expect(html).toContain('Recent inquiries');
     expect(html).toContain('Business readiness');
     expect(html).toContain('Asia/Kolkata');
+  });
+
+  it('places urgent customer work and readiness before optional private planning', () => {
+    const html = renderDashboard(true);
+    const work = html.indexOf('Your business today');
+    const requests = html.indexOf('Meeting requests');
+    const readiness = html.indexOf('Business readiness');
+    const planner = html.indexOf('My day');
+    expect(work).toBeGreaterThan(-1);
+    expect(requests).toBeGreaterThan(work);
+    expect(readiness).toBeGreaterThan(requests);
+    expect(planner).toBeGreaterThan(readiness);
   });
 
   it('does not render clinic, doctor, patient or meeting-link UI', () => {
