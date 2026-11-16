@@ -268,7 +268,9 @@ export function InboxConversationThread({
       ) : detail.mode === 'BOT' ? (
         <div className="inbox-v2-next-action bot-mode">
           <div>
-            <strong>{portfolio ? 'Automatic replies are on' : 'Bot is replying'}</strong>
+            <strong>
+              {portfolio ? 'Automatic replies are on' : 'Bot is replying'}
+            </strong>
             <span>Take over when someone needs a personal reply.</span>
           </div>
           <MaterialButton
