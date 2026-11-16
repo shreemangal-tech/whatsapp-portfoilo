@@ -1403,7 +1403,11 @@ export function ClinicWorkspace({
             <MaterialButton
               ref={mobileMoreButtonRef}
               aria-controls={mobileMoreOpen ? 'mobile-more-navigation' : undefined}
-              aria-label="More navigation destinations"
+              aria-label={
+                mobileOverflowItems.length > 0
+                  ? 'More navigation destinations'
+                  : 'App information'
+              }
               aria-current={
                 mobileOverflowItems.some(({ label }) => label === activeView)
                   ? 'page'
