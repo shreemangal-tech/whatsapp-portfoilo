@@ -25,8 +25,8 @@ Only ONE phase is active at a time. A phase is `COMPLETE` only after changes are
 
 - Owner dashboard: moved optional `My day` planner after customer counts, meeting requests, upcoming meetings, recent inquiries, and business readiness.
 - Dashboard metric navigation: `New inquiries` now scrolls/focuses the actual inquiry list instead of opening an unrelated Inbox tab; `Answers ready` opens the Questions & replies settings section directly.
-- Owner conversation: business mode now uses `Auto-replies on` / `Automatic replies are on` / `Resume automatic replies` instead of telling a nontechnical owner about a bot. Underlying conversation mode and messaging permissions remain unchanged.
-- Inbox filter for business mode: `Auto-replies on`; legacy clinic mode retains `Bot active`.
+- Owner conversation: business mode now uses `Automatic mode` / `Automatic mode selected` / `Switch to automatic mode` instead of claiming auto-replies are currently being delivered. It explicitly explains that replies depend on connection, published answers, and messaging rules. Underlying conversation mode and messaging permissions remain unchanged.
+- Inbox filter for business mode: `Automatic mode`; legacy clinic mode retains `Bot active`.
 - Inbox error text: replaced a clinic-only WhatsApp error with neutral workspace guidance.
 - Meeting cancellation dialog: no longer unconditionally promises customer notification; explains attempted delivery and possible manual follow-up.
 - Business subscription date field: clarifies exclusive end-date semantics with `First day without subscription access`.
@@ -67,6 +67,6 @@ Only ONE phase is active at a time. A phase is `COMPLETE` only after changes are
 
 | Date | Phase | Commit / PR | Verification | Result |
 | --- | --- | --- | --- | --- |
-| 2026-11-16 | 1 | [Draft PR #4](https://github.com/shreemangal-tech/whatsapp-portfoilo/pull/4) | Source changes and regression tests added. PR CI run [43916119819](https://github.com/shreemangal-tech/whatsapp-portfoilo/actions/runs/43916119819) failed in `validate` and `admin-browser`; connector returned empty job-step summaries. No local test/browser pass claimed. | BLOCKED on CI verification; phase remains IN_PROGRESS |
+| 2026-11-16 23:45 IST | 1 | [Draft PR #4](https://github.com/shreemangal-tech/whatsapp-portfoilo/pull/4) | Re-read main, branch, repository rules and PR diff. Latest inspected head `b981f185` CI [43916718165](https://github.com/shreemangal-tech/whatsapp-portfoilo/actions/runs/43916718165) failed in both `validate` and `admin-browser`. Direct job-log downloads returned HTTP 404 `BlobNotFound`, so the failure cause is **not verified**. Additional commits remove misleading automatic-delivery wording. No local lint/typecheck/unit/browser execution claimed. | IN_PROGRESS; CI BLOCKED |
 
 The recurring task must update this file with actual PR/check links, the specific change SHA and completed acceptance evidence after every review. Do not advance phases to satisfy a calendar date.
