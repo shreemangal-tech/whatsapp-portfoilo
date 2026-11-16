@@ -378,8 +378,7 @@ export class PortfolioAutomationService {
       (next.stage === 'MENU' || numberReply === undefined) &&
       findPortfolioAnswer(incoming, assistant)
     ) {
-      // Free-text answers and configured choices work from any booking step.
-      next = initial;
+      // A side question must not discard the customer's selected booking step.
       reply = buildPortfolioMenuReply(
         incoming,
         publicProfile,
@@ -406,14 +405,23 @@ export class PortfolioAutomationService {
       next.stage !== 'NAME' &&
       incoming.endsWith('?')
     ) {
-      // Open-ended questions are never coerced into a date or slot number.
-      next = initial;
+      // Open-ended questions do not consume a date or slot, or reset the flow.
       reply = buildPortfolioMenuReply(
         incoming,
         publicProfile,
         types,
         assistant,
       ).text;
+      if (
+        content.type === 'TEXT' &&
+        sourceMessageId &&
+        parsedAssistant.success &&
+        assistantRow?.aiEnabled &&
+        isOpenRouterConfigured() &&
+        intent === 'UNKNOWN'
+      ) {
+        portfolioAiSource = sourceMessageId;
+      }
     } else if (next.stage === 'TYPE') {
       const choice = next.typeChoices?.[Number(numberReply) - 1];
       const selected = types.find((type) => type.id === choice);

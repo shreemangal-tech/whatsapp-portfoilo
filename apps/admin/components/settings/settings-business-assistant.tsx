@@ -12,6 +12,8 @@ import {
 import {
   businessAssistantConfigSchema,
   updateBusinessAssistantConfigSchema,
+  businessAssistantPreviewResponseSchema,
+  type BusinessAssistantPreviewResponse,
   type BusinessAssistantConfig,
   type BusinessAssistantItem,
   type UpdateBusinessAssistantConfig,
@@ -34,6 +36,12 @@ type Draft = Omit<UpdateBusinessAssistantConfig, 'items' | 'aiEnabled'> & {
   aiEnabled: boolean;
   items: DraftItem[];
 };
+type PreviewState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; result: BusinessAssistantPreviewResponse };
+
 type State =
   | { status: 'loading' }
   | { status: 'error'; message: string }
@@ -78,6 +86,10 @@ export function SettingsBusinessAssistant({
   const [state, setState] = useState<State>({ status: 'loading' });
   const [revision, setRevision] = useState(0);
   const [attemptedPublish, setAttemptedPublish] = useState(false);
+  const [previewQuestion, setPreviewQuestion] = useState('');
+  const [previewState, setPreviewState] = useState<PreviewState>({
+    status: 'idle',
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -130,6 +142,7 @@ export function SettingsBusinessAssistant({
 
   const { saved, draft } = state;
   const updateDraft = (patch: Partial<Draft>) => {
+    setPreviewState({ status: 'idle' });
     setState((previous) =>
       previous.status === 'ready'
         ? { ...previous, draft: { ...previous.draft, ...patch } }
@@ -317,6 +330,90 @@ export function SettingsBusinessAssistant({
           </aside>
         </div>
 
+        <SettingsCard
+          title="Try a customer question"
+          description="Test the current draft before publishing. No WhatsApp message is sent and no booking is made."
+        >
+          <div className={styles.testArea}>
+            <label className={styles.testField}>
+              <span>Customer question</span>
+              <input
+                type="text"
+                value={previewQuestion}
+                maxLength={400}
+                placeholder="Type a real customer question"
+                onChange={(event) => {
+                  setPreviewQuestion(event.target.value);
+                  setPreviewState({ status: 'idle' });
+                }}
+              />
+            </label>
+            <MaterialButton
+              type="button"
+              variant="outlined"
+              disabled={
+                !parsed.success ||
+                previewQuestion.trim().length < 3 ||
+                previewState.status === 'loading'
+              }
+              onClick={() => {
+                if (!parsed.success) return;
+                setPreviewState({ status: 'loading' });
+                void apiRequest(
+                  '/business/current/assistant/preview',
+                  businessAssistantPreviewResponseSchema,
+                  {
+                    clinicId,
+                    token,
+                    method: 'POST',
+                    body: {
+                      question: previewQuestion.trim(),
+                      draft: parsed.data,
+                    },
+                  },
+                )
+                  .then((result) => setPreviewState({ status: 'ready', result }))
+                  .catch((reason: unknown) =>
+                    setPreviewState({
+                      status: 'error',
+                      message: errorMessage(reason),
+                    }),
+                  );
+              }}
+            >
+              {previewState.status === 'loading' ? (
+                <LoaderCircle size={17} aria-hidden="true" />
+              ) : (
+                <MessageCircleMore size={17} aria-hidden="true" />
+              )}
+              {previewState.status === 'loading' ? 'Checking…' : 'Test reply'}
+            </MaterialButton>
+          </div>
+          {previewState.status === 'ready' && (
+            <div className={styles.testResult} role="status">
+              <strong>
+                {previewState.result.source === 'SAVED_ANSWER'
+                  ? 'Matched a saved answer'
+                  : previewState.result.source === 'AI_MATCH'
+                    ? 'AI matched your business facts'
+                    : previewState.result.source === 'BUILT_IN'
+                      ? 'Built-in WhatsApp action'
+                      : 'No answer found — owner follow-up'}
+              </strong>
+              <p>{previewState.result.reply}</p>
+            </div>
+          )}
+          {previewState.status === 'error' && (
+            <p className={styles.testError} role="alert">
+              {previewState.message}
+            </p>
+          )}
+          <p className={styles.testNote}>
+            This tests your draft and public business information. If AI is
+            enabled, the question and business facts go to the configured
+            provider. Booking actions and WhatsApp delivery are not simulated.
+          </p>
+        </SettingsCard>
         <div className={styles.questionsHead}>
           <div>
             <p className="section-kicker">Knowledge & custom options</p>
@@ -398,7 +495,7 @@ export function SettingsBusinessAssistant({
                       rows={3}
                       maxLength={1500}
                       value={item.answer}
-                      placeholder="We are open Monday to Friday, 9 AM to 6 PM."
+                      placeholder="Write the exact answer customers should receive."
                       onChange={(event) => {
                         updateItem(item.id, { answer: event.target.value });
                       }}
