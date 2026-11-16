@@ -3,6 +3,7 @@
 Project: `shreemangal-tech/whatsapp-portfoilo`  
 Started: 2026-11-16  
 Working branch: `codex/portfolio-ui-sequential-phase1-20261116`  
+Pull request: https://github.com/shreemangal-tech/whatsapp-portfoilo/pull/4 (draft; not approved to merge)  
 Baseline: `main@d302e2d30b6e68a4e033204c7bc1d5737647b87c`  
 Status source: read actual files, GitHub CI and required browser/API evidence; do not infer release readiness from this tracker.
 
@@ -65,6 +66,6 @@ Only ONE phase is active at a time. A phase is `COMPLETE` only after changes are
 
 | Date | Phase | Commit / PR | Verification | Result |
 | --- | --- | --- | --- | --- |
-| 2026-11-16 | 1 | `codex/portfolio-ui-sequential-phase1-20261116` | Source changes and regression tests added; no local browser execution reported | IN_PROGRESS |
+| 2026-11-16 | 1 | [Draft PR #4](https://github.com/shreemangal-tech/whatsapp-portfoilo/pull/4) | Source changes and regression tests added. PR CI run [43916119819](https://github.com/shreemangal-tech/whatsapp-portfoilo/actions/runs/43916119819) failed in `validate` and `admin-browser`; connector returned empty job-step summaries. No local test/browser pass claimed. | BLOCKED on CI verification; phase remains IN_PROGRESS |
 
 The recurring task must update this file with actual PR/check links, the specific change SHA and completed acceptance evidence after every review. Do not advance phases to satisfy a calendar date.
