@@ -94,6 +94,11 @@ const intents: Readonly<Record<string, PortfolioMenuIntent>> = {
   'portfolio:owner': 'TALK_TO_OWNER',
 };
 
+// Only standalone booking requests start the flow. Mixed questions and
+// requests to cancel or change an existing booking use their own paths.
+const bookingRequest =
+  /^(?:(?:can|could|would|will) (?:i|we|you) |(?:i|we) (?:want|need|would like) to )?(?:please )?(?:book|schedule|arrange)(?: me| us)? (?:a |an )?(?:meeting|appointment)(?: (?:for )?(?:today|tomorrow|this week|next week))?(?: please)?$/u;
+
 export function classifyPortfolioMenuInput(
   input: unknown,
 ): PortfolioMenuIntent {
@@ -102,7 +107,9 @@ export function classifyPortfolioMenuInput(
   const command = Object.hasOwn(intents, key) ? key : normalizedQuestion(key);
   return Object.hasOwn(intents, command)
     ? (intents[command] ?? 'UNKNOWN')
-    : 'UNKNOWN';
+    : bookingRequest.test(command)
+      ? 'BOOK'
+      : 'UNKNOWN';
 }
 
 function clean(

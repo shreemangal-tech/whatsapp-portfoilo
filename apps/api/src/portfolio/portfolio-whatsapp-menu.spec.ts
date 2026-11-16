@@ -17,7 +17,7 @@ const types = [
   { id: 'type-2', name: 'Hidden', durationMinutes: 60, active: false },
 ];
 
-describe('Phase 4 deterministic WhatsApp menu (tests written, not run)', () => {
+describe('Deterministic WhatsApp menu', () => {
   it('recognizes welcome messages and numbered options', () => {
     expect(classifyPortfolioMenuInput(' HI ')).toBe('WELCOME');
     expect(classifyPortfolioMenuInput('1')).toBe('BOOK');
@@ -27,6 +27,20 @@ describe('Phase 4 deterministic WhatsApp menu (tests written, not run)', () => {
     );
     expect(classifyPortfolioMenuInput('constructor')).toBe('UNKNOWN');
     expect(classifyPortfolioMenuInput('4')).toBe('TALK_TO_OWNER');
+  });
+  it.each([
+    'Can you schedule meeting today',
+    'Could I book an appointment for tomorrow?',
+    'I would like to arrange a meeting next week.',
+  ])('routes %s to booking', (input) => {
+    expect(classifyPortfolioMenuInput(input)).toBe('BOOK');
+  });
+  it.each([
+    'Can you cancel my meeting today?',
+    'Can you schedule a meeting today and tell me the price?',
+    'Can you not schedule a meeting today?',
+  ])('does not start booking for %s', (input) => {
+    expect(classifyPortfolioMenuInput(input)).toBe('UNKNOWN');
   });
   it('recognizes interactive reply identifiers', () => {
     expect(classifyPortfolioMenuInput('portfolio:services')).toBe('SERVICES');

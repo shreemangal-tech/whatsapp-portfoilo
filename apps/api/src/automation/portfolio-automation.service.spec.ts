@@ -143,7 +143,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     const { service, tx, meetings } = setup();
     let snapshot = { ...conversation };
     const inputs = [
-      '1',
+      'Can you schedule meeting today',
       '1',
       '2026-12-01',
       '1',
