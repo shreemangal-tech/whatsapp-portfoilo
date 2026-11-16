@@ -1003,7 +1003,6 @@ export function PortfolioDashboard({
           today={taskDate}
         />
       )}
-
     </div>
   );
 }
