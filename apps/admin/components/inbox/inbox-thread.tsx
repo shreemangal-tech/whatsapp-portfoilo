@@ -155,7 +155,7 @@ export function InboxConversationThread({
             >
               {detail.mode === 'BOT'
                 ? portfolio
-                  ? 'Auto-replies on'
+                  ? 'Automatic mode'
                   : 'Bot active'
                 : needsStaff
                   ? 'Needs reply'
@@ -269,9 +269,13 @@ export function InboxConversationThread({
         <div className="inbox-v2-next-action bot-mode">
           <div>
             <strong>
-              {portfolio ? 'Automatic replies are on' : 'Bot is replying'}
+              {portfolio ? 'Automatic mode selected' : 'Bot is replying'}
             </strong>
-            <span>Take over when someone needs a personal reply.</span>
+            <span>
+              {portfolio
+                ? 'Replies depend on your WhatsApp connection, published answers and messaging rules. Take over to reply yourself.'
+                : 'Take over when someone needs a personal reply.'}
+            </span>
           </div>
           <MaterialButton
             variant="contained"
@@ -319,7 +323,7 @@ export function InboxConversationThread({
               type="button"
             >
               <Bot aria-hidden="true" size={15} />{' '}
-              {portfolio ? 'Resume automatic replies' : 'Return to bot'}
+              {portfolio ? 'Switch to automatic mode' : 'Return to bot'}
             </MaterialButton>
           </div>
           <form className="inbox-v2-reply-composer" onSubmit={onReply}>
