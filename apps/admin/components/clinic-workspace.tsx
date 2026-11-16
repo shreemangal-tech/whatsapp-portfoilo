@@ -1402,7 +1402,8 @@ export function ClinicWorkspace({
           {(!portfolio || mobileOverflowItems.length > 0) && (
             <MaterialButton
               ref={mobileMoreButtonRef}
-              aria-controls="mobile-more-navigation"
+              aria-controls={mobileMoreOpen ? 'mobile-more-navigation' : undefined}
+              aria-label="More navigation destinations"
               aria-current={
                 mobileOverflowItems.some(({ label }) => label === activeView)
                   ? 'page'
