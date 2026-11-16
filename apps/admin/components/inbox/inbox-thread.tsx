@@ -428,7 +428,8 @@ function StartingMessageComposer({
           }}
           type="button"
         >
-          <Bot aria-hidden="true" size={15} /> Return to bot
+          <Bot aria-hidden="true" size={15} />{' '}
+          {portfolio ? 'Switch to automatic mode' : 'Return to bot'}
         </MaterialButton>
       </div>
 
