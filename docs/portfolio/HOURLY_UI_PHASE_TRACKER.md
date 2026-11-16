@@ -1,0 +1,70 @@
+# WhatsApp Portfolio — sequential UI/UX phase tracker
+
+Project: `shreemangal-tech/whatsapp-portfoilo`  
+Started: 2026-11-16  
+Working branch: `codex/portfolio-ui-sequential-phase1-20261116`  
+Baseline: `main@d302e2d30b6e68a4e033204c7bc1d5737647b87c`  
+Status source: read actual files, GitHub CI and required browser/API evidence; do not infer release readiness from this tracker.
+
+## State machine
+
+Only ONE phase is active at a time. A phase is `COMPLETE` only after changes are committed, all of that phase's acceptance items are supported by current evidence, and required CI + relevant tests are green on the reviewed head. Otherwise keep it `IN_PROGRESS` or `BLOCKED`. On each subsequent hourly review, continue the active phase if incomplete; begin the next phase ONLY after the prior phase passes. Never automatically merge failing or unreviewed work. Document exact blocker and continue safe tasks. Do not equate saved tests with executed tests.
+
+| Phase | Status | Objective |
+| --- | --- | --- |
+| 1 | IN_PROGRESS | Business-only navigation, owner dashboard priorities, consistent microcopy, and mobile navigation |
+| 2 | NOT_STARTED | Account creation, verification, first-time setup wizard, real readiness |
+| 3 | NOT_STARTED | Owner Inbox, approved Q&A, AI preview and human handoff |
+| 4 | NOT_STARTED | Meeting requests, calendar, simple availability and delivery feedback |
+| 5 | NOT_STARTED | Platform business directory, subscriptions, billing, read-only support |
+| 6 | NOT_STARTED | Unified design system, responsive, a11y and localization foundations |
+| 7 | NOT_STARTED | Real-world browser, integration, cross-tenant and Meta pilot QA |
+
+### Phase 1 — work completed so far (implementation, not verification)
+
+- Owner dashboard: moved optional `My day` planner after customer counts, meeting requests, upcoming meetings, recent inquiries, and business readiness.
+- Owner conversation: business mode now uses `Auto-replies on` / `Automatic replies are on` / `Resume automatic replies` instead of telling a nontechnical owner about a bot. Underlying conversation mode and messaging permissions remain unchanged.
+- Inbox filter for business mode: `Auto-replies on`; legacy clinic mode retains `Bot active`.
+- Inbox error text: replaced a clinic-only WhatsApp error with neutral workspace guidance.
+- Meeting cancellation dialog: no longer unconditionally promises customer notification; explains attempted delivery and possible manual follow-up.
+- Business subscription date field: clarifies exclusive end-date semantics with `First day without subscription access`.
+- Regression tests were added for dashboard ordering and truthful cancellation dialog wording.
+
+### Phase 1 — next required work / acceptance gates
+
+- Audit ALL owner and provider business-only navigation, error messages, screen headers, empty states and mobile overflow for medical terminology leaks.
+- Improve actionable empty states and one-primary-action hierarchy across Dashboard, Inbox, Calendar, Settings, Businesses, Plans and Billing; do not add decorative metrics with no next action.
+- Validate mobile 320/390/768px, desktop 1440px; no clipped content, unreachable actions, dialog trapping, or horizontal scroll.
+- Run Prettier, lint, typecheck, unit tests, production build, relevant Playwright browsers; fix failures and record exact commands/results on this branch.
+- Check CI `validate` and `admin-browser` on branch PR; main's 2026-11-16 CI run 43912137248 was failing at audit time. Treat the cause as unknown until the logs or locally reproduced errors are available.
+- Verify one-business onboarding and logged-in owner screens with real PostgreSQL-backed data. Mark Meta integration blocked if valid credentials/pilot are unavailable; never fabricate proof.
+
+### Later phase acceptance requirements
+
+**Phase 2:** user can register, verify, create business, configure optional meetings, publish approved replies, connect WhatsApp and see what is truly ready, including missing dependencies and recoverable errors.
+
+**Phase 3:** owner can distinguish automated versus human replies, reply safely, test unpublished answers without sending real messages, and see factual source/fallback, delivery, permission and 24-hour-window states.
+
+**Phase 4:** owner can configure one calendar with simple/advanced progressive disclosure, approve/reschedule/cancel meeting requests, avoid double booking, and see truthful delivery/recovery messages.
+
+**Phase 5:** platform operator can create and find multiple isolated businesses, manage prices and subscriptions without confusing business activation with billing/WhatsApp state, and inspect read-only support appropriately.
+
+**Phase 6:** responsive layout, consistent tokens, interaction and content design, no clinic/patient terminology in business mode, keyboard/screen-reader, reduced motion, error states, and localization structure.
+
+**Phase 7:** full CI/build, PostgreSQL integration, idempotency/tenant isolation, browser journeys, cross-browser/mobile, accessibility, recovery/error handling, and a real signed Meta inbound/outbound pilot when configured. If any required credential/test environment is unavailable, status remains BLOCKED rather than COMPLETE.
+
+## Product invariants (every phase)
+
+- Never hardcode customer names, business facts, FAQ answers, industry assumptions, prices, timezone, booking slots, Meta delivery, subscription readiness, tenant IDs, AI output, or runtime statuses. Save and display actual owner-provided, tenant-authorized data from the backend. Neutral UI labels and test fixtures are not runtime facts.
+- One bookable business owner/calendar per tenant, but support many isolated tenants.
+- PostgreSQL remains the business source of truth. Do not switch to Firebase or introduce an external meeting link.
+- Never claim sent/delivered until confirmed; respect WhatsApp windows, templates and opt-in.
+- Preserve server-verified permissions, auditability, idempotency and transaction-safe bookings.
+
+## Execution ledger
+
+| Date | Phase | Commit / PR | Verification | Result |
+| --- | --- | --- | --- | --- |
+| 2026-11-16 | 1 | `codex/portfolio-ui-sequential-phase1-20261116` | Source changes and regression tests added; no local browser execution reported | IN_PROGRESS |
+
+The recurring task must update this file with actual PR/check links, the specific change SHA and completed acceptance evidence after every review. Do not advance phases to satisfy a calendar date.
