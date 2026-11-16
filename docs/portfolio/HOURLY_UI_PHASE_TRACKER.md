@@ -25,6 +25,7 @@ Only ONE phase is active at a time. A phase is `COMPLETE` only after changes are
 
 - Owner dashboard: moved optional `My day` planner after customer counts, meeting requests, upcoming meetings, recent inquiries, and business readiness.
 - Dashboard metric navigation: `New inquiries` now scrolls/focuses the actual inquiry list instead of opening an unrelated Inbox tab; `Answers ready` opens the Questions & replies settings section directly.
+- Mobile support-mode navigation: when a platform owner opens a business workspace, Dashboard/Inbox/Calendar/Settings are prioritized ahead of Businesses/Plans/Billing on the bottom bar. Desktop sidebar and access checks are unchanged.
 - Owner conversation: business mode now uses `Automatic mode` / `Automatic mode selected` / `Switch to automatic mode` instead of claiming auto-replies are currently being delivered. It explicitly explains that replies depend on connection, published answers, and messaging rules. Underlying conversation mode and messaging permissions remain unchanged.
 - Inbox filter for business mode: `Automatic mode`; legacy clinic mode retains `Bot active`.
 - Inbox error text: replaced a clinic-only WhatsApp error with neutral workspace guidance.
@@ -68,5 +69,7 @@ Only ONE phase is active at a time. A phase is `COMPLETE` only after changes are
 | Date | Phase | Commit / PR | Verification | Result |
 | --- | --- | --- | --- | --- |
 | 2026-11-16 23:45 IST | 1 | [Draft PR #4](https://github.com/shreemangal-tech/whatsapp-portfoilo/pull/4) | Re-read main, branch, repository rules and PR diff. Latest inspected head `b981f185` CI [43916718165](https://github.com/shreemangal-tech/whatsapp-portfoilo/actions/runs/43916718165) failed in both `validate` and `admin-browser`. Direct job-log downloads returned HTTP 404 `BlobNotFound`, so the failure cause is **not verified**. Additional commits remove misleading automatic-delivery wording. No local lint/typecheck/unit/browser execution claimed. | IN_PROGRESS; CI BLOCKED |
+
+| 2026-11-17 00:42 IST | 1 | [Draft PR #4](https://github.com/shreemangal-tech/whatsapp-portfoilo/pull/4), mobile navigation commit `94fd12e4` | Rechecked unchanged main `d302e2d3`, active PR head `a43a1474` and repository instructions. Latest completed CI [43927054634](https://github.com/shreemangal-tech/whatsapp-portfoilo/actions/runs/43927054634) failed both jobs in approximately 3 seconds; both job-step summaries are empty, and job-log downloads return HTTP 404 `BlobNotFound`. This suggests an early runner/setup issue but **does not prove the root cause**. Read CI workflow configuration; no local test/browser pass claimed. | IN_PROGRESS; CI BLOCKED |
 
 The recurring task must update this file with actual PR/check links, the specific change SHA and completed acceptance evidence after every review. Do not advance phases to satisfy a calendar date.
