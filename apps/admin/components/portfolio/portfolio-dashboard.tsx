@@ -553,6 +553,7 @@ export function PortfolioDashboard({
         <div className="portfolio-dash-metrics">
           <Metric
             title="Meetings today"
+            actionLabel="Open calendar"
             value={
               summary.state.status === 'ready'
                 ? summary.state.data.todayMeetings
@@ -565,6 +566,7 @@ export function PortfolioDashboard({
           />
           <Metric
             title="Pending requests"
+            actionLabel="Review meeting requests"
             value={
               summary.state.status === 'ready'
                 ? summary.state.data.pendingMeetings
@@ -577,6 +579,7 @@ export function PortfolioDashboard({
           />
           <Metric
             title="New inquiries"
+            actionLabel="Jump to recent inquiries"
             value={
               summary.state.status === 'ready'
                 ? summary.state.data.newInquiries
@@ -593,6 +596,7 @@ export function PortfolioDashboard({
           />
           <Metric
             title="Answers ready"
+            actionLabel="Manage published answers"
             value={publishedAnswers}
             caption="Customer questions covered"
             icon={MessageCircleMore}
@@ -1019,6 +1023,7 @@ type MetricTone = 'green' | 'amber' | 'blue' | 'purple';
 
 function Metric({
   title,
+  actionLabel,
   value,
   caption,
   icon: Icon,
@@ -1026,6 +1031,7 @@ function Metric({
   onClick,
 }: {
   title: string;
+  actionLabel: string;
   value: number | null;
   caption: string;
   icon: LucideIcon;
@@ -1047,7 +1053,7 @@ function Metric({
       type="button"
       className="portfolio-dash-metric clickable"
       onClick={onClick}
-      aria-label={`${title}: ${String(value ?? 'unavailable')}. Open section`}
+      aria-label={`${title}: ${String(value ?? 'unavailable')}. ${actionLabel}`}
     >
       {body}
       <ArrowUpRight
