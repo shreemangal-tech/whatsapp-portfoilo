@@ -41,6 +41,23 @@ describe('Phase 4 deterministic WhatsApp menu (tests written, not run)', () => {
     expect(reply.text).toContain('Consultation');
     expect(reply.text).not.toContain('Hidden');
   });
+  it('uses the owner-configured fallback rather than inventing services or staff', () => {
+    const reply = buildPortfolioMenuReply(
+      'services',
+      { name: 'Independent Business' },
+      [],
+      {
+        welcomeText: 'Welcome!',
+        fallbackText: 'The owner will reply after reviewing your question.',
+        items: [],
+      },
+    );
+    expect(reply.text).toContain(
+      'The owner will reply after reviewing your question.',
+    );
+    expect(reply.text).not.toContain('our team');
+  });
+
   it('uses saved business details without AI', () => {
     const reply = buildPortfolioMenuReply('info', profile, types);
     expect(reply.text).toContain('https://example.com');

@@ -273,7 +273,8 @@ export function buildPortfolioMenuReply(
         '\n' +
         (details.length
           ? details.join('\n\n')
-          : 'Tell us what you are looking for, and our team can help.') +
+          : (cleanMessage(assistant?.fallbackText, 500) ??
+              defaultBusinessAssistantText.fallbackText)) +
         '\n\nYou can also type a question in your own words.',
     };
   }

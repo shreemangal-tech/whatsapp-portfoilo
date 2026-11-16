@@ -72,15 +72,16 @@ export class PortfolioAssistantService {
       throw new BadRequestException(z.treeifyError(parsed.error));
 
     const { question, draft } = parsed.data;
+    // Live WhatsApp also prioritizes owner-authored exact/keyword answers.
+    const direct = findPortfolioAnswer(question, draft);
+    if (direct) return { source: 'SAVED_ANSWER', reply: direct.answer };
+
     if (classifyPortfolioMenuInput(question) !== 'UNKNOWN')
       return {
         source: 'BUILT_IN',
         reply:
           'This uses the live WhatsApp menu or booking calendar. This preview tests saved business answers only.',
       };
-
-    const direct = findPortfolioAnswer(question, draft);
-    if (direct) return { source: 'SAVED_ANSWER', reply: direct.answer };
 
     if (draft.aiEnabled && isOpenRouterConfigured()) {
       const profile = await this.database.client.portfolioProfile.findUnique({

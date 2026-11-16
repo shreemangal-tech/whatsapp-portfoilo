@@ -184,6 +184,31 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     });
   });
 
+  it('previews a configured FAQ before the built-in services menu', async () => {
+    const { service } = setup();
+    const result = await service.preview(clinicId, 'OWNER', {
+      question: 'What services do you offer?',
+      draft: {
+        ...config,
+        items: [
+          ...config.items,
+          {
+            id: 'af7d18dc-2cbb-4ab5-8e46-4f0294e8c065',
+            question: 'What services do you offer?',
+            answer: 'Our published services are listed on our website.',
+            keywords: [],
+            enabled: true,
+            showInMenu: false,
+          },
+        ],
+      },
+    });
+    expect(result).toEqual({
+      source: 'SAVED_ANSWER',
+      reply: 'Our published services are listed on our website.',
+    });
+  });
+
   it('saves and audits only the owner’s business configuration', async () => {
     const { service, tx, audit } = setup();
     const result = await service.put(clinicId, 'OWNER', config, 'user-1');
