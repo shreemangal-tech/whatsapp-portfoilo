@@ -342,7 +342,7 @@ export function PortfolioMeetingCalendar({
           danger
           description={
             confirmAction.status === 'CANCELLED'
-              ? `Are you sure you want to cancel the meeting with ${confirmAction.meeting.customerName}? A cancellation notification will be sent to the customer.`
+              ? `Cancel the meeting with ${confirmAction.meeting.customerName}? The app will try to notify the customer where WhatsApp messaging rules allow it. If a message cannot be delivered, a manual follow-up may be needed.`
               : `Are you sure you want to decline the meeting request from ${confirmAction.meeting.customerName}?`
           }
           onCancel={() => {
