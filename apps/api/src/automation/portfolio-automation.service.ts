@@ -387,9 +387,16 @@ export class PortfolioAutomationService {
       !['NAME', 'BOOKING_ACTION', 'CANCEL_CONFIRM', 'CHANGE_CONFIRM'].includes(
         next.stage,
       ) &&
-      !['more', 'next', 'previous', 'back', 'yes', 'no', 'cancel', 'change'].includes(
-        normalized,
-      ) &&
+      ![
+        'more',
+        'next',
+        'previous',
+        'back',
+        'yes',
+        'no',
+        'cancel',
+        'change',
+      ].includes(normalized) &&
       !(next.stage === 'DATE' && z.iso.date().safeParse(incoming).success)
     ) {
       // An AI reply is composed after the database transaction, in the

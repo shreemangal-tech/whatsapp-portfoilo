@@ -3,13 +3,15 @@
 Updated 2026-11-16. Branch: `codex/portfolio-ai-ux-foundation-20261116`.
 
 ## Non-negotiable product rules
+
 - No hardcoded business names, industries, offers, prices, timezones, contact details, policies or customer-facing answers. All business content comes from owner-authored, tenant-scoped configuration.
 - The AI only selects approved business facts. It cannot invent a discount, confirm an appointment without PostgreSQL or bypass the verified webhook, 24-hour service window, human takeover or the transactional booking engine.
 - One business tenant → one bookable owner. PostgreSQL remains the business source of truth.
 - Use responsive, keyboard-accessible interfaces with plain-English labels, explicit setup guidance, real error states and optional Hindi/Hinglish localization.
 
 ## Implemented in this branch (source changes; not yet release verified)
-1. Owner-only `POST /api/v1/business/current/assistant/preview` validates a real customer question plus the owner's *unpublished* draft configuration.
+
+1. Owner-only `POST /api/v1/business/current/assistant/preview` validates a real customer question plus the owner's _unpublished_ draft configuration.
 2. Built-in calendar/menu commands return a truthful explanation rather than pretending a test booking occurred.
 3. Direct answers reuse owner-authored text exactly. Optional AI selects only from enabled draft answers and current public business profile facts; unknown questions show the configured fallback.
 4. Preview has no database writes, no WhatsApp sends and no meeting mutations. Requests are rate limited to 5 per minute.
@@ -18,6 +20,7 @@ Updated 2026-11-16. Branch: `codex/portfolio-ai-ux-foundation-20261116`.
 7. Added owner-permission, validation, fallback and booking-interruption regression tests. Tests have been authored but **not executed by this connector workflow**.
 
 ## Next required implementation phases
+
 - **P0 CI baseline:** determine why the November 16 main push run 43813100695 failed `validate` and `admin-browser`; job logs are unavailable through the current connector. Run branch typecheck/lint/format/test/build and browser suites.
 - **P1 Knowledge:** approved documents and website information with source permissions, document versioning and reliable retrieval. Test for tenant leaks and stale facts.
 - **P2 Conversation:** structured multi-turn state, natural Hindi/Hinglish, dates and clarification. Keep booking mutations outside model authority.
@@ -27,6 +30,7 @@ Updated 2026-11-16. Branch: `codex/portfolio-ai-ux-foundation-20261116`.
 - **P6 Release:** Meta test number, real inbound/outbound pilot, approved templates, live mail signup, replay/retry, capacity tests and adversarial evaluation.
 
 ## Release criteria
+
 - Zero cross-tenant disclosures or unauthorized tool calls in tests.
 - Never send a WhatsApp message or write a booking from a preview.
 - No fabricated business facts or false delivery/appointment confirmations.

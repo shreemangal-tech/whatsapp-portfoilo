@@ -42,7 +42,9 @@ describe('PortfolioMeetingCalendar', () => {
       />,
     );
     expect(html).toContain('No meetings yet');
-    expect(html).toContain('Meeting requests and confirmed bookings will appear here.');
+    expect(html).toContain(
+      'Meeting requests and confirmed bookings will appear here.',
+    );
   });
 
   it('renders confirmed meeting with Cancel and Reschedule, but not Approve or Reject', () => {
