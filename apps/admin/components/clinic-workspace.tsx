@@ -276,6 +276,7 @@ export function ClinicWorkspace({
     useState<PendingWorkspaceChange | null>(null);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const mobileMoreButtonRef = useRef<HTMLButtonElement | null>(null);
+  const mobileMorePanelRef = useRef<HTMLDivElement | null>(null);
   const mobileMoreFirstItemRef = useRef<HTMLButtonElement | null>(null);
   const allowNextHistoryNavigationRef = useRef(false);
 
@@ -671,7 +672,24 @@ export function ClinicWorkspace({
   }, [activeView, clinicId]);
 
   useEffect(() => {
-    if (mobileMoreOpen) mobileMoreFirstItemRef.current?.focus();
+    if (!mobileMoreOpen) return;
+    (mobileMoreFirstItemRef.current ?? mobileMorePanelRef.current)?.focus();
+
+    const dismissOutsideMenu = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (
+        mobileMoreButtonRef.current?.contains(target) ||
+        mobileMorePanelRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setMobileMoreOpen(false);
+    };
+    document.addEventListener('pointerdown', dismissOutsideMenu);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutsideMenu);
+    };
   }, [mobileMoreOpen]);
 
   if (session.status === 'checking') return <WorkspaceLoading />;
@@ -1402,7 +1420,9 @@ export function ClinicWorkspace({
           {(!portfolio || mobileOverflowItems.length > 0) && (
             <MaterialButton
               ref={mobileMoreButtonRef}
-              aria-controls={mobileMoreOpen ? 'mobile-more-navigation' : undefined}
+              aria-controls={
+                mobileMoreOpen ? 'mobile-more-navigation' : undefined
+              }
               aria-label={
                 mobileOverflowItems.length > 0
                   ? 'More navigation destinations'
@@ -1440,6 +1460,8 @@ export function ClinicWorkspace({
           <div
             className="mobile-more-panel"
             id="mobile-more-navigation"
+            ref={mobileMorePanelRef}
+            tabIndex={-1}
             onKeyDown={(event) => {
               if (event.key !== 'Escape') return;
               event.preventDefault();
