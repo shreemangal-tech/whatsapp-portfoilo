@@ -694,7 +694,7 @@ export function InboxWorkspace({
           />
           <FilterButton
             active={filter === 'bot_active'}
-            label="Bot active"
+            label={portfolio ? 'Auto-replies on' : 'Bot active'}
             onClick={() => {
               setFilter('bot_active');
             }}
