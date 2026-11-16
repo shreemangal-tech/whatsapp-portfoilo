@@ -113,6 +113,7 @@ export async function installDeterministicApi(
   }: FixtureOptions = {},
 ): Promise<DeterministicApiFixture> {
   let authenticated = false;
+  let conversationMode: ConversationDetail['mode'] = 'HUMAN';
   let bookedPatient = {
     id: patientId,
     name: 'Asha Mehta',
@@ -212,13 +213,38 @@ export async function installDeterministicApi(
       }
     }
 
+    if (
+      inboxManagement &&
+      method === 'POST' &&
+      (path === `/conversations/${conversationId}/handoff` ||
+        path === `/conversations/${conversationId}/resume-bot`)
+    ) {
+      conversationMode = path.endsWith('/handoff') ? 'HUMAN' : 'BOT';
+      return json(route, 200, {
+        id: conversationId,
+        clinicId: primaryClinicId,
+        mode: conversationMode,
+        botState: 'ROOT_MENU',
+        status: 'OPEN',
+        assignedUserId: null,
+        handoffRequestedAt: null,
+        takenOverAt: null,
+        takenOverByUserId: null,
+      });
+    }
+
     if (inboxManagement && method === 'GET') {
       if (path === '/conversations')
-        return json(route, 200, [reviewConversation(outboundStatus)]);
+        return json(route, 200, [
+          { ...reviewConversation(outboundStatus), mode: conversationMode },
+        ]);
       if (path === '/conversations/assignees')
         return json(route, 200, [{ id: userId, name: 'Reception staff' }]);
       if (path === `/conversations/${conversationId}`)
-        return json(route, 200, reviewConversation(outboundStatus));
+        return json(route, 200, {
+          ...reviewConversation(outboundStatus),
+          mode: conversationMode,
+        });
       if (path === `/conversations/${conversationId}/messages`)
         return json(route, 200, reviewMessages(outboundStatus));
       if (path === `/conversations/${conversationId}/templates`)

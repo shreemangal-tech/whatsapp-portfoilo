@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  BookOpenText,
   CircleHelp,
   LoaderCircle,
   MessageCircleMore,
@@ -22,12 +21,7 @@ import {
 
 import { apiRequest, errorMessage } from '../../lib/api-client';
 import { MaterialButton } from '../ui/material-controls';
-import {
-  SettingsCard,
-  SettingsField,
-  SettingsForm,
-  SettingsSectionHeader,
-} from './settings-ui';
+import { SettingsCard, SettingsField, SettingsForm } from './settings-ui';
 import styles from './settings-business-assistant.module.css';
 
 type DraftItem = Omit<BusinessAssistantItem, 'keywords'> & {
@@ -181,24 +175,19 @@ export function SettingsBusinessAssistant({
 
   return (
     <section className={styles.root} aria-label="Questions & replies">
-      <p className="text-sm text-slate-600" role="status">
-        Saved answer config updated:{' '}
-        {new Intl.DateTimeFormat('en-IN', {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        }).format(new Date(saved.updatedAt))}
-        . Edits remain private until you publish.
+      <h2 className={styles.title}>Questions &amp; replies</h2>
+      <p className={styles.description}>
+        Add answers to common customer questions, test a reply, then publish
+        your changes.
       </p>
-      <SettingsSectionHeader
-        eyebrow="Your business, your answers"
-        title="Questions & replies"
-        description="Add answers to common questions. Enable AI to answer questions in different words or combine several published facts in one reply."
-      />
+      <a className={styles.testLink} href="#business-reply-test">
+        Jump to reply tester
+      </a>
       <SettingsForm
         dirty={dirty}
         error={validationError}
         saveLabel="Publish answers"
-        cleanLabel="Saved answers are up to date. Delivery requires an active WhatsApp connection."
+        cleanLabel="Publish to update replies on WhatsApp."
         successLabel="Answers published."
         noValidate
         onReset={() => {
@@ -222,7 +211,10 @@ export function SettingsBusinessAssistant({
               const elements = document.querySelectorAll<
                 HTMLInputElement | HTMLTextAreaElement
               >(selector);
-              elements[index]?.focus();
+              const target = elements[index];
+              const details = target?.closest('details');
+              if (details) details.open = true;
+              target?.focus();
             });
             return false;
           }
@@ -241,198 +233,8 @@ export function SettingsBusinessAssistant({
           onSaved();
         }}
       >
-        <SettingsCard
-          title="AI replies"
-          description={
-            saved.aiAvailable
-              ? 'AI answers customer questions using your published information. The current question and relevant facts are sent to OpenRouter. Questions it cannot answer go to you.'
-              : 'AI replies are unavailable. Ask your platform administrator to set up OpenRouter.'
-          }
-        >
-          <label>
-            <input
-              type="checkbox"
-              checked={draft.aiEnabled}
-              disabled={!saved.aiAvailable && !draft.aiEnabled}
-              onChange={(event) => {
-                updateDraft({ aiEnabled: event.target.checked });
-              }}
-            />
-            Enable AI replies
-          </label>
-        </SettingsCard>
-        <div className={styles.introGrid}>
-          <SettingsCard
-            title="Welcome & unknown questions"
-            description="Friendly text that works for every industry."
-          >
-            <div className={styles.fields}>
-              <label className="settings-v2-field">
-                <span>Welcome message</span>
-                <textarea
-                  rows={3}
-                  maxLength={500}
-                  value={draft.welcomeText}
-                  onChange={(event) => {
-                    updateDraft({ welcomeText: event.target.value });
-                  }}
-                />
-                <small>
-                  Shown when someone sends Hi or MENU. The business name and
-                  menu are added automatically.
-                </small>
-              </label>
-              <label className="settings-v2-field">
-                <span>When no answer matches</span>
-                <textarea
-                  rows={3}
-                  maxLength={500}
-                  value={draft.fallbackText}
-                  onChange={(event) => {
-                    updateDraft({ fallbackText: event.target.value });
-                  }}
-                />
-                <small>
-                  Never pretend to know an answer. Customer messages stay
-                  visible in Inbox for personal replies.
-                </small>
-                {/our team can reply here/i.test(draft.fallbackText) && (
-                  <MaterialButton
-                    type="button"
-                    variant="outlined"
-                    onClick={() => {
-                      updateDraft({
-                        fallbackText:
-                          'Thanks for your question. Your message has been received. The business owner can reply here.',
-                      });
-                    }}
-                  >
-                    Use single-owner wording
-                  </MaterialButton>
-                )}
-              </label>
-            </div>
-          </SettingsCard>
-          <aside className={styles.preview} aria-label="WhatsApp preview">
-            <div className={styles.previewHeading}>
-              <MessageCircleMore size={19} aria-hidden="true" />
-              <strong>WhatsApp preview</strong>
-            </div>
-            <p>
-              {draft.welcomeText || 'Your welcome message will appear here.'}
-            </p>
-            {menuItems.length > 0 ? (
-              <ol>
-                {menuItems.slice(0, 8).map((item) => (
-                  <li key={item.id}>{item.question || 'New option'}</li>
-                ))}
-              </ol>
-            ) : (
-              <p>No custom menu options selected yet.</p>
-            )}
-            <small>
-              Draft preview of your custom options. Built-in business and
-              meeting options depend on your saved setup. Publish answers to
-              save; WhatsApp must also be connected for delivery.
-            </small>
-          </aside>
-        </div>
-
-        <SettingsCard
-          title="Try a customer question"
-          description="Test the current draft before publishing. No WhatsApp message is sent and no booking is made."
-        >
-          <div className={styles.testArea}>
-            <label className={styles.testField}>
-              <span>Customer question</span>
-              <input
-                type="text"
-                value={previewQuestion}
-                maxLength={400}
-                placeholder="Type a real customer question"
-                onChange={(event) => {
-                  setPreviewQuestion(event.target.value);
-                  resetPreview();
-                }}
-              />
-            </label>
-            <MaterialButton
-              type="button"
-              variant="outlined"
-              disabled={
-                !parsed.success ||
-                previewQuestion.trim().length < 3 ||
-                previewState.status === 'loading'
-              }
-              onClick={() => {
-                if (!parsed.success) return;
-                previewAbort.current?.abort();
-                const controller = new AbortController();
-                previewAbort.current = controller;
-                setPreviewState({ status: 'loading' });
-                void apiRequest(
-                  '/business/current/assistant/preview',
-                  businessAssistantPreviewResponseSchema,
-                  {
-                    clinicId,
-                    token,
-                    method: 'POST',
-                    body: {
-                      question: previewQuestion.trim(),
-                      draft: parsed.data,
-                    },
-                    signal: controller.signal,
-                  },
-                )
-                  .then((result) => {
-                    if (!controller.signal.aborted)
-                      setPreviewState({ status: 'ready', result });
-                  })
-                  .catch((reason: unknown) => {
-                    if (!controller.signal.aborted)
-                      setPreviewState({
-                        status: 'error',
-                        message: errorMessage(reason),
-                      });
-                  });
-              }}
-            >
-              {previewState.status === 'loading' ? (
-                <LoaderCircle size={17} aria-hidden="true" />
-              ) : (
-                <MessageCircleMore size={17} aria-hidden="true" />
-              )}
-              {previewState.status === 'loading' ? 'Checking…' : 'Test reply'}
-            </MaterialButton>
-          </div>
-          {previewState.status === 'ready' && (
-            <div className={styles.testResult} role="status">
-              <strong>
-                {previewState.result.source === 'SAVED_ANSWER'
-                  ? 'Matched a saved answer'
-                  : previewState.result.source === 'AI_MATCH'
-                    ? 'AI matched your business facts'
-                    : previewState.result.source === 'BUILT_IN'
-                      ? 'Built-in WhatsApp action'
-                      : 'No answer found — owner follow-up'}
-              </strong>
-              <p>{previewState.result.reply}</p>
-            </div>
-          )}
-          {previewState.status === 'error' && (
-            <p className={styles.testError} role="alert">
-              {previewState.message}
-            </p>
-          )}
-          <p className={styles.testNote}>
-            This tests your draft and public business information. If AI is
-            enabled, the question and business facts go to the configured
-            provider. Booking actions and WhatsApp delivery are not simulated.
-          </p>
-        </SettingsCard>
         <div className={styles.questionsHead}>
           <div>
-            <p className="section-kicker">Knowledge & custom options</p>
             <h3>
               Customer questions{' '}
               <span>
@@ -440,8 +242,7 @@ export function SettingsBusinessAssistant({
               </span>
             </h3>
             <p>
-              Add an answer, optional keywords, and choose whether it appears as
-              a numbered menu option.
+              Write the question customers ask and the answer they should get.
             </p>
           </div>
           <MaterialButton
@@ -449,11 +250,12 @@ export function SettingsBusinessAssistant({
             variant="outlined"
             disabled={draft.items.length >= businessAssistantItemLimit}
             onClick={() => {
+              const id = crypto.randomUUID();
               updateDraft({
                 items: [
                   ...draft.items,
                   {
-                    id: crypto.randomUUID(),
+                    id,
                     question: '',
                     answer: '',
                     keywordsText: '',
@@ -461,6 +263,13 @@ export function SettingsBusinessAssistant({
                     showInMenu: false,
                   },
                 ],
+              });
+              window.requestAnimationFrame(() => {
+                const editor = document.getElementById(`question-${id}`);
+                if (editor instanceof HTMLDetailsElement) {
+                  editor.open = true;
+                  editor.querySelector('input')?.focus();
+                }
               });
             }}
           >
@@ -480,10 +289,15 @@ export function SettingsBusinessAssistant({
         ) : (
           <div className={styles.questions}>
             {draft.items.map((item, index) => (
-              <SettingsCard
+              <details
+                className={styles.question}
                 key={item.id}
-                title={`Question ${String(index + 1)}`}
+                id={`question-${item.id}`}
               >
+                <summary>
+                  <span>{item.question.trim() || 'New question'}</span>
+                  <small>{item.enabled ? 'On' : 'Off'}</small>
+                </summary>
                 <div className={styles.questionFields}>
                   <SettingsField
                     label="Customer question / menu title"
@@ -597,19 +411,199 @@ export function SettingsBusinessAssistant({
                     </MaterialButton>
                   </div>
                 </div>
-              </SettingsCard>
+              </details>
             ))}
           </div>
         )}
-        <div className={styles.note}>
-          <BookOpenText size={18} aria-hidden="true" />
-          <span>
-            {menuItems.length}/8 custom menu options selected in this draft.
-            Enabled answers can match typed questions after publishing; delivery
-            requires WhatsApp connection and activated replies. Only publish
-            information you are comfortable sharing with every customer.
-          </span>
+        <SettingsCard
+          title="AI replies"
+          description={
+            saved.aiAvailable
+              ? 'AI answers customer questions using your published information. The current question and relevant facts are sent to OpenRouter. Questions it cannot answer go to you.'
+              : 'AI replies are unavailable. Ask your platform administrator to set up OpenRouter.'
+          }
+        >
+          <label>
+            <input
+              type="checkbox"
+              checked={draft.aiEnabled}
+              disabled={!saved.aiAvailable && !draft.aiEnabled}
+              onChange={(event) => {
+                updateDraft({ aiEnabled: event.target.checked });
+              }}
+            />
+            Enable AI replies
+          </label>
+        </SettingsCard>
+        <div
+          id="business-reply-test"
+          className={styles.testSection}
+          tabIndex={-1}
+        >
+          <SettingsCard
+            title="Try a customer question"
+            description="Preview a reply using your draft. This does not send a WhatsApp message."
+          >
+            <div className={styles.testArea}>
+              <label className={styles.testField}>
+                <span>Customer question</span>
+                <input
+                  type="text"
+                  value={previewQuestion}
+                  maxLength={400}
+                  placeholder="Type a real customer question"
+                  onChange={(event) => {
+                    setPreviewQuestion(event.target.value);
+                    resetPreview();
+                  }}
+                />
+              </label>
+              <MaterialButton
+                type="button"
+                variant="outlined"
+                disabled={
+                  !parsed.success ||
+                  previewQuestion.trim().length < 3 ||
+                  previewState.status === 'loading'
+                }
+                onClick={() => {
+                  if (!parsed.success) return;
+                  previewAbort.current?.abort();
+                  const controller = new AbortController();
+                  previewAbort.current = controller;
+                  setPreviewState({ status: 'loading' });
+                  void apiRequest(
+                    '/business/current/assistant/preview',
+                    businessAssistantPreviewResponseSchema,
+                    {
+                      clinicId,
+                      token,
+                      method: 'POST',
+                      body: {
+                        question: previewQuestion.trim(),
+                        draft: parsed.data,
+                      },
+                      signal: controller.signal,
+                    },
+                  )
+                    .then((result) => {
+                      if (!controller.signal.aborted)
+                        setPreviewState({ status: 'ready', result });
+                    })
+                    .catch((reason: unknown) => {
+                      if (!controller.signal.aborted)
+                        setPreviewState({
+                          status: 'error',
+                          message: errorMessage(reason),
+                        });
+                    });
+                }}
+              >
+                {previewState.status === 'loading' ? (
+                  <LoaderCircle size={17} aria-hidden="true" />
+                ) : (
+                  <MessageCircleMore size={17} aria-hidden="true" />
+                )}
+                {previewState.status === 'loading' ? 'Checking…' : 'Test reply'}
+              </MaterialButton>
+            </div>
+            {previewState.status === 'ready' && (
+              <div className={styles.testResult} role="status">
+                <strong>
+                  {previewState.result.source === 'SAVED_ANSWER'
+                    ? 'Matched a saved answer'
+                    : previewState.result.source === 'AI_MATCH'
+                      ? 'AI matched your business facts'
+                      : previewState.result.source === 'BUILT_IN'
+                        ? 'Built-in WhatsApp action'
+                        : 'No answer found — owner follow-up'}
+                </strong>
+                <p>{previewState.result.reply}</p>
+              </div>
+            )}
+            {previewState.status === 'error' && (
+              <p className={styles.testError} role="alert">
+                {previewState.message}
+              </p>
+            )}
+          </SettingsCard>
         </div>
+        <details className={styles.messageSettings}>
+          <summary>Welcome and fallback messages</summary>
+          <div className={styles.introGrid}>
+            <SettingsCard>
+              <div className={styles.fields}>
+                <label className="settings-v2-field">
+                  <span>Welcome message</span>
+                  <textarea
+                    rows={3}
+                    maxLength={500}
+                    value={draft.welcomeText}
+                    onChange={(event) => {
+                      updateDraft({ welcomeText: event.target.value });
+                    }}
+                  />
+                  <small>
+                    Shown when someone sends Hi or MENU. The business name and
+                    menu are added automatically.
+                  </small>
+                </label>
+                <label className="settings-v2-field">
+                  <span>When no answer matches</span>
+                  <textarea
+                    rows={3}
+                    maxLength={500}
+                    value={draft.fallbackText}
+                    onChange={(event) => {
+                      updateDraft({ fallbackText: event.target.value });
+                    }}
+                  />
+                  <small>
+                    Never pretend to know an answer. Customer messages stay
+                    visible in Inbox for personal replies.
+                  </small>
+                  {/our team can reply here/i.test(draft.fallbackText) && (
+                    <MaterialButton
+                      type="button"
+                      variant="outlined"
+                      onClick={() => {
+                        updateDraft({
+                          fallbackText:
+                            'Thanks for your question. Your message has been received. The business owner can reply here.',
+                        });
+                      }}
+                    >
+                      Use single-owner wording
+                    </MaterialButton>
+                  )}
+                </label>
+              </div>
+            </SettingsCard>
+            <aside className={styles.preview} aria-label="WhatsApp preview">
+              <div className={styles.previewHeading}>
+                <MessageCircleMore size={19} aria-hidden="true" />
+                <strong>WhatsApp preview</strong>
+              </div>
+              <p>
+                {draft.welcomeText || 'Your welcome message will appear here.'}
+              </p>
+              {menuItems.length > 0 ? (
+                <ol>
+                  {menuItems.slice(0, 8).map((item) => (
+                    <li key={item.id}>{item.question || 'New option'}</li>
+                  ))}
+                </ol>
+              ) : (
+                <p>No custom menu options selected yet.</p>
+              )}
+              <small>
+                Draft preview of your custom options. Built-in business and
+                meeting options depend on your saved setup. Publish answers to
+                save; WhatsApp must also be connected for delivery.
+              </small>
+            </aside>
+          </div>
+        </details>
       </SettingsForm>
     </section>
   );

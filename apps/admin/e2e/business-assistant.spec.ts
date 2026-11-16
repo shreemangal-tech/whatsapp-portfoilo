@@ -67,7 +67,18 @@ for (const width of [1440, 375]) {
     await expect(
       page.getByRole('heading', { name: /Customer questions.*25\/100/ }),
     ).toBeVisible();
+    const firstQuestion = page.getByText('Product question 1', { exact: true });
+    await expect(firstQuestion).toBeVisible();
+    const firstEditor = firstQuestion.locator('xpath=ancestor::details');
+    await expect(firstEditor.getByRole('textbox').first()).not.toBeVisible();
+    await firstQuestion.click();
+    await expect(firstEditor.getByRole('textbox').first()).toBeVisible();
+    await firstQuestion.click();
+
     await page.getByRole('button', { name: 'Add question' }).click();
+    await expect(
+      page.getByLabel('Customer question / menu title').last(),
+    ).toBeFocused();
     await page
       .getByLabel('Customer question / menu title')
       .last()
@@ -81,6 +92,7 @@ for (const width of [1440, 375]) {
       .last()
       .fill('We open on weekdays.');
 
+    await page.getByRole('link', { name: 'Jump to reply tester' }).click();
     await page
       .getByLabel('Customer question', { exact: true })
       .fill('Opening hours');

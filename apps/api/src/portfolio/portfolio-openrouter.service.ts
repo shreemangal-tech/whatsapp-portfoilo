@@ -1,3 +1,4 @@
+import { findPortfolioAnswer } from './portfolio-whatsapp-menu.js';
 import { Injectable } from '@nestjs/common';
 import {
   businessAssistantItemLimit,
@@ -209,11 +210,14 @@ const verificationInstructions = [
   'If unsure, set supported to false.',
 ].join(' ');
 
-async function requestStructuredAnswer(
+export async function requestStructuredAnswer(
   key: string,
   model: string,
   signal: AbortSignal,
-  format: typeof groundingResponseFormat | typeof verificationFormat,
+  format: {
+    type: 'json_schema';
+    json_schema: { name: string; strict: true; schema: object };
+  },
   instructions: string,
   data: object,
   maxTokens: number,
@@ -401,7 +405,11 @@ export class PortfolioOpenRouterService {
       profile ?? {},
     );
     const answer = assistant?.aiEnabled
-      ? await selectBusinessAnswer(inbound.textBody, facts)
+      ? ((await selectBusinessAnswer(inbound.textBody, facts)) ??
+        (items.success
+          ? findPortfolioAnswer(inbound.textBody, { items: items.data }, true)
+              ?.answer
+          : null))
       : null;
 
     return this.database.client.$transaction(async (tx) => {
@@ -457,7 +465,12 @@ export class PortfolioOpenRouterService {
           status: 'QUEUED',
           outboundSendState: 'SENDING',
         },
-        data: { textBody: reply.text, structuredPayloadJson: reply },
+        data: {
+          textBody: reply.text,
+          // Keep the source and original fallback until Meta acknowledges an
+          // answer so a rejected send must re-check freshness before retrying.
+          ...(answer ? {} : { structuredPayloadJson: reply }),
+        },
       });
       if (persisted.count !== 1) return null;
       if (!answer) {

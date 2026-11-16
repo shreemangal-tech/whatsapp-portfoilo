@@ -470,7 +470,7 @@ export function SettingsWorkspace({
                 </SettingsNotice>
               )}
               <SettingsDirtyProvider onDirtyChange={setHasUnsavedChanges}>
-                {readOnly && (
+                {readOnly && !portfolio && (
                   <p role="status">Read-only platform support view</p>
                 )}
                 <fieldset className="min-w-0 border-0 p-0" disabled={readOnly}>

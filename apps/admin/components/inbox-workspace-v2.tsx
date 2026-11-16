@@ -209,7 +209,7 @@ export function InboxWorkspace({
   }, [clinicId, listReload, onUnauthorized, query, token]);
 
   useEffect(() => {
-    if (clinicId === '') return;
+    if (portfolio || clinicId === '') return;
     const controller = new AbortController();
     setAssignees((current) => ({
       assignees: current.assignees,
@@ -238,7 +238,7 @@ export function InboxWorkspace({
     return () => {
       controller.abort();
     };
-  }, [assigneeReload, clinicId, onUnauthorized, token]);
+  }, [assigneeReload, clinicId, onUnauthorized, portfolio, token]);
 
   useEffect(() => {
     if (selectedId === '') {

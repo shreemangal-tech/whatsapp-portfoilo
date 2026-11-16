@@ -28,10 +28,6 @@
     background: #fff;
   }
 
-  .portfolio-shell .sidebar-version {
-    margin-top: auto;
-  }
-
   .portfolio-shell .shell-page-context > small {
     font-size: var(--font-size-xs);
   }
@@ -372,24 +368,93 @@
     margin-top: 0.35rem;
   }
 
-  .portfolio-login .login-account-links {
+  .portfolio-shell .sidebar-version {
+    margin-top: auto;
+  }
+
+  .portfolio-sign-in .login-story h1 {
+    max-width: 15ch;
+    font-size: clamp(2.65rem, 5.1vw, 4.65rem);
+    line-height: 1.06;
+  }
+
+  .portfolio-sign-in .login-card h2 {
+    margin-bottom: 1.25rem;
+  }
+
+  .portfolio-sign-in .login-password-group {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.65rem;
+    gap: 0.15rem;
   }
 
-  .portfolio-login .login-account-links button {
-    white-space: normal;
-    text-align: center;
-    line-height: 1.25;
-    font-size: 0.82rem;
-    padding: 0.5rem 0.6rem;
+  .portfolio-sign-in .login-text-action {
+    justify-self: end;
     min-height: 2.75rem;
+    padding-inline: 0.25rem;
+    color: #175b4a;
+    font-size: 0.85rem;
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
   }
 
-  @media (max-width: 520px) {
-    .portfolio-login .login-account-links {
-      grid-template-columns: 1fr;
+  .portfolio-sign-in .login-invitation-help {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0 0.45rem;
+    color: #435b53;
+    font-size: 0.85rem;
+  }
+
+  @media (max-width: 900px) {
+    .login-shell.portfolio-sign-in {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto 1fr;
+    }
+
+    .portfolio-sign-in .login-story {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      justify-content: start;
+      gap: 0.25rem 0.75rem;
+      min-height: 0;
+      padding: 1rem clamp(1rem, 4vw, 2rem);
+    }
+
+    .portfolio-sign-in .login-story .login-brand {
+      grid-row: 1 / 3;
+      width: 2.5rem;
+      height: 2.5rem;
+      margin: 0;
+    }
+
+    .portfolio-sign-in .login-story .section-kicker {
+      margin: 0;
+    }
+
+    .portfolio-sign-in .login-story h1 {
+      max-width: none;
+      font-size: clamp(1rem, 3vw, 1.3rem);
+      letter-spacing: -0.02em;
+    }
+
+    .portfolio-sign-in .login-story > p:not(.section-kicker) {
+      display: none;
+    }
+
+    .portfolio-sign-in .login-card {
+      align-self: start;
+      margin-block: 1rem;
+      padding: clamp(1.15rem, 4vw, 1.65rem);
+    }
+  }
+
+  @media (max-width: 760px) {
+    .portfolio-shell .inbox-v3-page .inbox-v2-layout {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 }

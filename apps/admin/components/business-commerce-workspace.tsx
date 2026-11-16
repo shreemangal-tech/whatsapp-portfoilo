@@ -741,10 +741,7 @@ export function BusinessBillingWorkspace({
       <section className="page-heading platform-heading">
         <div>
           <h1>Business billing</h1>
-          <p>
-            Assign plans, manage the subscription period and record offline
-            payments for each business.
-          </p>
+          <p>Manage subscriptions and record payments for each business.</p>
         </div>
       </section>
       <ErrorNotice error={error} notice={notice} />
@@ -941,8 +938,7 @@ export function BusinessBillingWorkspace({
               </div>
             </form>
             <p className="field-help">
-              Billing statuses are administrative records. Changes here do not
-              automatically suspend WhatsApp or renew subscriptions.
+              Update billing status manually when a subscription changes.
             </p>
           </MaterialPanel>
           <MaterialPanel className="business-billing-card">
@@ -951,9 +947,7 @@ export function BusinessBillingWorkspace({
                 <h2>
                   <CreditCard size={20} aria-hidden="true" /> Payments
                 </h2>
-                <p>
-                  Manual payment ledger · latest 100 records for this business
-                </p>
+                <p>Latest 100 recorded payments</p>
               </div>
               {subscription && !paymentDraft && (
                 <MaterialButton

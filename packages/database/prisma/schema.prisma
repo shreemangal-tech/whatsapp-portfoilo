@@ -424,6 +424,7 @@ model Clinic {
   businessWorkspace Boolean @default(false) @map("business_workspace")
   portfolioActivatedAt DateTime? @map("portfolio_activated_at") @db.Timestamptz(3)
   portfolioInquiries PortfolioInquiry[]
+  portfolioTasks PortfolioTask[]
   portfolioInquiryEvents PortfolioInquiryEvent[]
   portfolioCalendar PortfolioCalendar?
   portfolioProfile PortfolioProfile?
@@ -531,6 +532,8 @@ model User {
   recordedPayments           Payment[]                   @relation("PaymentRecorder")
   recordedBusinessPayments   BusinessPayment[]           @relation("BusinessPaymentRecorder")
   whatsappOnboardingSessions WhatsAppOnboardingSession[]
+
+  portfolioTasks PortfolioTask[]
 
   @@map("users")
 }
@@ -1273,6 +1276,22 @@ model PortfolioCalendar {
   @@map("portfolio_calendars")
 }
 
+model PortfolioTask {
+  id          String    @id @default(uuid()) @db.Uuid
+  clinicId    String    @map("clinic_id") @db.Uuid
+  ownerId     String    @map("owner_id") @db.Uuid
+  day         DateTime  @db.Date
+  title       String
+  localTime   String?   @map("local_time")
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  clinic      Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, ownerId, day])
+  @@map("portfolio_tasks")
+}
+
 /** Pending requests never reserve a confirmed slot until owner approval. */
 model PortfolioMeeting {
   id               String            @id @default(uuid()) @db.Uuid
@@ -1280,6 +1299,8 @@ model PortfolioMeeting {
   calendarId       String            @map("calendar_id") @db.Uuid
   meetingTypeId    String            @map("meeting_type_id") @db.Uuid
   customerName     String            @map("customer_name")
+  customerEmail    String?           @map("customer_email")
+  purpose          String?
   customerPhone    String            @map("customer_phone")
   startsAt         DateTime          @map("starts_at") @db.Timestamptz(3)
   endsAt           DateTime          @map("ends_at") @db.Timestamptz(3)

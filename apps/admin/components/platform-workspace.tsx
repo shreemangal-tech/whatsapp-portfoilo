@@ -141,15 +141,19 @@ export function PlatformWorkspace({
       ? 'Restore account access'
       : selectedClinic.ownerStatus !== 'ACTIVE'
         ? 'Verify business owner'
-        : businessSubscriptions === null
-          ? 'Check subscription status'
-          : !selectedSubscription
-            ? 'Assign a business plan'
-            : selectedSubscription.status !== 'ACTIVE'
-              ? 'Resolve subscription status'
-              : selectedClinic.whatsappStatus !== 'CONNECTED'
-                ? 'Connect WhatsApp'
-                : null;
+        : selectedClinic.whatsappStatus !== 'CONNECTED'
+          ? 'Connect WhatsApp'
+          : null;
+  const billingAction =
+    businessSubscriptions === null
+      ? 'Check subscription status'
+      : !selectedSubscription
+        ? 'Assign a business plan'
+        : selectedSubscription.status !== 'ACTIVE'
+          ? 'Resolve subscription status'
+          : null;
+  const setupNotice =
+    nextBusinessStep ?? (onOpenBilling ? billingAction : null);
   const filteredClinics = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     if (query === '') return clinics;
@@ -584,9 +588,9 @@ export function PlatformWorkspace({
                     {selectedClinic.name.slice(0, 2).toUpperCase()}
                   </span>
                   <div>
-                    <p className="section-kicker">
-                      {portfolio ? 'Business workspace' : 'Clinic workspace'}
-                    </p>
+                    {!portfolio && (
+                      <p className="section-kicker">Clinic workspace</p>
+                    )}
                     <h2>{selectedClinic.name}</h2>
                   </div>
                 </div>
@@ -609,8 +613,9 @@ export function PlatformWorkspace({
               </div>
               <details className="clinic-detail-section">
                 <summary>
-                  {portfolio ? 'Business actions' : 'Clinic actions'} · account
-                  access
+                  {portfolio
+                    ? 'Account access'
+                    : 'Clinic actions · account access'}
                 </summary>
                 <p className="field-help">
                   Suspended blocks access temporarily; inactive marks this{' '}
@@ -702,36 +707,30 @@ export function PlatformWorkspace({
                   />
                 )}
               </div>
-              {portfolio && (
+              {portfolio && setupNotice && (
                 <section
                   className="business-readiness"
-                  aria-label="Business readiness"
+                  aria-label={
+                    nextBusinessStep
+                      ? 'Business readiness'
+                      : 'Billing follow-up'
+                  }
                 >
                   <strong>
                     {nextBusinessStep
                       ? `Next step: ${nextBusinessStep}`
-                      : 'Business setup prerequisites are ready'}
+                      : setupNotice}
                   </strong>
-                  {onOpenBilling &&
-                    (nextBusinessStep === 'Assign a business plan' ||
-                      nextBusinessStep === 'Resolve subscription status' ||
-                      nextBusinessStep === 'Check subscription status') && (
-                      <MaterialButton
-                        type="button"
-                        variant="contained"
-                        color="primary"
-                        onClick={() => {
-                          onOpenBilling(selectedClinic.id);
-                        }}
-                      >
-                        Open billing for this business
-                      </MaterialButton>
-                    )}
-                  {nextBusinessStep === 'Connect WhatsApp' && (
-                    <p>
-                      Complete the WhatsApp connection below before customer
-                      messages can arrive.
-                    </p>
+                  {nextBusinessStep === null && onOpenBilling && (
+                    <MaterialButton
+                      type="button"
+                      variant="outlined"
+                      onClick={() => {
+                        onOpenBilling(selectedClinic.id);
+                      }}
+                    >
+                      Open billing
+                    </MaterialButton>
                   )}
                 </section>
               )}

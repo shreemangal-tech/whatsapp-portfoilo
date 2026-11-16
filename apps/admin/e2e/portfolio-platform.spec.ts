@@ -246,3 +246,60 @@ test('portfolio platform navigation and billing work at desktop and mobile width
     page.getByRole('heading', { name: 'Businesses', exact: true }),
   ).toBeVisible();
 });
+
+test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async ({
+  page,
+}) => {
+  test.skip(process.env.NEXT_PUBLIC_WORKSPACE_MODE !== 'portfolio');
+  const fixture = await installDeterministicApi(page, {
+    inboxManagement: true,
+  });
+  const assigneeRequests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/conversations/assignees')) {
+      assigneeRequests.push(request.url());
+    }
+  });
+
+  await page.goto('/?view=Inbox');
+  await page
+    .getByLabel(/Email address|Email or login ID/)
+    .fill('owner@example.test');
+  await page.locator('input[type=password]').fill('synthetic-password');
+  await page.getByRole('button', { name: 'Sign in securely' }).click();
+  await page.getByRole('button', { name: /Asha Mehta/ }).click();
+
+  await expect(
+    page.getByRole('button', { name: 'Return to bot' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Conversation options' }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Return to bot' }).click();
+  await expect(page.getByRole('button', { name: 'Take over' })).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Take over' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Return to bot' }),
+  ).toBeVisible();
+  expect(assigneeRequests).toEqual([]);
+  const conversationActions = fixture.mutationRequests
+    .map(({ path }) => path)
+    .filter((path) => path.startsWith('/conversations/'));
+  expect(conversationActions).toEqual([
+    expect.stringMatching(/\/resume-bot$/),
+    expect.stringMatching(/\/handoff$/),
+  ]);
+  const thread = page.getByRole('region', {
+    name: 'Conversation with Asha Mehta',
+  });
+  const unusedWidth = await thread.evaluate(
+    (element) =>
+      (element.parentElement?.clientWidth ?? 0) - element.clientWidth,
+  );
+  expect(unusedWidth).toBeLessThanOrEqual(2);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});

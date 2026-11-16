@@ -5,12 +5,10 @@ import {
   ArrowUpRight,
   CalendarCheck2,
   CalendarDays,
-  CheckCircle2,
   Clock3,
   Inbox,
   MessageCircleMore,
   RefreshCw,
-  Settings2,
   ShieldCheck,
 } from 'lucide-react';
 import {
@@ -34,6 +32,7 @@ import {
   type PortfolioSetupTarget,
 } from '../../lib/portfolio-readiness';
 import { MaterialButton } from '../ui/material-controls';
+import { PortfolioDayTasks } from './portfolio-day-tasks';
 
 const summarySchema = z.object({
   todayMeetings: z.number().int().nonnegative(),
@@ -43,6 +42,8 @@ const summarySchema = z.object({
 const meetingSchema = z.object({
   id: z.uuid(),
   customerName: z.string(),
+  customerEmail: z.email().nullish(),
+  purpose: z.string().nullish(),
   startsAt: z.iso.datetime(),
   endsAt: z.iso.datetime(),
   status: z.enum(['PENDING', 'CONFIRMED', 'REJECTED', 'CANCELLED']),
@@ -68,6 +69,20 @@ const inquiryDetailSchema = inquirySchema.extend({
   ),
 });
 const meetingsSchema = meetingSchema.array();
+const meetingDecisionSchema = meetingSchema.extend({
+  customerNotification: z
+    .object({
+      state: z.enum([
+        'QUEUED',
+        'SENT',
+        'MANUAL_REQUIRED',
+        'FAILED',
+        'PENDING',
+        'UNCHANGED',
+      ]),
+    })
+    .optional(),
+});
 const inquiriesSchema = inquirySchema.array();
 const INQUIRY_PAGE_SIZE = 5;
 type InquiryCursor = Pick<z.infer<typeof inquirySchema>, 'id' | 'updatedAt'>;
@@ -249,6 +264,7 @@ export function PortfolioDashboard({
   onOpenSettings,
   canManageWhatsApp,
   readOnly = false,
+  canManageDay = false,
   onUnauthorized,
   ...access
 }: Access & {
@@ -259,6 +275,7 @@ export function PortfolioDashboard({
   onOpenSettings?: ((section?: PortfolioSetupTarget) => void) | undefined;
   canManageWhatsApp: boolean;
   readOnly?: boolean;
+  canManageDay?: boolean;
   onUnauthorized: () => void;
 }) {
   const [showClosed, setShowClosed] = useState(false);
@@ -324,6 +341,42 @@ export function PortfolioDashboard({
     error: boolean;
   } | null>(null);
 
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [decision, setDecision] = useState<{
+    text: string;
+    error: boolean;
+  } | null>(null);
+
+  async function confirmMeeting(id: string) {
+    if (readOnly || !canManageDay || confirming) return;
+    setConfirming(id);
+    setDecision(null);
+    try {
+      const confirmed = await apiRequest(
+        `/business/current/meetings/${id}/decision`,
+        meetingDecisionSchema,
+        { ...access, method: 'PATCH', body: { status: 'CONFIRMED' } },
+      );
+      const state = confirmed.customerNotification?.state;
+      setDecision({
+        text:
+          state === 'FAILED' || state === 'MANUAL_REQUIRED'
+            ? 'Meeting confirmed. Let the customer know the time from your Inbox or email.'
+            : 'Meeting confirmed.',
+        error: false,
+      });
+      pendingMeetings.reload();
+      upcomingMeetings.reload();
+      summary.reload();
+    } catch (reason) {
+      if (reason instanceof ApiRequestError && reason.status === 401)
+        onUnauthorized();
+      setDecision({ text: businessErrorMessage(reason), error: true });
+    } finally {
+      setConfirming(null);
+    }
+  }
+
   async function updateInquiry(
     id: string,
     status: 'NEW' | 'FOLLOW_UP' | 'WON' | 'LOST',
@@ -374,6 +427,12 @@ export function PortfolioDashboard({
     day: 'numeric',
     year: 'numeric',
   }).format(new Date());
+  const taskDate = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
   const publishedAnswers =
     assistant.state.status === 'ready'
       ? assistant.state.data.items.filter((item) => item.enabled).length
@@ -420,9 +479,6 @@ export function PortfolioDashboard({
           aria-label="Next setup step"
           role="status"
         >
-          <p className="text-sm font-semibold text-amber-900">
-            NEXT SETUP STEP
-          </p>
           <h2 className="text-lg font-semibold text-slate-900">
             {nextStep.title}
           </h2>
@@ -445,47 +501,9 @@ export function PortfolioDashboard({
         <div className="portfolio-dash-hero-copy">
           <span className="portfolio-dash-kicker">{today}</span>
           <h1 id="business-dashboard-heading">Welcome to {businessName}</h1>
-          <div className="portfolio-dash-hero-actions">
-            {onOpenSettings && (
-              <MaterialButton
-                type="button"
-                onClick={() => {
-                  onOpenSettings();
-                }}
-                className="portfolio-dash-primary-action"
-              >
-                <Settings2 size={17} aria-hidden="true" /> Business settings
-              </MaterialButton>
-            )}
-            {!nextStep && onOpenInbox && (
-              <MaterialButton
-                type="button"
-                variant="outlined"
-                onClick={() => {
-                  onOpenInbox();
-                }}
-                className="portfolio-dash-secondary-action"
-              >
-                <MessageCircleMore size={17} aria-hidden="true" /> Open inbox
-              </MaterialButton>
-            )}
-            {!nextStep && onOpenCalendar && (
-              <MaterialButton
-                type="button"
-                variant="outlined"
-                onClick={onOpenCalendar}
-                className="portfolio-dash-secondary-action"
-              >
-                <CalendarDays size={17} aria-hidden="true" /> Meetings
-              </MaterialButton>
-            )}
-          </div>
         </div>
         <div className="portfolio-dash-hero-aside">
-          <span className="portfolio-dash-hero-aside-icon">
-            <CalendarCheck2 size={24} aria-hidden="true" />
-          </span>
-          <small>NEXT CONFIRMED MEETING</small>
+          <small>Next confirmed meeting</small>
           {upcomingMeetings.state.status === 'loading' ? (
             <span>Checking your schedule…</span>
           ) : upcomingMeetings.state.status === 'error' ? (
@@ -502,13 +520,18 @@ export function PortfolioDashboard({
               </span>
             </>
           ) : (
-            <>
-              <strong>No upcoming meetings</strong>
-              <span>Confirmed bookings will appear here.</span>
-            </>
+            <strong>No upcoming meetings</strong>
           )}
         </div>
       </section>
+
+      {canManageDay && !readOnly && (
+        <PortfolioDayTasks
+          {...access}
+          onUnauthorized={onUnauthorized}
+          today={taskDate}
+        />
+      )}
 
       <section
         className="portfolio-dash-overview"
@@ -516,7 +539,6 @@ export function PortfolioDashboard({
       >
         <div className="portfolio-dash-section-head">
           <div>
-            <span className="portfolio-dash-kicker">AT A GLANCE</span>
             <h2 id="portfolio-dash-stats-title">Your business today</h2>
           </div>
           <button
@@ -591,6 +613,103 @@ export function PortfolioDashboard({
         )}
       </section>
 
+      <section
+        className="portfolio-dash-panel"
+        aria-labelledby="portfolio-dash-requests-title"
+      >
+        <div className="portfolio-dash-panel-head">
+          <div>
+            <h2 id="portfolio-dash-requests-title">Meeting requests</h2>
+          </div>
+          {onOpenCalendar && (
+            <button
+              className="portfolio-dash-text-link"
+              type="button"
+              onClick={onOpenCalendar}
+            >
+              Review all <ArrowUpRight size={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {decision && (
+          <p
+            role={decision.error ? 'alert' : 'status'}
+            className={decision.error ? 'inline-error' : 'success-banner'}
+          >
+            {decision.text}
+          </p>
+        )}
+        {pendingMeetings.state.status === 'loading' ? (
+          <LoadingCard label="requests" />
+        ) : pendingMeetings.state.status === 'error' ? (
+          <ErrorCard
+            label="requests"
+            message={pendingMeetings.state.message}
+            onRetry={pendingMeetings.reload}
+          />
+        ) : pending.length === 0 ? (
+          <Empty>
+            You’re all caught up. Meeting requests waiting for approval will
+            appear here.
+          </Empty>
+        ) : (
+          <table
+            className="portfolio-appointment-requests"
+            aria-label="Appointments awaiting approval"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Customer and reason</th>
+                <th scope="col">Requested time</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pending.map((meeting) => (
+                <tr key={meeting.id}>
+                  <td>
+                    <strong>{meeting.customerName}</strong>
+                    {meeting.customerEmail && (
+                      <a
+                        href={`mailto:${encodeURIComponent(meeting.customerEmail).replace('%40', '@')}`}
+                      >
+                        {meeting.customerEmail}
+                      </a>
+                    )}
+                    {meeting.purpose && <p>{meeting.purpose}</p>}
+                  </td>
+                  <td>
+                    {localDate(meeting.startsAt, timezone)}
+                    <br />
+                    {localTime(meeting.startsAt, timezone)}
+                  </td>
+                  <td>
+                    {canManageDay && !readOnly ? (
+                      <MaterialButton
+                        type="button"
+                        variant="contained"
+                        size="small"
+                        disabled={confirming !== null}
+                        aria-label={`Confirm meeting for ${meeting.customerName}`}
+                        onClick={() => {
+                          void confirmMeeting(meeting.id);
+                        }}
+                      >
+                        {confirming === meeting.id ? 'Confirming…' : 'Confirm'}
+                      </MaterialButton>
+                    ) : (
+                      <span className="portfolio-dash-status waiting">
+                        Pending
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
       <div className="portfolio-dash-main-grid">
         <section
           className="portfolio-dash-panel"
@@ -598,7 +717,6 @@ export function PortfolioDashboard({
         >
           <div className="portfolio-dash-panel-head">
             <div>
-              <span className="portfolio-dash-kicker">SCHEDULE</span>
               <h2 id="portfolio-dash-upcoming-title">Upcoming meetings</h2>
             </div>
             {onOpenCalendar && (
@@ -633,7 +751,14 @@ export function PortfolioDashboard({
                   </span>
                   <div className="portfolio-dash-row-content">
                     <strong>{meeting.customerName}</strong>
-                    <span>Meeting confirmed</span>
+                    {meeting.purpose && <span>{meeting.purpose}</span>}
+                    {meeting.customerEmail && (
+                      <a
+                        href={`mailto:${encodeURIComponent(meeting.customerEmail).replace('%40', '@')}`}
+                      >
+                        {meeting.customerEmail}
+                      </a>
+                    )}
                   </div>
                   <span className="portfolio-dash-status confirmed">
                     Confirmed
@@ -646,64 +771,10 @@ export function PortfolioDashboard({
 
         <section
           className="portfolio-dash-panel"
-          aria-labelledby="portfolio-dash-requests-title"
-        >
-          <div className="portfolio-dash-panel-head">
-            <div>
-              <span className="portfolio-dash-kicker">ACTION REQUIRED</span>
-              <h2 id="portfolio-dash-requests-title">Meeting requests</h2>
-            </div>
-            {onOpenCalendar && (
-              <button
-                className="portfolio-dash-text-link"
-                type="button"
-                onClick={onOpenCalendar}
-              >
-                Review all <ArrowUpRight size={16} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-          {pendingMeetings.state.status === 'loading' ? (
-            <LoadingCard label="requests" />
-          ) : pendingMeetings.state.status === 'error' ? (
-            <ErrorCard
-              label="requests"
-              message={pendingMeetings.state.message}
-              onRetry={pendingMeetings.reload}
-            />
-          ) : pending.length === 0 ? (
-            <Empty>
-              You’re all caught up. Meeting requests waiting for approval will
-              appear here.
-            </Empty>
-          ) : (
-            <ul className="portfolio-dash-rows">
-              {pending.map((meeting) => (
-                <li className="portfolio-dash-meeting" key={meeting.id}>
-                  <span className="portfolio-dash-avatar" aria-hidden="true">
-                    {meeting.customerName.charAt(0).toUpperCase()}
-                  </span>
-                  <div className="portfolio-dash-row-content">
-                    <strong>{meeting.customerName}</strong>
-                    <span>
-                      {localDate(meeting.startsAt, timezone)} ·{' '}
-                      {localTime(meeting.startsAt, timezone)}
-                    </span>
-                  </div>
-                  <span className="portfolio-dash-status waiting">Pending</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section
-          className="portfolio-dash-panel"
           aria-labelledby="portfolio-dash-inquiries-title"
         >
           <div className="portfolio-dash-panel-head">
             <div>
-              <span className="portfolio-dash-kicker">CUSTOMERS</span>
               <h2 id="portfolio-dash-inquiries-title">Recent inquiries</h2>
             </div>
             {onOpenInbox && (
@@ -854,7 +925,6 @@ export function PortfolioDashboard({
         >
           <div className="portfolio-dash-panel-head">
             <div>
-              <span className="portfolio-dash-kicker">YOUR SETUP</span>
               <h2 id="portfolio-dash-setup-title">Business readiness</h2>
             </div>
             {onOpenSettings && (
@@ -930,25 +1000,8 @@ export function PortfolioDashboard({
               <span className="portfolio-dash-status neutral">Local</span>
             </div>
           </div>
-          {onOpenSettings && (
-            <MaterialButton
-              type="button"
-              variant="outlined"
-              className="portfolio-dash-settings-button"
-              onClick={() => {
-                onOpenSettings();
-              }}
-            >
-              <Settings2 size={17} aria-hidden="true" /> Manage business
-              settings <ArrowUpRight size={17} aria-hidden="true" />
-            </MaterialButton>
-          )}
         </section>
       </div>
-      <p className="portfolio-dash-footer">
-        <CheckCircle2 size={16} aria-hidden="true" /> Calendar times are shown
-        in {timezone}. No meeting-link provider is required.
-      </p>
     </div>
   );
 }

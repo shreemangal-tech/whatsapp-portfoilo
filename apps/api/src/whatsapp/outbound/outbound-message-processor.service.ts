@@ -535,6 +535,7 @@ export class OutboundMessageProcessor {
                 ? {}
                 : { recipientId: result.recipientId },
             outboundSendState: 'ACKNOWLEDGED',
+            ...(aiSource ? { structuredPayloadJson: content } : {}),
           },
           where: { id: message.id },
         });

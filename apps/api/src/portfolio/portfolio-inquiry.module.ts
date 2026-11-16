@@ -7,10 +7,21 @@ import { PortfolioInquiryService } from './portfolio-inquiry.service.js';
 import { PortfolioOwnerSummaryController } from './portfolio-owner-summary.controller.js';
 import { PortfolioOwnerSummaryService } from './portfolio-owner-summary.service.js';
 
+import { PortfolioTasksController } from './portfolio-tasks.controller.js';
+import { PortfolioTasksService } from './portfolio-tasks.service.js';
+
 @Module({
   imports: [AuditModule, AuthModule, TenancyModule],
-  controllers: [PortfolioInquiryController, PortfolioOwnerSummaryController],
-  providers: [PortfolioInquiryService, PortfolioOwnerSummaryService],
+  controllers: [
+    PortfolioInquiryController,
+    PortfolioOwnerSummaryController,
+    PortfolioTasksController,
+  ],
+  providers: [
+    PortfolioInquiryService,
+    PortfolioOwnerSummaryService,
+    PortfolioTasksService,
+  ],
   exports: [PortfolioInquiryService],
 })
 export class PortfolioInquiryModule {}

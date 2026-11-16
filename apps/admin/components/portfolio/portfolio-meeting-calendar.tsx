@@ -9,6 +9,8 @@ import { SettingsConfirmDialog } from '../settings/settings-ui';
 export interface PortfolioMeeting {
   id: string;
   customerName: string;
+  customerEmail?: string | null | undefined;
+  purpose?: string | null | undefined;
   meetingTypeId?: string | undefined;
   startsAt: string;
   endsAt: string;
@@ -81,10 +83,11 @@ export function PortfolioMeetingCalendar({
       ].sort(),
     [meetings, formatter],
   );
+  const activeDay =
+    days.length > 1 && days.includes(selectedDay) ? selectedDay : '';
   const visible = meetings
     .filter(
-      (m) =>
-        !selectedDay || formatter.format(new Date(m.startsAt)) === selectedDay,
+      (m) => !activeDay || formatter.format(new Date(m.startsAt)) === activeDay,
     )
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 
@@ -107,23 +110,25 @@ export function PortfolioMeetingCalendar({
           <h2>Meeting agenda</h2>
           <p className="text-sm text-slate-600">Times shown in {timezone}</p>
         </div>
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          Day
-          <select
-            value={selectedDay}
-            onChange={(event) => {
-              setSelectedDay(event.target.value);
-            }}
-            className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-          >
-            <option value="">All days</option>
-            {days.map((day) => (
-              <option key={day} value={day}>
-                {day}
-              </option>
-            ))}
-          </select>
-        </label>
+        {days.length > 1 && (
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            Day
+            <select
+              value={activeDay}
+              onChange={(event) => {
+                setSelectedDay(event.target.value);
+              }}
+              className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            >
+              <option value="">All days</option>
+              {days.map((day) => (
+                <option key={day} value={day}>
+                  {day}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       {error && (
         <div
@@ -165,6 +170,19 @@ export function PortfolioMeetingCalendar({
                   <p className="font-medium text-slate-900">
                     {meeting.customerName}
                   </p>
+                  {meeting.purpose && (
+                    <p className="break-words text-sm text-slate-700">
+                      {meeting.purpose}
+                    </p>
+                  )}
+                  {meeting.customerEmail && (
+                    <a
+                      className="break-all text-sm underline"
+                      href={`mailto:${encodeURIComponent(meeting.customerEmail).replace('%40', '@')}`}
+                    >
+                      {meeting.customerEmail}
+                    </a>
+                  )}
                   <p className="text-sm text-slate-600">
                     {formatter.format(new Date(meeting.startsAt))} ·{' '}
                     {timeFormatter.format(new Date(meeting.startsAt))}–
@@ -172,7 +190,10 @@ export function PortfolioMeetingCalendar({
                   </p>
                 </div>
                 <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
-                  {meeting.status}
+                  {meeting.status === 'PENDING'
+                    ? 'Awaiting approval'
+                    : meeting.status.charAt(0) +
+                      meeting.status.slice(1).toLowerCase()}
                 </span>
               </div>
               {meeting.notices && meeting.notices.length > 0 && (
