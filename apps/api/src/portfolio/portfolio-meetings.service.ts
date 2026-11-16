@@ -19,6 +19,8 @@ const requestSchema = z
   .object({
     meetingTypeId: z.uuid(),
     customerName: z.string().trim().min(1).max(120),
+    customerEmail: z.email().max(254).optional(),
+    purpose: z.string().trim().min(1).max(500).optional(),
     customerPhone: z
       .string()
       .trim()
@@ -316,6 +318,8 @@ export class PortfolioMeetingsService {
       if (
         previous.meetingTypeId !== input.meetingTypeId ||
         previous.customerName !== input.customerName ||
+        (previous.customerEmail ?? null) !== (input.customerEmail ?? null) ||
+        (previous.purpose ?? null) !== (input.purpose ?? null) ||
         previous.customerPhone !== input.customerPhone ||
         previous.startsAt.getTime() !== new Date(input.startsAt).getTime()
       ) {
@@ -392,6 +396,8 @@ export class PortfolioMeetingsService {
         calendarId: calendar.id,
         meetingTypeId: type.id,
         customerName: input.customerName,
+        customerEmail: input.customerEmail ?? null,
+        purpose: input.purpose ?? null,
         customerPhone: input.customerPhone,
         startsAt,
         endsAt,
@@ -540,6 +546,10 @@ export class PortfolioMeetingsService {
         startsAt: parsed.data.startsAt,
         meetingTypeId: previous.meetingTypeId,
         customerName: previous.customerName,
+        ...(previous.customerEmail
+          ? { customerEmail: previous.customerEmail }
+          : {}),
+        ...(previous.purpose ? { purpose: previous.purpose } : {}),
         customerPhone: previous.customerPhone,
       },
       {

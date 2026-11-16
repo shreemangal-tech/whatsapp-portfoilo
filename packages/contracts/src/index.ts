@@ -382,3 +382,4 @@ export * from './business-inquiry.js';
 export * from './business-booking.js';
 export * from './business-meeting-message.js';
 export * from './business-assistant.js';
+export * from './portfolio-tasks.js';

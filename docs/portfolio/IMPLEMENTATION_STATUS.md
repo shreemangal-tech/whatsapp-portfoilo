@@ -2,6 +2,33 @@
 
 Updated: 2026-11-10. Branch: `feature/personal-business-portfolio-v1`.
 
+## Owner daily plan and appointment intake — 2026-11-16
+
+- The owner Dashboard has a private day planner with dated tasks, optional local
+  times, editing, completion, and removal. PostgreSQL scopes tasks to the
+  authenticated business and owner. Tasks do not reserve calendar time.
+- **Save plan** splits owner-entered notes into editable tasks. When selected,
+  OpenRouter organizes the notes with the configured server-side model. The
+  service preserves the owner's words and explicit times. Local parsing saves
+  tasks when AI is unavailable, its result changes the notes, or AI is disabled.
+- If OpenRouter cannot answer, WhatsApp and the draft preview still return an
+  unambiguous exact match from enabled FAQs. Unknown or mixed questions keep
+  the owner handoff. A rejected AI answer retains its original message reference
+  so the worker rechecks whether it is still current before attempting a retry.
+- Guided WhatsApp appointment intake validates an email and records a meeting
+  reason with the existing booking. The calendar policy controls approval.
+  Owners can confirm pending appointments from the Dashboard using the same
+  transactional availability and collision checks as the Calendar.
+- The owner can open an email draft from the saved address and provide the
+  meeting link or location. The app does not send meeting-link email.
+- Verified the additive PostgreSQL migration, private task CRUD and tenant
+  isolation, concurrent slot confirmation, and the mobile owner journey.
+- Local verification covered 249 API and 13 database PostgreSQL integration
+  tests, 6 API end-to-end tests, and 8 Chromium portfolio journeys. The
+  WhatsApp integration exercised a provider rate limit, an exact published FAQ,
+  a mixed question, and a rejected reply followed by owner takeover. Provider
+  and browser responses were simulated. Real Meta delivery remains a pilot check.
+
 ## OpenRouter business replies — 2026-11-15
 
 - PostgreSQL stores an opt-in per business. Owners manage it in **Settings →

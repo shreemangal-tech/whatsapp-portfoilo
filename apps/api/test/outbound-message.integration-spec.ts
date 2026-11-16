@@ -1202,9 +1202,54 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       ).resolves.toEqual({ status: 'SENT' });
 
       openRouter.mockResolvedValueOnce(new Response(null, { status: 429 }));
-      const fallback = await receive('Can I sell some old furniture?');
+      const saved = await receive('Do you accept UPI?');
+      await processor.process(saved.job);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: saved.job.messageId },
+          select: { status: true, textBody: true },
+        }),
+      ).resolves.toEqual({ status: 'SENT', textBody: 'We accept UPI.' });
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+          select: { mode: true },
+        }),
+      ).resolves.toEqual({ mode: 'BOT' });
+
+      openRouter.mockResolvedValueOnce(new Response(null, { status: 429 }));
+      const retry = await receive('Do you accept UPI?');
+      http.responses.push({
+        body: { error: { code: 2 } },
+        headers: {},
+        status: 500,
+      });
+      await expect(processor.process(retry.job)).rejects.toThrow();
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: { mode: 'HUMAN' },
+      });
+      await processor.process(retry.job);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: retry.job.messageId },
+          select: { status: true, failureCode: true },
+        }),
+      ).resolves.toEqual({
+        status: 'FAILED',
+        failureCode: 'BUSINESS_AI_REPLY_SUPERSEDED',
+      });
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: { mode: 'BOT' },
+      });
+
+      openRouter.mockResolvedValueOnce(new Response(null, { status: 429 }));
+      const fallback = await receive(
+        'Do you accept UPI and can I sell some old furniture?',
+      );
       await processor.process(fallback.job);
-      expect(openRouter).toHaveBeenCalledTimes(9);
+      expect(openRouter).toHaveBeenCalledTimes(11);
       await expect(
         database.client.conversation.findUniqueOrThrow({
           where: { id: conversationId },

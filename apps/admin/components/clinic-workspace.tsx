@@ -854,9 +854,7 @@ export function ClinicWorkspace({
             </span>
             <div>
               <strong>{workspaceBrand}</strong>
-              <small>
-                {portfolio ? 'Business workspace' : 'Operations workspace'}
-              </small>
+              {!portfolio && <small>Operations workspace</small>}
             </div>
           </div>
           <MaterialButton
@@ -904,7 +902,9 @@ export function ClinicWorkspace({
             <small>No clinical records stored</small>
           </div>
         )}
-        <AppVersion className="sidebar-version" />
+        {(!portfolio || platformOwner) && (
+          <AppVersion className="sidebar-version" />
+        )}
       </aside>
 
       <main
@@ -1174,6 +1174,9 @@ export function ClinicWorkspace({
             token={session.session.accessToken}
             onUnauthorized={handleUnauthorized}
             readOnly={portfolioSupport}
+            canManageDay={
+              clinic.role === 'OWNER' && permissions.includes('CLINIC_UPDATE')
+            }
             canManageWhatsApp={
               permissions.includes('WHATSAPP_MANAGE') &&
               (portfolioSupport || hasFeature(entitlement, 'whatsapp'))
@@ -1467,7 +1470,7 @@ export function ClinicWorkspace({
                 );
               })}
             </div>
-            <AppVersion className="mobile-app-version" />
+            {!portfolio && <AppVersion className="mobile-app-version" />}
           </div>
         )}
       </nav>
@@ -1731,9 +1734,19 @@ export function LoginPanel({
     }
   }
 
+  function openLoginMode(nextMode: 'register' | 'forgot' | 'resend') {
+    setError('');
+    setNotice('');
+    setMode(nextMode);
+  }
+
   return (
     <main
-      className={portfolio ? 'login-shell portfolio-login' : 'login-shell'}
+      className={
+        portfolio
+          ? 'login-shell portfolio-login portfolio-sign-in'
+          : 'login-shell'
+      }
       id="main-content"
       tabIndex={-1}
     >
@@ -1750,30 +1763,34 @@ export function LoginPanel({
         </p>
         <h1 id="login-title">
           {portfolio
-            ? 'Run your business from one place.'
+            ? 'Manage WhatsApp messages and bookings'
             : 'A calmer front desk starts here.'}
         </h1>
         <p>
           {portfolio
-            ? 'Keep customer conversations, meeting requests, and your business profile in one workspace.'
+            ? 'Answer customer questions, follow up on inquiries, and manage your calendar in one workspace.'
             : "One dependable workspace for appointments and patient conversations, designed around your clinic's real schedule."}
         </p>
-        <div className="login-assurance">
-          <Check aria-hidden="true" size={18} />{' '}
-          {portfolio
-            ? 'A private workspace for business owners'
-            : 'Secure appointment and patient communication'}
-        </div>
-        <AppVersion className="login-version" />
+        {!portfolio && (
+          <>
+            <div className="login-assurance">
+              <Check aria-hidden="true" size={18} /> Secure appointment and
+              patient communication
+            </div>
+            <AppVersion className="login-version" />
+          </>
+        )}
       </section>
       <MaterialPanel className="login-card" aria-labelledby="sign-in-title">
-        <p className="section-kicker">
-          {mode === 'activate'
-            ? 'Owner activation'
-            : mode === 'forgot' || mode === 'reset'
-              ? 'Password recovery'
-              : 'Welcome back'}
-        </p>
+        {!portfolio && (
+          <p className="section-kicker">
+            {mode === 'activate'
+              ? 'Owner activation'
+              : mode === 'forgot' || mode === 'reset'
+                ? 'Password recovery'
+                : 'Welcome back'}
+          </p>
+        )}
         <h2 id="sign-in-title">
           {mode === 'register'
             ? 'Create your owner account'
@@ -1791,17 +1808,21 @@ export function LoginPanel({
                       ? 'Sign in to your workspace'
                       : 'Sign in to your clinic'}
         </h2>
-        <p>
-          {mode === 'activate'
-            ? 'Choose a secure password to verify and activate your account.'
-            : mode === 'forgot'
-              ? 'Enter your verified owner email to receive a secure reset link.'
-              : mode === 'reset'
-                ? 'Choose a secure new password. All existing sessions will be signed out.'
-                : portfolio
-                  ? 'Sign in with your email. If your provider invited you, use their verification link; you do not need to register again.'
-                  : 'Use your email or clinic login ID to continue.'}
-        </p>
+        {(!portfolio || mode !== 'sign-in') && (
+          <p>
+            {mode === 'activate'
+              ? 'Choose a secure password to verify and activate your account.'
+              : mode === 'forgot'
+                ? 'Enter your verified owner email to receive a secure reset link.'
+                : mode === 'reset'
+                  ? 'Choose a secure new password. All existing sessions will be signed out.'
+                  : portfolio
+                    ? mode === 'register'
+                      ? 'Use your business email to get a verification link.'
+                      : 'Enter the email address you were invited with.'
+                    : 'Use your email or clinic login ID to continue.'}
+          </p>
+        )}
         <form
           onSubmit={(event) =>
             void (mode === 'activate'
@@ -1860,38 +1881,54 @@ export function LoginPanel({
             </label>
           )}
           {mode !== 'resend' && mode !== 'forgot' && mode !== 'register' && (
-            <label>
-              <span>
-                {mode === 'activate' || mode === 'reset'
-                  ? 'New password'
-                  : 'Password'}
-              </span>
-              <div className="password-field-shell">
-                <MaterialInput
-                  autoComplete={
-                    mode === 'activate' || mode === 'reset'
-                      ? 'new-password'
-                      : 'current-password'
-                  }
-                  minLength={mode === 'activate' || mode === 'reset' ? 12 : 8}
-                  required
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(event) => {
-                    setPassword(event.target.value);
-                  }}
-                />
+            <div className="login-password-group">
+              <label>
+                <span>
+                  {mode === 'activate' || mode === 'reset'
+                    ? 'New password'
+                    : 'Password'}
+                </span>
+                <div className="password-field-shell">
+                  <MaterialInput
+                    autoComplete={
+                      mode === 'activate' || mode === 'reset'
+                        ? 'new-password'
+                        : 'current-password'
+                    }
+                    minLength={mode === 'activate' || mode === 'reset' ? 12 : 8}
+                    required
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(event) => {
+                      setPassword(event.target.value);
+                    }}
+                  />
+                  <MaterialButton
+                    aria-label={
+                      showPassword ? 'Hide password' : 'Show password'
+                    }
+                    type="button"
+                    onClick={() => {
+                      setShowPassword((value) => !value);
+                    }}
+                  >
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </MaterialButton>
+                </div>
+              </label>
+              {portfolio && mode === 'sign-in' && (
                 <MaterialButton
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="login-text-action"
+                  variant="text"
                   type="button"
                   onClick={() => {
-                    setShowPassword((value) => !value);
+                    openLoginMode('forgot');
                   }}
                 >
-                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  Forgot password?
                 </MaterialButton>
-              </div>
-            </label>
+              )}
+            </div>
           )}
           {(mode === 'activate' || mode === 'reset') && (
             <label>
@@ -1940,53 +1977,60 @@ export function LoginPanel({
                         ? 'Send verification link'
                         : 'Sign in securely'}
           </MaterialButton>
-          {mode === 'sign-in' && (
-            <div className="login-secondary-actions">
-              {portfolio && (
+          {mode === 'sign-in' &&
+            (portfolio ? (
+              <div className="login-secondary-actions">
                 <MaterialButton
                   variant="outlined"
                   type="button"
                   onClick={() => {
-                    setError('');
-                    setNotice('');
-                    setMode('register');
+                    openLoginMode('register');
                   }}
                 >
                   Register a new business
                 </MaterialButton>
-              )}
-              <div className="login-account-links">
-                <MaterialButton
-                  variant="outlined"
-                  color="secondary"
-                  className="secondary-action-button"
-                  type="button"
-                  onClick={() => {
-                    setError('');
-                    setNotice('');
-                    setMode('forgot');
-                  }}
-                >
-                  Forgot password?
-                </MaterialButton>
-                <MaterialButton
-                  variant="outlined"
-                  color="secondary"
-                  className="secondary-action-button"
-                  type="button"
-                  onClick={() => {
-                    setError('');
-                    setNotice('');
-                    setMode('resend');
-                  }}
-                >
-                  {portfolio
-                    ? 'Resend verification email'
-                    : 'Resend owner activation'}
-                </MaterialButton>
+                <div className="login-invitation-help">
+                  <span>Already invited?</span>
+                  <MaterialButton
+                    className="login-text-action"
+                    variant="text"
+                    type="button"
+                    onClick={() => {
+                      openLoginMode('resend');
+                    }}
+                  >
+                    Resend verification email
+                  </MaterialButton>
+                </div>
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="login-secondary-actions">
+                <div className="login-account-links">
+                  <MaterialButton
+                    variant="outlined"
+                    color="secondary"
+                    className="secondary-action-button"
+                    type="button"
+                    onClick={() => {
+                      openLoginMode('forgot');
+                    }}
+                  >
+                    Forgot password?
+                  </MaterialButton>
+                  <MaterialButton
+                    variant="outlined"
+                    color="secondary"
+                    className="secondary-action-button"
+                    type="button"
+                    onClick={() => {
+                      openLoginMode('resend');
+                    }}
+                  >
+                    Resend owner activation
+                  </MaterialButton>
+                </div>
+              </div>
+            ))}
           {(mode === 'resend' ||
             mode === 'forgot' ||
             mode === 'reset' ||
@@ -2083,7 +2127,7 @@ export function RequiredPasswordChangePanel({
             ? 'Required once after account creation or password reset'
             : 'Required once after account creation or an Owner reset'}
         </div>
-        <AppVersion className="login-version" />
+        {!portfolio && <AppVersion className="login-version" />}
       </section>
       <MaterialPanel
         className="login-card"

@@ -142,7 +142,17 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
   it('books through the same PostgreSQL calendar and returns time-only confirmation', async () => {
     const { service, tx, meetings } = setup();
     let snapshot = { ...conversation };
-    const inputs = ['1', '1', '2026-12-01', '1', 'Customer Name'];
+    const inputs = [
+      '1',
+      '1',
+      '2026-12-01',
+      '1',
+      'Customer Name',
+      'invalid-email',
+      'customer@example.test',
+      'Discuss the project scope',
+    ];
+
     let last: Awaited<ReturnType<typeof service.process>> = null;
     for (const [index, value] of inputs.entries()) {
       last = await service.process(
@@ -152,17 +162,27 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         new Date(now.getTime() + index * 1000),
         `wamid.${String(index + 1)}`,
       );
+      if (value === 'invalid-email') {
+        expect(last?.response).toHaveProperty(
+          'text',
+          expect.stringContaining('valid email address'),
+        );
+        expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+      }
       const call = tx.conversation.updateMany.mock.lastCall?.[0] as {
         data: { botContextJson: typeof conversation.botContextJson };
       };
       snapshot = { ...snapshot, botContextJson: call.data.botContextJson };
     }
     expect(meetings.slots).toHaveBeenCalled();
+    expect(meetings.requestInTransaction).toHaveBeenCalledTimes(1);
     expect(meetings.requestInTransaction).toHaveBeenCalledWith(
       tx,
       clinicId,
       expect.objectContaining({
         customerName: 'Customer Name',
+        customerEmail: 'customer@example.test',
+        purpose: 'Discuss the project scope',
         customerPhone: '+919999999999',
         meetingTypeId: typeId,
         idempotencyKey: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,

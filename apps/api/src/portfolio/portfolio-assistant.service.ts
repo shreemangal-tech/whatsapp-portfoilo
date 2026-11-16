@@ -97,6 +97,8 @@ export class PortfolioAssistantService {
         buildBusinessFacts(draft.items, profile ?? {}),
       );
       if (answer) return { source: 'AI_MATCH', reply: answer };
+      const exact = findPortfolioAnswer(question, draft, true);
+      if (exact) return { source: 'SAVED_ANSWER', reply: exact.answer };
       return { source: 'FALLBACK', reply: draft.fallbackText };
     }
 

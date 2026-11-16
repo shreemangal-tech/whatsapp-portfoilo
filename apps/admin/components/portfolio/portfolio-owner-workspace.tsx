@@ -22,6 +22,8 @@ const summarySchema = z.object({
 const meetingSchema = z.object({
   id: z.uuid(),
   customerName: z.string(),
+  customerEmail: z.email().nullish(),
+  purpose: z.string().nullish(),
   meetingTypeId: z.uuid().optional(),
   startsAt: z.iso.datetime(),
   endsAt: z.iso.datetime(),

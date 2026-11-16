@@ -63,6 +63,9 @@ const intents: Readonly<Record<string, PortfolioMenuIntent>> = {
   meeting: 'BOOK',
   meetings: 'BOOK',
   'book a meeting': 'BOOK',
+  'book an appointment': 'BOOK',
+  'i need an appointment': 'BOOK',
+  'mujhe appointment chahiye': 'BOOK',
   'schedule a meeting': 'BOOK',
   'portfolio:book': 'BOOK',
   'my bookings': 'MY_BOOKINGS',
@@ -137,7 +140,7 @@ function normalizedQuestion(raw: string): string {
   return raw
     .normalize('NFKC')
     .toLocaleLowerCase('en')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim()
     .replace(/\s+/g, ' ');
 }
@@ -145,7 +148,8 @@ function normalizedQuestion(raw: string): string {
 /** Explicit menu IDs, numbered custom choices and free-text questions. */
 export function findPortfolioAnswer(
   input: unknown,
-  assistant?: PortfolioAssistantContent,
+  assistant?: Pick<PortfolioAssistantContent, 'items'>,
+  exactOnly = false,
 ): BusinessAssistantItem | null {
   if (typeof input !== 'string' || input.length > 500 || !assistant)
     return null;
@@ -169,6 +173,7 @@ export function findPortfolioAnswer(
       const trigger = normalizedQuestion(raw);
       const exact = question === trigger;
       const phrase =
+        !exactOnly &&
         trigger.length >= 4 &&
         (' ' + question + ' ').includes(' ' + trigger + ' ');
       const score = exact

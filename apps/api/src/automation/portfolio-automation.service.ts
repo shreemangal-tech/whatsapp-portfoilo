@@ -35,6 +35,8 @@ const stateSchema = z.strictObject({
     'DATE',
     'SLOT',
     'NAME',
+    'MEETING_EMAIL',
+    'MEETING_PURPOSE',
     'BOOKINGS',
     'BOOKING_ACTION',
     'CANCEL_CONFIRM',
@@ -48,6 +50,8 @@ const stateSchema = z.strictObject({
   inquiryName: z.string().trim().min(1).max(120).optional(),
   inquirySubject: z.string().trim().min(1).max(200).optional(),
   meetingTypeId: z.uuid().optional(),
+  meetingCustomerName: z.string().min(1).max(120).optional(),
+  meetingCustomerEmail: z.email().max(254).optional(),
   date: z.iso.date().optional(),
   page: z.number().int().min(0).max(100).optional(),
   typeChoices: z.array(z.uuid()).max(20).optional(),
@@ -204,8 +208,18 @@ export class PortfolioAutomationService {
         })
       ).whatsappE164;
 
-    // A menu command is available from every step, including expired sessions.
-    if (intent === 'WELCOME') {
+    // Menu and owner handoff remain available while collecting meeting details.
+    if (intent === 'TALK_TO_OWNER') {
+      const menu = buildPortfolioMenuReply(
+        'portfolio:owner',
+        publicProfile,
+        types,
+        assistant,
+      );
+      next = initial;
+      reply = menu.text;
+      handoff = menu.handoff;
+    } else if (intent === 'WELCOME') {
       next = initial;
       reply = buildPortfolioMenuReply(
         'menu',
@@ -381,10 +395,98 @@ export class PortfolioAutomationService {
         reply = result.text;
       }
     } else if (
+      ['NAME', 'MEETING_EMAIL', 'MEETING_PURPOSE'].includes(next.stage)
+    ) {
+      const email = z.email().max(254).safeParse(incoming);
+      const purpose = z.string().min(3).max(500).safeParse(incoming);
+      const type = types.find((item) => item.id === next.meetingTypeId);
+      if (!policy || policy.mode === 'REQUEST_ONLY' || !type || !next.slot) {
+        next = initial;
+        reply = 'Availability changed. Reply 1 to start again.';
+      } else if (next.stage === 'NAME') {
+        if (
+          content.type !== 'TEXT' ||
+          !/\p{L}/u.test(incoming) ||
+          incoming.length > 120
+        ) {
+          reply =
+            'Please reply with your name (up to 120 characters), or reply MENU.';
+        } else {
+          next = {
+            ...next,
+            stage: 'MEETING_EMAIL',
+            meetingCustomerName: incoming,
+          };
+          reply =
+            'What email address should the owner use for this meeting? Reply MENU to exit.';
+        }
+      } else if (next.stage === 'MEETING_EMAIL') {
+        if (content.type !== 'TEXT' || !email.success) {
+          reply = 'Please enter a valid email address, or reply MENU to exit.';
+        } else {
+          next = {
+            ...next,
+            stage: 'MEETING_PURPOSE',
+            meetingCustomerEmail: email.data,
+          };
+          reply =
+            'What would you like to discuss in the meeting? Reply MENU to exit.';
+        }
+      } else if (!next.meetingCustomerName || !next.meetingCustomerEmail) {
+        next = initial;
+        reply = 'Please start a new meeting request from the menu.';
+      } else if (content.type !== 'TEXT' || !purpose.success) {
+        reply =
+          'Enter a short meeting reason (3–500 characters), or reply MENU.';
+      } else if (!sourceMessageId) {
+        // The webhook provider message ID is mandatory for idempotent writes.
+        throw new Error(
+          'Portfolio booking requires a verified provider message ID.',
+        );
+      } else {
+        const phone = await customerPhone();
+        const idempotencyKey = this.eventKey(conversation, sourceMessageId);
+        try {
+          const meeting = await this.meetings.requestInTransaction(
+            tx,
+            conversation.clinicId,
+            {
+              meetingTypeId: type.id,
+              customerName: next.meetingCustomerName,
+              customerEmail: next.meetingCustomerEmail,
+              purpose: purpose.data,
+              customerPhone: phone,
+              startsAt: next.slot,
+              idempotencyKey,
+            },
+            { customerAlreadyNotified: true },
+          );
+          next = initial;
+          reply = formatBusinessMeetingNotice(
+            {
+              startsAt: meeting.startsAt,
+              endsAt: meeting.endsAt,
+              status: meeting.status === 'CONFIRMED' ? 'CONFIRMED' : 'PENDING',
+            },
+            policy.timezone,
+          );
+        } catch (error) {
+          if (
+            !(error instanceof BadRequestException) &&
+            !(error instanceof ConflictException)
+          ) {
+            throw error;
+          }
+          next = { ...initial, stage: 'DATE', meetingTypeId: type.id };
+          reply =
+            'That slot is no longer available. Please choose another date (YYYY-MM-DD).';
+        }
+      }
+    } else if (
       aiForQuestion &&
       numberReply === undefined &&
       !['BOOK', 'MY_BOOKINGS', 'INQUIRY', 'TALK_TO_OWNER'].includes(intent) &&
-      !['NAME', 'BOOKING_ACTION', 'CANCEL_CONFIRM', 'CHANGE_CONFIRM'].includes(
+      !['BOOKING_ACTION', 'CANCEL_CONFIRM', 'CHANGE_CONFIRM'].includes(
         next.stage,
       ) &&
       ![
@@ -430,11 +532,7 @@ export class PortfolioAutomationService {
       );
       reply = menu.text;
       handoff = menu.handoff;
-    } else if (
-      next.stage !== 'MENU' &&
-      next.stage !== 'NAME' &&
-      incoming.endsWith('?')
-    ) {
+    } else if (next.stage !== 'MENU' && incoming.endsWith('?')) {
       // Open-ended questions do not consume a date or slot, or reset the flow.
       reply = buildPortfolioMenuReply(
         incoming,
@@ -541,57 +639,6 @@ export class PortfolioAutomationService {
             ? { ...next, page: listing.page, slotChoices: listing.choices }
             : { ...next, stage: 'DATE', meetingTypeId: type.id };
           reply = listing.text;
-        }
-      }
-    } else if (next.stage === 'NAME') {
-      const name = incoming.trim();
-      const type = types.find((item) => item.id === next.meetingTypeId);
-      if (!policy || policy.mode === 'REQUEST_ONLY' || !type || !next.slot) {
-        next = initial;
-        reply = 'Availability changed. Reply 1 to start again.';
-      } else if (!/\p{L}/u.test(name) || name.length > 120) {
-        reply =
-          'Please reply with your name (1–120 characters), or reply MENU.';
-      } else if (!sourceMessageId) {
-        // The webhook provider message ID is mandatory for idempotent writes.
-        throw new Error(
-          'Portfolio booking requires a verified provider message ID.',
-        );
-      } else {
-        const phone = await customerPhone();
-        const idempotencyKey = this.eventKey(conversation, sourceMessageId);
-        try {
-          const meeting = await this.meetings.requestInTransaction(
-            tx,
-            conversation.clinicId,
-            {
-              meetingTypeId: type.id,
-              customerName: name,
-              customerPhone: phone,
-              startsAt: next.slot,
-              idempotencyKey,
-            },
-            { customerAlreadyNotified: true },
-          );
-          next = initial;
-          reply = formatBusinessMeetingNotice(
-            {
-              startsAt: meeting.startsAt,
-              endsAt: meeting.endsAt,
-              status: meeting.status === 'CONFIRMED' ? 'CONFIRMED' : 'PENDING',
-            },
-            policy.timezone,
-          );
-        } catch (error) {
-          if (
-            !(error instanceof BadRequestException) &&
-            !(error instanceof ConflictException)
-          ) {
-            throw error;
-          }
-          next = { ...initial, stage: 'DATE', meetingTypeId: type.id };
-          reply =
-            'That slot is no longer available. Please choose another date (YYYY-MM-DD).';
         }
       }
     } else {

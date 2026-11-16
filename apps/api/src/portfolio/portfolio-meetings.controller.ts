@@ -30,8 +30,14 @@ export class PortfolioMeetingsController {
   @ApiOperation({
     summary: 'List meetings for the authenticated business only',
   })
-  list(@CurrentClinic() clinic: ClinicContext, @Query() query: unknown) {
-    return this.meetings.list(clinic.clinicId, query);
+  async list(@CurrentClinic() clinic: ClinicContext, @Query() query: unknown) {
+    const meetings = await this.meetings.list(clinic.clinicId, query);
+    if (clinic.role === 'OWNER' && !clinic.readOnlySupport) return meetings;
+    return meetings.map((meeting) => ({
+      ...meeting,
+      customerEmail: null,
+      purpose: null,
+    }));
   }
 
   @Get('slots')

@@ -141,7 +141,9 @@ export function InboxConversationThread({
           </span>
           <div>
             <strong>{patientName}</strong>
-            <small>{detail.patient.whatsappE164}</small>
+            {(!portfolio || patientName !== detail.patient.whatsappE164) && (
+              <small>{detail.patient.whatsappE164}</small>
+            )}
             <span
               className={`inbox-v2-thread-state-pill ${
                 detail.mode === 'BOT'
@@ -155,15 +157,19 @@ export function InboxConversationThread({
                 ? 'Bot active'
                 : needsStaff
                   ? 'Needs reply'
-                  : 'Staff handling'}
-              {detail.mode === 'HUMAN' && detail.takenOverBy !== null
+                  : portfolio
+                    ? 'Owner replies'
+                    : 'Staff handling'}
+              {!portfolio &&
+              detail.mode === 'HUMAN' &&
+              detail.takenOverBy !== null
                 ? ` · ${detail.takenOverBy.name}`
                 : ''}
             </span>
           </div>
         </div>
 
-        {canWrite && (
+        {canWrite && !portfolio && (
           <details className="inbox-v3-thread-menu">
             <summary
               aria-label="Conversation options"
@@ -285,7 +291,9 @@ export function InboxConversationThread({
         <div className="inbox-v2-human-composer-shell">
           <div className="inbox-v2-reply-status">
             <div>
-              <strong>Staff reply mode</strong>
+              <strong>
+                {portfolio ? 'You’re replying' : 'Staff reply mode'}
+              </strong>
               <span>
                 Reply window open until{' '}
                 {formatClinicDateTime(
