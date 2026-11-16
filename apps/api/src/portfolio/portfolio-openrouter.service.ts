@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { businessAssistantItemSchema } from '@clinic/contracts';
+import { businessAssistantItemSchema, type BusinessAssistantItem } from '@clinic/contracts';
 import type { Prisma } from '@clinic/database';
 import type { OutboundMessageContent } from '@clinic/whatsapp';
 import { z } from 'zod';
@@ -36,14 +36,43 @@ export function isOpenRouterConfigured(): boolean {
   );
 }
 
-interface Fact {
+export interface BusinessFact {
   question: string;
   answer: string;
 }
 
+export interface BusinessPublicKnowledge {
+  description?: string | null;
+  website?: string | null;
+  address?: string | null;
+}
+
+/** Dynamic owner-approved facts shared by live AI and owner preview. */
+export function buildBusinessFacts(
+  items: readonly BusinessAssistantItem[],
+  profile: BusinessPublicKnowledge,
+): BusinessFact[] {
+  const facts: BusinessFact[] = items
+    .filter((item) => item.enabled)
+    .map(({ question, answer, keywords }) => ({
+      question: [question, ...keywords].join(' / '),
+      answer,
+    }));
+  if (profile.description)
+    facts.push({
+      question: 'What does the business do?',
+      answer: profile.description,
+    });
+  if (profile.website)
+    facts.push({ question: 'What is the business website?', answer: profile.website });
+  if (profile.address)
+    facts.push({ question: 'Where is the business located?', answer: profile.address });
+  return facts;
+}
+
 export async function selectBusinessAnswer(
   question: string,
-  facts: Fact[],
+  facts: BusinessFact[],
 ): Promise<string | null> {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   const model = process.env.OPENROUTER_MODEL?.trim();
@@ -192,26 +221,7 @@ export class PortfolioOpenRouterService {
       .array(businessAssistantItemSchema)
       .max(25)
       .safeParse(assistant?.itemsJson);
-    const facts: Fact[] = items.success
-      ? items.data
-          .filter(({ enabled }) => enabled)
-          .map(({ question, answer, keywords }) => ({
-            question: [question, ...keywords].join(' / '),
-            answer,
-          }))
-      : [];
-    if (profile?.description)
-      facts.push({
-        question: 'What does the business do?',
-        answer: profile.description,
-      });
-    if (profile?.website)
-      facts.push({ question: 'What is the website?', answer: profile.website });
-    if (profile?.address)
-      facts.push({
-        question: 'What is the business address?',
-        answer: profile.address,
-      });
+    const facts = buildBusinessFacts(items.success ? items.data : [], profile ?? {});
     const answer = assistant?.aiEnabled
       ? await selectBusinessAnswer(inbound.textBody, facts)
       : null;

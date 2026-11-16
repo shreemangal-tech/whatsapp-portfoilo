@@ -5,13 +5,23 @@ import {
 } from '@nestjs/common';
 import {
   businessAssistantConfigSchema,
+  businessAssistantPreviewRequestSchema,
+  type BusinessAssistantPreviewResponse,
   defaultBusinessAssistantText,
   updateBusinessAssistantConfigSchema,
   type BusinessAssistantConfig,
 } from '@clinic/contracts';
 import { z } from 'zod';
 
-import { isOpenRouterConfigured } from './portfolio-openrouter.service.js';
+import {
+  buildBusinessFacts,
+  isOpenRouterConfigured,
+  selectBusinessAnswer,
+} from './portfolio-openrouter.service.js';
+import {
+  classifyPortfolioMenuInput,
+  findPortfolioAnswer,
+} from './portfolio-whatsapp-menu.js';
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -48,6 +58,43 @@ export class PortfolioAssistantService {
       items: saved?.itemsJson ?? [],
       updatedAt: (saved?.updatedAt ?? new Date()).toISOString(),
     });
+  }
+
+  /** Preview draft replies with no WhatsApp sends, bookings or database writes. */
+  async preview(
+    businessId: string,
+    role: string,
+    raw: unknown,
+  ): Promise<BusinessAssistantPreviewResponse> {
+    requireOwner(role);
+    const parsed = businessAssistantPreviewRequestSchema.safeParse(raw);
+    if (!parsed.success)
+      throw new BadRequestException(z.treeifyError(parsed.error));
+
+    const { question, draft } = parsed.data;
+    if (classifyPortfolioMenuInput(question) !== 'UNKNOWN')
+      return {
+        source: 'BUILT_IN',
+        reply:
+          'This uses the live WhatsApp menu or booking calendar. This preview tests saved business answers only.',
+      };
+
+    const direct = findPortfolioAnswer(question, draft);
+    if (direct) return { source: 'SAVED_ANSWER', reply: direct.answer };
+
+    if (draft.aiEnabled && isOpenRouterConfigured()) {
+      const profile = await this.database.client.portfolioProfile.findUnique({
+        where: { clinicId: businessId },
+        select: { description: true, website: true, address: true },
+      });
+      const answer = await selectBusinessAnswer(
+        question,
+        buildBusinessFacts(draft.items, profile ?? {}),
+      );
+      if (answer) return { source: 'AI_MATCH', reply: answer };
+    }
+
+    return { source: 'FALLBACK', reply: draft.fallbackText };
   }
 
   async put(

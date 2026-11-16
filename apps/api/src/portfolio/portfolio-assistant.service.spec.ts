@@ -85,6 +85,55 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(client.$transaction).not.toHaveBeenCalled();
   });
+  it('previews draft answers without publishing or modifying conversations', async () => {
+    const { service, client } = setup();
+    const result = await service.preview(clinicId, 'OWNER', {
+      question: 'Could you tell me the delivery cost?',
+      draft: config,
+    });
+    expect(result).toEqual({
+      source: 'SAVED_ANSWER',
+      reply: 'Delivery is free over ₹500.',
+    });
+    expect(client.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('blocks unauthorized and tenant-injected previews', async () => {
+    const { service, client } = setup();
+    await expect(
+      service.preview(clinicId, 'STAFF', {
+        question: 'How much is delivery?',
+        draft: config,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.preview(clinicId, 'OWNER', {
+        question: 'How much is delivery?',
+        draft: { ...config, businessId: 'foreign' },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(client.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('previews configured fallback without a provider call when AI is disabled', async () => {
+    const { service, client } = setup();
+    const result = await service.preview(clinicId, 'OWNER', {
+      question: 'Do you rent private jets?',
+      draft: config,
+    });
+    expect(result).toEqual({ source: 'FALLBACK', reply: config.fallbackText });
+    expect(client.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('does not simulate booking commands as knowledge answers', async () => {
+    const { service } = setup();
+    const result = await service.preview(clinicId, 'OWNER', {
+      question: 'book a meeting',
+      draft: config,
+    });
+    expect(result.source).toBe('BUILT_IN');
+  });
+
   it('saves and audits only the owner’s business configuration', async () => {
     const { service, tx, audit } = setup();
     const result = await service.put(clinicId, 'OWNER', config, 'user-1');

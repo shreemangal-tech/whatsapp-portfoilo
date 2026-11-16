@@ -108,6 +108,21 @@ export const businessAssistantConfigSchema = editableFields
   })
   .superRefine(validateItems);
 
+/** Owner-only preview of unsaved business responses. */
+export const businessAssistantPreviewRequestSchema = z.strictObject({
+  question: z.string().trim().min(3).max(400),
+  draft: updateBusinessAssistantConfigSchema,
+});
+
+export const businessAssistantPreviewResponseSchema = z.strictObject({
+  source: z.enum(['SAVED_ANSWER', 'AI_MATCH', 'FALLBACK', 'BUILT_IN']),
+  reply: z.string().trim().min(1).max(4096),
+});
+
+export type BusinessAssistantPreviewResponse = z.infer<
+  typeof businessAssistantPreviewResponseSchema
+>;
+
 export const defaultBusinessAssistantText = {
   welcomeText:
     'Welcome! Choose an option below, or type your question in your own words.',
