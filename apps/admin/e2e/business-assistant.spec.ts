@@ -1,0 +1,113 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+import type { BusinessAssistantConfig } from '@clinic/contracts';
+import { installDeterministicApi } from './fixtures/mock-api';
+
+test.skip(
+  process.env.NEXT_PUBLIC_WORKSPACE_MODE !== 'portfolio',
+  'Portfolio workspace',
+);
+
+for (const width of [1440, 375]) {
+  test(`owner can preview and publish a 26th answer at ${String(width)}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await installDeterministicApi(page, { settingsManagement: true });
+
+    let assistant: BusinessAssistantConfig = {
+      businessId: '3986ac96-2da2-4b5b-b060-a32e0fd16d38',
+      updatedAt: '2026-11-10T00:00:00.000Z',
+      aiAvailable: true,
+      aiEnabled: false,
+      welcomeText: 'Welcome. How can we help?',
+      fallbackText: 'The owner can follow up.',
+      items: Array.from({ length: 25 }, (_, index) => ({
+        id: `3986ac96-2da2-4b5b-b060-${String(index).padStart(12, '0')}`,
+        question: `Product question ${String(index + 1)}`,
+        answer: 'A published answer.',
+        keywords: [],
+        enabled: true,
+        showInMenu: false,
+      })),
+    };
+    await page.route('**/api/v1/business/current/assistant', async (route) => {
+      if (route.request().method() === 'PUT') {
+        const update = route.request().postDataJSON() as Pick<
+          BusinessAssistantConfig,
+          'items' | 'aiEnabled'
+        >;
+        assistant = { ...assistant, ...update };
+      }
+      await route.fulfill({ json: assistant });
+    });
+    await page.route(
+      '**/api/v1/business/current/assistant/preview',
+      async (route) => {
+        await route.fulfill({
+          json: { source: 'SAVED_ANSWER', reply: 'We open on weekdays.' },
+        });
+      },
+    );
+
+    await page.goto('/?view=Settings');
+    await page
+      .getByLabel(/Email address|Email or login ID/)
+      .fill('owner@example.test');
+    await page.locator('input[type=password]').fill('synthetic-password');
+    await page.getByRole('button', { name: 'Sign in securely' }).click();
+    if (width === 375) {
+      await page
+        .getByRole('combobox', { name: 'Settings section' })
+        .selectOption('assistant');
+    } else {
+      await page.getByRole('button', { name: /Questions & replies/i }).click();
+    }
+
+    await expect(
+      page.getByRole('heading', { name: /Customer questions.*25\/100/ }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Add question' }).click();
+    await page
+      .getByLabel('Customer question / menu title')
+      .last()
+      .fill('When are you open?');
+    await page
+      .getByLabel('Alternative phrases (comma separated)')
+      .last()
+      .fill('opening hours');
+    await page
+      .getByLabel('Reply (required)')
+      .last()
+      .fill('We open on weekdays.');
+
+    await page
+      .getByLabel('Customer question', { exact: true })
+      .fill('Opening hours');
+    await page.getByRole('button', { name: 'Test reply' }).click();
+    await expect(page.getByText('Matched a saved answer')).toBeVisible();
+    await page.getByRole('checkbox', { name: 'Enable AI replies' }).check();
+    await page.getByRole('button', { name: 'Publish answers' }).click();
+    await expect.poll(() => assistant.items.length).toBe(26);
+    await expect.poll(() => assistant.aiEnabled).toBe(true);
+    await expect(
+      page.getByRole('heading', { name: /Customer questions.*26\/100/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByText('Answers published.', { exact: true }),
+    ).toBeVisible();
+    const accessibility = await new AxeBuilder({ page })
+      .include('section[aria-label="Questions & replies"]')
+      .withTags(['wcag2a', 'wcag2aa'])
+      .analyze();
+    expect(
+      accessibility.violations.map(({ id, nodes }) => ({
+        id,
+        elements: nodes.map(({ target }) => target),
+      })),
+    ).toEqual([]);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  });
+}

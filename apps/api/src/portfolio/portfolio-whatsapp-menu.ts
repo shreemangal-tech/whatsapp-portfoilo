@@ -82,6 +82,10 @@ const intents: Readonly<Record<string, PortfolioMenuIntent>> = {
   'portfolio:info': 'BUSINESS_INFO',
   '4': 'TALK_TO_OWNER',
   owner: 'TALK_TO_OWNER',
+  'talk to owner': 'TALK_TO_OWNER',
+  'talk to the owner': 'TALK_TO_OWNER',
+  'mujhe owner se baat karni hai': 'TALK_TO_OWNER',
+  'owner se baat karni hai': 'TALK_TO_OWNER',
   human: 'TALK_TO_OWNER',
   agent: 'TALK_TO_OWNER',
   'portfolio:owner': 'TALK_TO_OWNER',
@@ -273,7 +277,8 @@ export function buildPortfolioMenuReply(
         '\n' +
         (details.length
           ? details.join('\n\n')
-          : 'Tell us what you are looking for, and our team can help.') +
+          : (cleanMessage(assistant?.fallbackText, 500) ??
+            defaultBusinessAssistantText.fallbackText)) +
         '\n\nYou can also type a question in your own words.',
     };
   }

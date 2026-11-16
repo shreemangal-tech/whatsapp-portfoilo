@@ -186,6 +186,12 @@ export class PortfolioAutomationService {
     let reply: string;
     let handoff = false;
     let portfolioAiSource: string | undefined;
+    const aiForQuestion =
+      content.type === 'TEXT' &&
+      !!sourceMessageId &&
+      parsedAssistant.success &&
+      assistantRow?.aiEnabled === true &&
+      isOpenRouterConfigured();
     const customerPhone = async () =>
       (
         await tx.patient.findFirstOrThrow({
@@ -375,11 +381,34 @@ export class PortfolioAutomationService {
         reply = result.text;
       }
     } else if (
+      aiForQuestion &&
+      numberReply === undefined &&
+      !['BOOK', 'MY_BOOKINGS', 'INQUIRY', 'TALK_TO_OWNER'].includes(intent) &&
+      !['NAME', 'BOOKING_ACTION', 'CANCEL_CONFIRM', 'CHANGE_CONFIRM'].includes(
+        next.stage,
+      ) &&
+      ![
+        'more',
+        'next',
+        'previous',
+        'back',
+        'yes',
+        'no',
+        'cancel',
+        'change',
+      ].includes(normalized) &&
+      !(next.stage === 'DATE' && z.iso.date().safeParse(incoming).success)
+    ) {
+      // An AI reply is composed after the database transaction, in the
+      // existing outbound worker. Business facts are never hardcoded here.
+      // Keep any unfinished booking step intact while answering a side question.
+      portfolioAiSource = sourceMessageId;
+      reply = assistant.fallbackText;
+    } else if (
       (next.stage === 'MENU' || numberReply === undefined) &&
       findPortfolioAnswer(incoming, assistant)
     ) {
-      // Free-text answers and configured choices work from any booking step.
-      next = initial;
+      // A side question must not discard the customer's selected booking step.
       reply = buildPortfolioMenuReply(
         incoming,
         publicProfile,
@@ -406,14 +435,23 @@ export class PortfolioAutomationService {
       next.stage !== 'NAME' &&
       incoming.endsWith('?')
     ) {
-      // Open-ended questions are never coerced into a date or slot number.
-      next = initial;
+      // Open-ended questions do not consume a date or slot, or reset the flow.
       reply = buildPortfolioMenuReply(
         incoming,
         publicProfile,
         types,
         assistant,
       ).text;
+      if (
+        content.type === 'TEXT' &&
+        sourceMessageId &&
+        parsedAssistant.success &&
+        assistantRow?.aiEnabled &&
+        isOpenRouterConfigured() &&
+        intent === 'UNKNOWN'
+      ) {
+        portfolioAiSource = sourceMessageId;
+      }
     } else if (next.stage === 'TYPE') {
       const choice = next.typeChoices?.[Number(numberReply) - 1];
       const selected = types.find((type) => type.id === choice);

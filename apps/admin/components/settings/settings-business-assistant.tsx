@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BookOpenText,
   CircleHelp,
@@ -11,7 +11,10 @@ import {
 } from 'lucide-react';
 import {
   businessAssistantConfigSchema,
+  businessAssistantItemLimit,
   updateBusinessAssistantConfigSchema,
+  businessAssistantPreviewResponseSchema,
+  type BusinessAssistantPreviewResponse,
   type BusinessAssistantConfig,
   type BusinessAssistantItem,
   type UpdateBusinessAssistantConfig,
@@ -34,6 +37,12 @@ type Draft = Omit<UpdateBusinessAssistantConfig, 'items' | 'aiEnabled'> & {
   aiEnabled: boolean;
   items: DraftItem[];
 };
+type PreviewState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; result: BusinessAssistantPreviewResponse };
+
 type State =
   | { status: 'loading' }
   | { status: 'error'; message: string }
@@ -77,7 +86,14 @@ export function SettingsBusinessAssistant({
 }) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [revision, setRevision] = useState(0);
+  const previewAbort = useRef<AbortController | null>(null);
   const [attemptedPublish, setAttemptedPublish] = useState(false);
+  const [previewQuestion, setPreviewQuestion] = useState('');
+  const [previewState, setPreviewState] = useState<PreviewState>({
+    status: 'idle',
+  });
+
+  useEffect(() => () => previewAbort.current?.abort(), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -129,7 +145,12 @@ export function SettingsBusinessAssistant({
   }
 
   const { saved, draft } = state;
+  const resetPreview = () => {
+    previewAbort.current?.abort();
+    setPreviewState({ status: 'idle' });
+  };
   const updateDraft = (patch: Partial<Draft>) => {
+    resetPreview();
     setState((previous) =>
       previous.status === 'ready'
         ? { ...previous, draft: { ...previous.draft, ...patch } }
@@ -159,7 +180,7 @@ export function SettingsBusinessAssistant({
   );
 
   return (
-    <section className={styles.root} aria-labelledby="business-answers-title">
+    <section className={styles.root} aria-label="Questions & replies">
       <p className="text-sm text-slate-600" role="status">
         Saved answer config updated:{' '}
         {new Intl.DateTimeFormat('en-IN', {
@@ -171,7 +192,7 @@ export function SettingsBusinessAssistant({
       <SettingsSectionHeader
         eyebrow="Your business, your answers"
         title="Questions & replies"
-        description="Add what customers ask you most. WhatsApp can answer matching questions automatically, and every other message remains in your inbox. You can also enable AI replies for questions without a direct match."
+        description="Add answers to common questions. Enable AI to answer questions in different words or combine several published facts in one reply."
       />
       <SettingsForm
         dirty={dirty}
@@ -224,8 +245,8 @@ export function SettingsBusinessAssistant({
           title="AI replies"
           description={
             saved.aiAvailable
-              ? 'OpenRouter matches customer questions to published business information. It receives the current question and saved facts. Unanswered questions go to the owner.'
-              : 'Ask your platform administrator to configure OpenRouter to enable AI replies.'
+              ? 'AI answers customer questions using your published information. The current question and relevant facts are sent to OpenRouter. Questions it cannot answer go to you.'
+              : 'AI replies are unavailable. Ask your platform administrator to set up OpenRouter.'
           }
         >
           <label>
@@ -317,11 +338,106 @@ export function SettingsBusinessAssistant({
           </aside>
         </div>
 
+        <SettingsCard
+          title="Try a customer question"
+          description="Test the current draft before publishing. No WhatsApp message is sent and no booking is made."
+        >
+          <div className={styles.testArea}>
+            <label className={styles.testField}>
+              <span>Customer question</span>
+              <input
+                type="text"
+                value={previewQuestion}
+                maxLength={400}
+                placeholder="Type a real customer question"
+                onChange={(event) => {
+                  setPreviewQuestion(event.target.value);
+                  resetPreview();
+                }}
+              />
+            </label>
+            <MaterialButton
+              type="button"
+              variant="outlined"
+              disabled={
+                !parsed.success ||
+                previewQuestion.trim().length < 3 ||
+                previewState.status === 'loading'
+              }
+              onClick={() => {
+                if (!parsed.success) return;
+                previewAbort.current?.abort();
+                const controller = new AbortController();
+                previewAbort.current = controller;
+                setPreviewState({ status: 'loading' });
+                void apiRequest(
+                  '/business/current/assistant/preview',
+                  businessAssistantPreviewResponseSchema,
+                  {
+                    clinicId,
+                    token,
+                    method: 'POST',
+                    body: {
+                      question: previewQuestion.trim(),
+                      draft: parsed.data,
+                    },
+                    signal: controller.signal,
+                  },
+                )
+                  .then((result) => {
+                    if (!controller.signal.aborted)
+                      setPreviewState({ status: 'ready', result });
+                  })
+                  .catch((reason: unknown) => {
+                    if (!controller.signal.aborted)
+                      setPreviewState({
+                        status: 'error',
+                        message: errorMessage(reason),
+                      });
+                  });
+              }}
+            >
+              {previewState.status === 'loading' ? (
+                <LoaderCircle size={17} aria-hidden="true" />
+              ) : (
+                <MessageCircleMore size={17} aria-hidden="true" />
+              )}
+              {previewState.status === 'loading' ? 'Checking…' : 'Test reply'}
+            </MaterialButton>
+          </div>
+          {previewState.status === 'ready' && (
+            <div className={styles.testResult} role="status">
+              <strong>
+                {previewState.result.source === 'SAVED_ANSWER'
+                  ? 'Matched a saved answer'
+                  : previewState.result.source === 'AI_MATCH'
+                    ? 'AI matched your business facts'
+                    : previewState.result.source === 'BUILT_IN'
+                      ? 'Built-in WhatsApp action'
+                      : 'No answer found — owner follow-up'}
+              </strong>
+              <p>{previewState.result.reply}</p>
+            </div>
+          )}
+          {previewState.status === 'error' && (
+            <p className={styles.testError} role="alert">
+              {previewState.message}
+            </p>
+          )}
+          <p className={styles.testNote}>
+            This tests your draft and public business information. If AI is
+            enabled, the question and business facts go to the configured
+            provider. Booking actions and WhatsApp delivery are not simulated.
+          </p>
+        </SettingsCard>
         <div className={styles.questionsHead}>
           <div>
             <p className="section-kicker">Knowledge & custom options</p>
             <h3>
-              Customer questions <span>({draft.items.length}/25)</span>
+              Customer questions{' '}
+              <span>
+                ({draft.items.length}/{businessAssistantItemLimit})
+              </span>
             </h3>
             <p>
               Add an answer, optional keywords, and choose whether it appears as
@@ -331,7 +447,7 @@ export function SettingsBusinessAssistant({
           <MaterialButton
             type="button"
             variant="outlined"
-            disabled={draft.items.length >= 25}
+            disabled={draft.items.length >= businessAssistantItemLimit}
             onClick={() => {
               updateDraft({
                 items: [
@@ -398,7 +514,7 @@ export function SettingsBusinessAssistant({
                       rows={3}
                       maxLength={1500}
                       value={item.answer}
-                      placeholder="We are open Monday to Friday, 9 AM to 6 PM."
+                      placeholder="Write the exact answer customers should receive."
                       onChange={(event) => {
                         updateItem(item.id, { answer: event.target.value });
                       }}

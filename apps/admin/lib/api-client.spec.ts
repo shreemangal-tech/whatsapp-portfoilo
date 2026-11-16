@@ -183,10 +183,7 @@ describe('structured API errors', () => {
   it('formats 429 and ThrottlerException gracefully for users', () => {
     expect(
       errorMessage(
-        new ApiRequestError(
-          'ThrottlerException: Too Many Requests',
-          429,
-        ),
+        new ApiRequestError('ThrottlerException: Too Many Requests', 429),
       ),
     ).toBe('Too many requests. Please wait a moment and try again.');
   });

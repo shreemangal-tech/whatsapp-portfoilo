@@ -1,8 +1,10 @@
-import { Body, Controller, Get, Put } from '@nestjs/common';
+import { Body, Controller, Get, Post, Put } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type {
   AuthenticatedUser,
   BusinessAssistantConfig,
+  BusinessAssistantPreviewResponse,
 } from '@clinic/contracts';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -26,6 +28,19 @@ export class PortfolioAssistantController {
     @CurrentClinic() clinic: ClinicContext,
   ): Promise<BusinessAssistantConfig> {
     return this.assistant.get(clinic.clinicId, clinic.role);
+  }
+
+  @Post('preview')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @RequireClinicPermissions('CLINIC_READ')
+  @ApiOperation({
+    summary: 'Preview a business reply without saving or sending it',
+  })
+  preview(
+    @CurrentClinic() clinic: ClinicContext,
+    @Body() input: unknown,
+  ): Promise<BusinessAssistantPreviewResponse> {
+    return this.assistant.preview(clinic.clinicId, clinic.role, input);
   }
 
   @Put()

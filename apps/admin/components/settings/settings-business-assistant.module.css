@@ -89,13 +89,13 @@
   letter-spacing: -0.025em;
 }
 .questionsHead h3 span {
-  color: #6c8276;
+  color: #436454;
   font-size: 0.88rem;
   font-weight: 500;
 }
 .questionsHead p:last-child {
   margin: 0;
-  color: #677b70;
+  color: #4b6055;
   font-size: 0.85rem;
 }
 .questionsHead button {
@@ -103,8 +103,9 @@
 }
 .questions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 64rem;
+  gap: 1.25rem;
 }
 .questionFields {
   display: grid;
@@ -186,5 +187,65 @@
   }
   .removeButton {
     margin-left: 0;
+  }
+}
+
+.testArea {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  align-items: end;
+}
+.testField {
+  display: grid;
+  gap: 0.4rem;
+  flex: 1 1 17rem;
+  min-width: 0;
+  color: #20392d;
+  font-size: 0.93rem;
+  font-weight: 600;
+}
+.testField input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid #c9d8cf;
+  border-radius: 0.75rem;
+  background: #fff;
+  color: #20392d;
+  font: inherit;
+  font-weight: 400;
+}
+.testField input:focus-visible {
+  outline: 2px solid #28865a;
+  outline-offset: 2px;
+}
+.testResult {
+  margin-top: 0.85rem;
+  padding: 1rem;
+  border: 1px solid #c9dfce;
+  border-radius: 0.9rem;
+  background: #f6faf7;
+  color: #244b37;
+}
+.testResult p {
+  margin: 0.4rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.testError {
+  margin: 0.8rem 0;
+  color: #a72828;
+}
+.testNote {
+  margin: 0.8rem 0 0;
+  color: #576c60;
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+@media (max-width: 600px) {
+  .testArea > button {
+    width: 100%;
   }
 }

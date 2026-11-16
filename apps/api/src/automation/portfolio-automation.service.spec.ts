@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultBusinessAssistantText } from '@clinic/contracts';
 import { PortfolioAutomationService } from './portfolio-automation.service.js';
 
@@ -95,6 +95,8 @@ const setup = () => {
 };
 
 describe('Verified business WhatsApp flow (tests written only)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it('leaves non-portfolio clinic tenants on the existing automation path', async () => {
     const { service, tx } = setup();
     tx.clinic.findUniqueOrThrow.mockResolvedValue({
@@ -445,6 +447,227 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
+  it('preserves the booking date step when a customer asks a saved side question', async () => {
+    const { service, tx } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      welcomeText: 'Welcome!',
+      fallbackText: 'The owner can reply.',
+      updatedAt: now,
+      itemsJson: [
+        {
+          id: 'b4673da9-a756-428d-b385-5bfa36b33a90',
+          question: 'How much is delivery?',
+          answer: 'Delivery is free over ₹500.',
+          keywords: ['delivery cost'],
+          enabled: true,
+          showInMenu: false,
+        },
+      ],
+    });
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'DATE',
+          meetingTypeId: typeId,
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'Can you tell me the delivery cost?' },
+      now,
+      'wamid.side-question',
+    );
+    expect(result?.response).toHaveProperty(
+      'text',
+      'Delivery is free over ₹500.',
+    );
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          botContextJson: expect.objectContaining({ stage: 'DATE' }) as unknown,
+        }) as unknown,
+      }),
+    );
+  });
+
+  it('routes a booking interruption to the existing AI worker without resetting the step', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-only-model');
+    const { service, tx, meetings } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: true,
+      welcomeText: 'Welcome!',
+      fallbackText: 'The owner can reply.',
+      updatedAt: now,
+      itemsJson: [],
+    });
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'DATE',
+          meetingTypeId: typeId,
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'Do you offer weekend deliveries?' },
+      now,
+      'wamid.open-ended',
+    );
+    expect(result?.portfolioAiSource).toBe('wamid.open-ended');
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          botContextJson: expect.objectContaining({ stage: 'DATE' }) as unknown,
+        }) as unknown,
+      }),
+    );
+  });
+
+  it('uses one AI reply path for a published FAQ rather than canned text', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-only-model');
+    const { service, tx, meetings } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: true,
+      welcomeText: 'Welcome!',
+      fallbackText: 'The owner will help.',
+      updatedAt: now,
+      itemsJson: [
+        {
+          id: 'b4673da9-a756-428d-b385-5bfa36b33a90',
+          question: 'How much is delivery?',
+          answer: 'Delivery is free over ₹500.',
+          keywords: ['delivery cost'],
+          enabled: true,
+          showInMenu: false,
+        },
+      ],
+    });
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'Can you tell me the delivery cost?' },
+      now,
+      'wamid.ai-faq',
+    );
+    expect(result?.portfolioAiSource).toBe('wamid.ai-faq');
+    expect(result?.response).toHaveProperty('text', 'The owner will help.');
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('routes ordinary service questions through AI, but greetings are free', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-only-model');
+    const { service, tx } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: true,
+      welcomeText: 'Welcome!',
+      fallbackText: 'The owner can reply.',
+      updatedAt: now,
+      itemsJson: [],
+    });
+    const question = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'What services do you offer?' },
+      now,
+      'wamid.ai-service',
+    );
+    expect(question?.portfolioAiSource).toBe('wamid.ai-service');
+    const welcome = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'Hi' },
+      now,
+      'wamid.hi',
+    );
+    expect(welcome?.portfolioAiSource).toBeUndefined();
+  });
+
+  it('keeps explicit booking commands in the verified calendar flow', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-only-model');
+    const { service, tx } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: true,
+      welcomeText: 'Welcome!',
+      fallbackText: 'The owner can reply.',
+      updatedAt: now,
+      itemsJson: [],
+    });
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'book a meeting' },
+      now,
+      'wamid.book',
+    );
+    expect(result?.portfolioAiSource).toBeUndefined();
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          botContextJson: expect.objectContaining({ stage: 'TYPE' }) as unknown,
+        }) as unknown,
+      }),
+    );
+  });
+
+  it.each([
+    ['Hi', false, false],
+    ['Website banwani hai, price kya hai?', true, false],
+    ['Website price, kitne din aur payment kaise?', true, false],
+    ['Bhai website banwani h, kitna kharcha aayega?', true, false],
+    ['Kya website ₹5000 mein bana doge?', true, false],
+    ['Mujhe free website doge?', true, false],
+    ['Book a meeting', false, false],
+    ['Mujhe owner se baat karni hai', false, true],
+  ])(
+    'routes %s without creating a booking',
+    async (incoming, usesAi, handoff) => {
+      vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
+      vi.stubEnv('OPENROUTER_MODEL', 'test-only-model');
+      const { service, tx, meetings } = setup();
+      tx.portfolioAssistant.findUnique.mockResolvedValue({
+        aiEnabled: true,
+        welcomeText: 'Welcome!',
+        fallbackText: 'The owner can reply.',
+        updatedAt: now,
+        itemsJson: [],
+      });
+
+      const result = await service.process(
+        tx as never,
+        conversation,
+        { type: 'TEXT', text: incoming },
+        now,
+        'wamid.phase-two',
+      );
+
+      expect(result?.portfolioAiSource).toBe(
+        usesAi ? 'wamid.phase-two' : undefined,
+      );
+      const humanTransition = expect.objectContaining({
+        data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
+      }) as unknown;
+      if (handoff) {
+        expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+          humanTransition,
+        );
+      } else {
+        expect(tx.conversation.updateMany).not.toHaveBeenCalledWith(
+          humanTransition,
+        );
+      }
+      expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps an unknown business question in deterministic fallback mode', async () => {
     const { service, tx } = setup();
     const result = await service.process(
