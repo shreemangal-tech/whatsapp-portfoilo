@@ -45,6 +45,21 @@ describe('EntitlementService', () => {
     });
   });
 
+  it('allows Portfolio messaging without a clinic subscription', async () => {
+    findClinic.mockResolvedValue({
+      businessWorkspace: true,
+      entitlementMode: 'RESTRICTED',
+      subscriptions: [],
+    });
+
+    await expect(
+      service.hasActiveFeatures('business-id', ['whatsapp', 'automation']),
+    ).resolves.toBe(true);
+    await expect(
+      service.hasFeature('business-id', 'appointments'),
+    ).resolves.toBe(false);
+  });
+
   it('fails closed for a new restricted clinic without a subscription', async () => {
     findClinic.mockResolvedValue({
       entitlementMode: 'RESTRICTED',

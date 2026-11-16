@@ -28,6 +28,7 @@ export class EntitlementService {
   ): Promise<PlanEntitlement> {
     const clinic = await client.clinic.findUnique({
       select: {
+        businessWorkspace: true,
         entitlementMode: true,
         subscriptions: {
           include: {
@@ -44,6 +45,19 @@ export class EntitlementService {
       },
       where: { id: clinicId },
     });
+    if (clinic?.businessWorkspace) {
+      return planEntitlementSchema.parse({
+        doctorLimit: null,
+        features: ['whatsapp', 'automation'],
+        plan: null,
+        receptionistLimit: null,
+        source: 'PORTFOLIO_WORKSPACE',
+        subscriptionEndsAt: null,
+        subscriptionStartsAt: null,
+        subscriptionStatus: null,
+      });
+    }
+
     const subscription = clinic?.subscriptions.at(0) ?? null;
 
     // Existing clinics predate subscription assignment. Until a Platform Owner

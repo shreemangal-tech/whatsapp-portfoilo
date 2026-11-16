@@ -165,7 +165,12 @@ export const clinicSubscriptionSchema = z.object({
 });
 
 export const planEntitlementSchema = z.object({
-  source: z.enum(['SUBSCRIPTION', 'LEGACY_FULL_ACCESS', 'UNASSIGNED']),
+  source: z.enum([
+    'SUBSCRIPTION',
+    'LEGACY_FULL_ACCESS',
+    'PORTFOLIO_WORKSPACE',
+    'UNASSIGNED',
+  ]),
   plan: z
     .object({
       id: z.uuid(),
