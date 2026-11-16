@@ -154,7 +154,9 @@ export function InboxConversationThread({
               }`}
             >
               {detail.mode === 'BOT'
-                ? 'Bot active'
+                ? portfolio
+                  ? 'Auto-replies on'
+                  : 'Bot active'
                 : needsStaff
                   ? 'Needs reply'
                   : portfolio
@@ -266,7 +268,7 @@ export function InboxConversationThread({
       ) : detail.mode === 'BOT' ? (
         <div className="inbox-v2-next-action bot-mode">
           <div>
-            <strong>Bot is replying</strong>
+            <strong>{portfolio ? 'Automatic replies are on' : 'Bot is replying'}</strong>
             <span>Take over when someone needs a personal reply.</span>
           </div>
           <MaterialButton
@@ -314,7 +316,8 @@ export function InboxConversationThread({
               }}
               type="button"
             >
-              <Bot aria-hidden="true" size={15} /> Return to bot
+              <Bot aria-hidden="true" size={15} />{' '}
+              {portfolio ? 'Resume automatic replies' : 'Return to bot'}
             </MaterialButton>
           </div>
           <form className="inbox-v2-reply-composer" onSubmit={onReply}>
