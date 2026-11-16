@@ -618,6 +618,56 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
   });
 
+  it.each([
+    ['Hi', false, false],
+    ['Website banwani hai, price kya hai?', true, false],
+    ['Website price, kitne din aur payment kaise?', true, false],
+    ['Bhai website banwani h, kitna kharcha aayega?', true, false],
+    ['Kya website ₹5000 mein bana doge?', true, false],
+    ['Mujhe free website doge?', true, false],
+    ['Book a meeting', false, false],
+    ['Mujhe owner se baat karni hai', false, true],
+  ])(
+    'routes %s without creating a booking',
+    async (incoming, usesAi, handoff) => {
+      vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
+      vi.stubEnv('OPENROUTER_MODEL', 'test-only-model');
+      const { service, tx, meetings } = setup();
+      tx.portfolioAssistant.findUnique.mockResolvedValue({
+        aiEnabled: true,
+        welcomeText: 'Welcome!',
+        fallbackText: 'The owner can reply.',
+        updatedAt: now,
+        itemsJson: [],
+      });
+
+      const result = await service.process(
+        tx as never,
+        conversation,
+        { type: 'TEXT', text: incoming },
+        now,
+        'wamid.phase-two',
+      );
+
+      expect(result?.portfolioAiSource).toBe(
+        usesAi ? 'wamid.phase-two' : undefined,
+      );
+      const humanTransition = expect.objectContaining({
+        data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
+      }) as unknown;
+      if (handoff) {
+        expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+          humanTransition,
+        );
+      } else {
+        expect(tx.conversation.updateMany).not.toHaveBeenCalledWith(
+          humanTransition,
+        );
+      }
+      expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps an unknown business question in deterministic fallback mode', async () => {
     const { service, tx } = setup();
     const result = await service.process(

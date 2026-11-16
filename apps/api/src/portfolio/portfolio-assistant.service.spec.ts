@@ -149,7 +149,7 @@ describe('Business assistant owner isolation (code-only tests)', () => {
   it('uses configured OpenRouter to compose a grounded answer for an unmatched preview', async () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'testing-key');
     vi.stubEnv('OPENROUTER_MODEL', 'testing-model');
-    const fetchMock = vi.fn().mockResolvedValue({
+    const fetchMock = vi.fn().mockResolvedValueOnce({
       ok: true,
       json: vi.fn().mockResolvedValue({
         choices: [
@@ -166,6 +166,14 @@ describe('Business assistant owner isolation (code-only tests)', () => {
         ],
       }),
     });
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        choices: [
+          { finish_reason: 'stop', message: { content: '{"supported":true}' } },
+        ],
+      }),
+    });
     vi.stubGlobal('fetch', fetchMock);
     const { service, client } = setup();
     const result = await service.preview(clinicId, 'OWNER', {
@@ -176,7 +184,7 @@ describe('Business assistant owner isolation (code-only tests)', () => {
       source: 'AI_MATCH',
       reply: 'Delivery is free over ₹500.',
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 

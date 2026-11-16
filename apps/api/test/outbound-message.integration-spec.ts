@@ -1037,7 +1037,11 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     const openRouter = vi.fn<typeof fetch>();
     vi.stubGlobal('fetch', openRouter);
     try {
-      async function receive(text: string) {
+      async function receive(
+        text: string,
+        occurredAt = new Date(),
+        receivedAt = new Date(),
+      ) {
         const source = `wamid.ai.${randomUUID()}`;
         const webhook = await database.client.webhookEvent.create({
           data: {
@@ -1047,12 +1051,13 @@ describe('outbound WhatsApp persistence and dispatch', () => {
             payloadJson: {
               content: { type: 'TEXT', text },
               fromE164: '+14155550100',
-              occurredAt: new Date().toISOString(),
+              occurredAt: occurredAt.toISOString(),
               phoneNumberId: '800000000001',
               providerEventId: source,
               type: 'INBOUND_MESSAGE',
             },
             provider: META_PROVIDER_NAME,
+            receivedAt,
             whatsappConnectionId: connectionId,
           },
         });
@@ -1069,17 +1074,27 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         return { job, source };
       }
 
-      const direct = await receive('Do you accept UPI?');
-      await processor.process(direct.job);
-      expect(openRouter).not.toHaveBeenCalled();
-
-      openRouter.mockResolvedValueOnce(
-        Response.json({
-          choices: [{ finish_reason: 'stop', message: { content: '[1]' } }],
-        }),
-      );
+      function modelResult(content: object) {
+        return Response.json({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: JSON.stringify(content) },
+            },
+          ],
+        });
+      }
+      openRouter
+        .mockResolvedValueOnce(
+          modelResult({
+            factIds: [1],
+            reply: 'We accept UPI.',
+            complete: true,
+          }),
+        )
+        .mockResolvedValueOnce(modelResult({ supported: true }));
       const unknown = await receive(
-        'Can I use Google Pay? My email is customer@example.test',
+        'Can I pay via Unified Payments Interface? My email is customer@example.test',
       );
       expect(openRouter).not.toHaveBeenCalled();
       await expect(
@@ -1092,7 +1107,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       });
       await processor.process(unknown.job);
       await processor.process(unknown.job);
-      expect(openRouter).toHaveBeenCalledTimes(1);
+      expect(openRouter).toHaveBeenCalledTimes(2);
       const requestBody = openRouter.mock.calls[0]?.[1]?.body;
       expect(requestBody).toEqual(expect.stringContaining('We accept UPI.'));
       expect(requestBody).not.toEqual(
@@ -1109,12 +1124,21 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       ).resolves.toEqual({ textBody: 'We accept UPI.', status: 'SENT' });
 
       const superseded = await receive('Is Google Pay accepted here?');
-      await database.client.conversation.update({
-        where: { id: conversationId },
-        data: { mode: 'HUMAN' },
-      });
+      openRouter
+        .mockImplementationOnce(async () => {
+          await database.client.conversation.update({
+            where: { id: conversationId },
+            data: { mode: 'HUMAN' },
+          });
+          return modelResult({
+            factIds: [1],
+            reply: 'We accept UPI.',
+            complete: true,
+          });
+        })
+        .mockResolvedValueOnce(modelResult({ supported: true }));
       await processor.process(superseded.job);
-      expect(openRouter).toHaveBeenCalledTimes(1);
+      expect(openRouter).toHaveBeenCalledTimes(4);
       await expect(
         database.client.message.findUniqueOrThrow({
           where: { id: superseded.job.messageId },
@@ -1129,10 +1153,58 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         data: { mode: 'BOT' },
       });
 
+      const tiedTimestamp = new Date();
+      const older = await receive(
+        'Do you accept UPI?',
+        tiedTimestamp,
+        tiedTimestamp,
+      );
+      const newer = await receive(
+        'Is UPI accepted?',
+        tiedTimestamp,
+        new Date(tiedTimestamp.getTime() + 1),
+      );
+      openRouter
+        .mockResolvedValueOnce(
+          modelResult({
+            factIds: [1],
+            reply: 'We accept UPI.',
+            complete: true,
+          }),
+        )
+        .mockResolvedValueOnce(modelResult({ supported: true }));
+      await processor.process(older.job);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: older.job.messageId },
+          select: { status: true, failureCode: true },
+        }),
+      ).resolves.toEqual({
+        status: 'FAILED',
+        failureCode: 'BUSINESS_AI_REPLY_SUPERSEDED',
+      });
+
+      openRouter
+        .mockResolvedValueOnce(
+          modelResult({
+            factIds: [1],
+            reply: 'We accept UPI.',
+            complete: true,
+          }),
+        )
+        .mockResolvedValueOnce(modelResult({ supported: true }));
+      await processor.process(newer.job);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: newer.job.messageId },
+          select: { status: true },
+        }),
+      ).resolves.toEqual({ status: 'SENT' });
+
       openRouter.mockResolvedValueOnce(new Response(null, { status: 429 }));
       const fallback = await receive('Can I sell some old furniture?');
       await processor.process(fallback.job);
-      expect(openRouter).toHaveBeenCalledTimes(2);
+      expect(openRouter).toHaveBeenCalledTimes(9);
       await expect(
         database.client.conversation.findUniqueOrThrow({
           where: { id: conversationId },

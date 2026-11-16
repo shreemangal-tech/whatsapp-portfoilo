@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   businessAssistantConfigSchema,
+  businessAssistantItemLimit,
   updateBusinessAssistantConfigSchema,
   businessAssistantPreviewResponseSchema,
   type BusinessAssistantPreviewResponse,
@@ -179,7 +180,7 @@ export function SettingsBusinessAssistant({
   );
 
   return (
-    <section className={styles.root} aria-labelledby="business-answers-title">
+    <section className={styles.root} aria-label="Questions & replies">
       <p className="text-sm text-slate-600" role="status">
         Saved answer config updated:{' '}
         {new Intl.DateTimeFormat('en-IN', {
@@ -191,7 +192,7 @@ export function SettingsBusinessAssistant({
       <SettingsSectionHeader
         eyebrow="Your business, your answers"
         title="Questions & replies"
-        description="Add what customers ask you most. WhatsApp can answer matching questions automatically, and every other message remains in your inbox. You can also enable AI replies for questions without a direct match."
+        description="Add answers to common questions. Enable AI to answer questions in different words or combine several published facts in one reply."
       />
       <SettingsForm
         dirty={dirty}
@@ -244,8 +245,8 @@ export function SettingsBusinessAssistant({
           title="AI replies"
           description={
             saved.aiAvailable
-              ? 'OpenRouter matches customer questions to published business information. It receives the current question and saved facts. Unanswered questions go to the owner.'
-              : 'Ask your platform administrator to configure OpenRouter to enable AI replies.'
+              ? 'AI answers customer questions using your published information. The current question and relevant facts are sent to OpenRouter. Questions it cannot answer go to you.'
+              : 'AI replies are unavailable. Ask your platform administrator to set up OpenRouter.'
           }
         >
           <label>
@@ -433,7 +434,10 @@ export function SettingsBusinessAssistant({
           <div>
             <p className="section-kicker">Knowledge & custom options</p>
             <h3>
-              Customer questions <span>({draft.items.length}/25)</span>
+              Customer questions{' '}
+              <span>
+                ({draft.items.length}/{businessAssistantItemLimit})
+              </span>
             </h3>
             <p>
               Add an answer, optional keywords, and choose whether it appears as
@@ -443,7 +447,7 @@ export function SettingsBusinessAssistant({
           <MaterialButton
             type="button"
             variant="outlined"
-            disabled={draft.items.length >= 25}
+            disabled={draft.items.length >= businessAssistantItemLimit}
             onClick={() => {
               updateDraft({
                 items: [
