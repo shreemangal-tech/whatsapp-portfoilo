@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BookOpenText,
   CircleHelp,
@@ -85,11 +85,14 @@ export function SettingsBusinessAssistant({
 }) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [revision, setRevision] = useState(0);
+  const previewAbort = useRef<AbortController | null>(null);
   const [attemptedPublish, setAttemptedPublish] = useState(false);
   const [previewQuestion, setPreviewQuestion] = useState('');
   const [previewState, setPreviewState] = useState<PreviewState>({
     status: 'idle',
   });
+
+  useEffect(() => () => previewAbort.current?.abort(), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -141,8 +144,12 @@ export function SettingsBusinessAssistant({
   }
 
   const { saved, draft } = state;
-  const updateDraft = (patch: Partial<Draft>) => {
+  const resetPreview = () => {
+    previewAbort.current?.abort();
     setPreviewState({ status: 'idle' });
+  };
+  const updateDraft = (patch: Partial<Draft>) => {
+    resetPreview();
     setState((previous) =>
       previous.status === 'ready'
         ? { ...previous, draft: { ...previous.draft, ...patch } }
@@ -344,7 +351,7 @@ export function SettingsBusinessAssistant({
                 placeholder="Type a real customer question"
                 onChange={(event) => {
                   setPreviewQuestion(event.target.value);
-                  setPreviewState({ status: 'idle' });
+                  resetPreview();
                 }}
               />
             </label>
@@ -358,6 +365,9 @@ export function SettingsBusinessAssistant({
               }
               onClick={() => {
                 if (!parsed.success) return;
+                previewAbort.current?.abort();
+                const controller = new AbortController();
+                previewAbort.current = controller;
                 setPreviewState({ status: 'loading' });
                 void apiRequest(
                   '/business/current/assistant/preview',
@@ -370,15 +380,20 @@ export function SettingsBusinessAssistant({
                       question: previewQuestion.trim(),
                       draft: parsed.data,
                     },
+                    signal: controller.signal,
                   },
                 )
-                  .then((result) => setPreviewState({ status: 'ready', result }))
-                  .catch((reason: unknown) =>
-                    setPreviewState({
-                      status: 'error',
-                      message: errorMessage(reason),
-                    }),
-                  );
+                  .then((result) => {
+                    if (!controller.signal.aborted)
+                      setPreviewState({ status: 'ready', result });
+                  })
+                  .catch((reason: unknown) => {
+                    if (!controller.signal.aborted)
+                      setPreviewState({
+                        status: 'error',
+                        message: errorMessage(reason),
+                      });
+                  });
               }}
             >
               {previewState.status === 'loading' ? (

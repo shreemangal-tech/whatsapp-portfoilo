@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PortfolioAssistantService } from './portfolio-assistant.service.js';
 
 const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
@@ -38,6 +38,13 @@ function setup() {
   };
   const client = {
     portfolioAssistant: { findUnique: vi.fn().mockResolvedValue(null) },
+    portfolioProfile: {
+      findUnique: vi.fn().mockResolvedValue({
+        description: 'Owner-approved business information.',
+        website: null,
+        address: null,
+      }),
+    },
     $transaction: vi.fn(
       async (callback: (transaction: typeof tx) => Promise<unknown>) =>
         callback(tx),
@@ -53,6 +60,11 @@ function setup() {
 }
 
 describe('Business assistant owner isolation (code-only tests)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
   it('denies non-owner reads and updates without querying', async () => {
     const { service, client } = setup();
     await expect(service.get(clinicId, 'STAFF')).rejects.toBeInstanceOf(
@@ -132,6 +144,44 @@ describe('Business assistant owner isolation (code-only tests)', () => {
       draft: config,
     });
     expect(result.source).toBe('BUILT_IN');
+  });
+
+  it('uses configured OpenRouter only to select owner-authored facts for an unmatched preview', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'testing-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'testing-model');
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        choices: [{ finish_reason: 'stop', message: { content: '[1]' } }],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { service, client } = setup();
+    const result = await service.preview(clinicId, 'OWNER', {
+      question: 'Is there a shipping charge for big orders?',
+      draft: { ...config, aiEnabled: true },
+    });
+    expect(result).toEqual({
+      source: 'AI_MATCH',
+      reply: 'Delivery is free over ₹500.',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(client.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('uses the owner fallback when the AI provider is unavailable', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'testing-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'testing-model');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+    const { service } = setup();
+    const result = await service.preview(clinicId, 'OWNER', {
+      question: 'Can I get a special shipping arrangement?',
+      draft: { ...config, aiEnabled: true },
+    });
+    expect(result).toEqual({
+      source: 'FALLBACK',
+      reply: config.fallbackText,
+    });
   });
 
   it('saves and audits only the owner’s business configuration', async () => {
