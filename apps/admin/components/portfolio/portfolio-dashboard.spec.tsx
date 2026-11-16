@@ -42,6 +42,15 @@ describe('Portfolio business dashboard (code-only tests)', () => {
     expect(planner).toBeGreaterThan(readiness);
   });
 
+  it('describes metric destinations for keyboard and screen-reader users', () => {
+    const html = renderDashboard();
+    expect(html).toContain('Open calendar');
+    expect(html).toContain('Review meeting requests');
+    expect(html).toContain('Jump to recent inquiries');
+    expect(html).toContain('Manage published answers');
+    expect(html).not.toContain('Open section');
+  });
+
   it('does not render clinic, doctor, patient or meeting-link UI', () => {
     const html = renderDashboard();
     expect(html).not.toMatch(/\b(clinic|doctor|patient)\b/i);
