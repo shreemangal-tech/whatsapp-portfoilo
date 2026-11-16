@@ -1,5 +1,10 @@
+// @vitest-environment jsdom
+
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+afterEach(cleanup);
 
 import {
   PortfolioMeetingCalendar,
@@ -80,6 +85,21 @@ describe('PortfolioMeetingCalendar', () => {
     expect(html).toContain('Reject');
     expect(html).not.toContain('Cancel');
     expect(html).not.toContain('Reschedule');
+  });
+
+  it('never promises delivery when confirming a cancellation', () => {
+    render(
+      <PortfolioMeetingCalendar
+        meetings={[sampleConfirmedMeeting]}
+        timezone="Asia/Kolkata"
+        onDecision={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('The app will try to notify the customer');
+    expect(dialog.textContent).toContain('manual follow-up may be needed');
+    expect(dialog.textContent).not.toContain('will be sent to the customer');
   });
 
   it('does not leak clinic or doctor vocabulary', () => {
