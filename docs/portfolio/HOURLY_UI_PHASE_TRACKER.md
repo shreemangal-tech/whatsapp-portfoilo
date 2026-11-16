@@ -24,6 +24,7 @@ Only ONE phase is active at a time. A phase is `COMPLETE` only after changes are
 ### Phase 1 — work completed so far (implementation, not verification)
 
 - Owner dashboard: moved optional `My day` planner after customer counts, meeting requests, upcoming meetings, recent inquiries, and business readiness.
+- Dashboard metric navigation: `New inquiries` now scrolls/focuses the actual inquiry list instead of opening an unrelated Inbox tab; `Answers ready` opens the Questions & replies settings section directly.
 - Owner conversation: business mode now uses `Auto-replies on` / `Automatic replies are on` / `Resume automatic replies` instead of telling a nontechnical owner about a bot. Underlying conversation mode and messaging permissions remain unchanged.
 - Inbox filter for business mode: `Auto-replies on`; legacy clinic mode retains `Bot active`.
 - Inbox error text: replaced a clinic-only WhatsApp error with neutral workspace guidance.
