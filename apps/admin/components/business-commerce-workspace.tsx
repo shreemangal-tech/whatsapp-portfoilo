@@ -863,7 +863,7 @@ export function BusinessBillingWorkspace({
                   />
                 </label>
                 <label>
-                  <span>Ends on (exclusive)</span>
+                  <span>First day without subscription access</span>
                   <MaterialInput
                     type="date"
                     required
