@@ -572,13 +572,13 @@ export function ClinicWorkspace({
   const providerNavigation = platformNavigation;
   const navigationGroups: NavigationGroupDefinition[] = portfolioOwner
     ? [
-        ...(platformOwner
-          ? [{ items: providerNavigation, label: 'Platform' }]
-          : []),
         {
           items: [...operationItems, ...administrationItems],
           label: 'Workspace',
         },
+        ...(platformOwner
+          ? [{ items: providerNavigation, label: 'Platform' }]
+          : []),
       ]
     : platformOwner && !platformClinicOpen
       ? [{ items: providerNavigation, label: 'Platform' }]
