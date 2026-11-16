@@ -146,13 +146,24 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     expect(result.source).toBe('BUILT_IN');
   });
 
-  it('uses configured OpenRouter only to select owner-authored facts for an unmatched preview', async () => {
+  it('uses configured OpenRouter to compose a grounded answer for an unmatched preview', async () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'testing-key');
     vi.stubEnv('OPENROUTER_MODEL', 'testing-model');
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: vi.fn().mockResolvedValue({
-        choices: [{ finish_reason: 'stop', message: { content: '[1]' } }],
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: {
+              content: JSON.stringify({
+                factIds: [1],
+                reply: 'Delivery is free over ₹500.',
+                complete: true,
+              }),
+            },
+          },
+        ],
       }),
     });
     vi.stubGlobal('fetch', fetchMock);

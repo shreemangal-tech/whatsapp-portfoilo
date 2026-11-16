@@ -529,6 +529,95 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
   });
 
+  it('uses one AI reply path for a published FAQ rather than canned text', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-only-model');
+    const { service, tx, meetings } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: true,
+      welcomeText: 'Welcome!',
+      fallbackText: 'The owner will help.',
+      updatedAt: now,
+      itemsJson: [
+        {
+          id: 'b4673da9-a756-428d-b385-5bfa36b33a90',
+          question: 'How much is delivery?',
+          answer: 'Delivery is free over ₹500.',
+          keywords: ['delivery cost'],
+          enabled: true,
+          showInMenu: false,
+        },
+      ],
+    });
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'Can you tell me the delivery cost?' },
+      now,
+      'wamid.ai-faq',
+    );
+    expect(result?.portfolioAiSource).toBe('wamid.ai-faq');
+    expect(result?.response).toHaveProperty('text', 'The owner will help.');
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('routes ordinary service questions through AI, but greetings are free', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-only-model');
+    const { service, tx } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: true,
+      welcomeText: 'Welcome!',
+      fallbackText: 'The owner can reply.',
+      updatedAt: now,
+      itemsJson: [],
+    });
+    const question = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'What services do you offer?' },
+      now,
+      'wamid.ai-service',
+    );
+    expect(question?.portfolioAiSource).toBe('wamid.ai-service');
+    const welcome = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'Hi' },
+      now,
+      'wamid.hi',
+    );
+    expect(welcome?.portfolioAiSource).toBeUndefined();
+  });
+
+  it('keeps explicit booking commands in the verified calendar flow', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-only-model');
+    const { service, tx } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: true,
+      welcomeText: 'Welcome!',
+      fallbackText: 'The owner can reply.',
+      updatedAt: now,
+      itemsJson: [],
+    });
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'book a meeting' },
+      now,
+      'wamid.book',
+    );
+    expect(result?.portfolioAiSource).toBeUndefined();
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          botContextJson: expect.objectContaining({ stage: 'TYPE' }) as unknown,
+        }) as unknown,
+      }),
+    );
+  });
+
   it('keeps an unknown business question in deterministic fallback mode', async () => {
     const { service, tx } = setup();
     const result = await service.process(

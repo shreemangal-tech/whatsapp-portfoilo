@@ -14,7 +14,7 @@ const editableFields = z.strictObject({
   aiEnabled: z.boolean().optional(),
   welcomeText: z.string().trim().min(1).max(500),
   fallbackText: z.string().trim().min(1).max(500),
-  items: z.array(businessAssistantItemSchema).max(25),
+  items: z.array(businessAssistantItemSchema).max(100),
 });
 
 function validateItems(

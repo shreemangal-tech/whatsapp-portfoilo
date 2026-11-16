@@ -186,6 +186,12 @@ export class PortfolioAutomationService {
     let reply: string;
     let handoff = false;
     let portfolioAiSource: string | undefined;
+    const aiForQuestion =
+      content.type === 'TEXT' &&
+      !!sourceMessageId &&
+      parsedAssistant.success &&
+      assistantRow?.aiEnabled === true &&
+      isOpenRouterConfigured();
     const customerPhone = async () =>
       (
         await tx.patient.findFirstOrThrow({
@@ -374,6 +380,23 @@ export class PortfolioAutomationService {
         next = initial;
         reply = result.text;
       }
+    } else if (
+      aiForQuestion &&
+      numberReply === undefined &&
+      !['BOOK', 'MY_BOOKINGS', 'INQUIRY', 'TALK_TO_OWNER'].includes(intent) &&
+      !['NAME', 'BOOKING_ACTION', 'CANCEL_CONFIRM', 'CHANGE_CONFIRM'].includes(
+        next.stage,
+      ) &&
+      !['more', 'next', 'previous', 'back', 'yes', 'no', 'cancel', 'change'].includes(
+        normalized,
+      ) &&
+      !(next.stage === 'DATE' && z.iso.date().safeParse(incoming).success)
+    ) {
+      // An AI reply is composed after the database transaction, in the
+      // existing outbound worker. Business facts are never hardcoded here.
+      // Keep any unfinished booking step intact while answering a side question.
+      portfolioAiSource = sourceMessageId;
+      reply = assistant.fallbackText;
     } else if (
       (next.stage === 'MENU' || numberReply === undefined) &&
       findPortfolioAnswer(incoming, assistant)

@@ -125,7 +125,7 @@ const groundingResponseFormat = {
 function normalizedTokens(value: string): string[] {
   return Array.from(
     new Set(
-      value.toLocaleLowerCase('en').match(/[\\p{L}\\p{N}]{3,}/gu) ?? [],
+      value.toLocaleLowerCase('en').match(/[\p{L}\p{N}]{3,}/gu) ?? [],
     ),
   );
 }
@@ -166,16 +166,16 @@ export function retrieveBusinessFacts(
 
 function supportedNumbersAndLinks(reply: string, source: string): boolean {
   const values = (text: string) =>
-    (text.match(/\\d+(?:[.,]\\d+)*/g) ?? []).map((value) =>
+    (text.match(/\d+(?:[.,]\d+)*/g) ?? []).map((value) =>
       value.replaceAll(',', ''),
     );
   const allowed = new Set(values(source));
   if (values(reply).some((value) => !allowed.has(value))) return false;
-  const links = reply.match(/https?:\\/\\/[^\\s<>()]+/gi) ?? [];
+  const links = reply.match(/https?:\/\/[^\s<>()]+/gi) ?? [];
   if (links.some((url) => !source.includes(url.replace(/[.,!?]+$/, ''))))
     return false;
   const emails =
-    reply.match(/[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}/gi) ?? [];
+    reply.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi) ?? [];
   if (emails.some((email) => !source.includes(email))) return false;
   return true;
 }
@@ -196,8 +196,8 @@ export async function selectBusinessAnswer(
 
   // No phone number, e-mail or earlier conversation history is sent.
   const sanitized = question
-    .replace(/[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}/gi, '[email]')
-    .replace(/\\+?\\d(?:[ ().-]*\\d){6,}/g, '[number]')
+    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
+    .replace(/\+?\d(?:[ ().-]*\d){6,}/g, '[number]')
     .trim();
   if (!sanitized) return null;
   const candidates = retrieveBusinessFacts(sanitized, facts);
@@ -244,7 +244,7 @@ export async function selectBusinessAnswer(
 
     const evidence = generated.data.factIds
       .map((id) => facts[id - 1]?.answer ?? '')
-      .join('\\n');
+      .join('\n');
     if (!supportedNumbersAndLinks(generated.data.reply, evidence)) return null;
     return generated.data.reply;
   } catch {
@@ -324,7 +324,7 @@ export class PortfolioOpenRouterService {
     const profile = business.portfolioProfile;
     const items = z
       .array(businessAssistantItemSchema)
-      .max(25)
+      .max(100)
       .safeParse(assistant?.itemsJson);
     const facts = buildBusinessFacts(
       items.success ? items.data : [],
