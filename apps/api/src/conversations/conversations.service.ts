@@ -602,8 +602,9 @@ export class ConversationsService {
         if (before === null) throw conversationNotFound();
         const changedAt = new Date();
         const after = await transaction.conversation.update({
-          data:
-            mode === 'HUMAN'
+          data: {
+            automationRevision: { increment: 1 },
+            ...(mode === 'HUMAN'
               ? {
                   botState: 'HANDOFF',
                   handoffRequestedAt: before.handoffRequestedAt ?? changedAt,
@@ -618,7 +619,8 @@ export class ConversationsService {
                   mode,
                   takenOverAt: null,
                   takenOverByUserId: null,
-                },
+                }),
+          },
           where: { id: before.id },
         });
         await this.audit.record(transaction, {

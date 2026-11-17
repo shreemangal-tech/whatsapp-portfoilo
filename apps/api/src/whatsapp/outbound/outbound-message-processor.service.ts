@@ -420,6 +420,7 @@ export class OutboundMessageProcessor {
           conversationId: message.conversationId,
           messageId: message.id,
           source: aiRequest.portfolioAiSource,
+          revision: aiRequest.portfolioAiRevision,
           fallback: content,
           ...(aiRequest.portfolioAiSideQuestion ? { sideQuestion: true } : {}),
         });
@@ -763,7 +764,7 @@ export class OutboundMessageProcessor {
             failureCode: code,
             failureMessage:
               code === 'BUSINESS_AI_REPLY_SUPERSEDED'
-                ? 'A newer message or an owner takeover superseded this AI reply.'
+                ? 'The conversation or published answers changed before this AI reply could be sent.'
                 : code === businessReplyManualRequired
                   ? businessReplyManualRequiredText
                   : 'The outbound message cannot be sent.',

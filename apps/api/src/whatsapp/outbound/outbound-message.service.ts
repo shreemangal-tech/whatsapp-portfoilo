@@ -188,6 +188,7 @@ export class OutboundMessageService {
             ? {
                 ...parsed.data,
                 portfolioAiSource: rawInput.portfolioAiSource,
+                portfolioAiRevision: conversation.automationRevision,
                 ...(rawInput.portfolioAiSideQuestion
                   ? { portfolioAiSideQuestion: true }
                   : {}),

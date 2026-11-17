@@ -1047,6 +1047,7 @@ model Conversation {
   patientId             String             @map("patient_id") @db.Uuid
   whatsappPhoneNumberId String             @map("whatsapp_phone_number_id")
   mode                  ConversationMode   @default(BOT)
+  automationRevision    Int                @default(0) @map("automation_revision")
   status                ConversationStatus @default(OPEN)
   assignedUserId        String?            @map("assigned_user_id") @db.Uuid
   takenOverByUserId     String?            @map("taken_over_by_user_id") @db.Uuid

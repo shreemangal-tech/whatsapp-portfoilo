@@ -1236,13 +1236,27 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         }),
       ).resolves.toEqual({ textBody: 'We accept UPI.', status: 'SENT' });
 
+      const owner = app.get(ConversationsService);
+      const beforeResume = await receive('Is UPI an option?');
+      await owner.handoff(clinicId, conversationId, platformOwnerId);
+      await owner.resumeBot(clinicId, conversationId, platformOwnerId);
+      await processor.process(beforeResume.job);
+      expect(openRouter).toHaveBeenCalledTimes(2);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: beforeResume.job.messageId },
+          select: { status: true, failureCode: true },
+        }),
+      ).resolves.toEqual({
+        status: 'FAILED',
+        failureCode: 'BUSINESS_AI_REPLY_SUPERSEDED',
+      });
+
       const superseded = await receive('Is UPI accepted here?');
       openRouter
         .mockImplementationOnce(async () => {
-          await database.client.conversation.update({
-            where: { id: conversationId },
-            data: { mode: 'HUMAN' },
-          });
+          await owner.handoff(clinicId, conversationId, platformOwnerId);
+          await owner.resumeBot(clinicId, conversationId, platformOwnerId);
           return modelResult({
             factIds: [1],
             reply: 'We accept UPI.',
@@ -1511,6 +1525,39 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       }
       await processor.process(inFlight.job);
       expect(http.requests).toHaveLength(requestCount + 1);
+
+      await owner.resumeBot(clinicId, conversationId, platformOwnerId);
+      const changedFacts = await receive('Is UPI supported?');
+      const { updatedAt } =
+        await database.client.portfolioAssistant.findUniqueOrThrow({
+          where: { clinicId },
+          select: { updatedAt: true },
+        });
+      openRouter
+        .mockImplementationOnce(async () => {
+          await database.client.portfolioAssistant.update({
+            where: { clinicId },
+            data: { itemsJson: [], updatedAt },
+          });
+          return modelResult({
+            factIds: [1],
+            reply: 'We accept UPI.',
+            complete: true,
+          });
+        })
+        .mockResolvedValueOnce(modelResult({ supported: true }));
+
+      await processor.process(changedFacts.job);
+      expect(http.requests).toHaveLength(requestCount + 1);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: changedFacts.job.messageId },
+          select: { status: true, failureCode: true },
+        }),
+      ).resolves.toEqual({
+        status: 'FAILED',
+        failureCode: 'BUSINESS_AI_REPLY_SUPERSEDED',
+      });
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   findPortfolioAnswer,
   publicBusinessSelect,
@@ -11,7 +12,7 @@ import {
   businessAssistantItemSchema,
   type BusinessAssistantItem,
 } from '@clinic/contracts';
-import type { Prisma } from '@clinic/database';
+import type { PortfolioAssistantModel, Prisma } from '@clinic/database';
 import type { OutboundMessageContent } from '@clinic/whatsapp';
 import { z } from 'zod';
 
@@ -60,6 +61,7 @@ const generatedReplySchema = z.strictObject({
 
 const sourceSchema = z.object({
   portfolioAiSource: z.string().min(1).max(1000),
+  portfolioAiRevision: z.number().int().nonnegative().default(0),
   portfolioAiSideQuestion: z.boolean().optional(),
 });
 
@@ -442,6 +444,7 @@ interface PendingReply {
   conversationId: string;
   messageId: string;
   source: string;
+  revision: number;
   fallback: TextReply;
   sideQuestion?: boolean;
 }
@@ -456,7 +459,7 @@ export class PortfolioOpenRouterService {
   async prepare(
     input: PendingReply,
   ): Promise<{ content: TextReply; handedOff: boolean } | null> {
-    const { clinicId, conversationId, source } = input;
+    const { clinicId, conversationId, source, revision } = input;
     const [inbound, business] = await Promise.all([
       this.database.client.message.findFirst({
         where: {
@@ -482,6 +485,7 @@ export class PortfolioOpenRouterService {
             where: {
               id: conversationId,
               mode: 'BOT',
+              automationRevision: revision,
               patient: { deletedAt: null },
             },
             select: { lastInboundAt: true },
@@ -490,17 +494,18 @@ export class PortfolioOpenRouterService {
         },
       }),
     ]);
+    if (!inbound?.textBody || !business) return null;
+    const {
+      portfolioAssistant: assistant,
+      conversations: [conversation],
+      ...knowledge
+    } = business;
     if (
-      !inbound?.textBody ||
-      !business?.conversations[0] ||
-      business.conversations[0].lastInboundAt?.getTime() !==
-        inbound.createdAt.getTime()
+      conversation?.lastInboundAt?.getTime() !== inbound.createdAt.getTime()
     ) {
       return null;
     }
-
-    const assistant = business.portfolioAssistant;
-    const { profile, meetingTypes } = publicBusinessView(business);
+    const { profile, meetingTypes } = publicBusinessView(knowledge);
     const items = z
       .array(businessAssistantItemSchema)
       .max(businessAssistantItemLimit)
@@ -574,6 +579,7 @@ export class PortfolioOpenRouterService {
           id: conversationId,
           clinicId,
           mode: 'BOT',
+          automationRevision: revision,
           lastInboundAt: inbound.createdAt,
           patient: { deletedAt: null },
           clinic: {
@@ -602,12 +608,7 @@ export class PortfolioOpenRouterService {
       if (latest?.provider_message_id !== source) return null;
       const unchanged =
         assistant?.aiEnabled === true &&
-        (await this.sameConfiguration(
-          tx,
-          clinicId,
-          assistant.updatedAt,
-          business,
-        ));
+        (await this.sameConfiguration(tx, clinicId, knowledge, assistant));
       if (!unchanged) return null;
       const reply = answer
         ? { type: 'TEXT' as const, text: answer }
@@ -652,28 +653,18 @@ export class PortfolioOpenRouterService {
   private async sameConfiguration(
     tx: Prisma.TransactionClient,
     clinicId: string,
-    assistantUpdatedAt: Date,
-    previous: Prisma.ClinicGetPayload<{ select: typeof publicBusinessSelect }>,
+    knowledge: Prisma.ClinicGetPayload<{ select: typeof publicBusinessSelect }>,
+    assistant: PortfolioAssistantModel,
   ): Promise<boolean> {
     const current = await tx.clinic.findUnique({
       where: { id: clinicId },
-      select: {
-        ...publicBusinessSelect,
-        portfolioAssistant: { select: { updatedAt: true, aiEnabled: true } },
-      },
+      select: { ...publicBusinessSelect, portfolioAssistant: true },
     });
+    if (!current) return false;
+    const { portfolioAssistant, ...currentKnowledge } = current;
     return (
-      current?.portfolioAssistant?.aiEnabled === true &&
-      current.portfolioAssistant.updatedAt.getTime() ===
-        assistantUpdatedAt.getTime() &&
-      current.name === previous.name &&
-      current.phone === previous.phone &&
-      current.email === previous.email &&
-      current.timezone === previous.timezone &&
-      current.portfolioProfile?.updatedAt.getTime() ===
-        previous.portfolioProfile?.updatedAt.getTime() &&
-      current.portfolioCalendar?.updatedAt.getTime() ===
-        previous.portfolioCalendar?.updatedAt.getTime()
+      isDeepStrictEqual(portfolioAssistant, assistant) &&
+      isDeepStrictEqual(currentKnowledge, knowledge)
     );
   }
 }
