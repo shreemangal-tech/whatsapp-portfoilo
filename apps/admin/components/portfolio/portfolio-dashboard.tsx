@@ -256,6 +256,18 @@ function Empty({ children }: { children: string }) {
 }
 
 /** Business-only owner dashboard. Never consumes clinical, doctor or patient APIs. */
+export function meetingRequestsEmptyMessage(
+  mode: BusinessBookingPolicy['mode'] | null,
+): string {
+  if (mode === 'REQUEST_ONLY') {
+    return 'Meeting bookings are turned off. Customer inquiries will appear in Recent inquiries.';
+  }
+  if (mode === 'AUTO_CONFIRM') {
+    return 'Available meetings confirm automatically. Check Upcoming meetings for confirmed bookings.';
+  }
+  return 'No meeting requests need approval right now. New requests will appear here.';
+}
+
 export function PortfolioDashboard({
   businessName,
   timezone,
@@ -650,13 +662,7 @@ export function PortfolioDashboard({
             onRetry={pendingMeetings.reload}
           />
         ) : pending.length === 0 ? (
-          <Empty>
-            {policy?.mode === 'REQUEST_ONLY'
-              ? 'Meeting bookings are turned off. Customer inquiries will appear in Recent inquiries.'
-              : policy?.mode === 'AUTO_CONFIRM'
-                ? 'Available meetings confirm automatically. Check Upcoming meetings for confirmed bookings.'
-                : 'No meeting requests need approval right now. New requests will appear here.'}
-          </Empty>
+          <Empty>{meetingRequestsEmptyMessage(policy?.mode ?? null)}</Empty>
         ) : (
           <table
             className="portfolio-appointment-requests"
