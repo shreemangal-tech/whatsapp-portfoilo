@@ -151,12 +151,14 @@ test('portfolio platform navigation and billing work at desktop and mobile width
   await page.getByLabel('Plan name').fill('WhatsApp Business Starter');
   await page.getByLabel('Unique plan code').fill('WHATSAPP_STARTER');
   await page.getByLabel(/Price per month/).fill('999');
+  await page.getByLabel(/AI reply attempts per business per day/).fill('25');
   await page
     .getByRole('button', { name: 'Save business plan', exact: true })
     .click();
   await expect(
     page.getByRole('heading', { name: 'WhatsApp Business Starter' }),
   ).toBeVisible();
+  expect(plans[0]?.aiDailyReplyLimit).toBe(25);
   await page.screenshot({ path: info.outputPath('plans.png'), fullPage: true });
 
   await page.getByRole('button', { name: 'Go to billing' }).click();

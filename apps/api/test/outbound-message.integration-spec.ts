@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { requiredPlanFeatures } from '@clinic/contracts';
 
 import { AppModule } from '../src/app.module.js';
+import { BusinessCommerceService } from '../src/business-commerce/business-commerce.service.js';
 import { configureApplication } from '../src/app.setup.js';
 import { ConversationsService } from '../src/conversations/conversations.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
@@ -1030,6 +1031,69 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     }
   });
 
+  it('enforces each subscribed business plan allowance and stops expired paid replies', async () => {
+    const planIds: string[] = [];
+    try {
+      const now = Date.now();
+      for (const [tenant, limit] of [
+        [clinicId, 1],
+        [otherClinicId, 2],
+      ] as const) {
+        const commerce = app.get(BusinessCommerceService);
+        const plan = await commerce.createPlan(platformOwnerId, {
+          code: `AUDIT_${randomUUID().replaceAll('-', '')}`,
+          name: 'Integration plan',
+          currency: 'USD',
+          billingPeriod: 'MONTHLY',
+          priceMinor: 100,
+        });
+        planIds.push(plan.id);
+        await expect(
+          commerce.updatePlan(plan.id, platformOwnerId, {
+            aiDailyReplyLimit: limit,
+          }),
+        ).resolves.toMatchObject({ aiDailyReplyLimit: limit });
+        await database.client.businessSubscription.create({
+          data: {
+            businessId: tenant,
+            planId: plan.id,
+            agreedPriceMinor: 100,
+            currency: 'USD',
+            startsAt: new Date(now - 2000),
+            endsAt: new Date(now + 60_000),
+          },
+        });
+        const reservations = await Promise.all(
+          Array.from({ length: 3 }, () =>
+            reservePortfolioAiAttempt(database.client, tenant, randomUUID()),
+          ),
+        );
+        expect(reservations.filter((id) => id !== null)).toHaveLength(limit);
+      }
+      await database.client.businessSubscription.update({
+        where: { businessId: clinicId },
+        data: { endsAt: new Date(now - 1000) },
+      });
+      await database.client.portfolioAiReplyAttempt.deleteMany({
+        where: { clinicId },
+      });
+      await expect(
+        reservePortfolioAiAttempt(database.client, clinicId, conversationId),
+      ).resolves.toBeNull();
+    } finally {
+      const businessId = { in: [clinicId, otherClinicId] };
+      await database.client.portfolioAiReplyAttempt.deleteMany({
+        where: { clinicId: businessId },
+      });
+      await database.client.businessSubscription.deleteMany({
+        where: { businessId },
+      });
+      await database.client.businessPlan.deleteMany({
+        where: { id: { in: planIds } },
+      });
+    }
+  });
+
   it('resolves an unmatched business question after queueing and hands off when AI has no answer', async () => {
     await database.client.clinic.update({
       where: { id: clinicId },
@@ -1110,6 +1174,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
 
       function modelResult(content: object) {
         return Response.json({
+          usage: { prompt_tokens: 30, completion_tokens: 5, cost: 0.001 },
           choices: [
             {
               finish_reason: 'stop',
@@ -1142,6 +1207,20 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       await processor.process(unknown.job);
       await processor.process(unknown.job);
       expect(openRouter).toHaveBeenCalledTimes(2);
+      const metering =
+        await database.client.portfolioAiReplyAttempt.findFirstOrThrow({
+          where: { clinicId, conversationId, finishedAt: { not: null } },
+          orderBy: { createdAt: 'desc' },
+        });
+      expect(metering).toMatchObject({
+        providerCalls: 2,
+        meteredCalls: 2,
+        promptTokens: 60,
+        completionTokens: 10,
+        costReportedCalls: 2,
+      });
+      expect(metering.providerCostCredits.toString()).toBe('0.002');
+
       const requestBody = openRouter.mock.calls[0]?.[1]?.body;
       expect(requestBody).toEqual(expect.stringContaining('We accept UPI.'));
       expect(requestBody).not.toEqual(

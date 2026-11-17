@@ -32,6 +32,18 @@ describe('business commerce input validation', () => {
     expect(
       businessPlanCreateSchema.safeParse({ ...plan, priceMinor: -1 }).success,
     ).toBe(false);
+    for (const aiDailyReplyLimit of [0, 25, null]) {
+      expect(
+        businessPlanCreateSchema.parse({ ...plan, aiDailyReplyLimit })
+          .aiDailyReplyLimit,
+      ).toBe(aiDailyReplyLimit);
+    }
+    for (const aiDailyReplyLimit of [-1, 0.5, 10_001]) {
+      expect(
+        businessPlanCreateSchema.safeParse({ ...plan, aiDailyReplyLimit })
+          .success,
+      ).toBe(false);
+    }
   });
 
   it('refuses inverted subscription periods and extra business identifiers', () => {

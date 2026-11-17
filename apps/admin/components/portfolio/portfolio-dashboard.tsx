@@ -676,7 +676,11 @@ export function PortfolioDashboard({
             icon={MessageCircleMore}
             tone="purple"
             onClick={
-              onOpenSettings ? () => onOpenSettings('assistant') : undefined
+              onOpenSettings
+                ? () => {
+                    onOpenSettings('assistant');
+                  }
+                : undefined
             }
           />
         </div>

@@ -51,6 +51,9 @@ export class BusinessCommerceService {
       priceMinor: record.priceMinor,
       currency: record.currency,
       billingPeriod: record.billingPeriod,
+      ...(record.aiDailyReplyLimit === null
+        ? {}
+        : { aiDailyReplyLimit: record.aiDailyReplyLimit }),
       isActive: record.isActive,
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
@@ -98,6 +101,7 @@ export class BusinessCommerceService {
             ...input,
             code: input.code.toUpperCase(),
             description: input.description ?? null,
+            aiDailyReplyLimit: input.aiDailyReplyLimit ?? null,
           },
         });
         const after = this.plan(created);
@@ -160,6 +164,9 @@ export class BusinessCommerceService {
               : {}),
             ...(input.billingPeriod !== undefined
               ? { billingPeriod: input.billingPeriod }
+              : {}),
+            ...(input.aiDailyReplyLimit !== undefined
+              ? { aiDailyReplyLimit: input.aiDailyReplyLimit }
               : {}),
           },
         });

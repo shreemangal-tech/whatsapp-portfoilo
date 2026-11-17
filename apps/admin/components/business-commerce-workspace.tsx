@@ -78,6 +78,7 @@ interface PlanForm {
   price: string;
   currency: string;
   billingPeriod: 'MONTHLY' | 'YEARLY';
+  aiDailyReplyLimit: string;
 }
 
 const blankPlan = (): PlanForm => ({
@@ -87,6 +88,7 @@ const blankPlan = (): PlanForm => ({
   price: '',
   currency: 'INR',
   billingPeriod: 'MONTHLY',
+  aiDailyReplyLimit: '',
 });
 
 function ErrorNotice({ error, notice }: { error: string; notice: string }) {
@@ -180,6 +182,10 @@ export function BusinessPlansWorkspace({
             price: major(plan.priceMinor),
             currency: plan.currency,
             billingPeriod: plan.billingPeriod,
+            aiDailyReplyLimit:
+              plan.aiDailyReplyLimit == null
+                ? ''
+                : String(plan.aiDailyReplyLimit),
           }
         : blankPlan(),
     );
@@ -200,6 +206,8 @@ export function BusinessPlansWorkspace({
         priceMinor: toMinor(form.price),
         currency: form.currency,
         billingPeriod: form.billingPeriod,
+        aiDailyReplyLimit:
+          form.aiDailyReplyLimit === '' ? null : Number(form.aiDailyReplyLimit),
       };
       await apiRequest(
         editing
@@ -290,6 +298,24 @@ export function BusinessPlansWorkspace({
           </div>
           <form onSubmit={(event) => void save(event)}>
             <div className="form-grid">
+              <label>
+                <span>AI reply attempts per business per day</span>
+                <MaterialInput
+                  type="number"
+                  min="0"
+                  max="10000"
+                  step="1"
+                  placeholder="Deployment limit"
+                  value={form.aiDailyReplyLimit}
+                  onChange={(e) => {
+                    setForm({ ...form, aiDailyReplyLimit: e.target.value });
+                  }}
+                />
+                <span className="field-help">
+                  Leave blank for the deployment limit. Enter 0 to disable paid
+                  AI replies.
+                </span>
+              </label>
               <label className="form-field-full">
                 <span>Plan name</span>
                 <MaterialInput
@@ -371,8 +397,8 @@ export function BusinessPlansWorkspace({
                 number; bookings require active meeting types and working hours.
               </p>
               <p>
-                Plans currently record prices and subscription periods. They do
-                not individually switch these capabilities on or off.
+                A plan can set a daily allowance for paid AI replies. Published
+                answers and standard booking options remain available.
               </p>
             </div>
             <p className="field-help">

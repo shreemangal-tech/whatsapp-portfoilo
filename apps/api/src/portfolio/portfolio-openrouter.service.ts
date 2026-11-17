@@ -22,7 +22,19 @@ import { DatabaseService } from '../database/database.service.js';
 import {
   finishPortfolioAiAttempt,
   reservePortfolioAiAttempt,
+  type PortfolioAiUsage,
 } from './portfolio-ai-budget.js';
+
+const usageEnvelopeSchema = z.object({
+  usage: z.object({
+    prompt_tokens: z.number().int().min(0).max(100_000_000),
+    completion_tokens: z.number().int().min(0).max(100_000_000),
+    cost: z.number().min(0).max(1_000_000).nullish(),
+  }),
+});
+type ReportUsage = (
+  usage: z.infer<typeof usageEnvelopeSchema>['usage'] | null,
+) => void;
 
 const responseSchema = z.object({
   choices: z
@@ -289,10 +301,12 @@ export async function requestStructuredAnswer(
   instructions: string,
   data: object,
   maxTokens: number,
+  reportUsage?: ReportUsage,
 ): Promise<unknown> {
   const started = performance.now();
   const stage = format.json_schema.name;
   let outcome = 'transport_error';
+  let usage: Parameters<ReportUsage>[0] = null;
   try {
     const response = await fetch(
       'https://openrouter.ai/api/v1/chat/completions',
@@ -308,6 +322,7 @@ export async function requestStructuredAnswer(
           model,
           max_tokens: maxTokens,
           temperature: 0,
+          ...(reportUsage ? { usage: { include: true } } : {}),
           provider: {
             data_collection: 'deny',
             require_parameters: true,
@@ -329,7 +344,10 @@ export async function requestStructuredAnswer(
       return null;
     }
     outcome = 'invalid_response';
-    const output = responseSchema.safeParse(await response.json());
+    const payload: unknown = await response.json();
+    const reported = usageEnvelopeSchema.safeParse(payload);
+    if (reported.success) usage = reported.data.usage;
+    const output = responseSchema.safeParse(payload);
     if (!output.success) return null;
     const result: unknown = JSON.parse(
       output.data.choices[0]?.message.content ?? '',
@@ -337,6 +355,7 @@ export async function requestStructuredAnswer(
     outcome = 'response_received';
     return result;
   } finally {
+    reportUsage?.(usage);
     logger.debug({
       stage,
       outcome: signal.aborted ? 'timeout' : outcome,
@@ -353,6 +372,7 @@ export async function requestStructuredAnswer(
 export async function selectBusinessAnswer(
   question: string,
   facts: BusinessFact[],
+  reportUsage?: ReportUsage,
 ): Promise<string | null> {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   const model = process.env.OPENROUTER_MODEL?.trim();
@@ -377,6 +397,7 @@ export async function selectBusinessAnswer(
       GROUNDING_INSTRUCTIONS,
       { question: sanitized, facts: candidates },
       420,
+      reportUsage,
     );
     const generated = generatedReplySchema.safeParse(output);
     if (!generated.success) return null;
@@ -406,6 +427,7 @@ export async function selectBusinessAnswer(
       verificationInstructions,
       { question: sanitized, reply, citedFactIds: factIds, facts: candidates },
       40,
+      reportUsage,
     );
     return verificationSchema.safeParse(verdict).success ? reply : null;
   } catch {
@@ -505,13 +527,36 @@ export class PortfolioOpenRouterService {
         conversationId,
       );
       if (attempt) {
+        const usage: PortfolioAiUsage = {
+          providerCalls: 0,
+          meteredCalls: 0,
+          promptTokens: 0,
+          completionTokens: 0,
+          costReportedCalls: 0,
+          providerCostCredits: 0,
+        };
         try {
-          answer = await selectBusinessAnswer(inbound.textBody, facts);
+          answer = await selectBusinessAnswer(
+            inbound.textBody,
+            facts,
+            (reported) => {
+              usage.providerCalls += 1;
+              if (reported === null) return;
+              usage.meteredCalls += 1;
+              usage.promptTokens += reported.prompt_tokens;
+              usage.completionTokens += reported.completion_tokens;
+              if (reported.cost != null) {
+                usage.costReportedCalls += 1;
+                usage.providerCostCredits += reported.cost;
+              }
+            },
+          );
         } finally {
           await finishPortfolioAiAttempt(
             this.database.client,
             clinicId,
             attempt,
+            usage,
           ).catch(() => {
             logger.warn(
               'Could not close an AI reply attempt. Its reservation will expire.',

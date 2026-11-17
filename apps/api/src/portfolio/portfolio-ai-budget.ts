@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@clinic/database';
 
+export interface PortfolioAiUsage {
+  providerCalls: number;
+  meteredCalls: number;
+  promptTokens: number;
+  completionTokens: number;
+  costReportedCalls: number;
+  providerCostCredits: number;
+}
+
 function positiveLimit(raw: string | undefined, fallback: number): number {
   if (raw === undefined) return fallback;
   const limit = Number(raw);
@@ -25,9 +34,34 @@ export async function reservePortfolioAiAttempt(
   if (daily === 0 || burst === 0 || concurrent === 0) return null;
   return client.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+    const subscription = await tx.businessSubscription.findUnique({
+      where: { businessId: clinicId },
+      select: {
+        startsAt: true,
+        endsAt: true,
+        status: true,
+        plan: { select: { aiDailyReplyLimit: true } },
+      },
+    });
+    const now = new Date();
+    if (
+      subscription &&
+      (subscription.startsAt > now ||
+        subscription.endsAt <= now ||
+        !['ACTIVE', 'PAYMENT_DUE', 'GRACE_PERIOD'].includes(
+          subscription.status,
+        ))
+    ) {
+      return null;
+    }
+    const limit = Math.min(
+      daily,
+      subscription?.plan.aiDailyReplyLimit ?? daily,
+    );
+    if (limit === 0) return null;
     await tx.$executeRaw`
       DELETE FROM portfolio_ai_reply_attempts
-      WHERE clinic_id = ${clinicId}::uuid AND created_at < clock_timestamp() - interval '1 day'
+      WHERE clinic_id = ${clinicId}::uuid AND created_at < clock_timestamp() - interval '30 days'
     `;
     const [counts] = await tx.$queryRaw<
       { daily: number; burst: number; active: number }[]
@@ -42,10 +76,11 @@ export async function reservePortfolioAiAttempt(
              )::int AS active
       FROM portfolio_ai_reply_attempts
       WHERE clinic_id = ${clinicId}::uuid
+        AND created_at >= clock_timestamp() - interval '1 day'
     `;
     if (
       !counts ||
-      counts.daily >= daily ||
+      counts.daily >= limit ||
       counts.burst >= burst ||
       counts.active >= concurrent
     ) {
@@ -64,9 +99,16 @@ export async function finishPortfolioAiAttempt(
   client: PrismaClient,
   clinicId: string,
   id: string,
+  usage?: PortfolioAiUsage,
 ): Promise<void> {
-  await client.$executeRaw`
-    UPDATE portfolio_ai_reply_attempts SET finished_at = clock_timestamp()
-    WHERE id = ${id}::uuid AND clinic_id = ${clinicId}::uuid
-  `;
+  await client.portfolioAiReplyAttempt.updateMany({
+    where: { clinicId, id, finishedAt: null },
+    data: {
+      ...usage,
+      ...(usage
+        ? { providerCostCredits: usage.providerCostCredits.toFixed(9) }
+        : {}),
+      finishedAt: new Date(),
+    },
+  });
 }

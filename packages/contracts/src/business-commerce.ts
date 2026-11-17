@@ -15,6 +15,11 @@ const inputCodeSchema = z
   .min(2)
   .max(80)
   .regex(/^[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)*$/);
+export const businessPlanAiReplyLimitSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(10_000);
 const isoSchema = z.iso.datetime({ offset: true });
 
 export const businessPlanCreateSchema = z.strictObject({
@@ -24,6 +29,7 @@ export const businessPlanCreateSchema = z.strictObject({
   priceMinor: moneySchema,
   currency: currencySchema,
   billingPeriod: planBillingPeriodSchema,
+  aiDailyReplyLimit: businessPlanAiReplyLimitSchema.nullable().optional(),
 });
 
 export const businessPlanUpdateSchema = businessPlanCreateSchema
@@ -38,6 +44,7 @@ export const businessPlanSchema = z.strictObject({
   priceMinor: moneySchema,
   currency: currencySchema,
   billingPeriod: planBillingPeriodSchema,
+  aiDailyReplyLimit: businessPlanAiReplyLimitSchema.nullable().optional(),
   isActive: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
