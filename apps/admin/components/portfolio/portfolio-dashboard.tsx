@@ -280,6 +280,16 @@ export function pendingRequestsCaption(
   return 'Booking mode unavailable';
 }
 
+/** Accessible table description must not claim approval is required in every mode. */
+export function pendingRequestsTableLabel(
+  mode: BusinessBookingPolicy['mode'] | null,
+): string {
+  if (mode === 'OWNER_APPROVAL') return 'Meeting requests awaiting owner approval';
+  if (mode === 'AUTO_CONFIRM') return 'Pending meetings requiring review';
+  if (mode === 'REQUEST_ONLY') return 'Existing pending meeting requests';
+  return 'Pending meeting requests';
+}
+
 export function PortfolioDashboard({
   businessName,
   timezone,
@@ -678,7 +688,7 @@ export function PortfolioDashboard({
         ) : (
           <table
             className="portfolio-appointment-requests"
-            aria-label="Appointments awaiting approval"
+            aria-label={pendingRequestsTableLabel(policy?.mode ?? null)}
           >
             <thead>
               <tr>
