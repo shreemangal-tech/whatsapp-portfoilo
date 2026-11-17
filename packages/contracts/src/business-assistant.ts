@@ -143,6 +143,7 @@ export const businessAssistantPreviewResponseSchema = z.strictObject({
   reply: z.string().trim().min(1).max(4096),
   intent: businessAssistantIntentSchema.optional(),
   handoff: z.boolean().optional(),
+  scenario: z.literal('CUSTOMER_WITHOUT_BOOKINGS').optional(),
   evidence: z
     .array(z.object({ question: z.string(), answer: z.string() }))
     .max(5)

@@ -476,6 +476,9 @@ export function routePortfolioInput(
   };
 }
 
+export const noUpcomingPortfolioMeetingsReply =
+  'You have no upcoming meetings here. Reply MENU for other options.';
+
 export function portfolioAiFallback(
   assistant: PortfolioAssistantContent,
 ): string {

@@ -143,6 +143,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         updatedAt: now,
       });
       tx.portfolioProfile.findUnique.mockResolvedValue(portfolioProfile);
+      meetings.customerBookings.mockResolvedValue([]);
       for (const [question, intent] of [
         ['Hi', 'WELCOME'],
         ['services', 'SERVICES'],
@@ -151,6 +152,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         ['Is delivery free?', 'CUSTOM'],
         ['4', 'TALK_TO_OWNER'],
         ['book', 'BOOK'],
+        ['my bookings', 'MY_BOOKINGS'],
         ['inquiry', 'INQUIRY'],
         ['Can you rent jets?', 'UNKNOWN'],
       ]) {
@@ -170,6 +172,9 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           intent,
           reply: live?.response.type === 'TEXT' ? live.response.text : null,
         });
+        if (intent === 'MY_BOOKINGS') {
+          expect(result.scenario).toBe('CUSTOMER_WITHOUT_BOOKINGS');
+        }
         expect(result.handoff).toBe(
           intent === 'TALK_TO_OWNER' || (aiEnabled && intent === 'UNKNOWN'),
         );

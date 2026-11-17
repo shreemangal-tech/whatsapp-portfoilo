@@ -25,6 +25,7 @@ import { PortfolioInquiryService } from '../portfolio/portfolio-inquiry.service.
 import { PortfolioMeetingsService } from '../portfolio/portfolio-meetings.service.js';
 import {
   buildPortfolioMenuReply,
+  noUpcomingPortfolioMeetingsReply,
   portfolioAiFallback,
   portfolioHandoffDueAt,
   publicBusinessView,
@@ -302,7 +303,7 @@ export class PortfolioAutomationService {
       );
       reply = lines.length
         ? `Your upcoming meetings:\n${lines.join('\n')}\nReply with a number to manage a meeting, or MENU to go back.`
-        : 'You have no upcoming meetings here. Reply MENU for other options.';
+        : noUpcomingPortfolioMeetingsReply;
     } else if (intent === 'INQUIRY' && !next.stage.startsWith('INQUIRY_')) {
       next = { ...initial, stage: 'INQUIRY_NAME' };
       reply = menu.text;

@@ -21,6 +21,7 @@ import {
 } from './portfolio-openrouter.service.js';
 import { parseBookingPreference } from './portfolio-booking-preference.js';
 import {
+  noUpcomingPortfolioMeetingsReply,
   routePortfolioInput,
   portfolioAiFallback,
   publicBusinessSelect,
@@ -101,8 +102,8 @@ export class PortfolioAssistantService {
     if (intent === 'MY_BOOKINGS') {
       return {
         source: 'BUILT_IN',
-        reply:
-          'WhatsApp verifies the customer and lists their upcoming meetings.',
+        reply: noUpcomingPortfolioMeetingsReply,
+        scenario: 'CUSTOMER_WITHOUT_BOOKINGS',
         intent,
         handoff,
       };

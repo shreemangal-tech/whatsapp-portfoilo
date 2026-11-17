@@ -44,7 +44,21 @@ for (const width of [1440, 375]) {
     await page.route(
       '**/api/v1/business/current/assistant/preview',
       async (route) => {
-        expect(route.request().postDataJSON()).toMatchObject({ question: '5' });
+        const request = route.request().postDataJSON() as { question: string };
+        if (request.question === 'MY BOOKINGS') {
+          await route.fulfill({
+            json: {
+              source: 'BUILT_IN',
+              intent: 'MY_BOOKINGS',
+              handoff: false,
+              scenario: 'CUSTOMER_WITHOUT_BOOKINGS',
+              reply:
+                'You have no upcoming meetings here. Reply MENU for other options.',
+            },
+          });
+          return;
+        }
+        expect(request).toMatchObject({ question: '5' });
         await route.fulfill({
           json: {
             source: 'SAVED_ANSWER',
@@ -110,6 +124,16 @@ for (const width of [1440, 375]) {
     await page.getByRole('button', { name: 'Test reply' }).click();
     await expect(page.getByText('Matched a saved answer')).toBeVisible();
     await expect(page.getByText('Evidence used')).toBeVisible();
+    await page
+      .getByLabel('Customer question', { exact: true })
+      .fill('MY BOOKINGS');
+    await page.getByRole('button', { name: 'Test reply' }).click();
+    await expect(
+      page.getByText('Simulated customer with no upcoming meetings'),
+    ).toBeVisible();
+    await expect(
+      page.getByText('You have no upcoming meetings here.', { exact: false }),
+    ).toBeVisible();
     await page.getByRole('checkbox', { name: 'Enable AI replies' }).check();
     await page
       .getByText('Welcome, fallback and response target', { exact: true })

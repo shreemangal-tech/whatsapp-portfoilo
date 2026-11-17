@@ -551,6 +551,10 @@ export function SettingsBusinessAssistant({
                     {previewIntentLabels[previewState.result.intent]}
                   </small>
                 )}
+                {previewState.result.scenario ===
+                  'CUSTOMER_WITHOUT_BOOKINGS' && (
+                  <small>Simulated customer with no upcoming meetings</small>
+                )}
                 <p>{previewState.result.reply}</p>
                 {previewState.result.evidence &&
                   previewState.result.evidence.length > 0 && (
