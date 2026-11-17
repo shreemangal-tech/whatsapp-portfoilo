@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  meetingConfirmationFeedback,
   meetingRequestsEmptyMessage,
   pendingRequestsCaption,
   pendingRequestsTableLabel,
@@ -93,6 +94,16 @@ describe('Portfolio business dashboard (code-only tests)', () => {
       'Existing pending meeting requests',
     );
     expect(pendingRequestsTableLabel(null)).toBe('Pending meeting requests');
+  });
+
+  it('never equates confirmed booking with confirmed WhatsApp delivery', () => {
+    expect(meetingConfirmationFeedback('SENT')).toContain('notification sent');
+    expect(meetingConfirmationFeedback('QUEUED')).toContain('delivery is not confirmed');
+    expect(meetingConfirmationFeedback('PENDING')).toContain('delivery is not confirmed');
+    expect(meetingConfirmationFeedback('FAILED')).toContain('not delivered automatically');
+    expect(meetingConfirmationFeedback('MANUAL_REQUIRED')).toContain('Follow up');
+    expect(meetingConfirmationFeedback('UNCHANGED')).toContain('not been verified');
+    expect(meetingConfirmationFeedback(undefined)).toContain('not been verified');
   });
 
   it('does not render clinic, doctor, patient or meeting-link UI', () => {
