@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-import { PortfolioDashboard } from './portfolio-dashboard';
+import {
+  meetingRequestsEmptyMessage,
+  PortfolioDashboard,
+} from './portfolio-dashboard';
 
 const renderDashboard = (canManageDay = false) =>
   renderToStaticMarkup(
@@ -49,6 +52,21 @@ describe('Portfolio business dashboard (code-only tests)', () => {
     expect(html).toContain('Jump to recent inquiries');
     expect(html).toContain('Manage published answers');
     expect(html).not.toContain('Open section');
+  });
+
+  it('describes the real booking mode rather than implying approval is always enabled', () => {
+    expect(meetingRequestsEmptyMessage('REQUEST_ONLY')).toContain(
+      'Meeting bookings are turned off',
+    );
+    expect(meetingRequestsEmptyMessage('AUTO_CONFIRM')).toContain(
+      'confirm automatically',
+    );
+    expect(meetingRequestsEmptyMessage('OWNER_APPROVAL')).toContain(
+      'No meeting requests need approval',
+    );
+    expect(meetingRequestsEmptyMessage(null)).not.toContain(
+      'confirm automatically',
+    );
   });
 
   it('does not render clinic, doctor, patient or meeting-link UI', () => {
