@@ -72,7 +72,9 @@ describe('Grounded FAQ reply generation', () => {
       vi.stubEnv('OPENROUTER_MODEL', 'unit-test-model');
       const fetchMock = vi.fn().mockResolvedValue({ ok: false, status });
       vi.stubGlobal('fetch', fetchMock);
-      await expect(selectBusinessAnswer('Website price?', facts)).resolves.toBeNull();
+      await expect(
+        selectBusinessAnswer('Website price?', facts),
+      ).resolves.toBeNull();
       expect(fetchMock).toHaveBeenCalledOnce();
     },
   );
