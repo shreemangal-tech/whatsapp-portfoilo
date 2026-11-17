@@ -220,10 +220,19 @@ jobs:
           chown "$(id -u):$(id -g)" /github/home
           pnpm --filter @clinic/admin test:e2e
 
-      - name: Run portfolio business profile in its workspace mode
+      - name: Run Portfolio owner and platform journeys
         env:
           NEXT_PUBLIC_WORKSPACE_MODE: portfolio
-        run: pnpm --filter @clinic/admin exec playwright test business-profile.spec.ts --project=chromium
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/portfolio
+        run: |
+          pnpm --filter @clinic/admin exec playwright test \
+            business-profile.spec.ts \
+            business-assistant.spec.ts \
+            business-ai-replies.spec.ts \
+            portfolio-owner-day.spec.ts \
+            portfolio-platform.spec.ts \
+            portfolio-sign-in.spec.ts \
+            --project=chromium --output=test-results/playwright-portfolio
 
       - name: Upload Admin browser test artifacts
         if: always()
@@ -234,4 +243,5 @@ jobs:
           path: |
             apps/admin/playwright-report/
             apps/admin/test-results/playwright/
+            apps/admin/test-results/playwright-portfolio/
           retention-days: 14

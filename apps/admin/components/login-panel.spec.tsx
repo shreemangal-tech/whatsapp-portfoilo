@@ -59,7 +59,7 @@ describe('ClinicWorkspace session transition', () => {
     ).toBeTruthy();
     // Platform owners have only three primary destinations, but can still
     // open More to inspect the actual deployed Admin build on mobile.
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('button', { name: 'App information' }));
     expect(screen.getByText('App information')).toBeTruthy();
     expect(screen.getAllByLabelText(/Running app build:/)).toHaveLength(2);
   });

@@ -116,6 +116,19 @@ retry with the original delivery key, and a recorded provider acceptance.
 The email contains an Inbox link and no customer details. Live acceptance
 still requires a configured mail provider and a verified owner address.
 
+The CI browser job selects all 13 Portfolio Chromium journeys and preserves
+their reports separately from the clinic run. All 13 passed locally. Local
+formatting, lint, type checks, fixture type checks, and the full unit suite
+also passed, along with Docker Compose validation for local and production
+configuration. The production dependency audit passed at the high-severity
+threshold, with three low and five moderate findings.
+All 53 migrations applied on PostgreSQL 18.4. The 13 database integration
+tests, 254 API integration tests, and six API E2E tests passed locally.
+The local Firebase proof passed 28 emulator tests. The full Firebase Functions
+emulator run passed 856 of 857 tests. One booking confirmation test timed out at
+20 seconds and passed on its own before and after raising its test timeout
+to 45 seconds. The full emulator gate remains open.
+
 ## Owner daily plan and appointment intake — 2026-11-16
 
 - The owner Dashboard has a private day planner with dated tasks, optional local

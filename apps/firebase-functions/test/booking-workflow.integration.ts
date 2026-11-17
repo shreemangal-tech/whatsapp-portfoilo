@@ -208,26 +208,33 @@ describe('ordered native booking workflow', () => {
     },
   );
 
-  it('does not accept plain text, forged, foreign or replaced-draft confirmation buttons', async () => {
-    const s = await configured(),
-      old = await s.confirmation();
-    const oldToken = s.token(old.message, 'Confirm booking');
-    await s.send({ text: 'confirm' });
-    await s.send({
-      actionId: oldToken.slice(0, -1) + (oldToken.endsWith('A') ? 'B' : 'A'),
-    });
-    expect((await s.col('appointments').get()).empty).toBe(true);
-    const restart = await s.send({ text: 'menu' });
-    const current = await s.confirmation(restart.message);
-    await s.send({ actionId: oldToken });
-    expect((await s.col('appointments').get()).empty).toBe(true);
-    const other = await configured(),
-      foreign = await other.confirmation();
-    await s.send({ actionId: other.token(foreign.message, 'Confirm booking') });
-    expect((await s.col('appointments').get()).empty).toBe(true);
-    await s.pick(current.message, 'Confirm booking');
-    expect((await s.col('appointments').get()).size).toBe(1);
-  });
+  // This scenario builds three confirmation drafts against the emulator.
+  it(
+    'does not accept plain text, forged, foreign or replaced-draft confirmation buttons',
+    { timeout: 45_000 },
+    async () => {
+      const s = await configured(),
+        old = await s.confirmation();
+      const oldToken = s.token(old.message, 'Confirm booking');
+      await s.send({ text: 'confirm' });
+      await s.send({
+        actionId: oldToken.slice(0, -1) + (oldToken.endsWith('A') ? 'B' : 'A'),
+      });
+      expect((await s.col('appointments').get()).empty).toBe(true);
+      const restart = await s.send({ text: 'menu' });
+      const current = await s.confirmation(restart.message);
+      await s.send({ actionId: oldToken });
+      expect((await s.col('appointments').get()).empty).toBe(true);
+      const other = await configured(),
+        foreign = await other.confirmation();
+      await s.send({
+        actionId: other.token(foreign.message, 'Confirm booking'),
+      });
+      expect((await s.col('appointments').get()).empty).toBe(true);
+      await s.pick(current.message, 'Confirm booking');
+      expect((await s.col('appointments').get()).size).toBe(1);
+    },
+  );
 
   it('requires fresh confirmation after prices change and rejects the old button', async () => {
     const s = await configured(),
