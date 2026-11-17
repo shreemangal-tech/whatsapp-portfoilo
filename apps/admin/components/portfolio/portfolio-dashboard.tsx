@@ -265,7 +265,19 @@ export function meetingRequestsEmptyMessage(
   if (mode === 'AUTO_CONFIRM') {
     return 'Available meetings confirm automatically. Check Upcoming meetings for confirmed bookings.';
   }
+  if (mode === null) {
+    return 'Booking mode is not available yet. Review availability in Settings.';
+  }
   return 'No meeting requests need approval right now. New requests will appear here.';
+}
+
+export function pendingRequestsCaption(
+  mode: BusinessBookingPolicy['mode'] | null,
+): string {
+  if (mode === 'OWNER_APPROVAL') return 'Need your approval';
+  if (mode === 'AUTO_CONFIRM') return 'Review unexpected pending requests';
+  if (mode === 'REQUEST_ONLY') return 'Review any existing requests';
+  return 'Booking mode unavailable';
 }
 
 export function PortfolioDashboard({
@@ -584,7 +596,7 @@ export function PortfolioDashboard({
                 ? summary.state.data.pendingMeetings
                 : null
             }
-            caption="Need your approval"
+            caption={pendingRequestsCaption(policy?.mode ?? null)}
             icon={Clock3}
             tone="amber"
             onClick={onOpenCalendar}
