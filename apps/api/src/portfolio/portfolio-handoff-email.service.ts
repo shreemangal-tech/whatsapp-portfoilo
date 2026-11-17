@@ -61,8 +61,11 @@ export class PortfolioHandoffEmailService
         status: 'OPEN',
         takenOverAt: null,
         handoffReason: { not: null },
+        // Email retries must not silently expire after one hour. Old
+        // unresolved handoffs remain actionable while within the bounded
+        // recovery window; the existing opt-in, claim and dedup guards apply.
         handoffRequestedAt: {
-          gt: new Date(now.getTime() - 60 * 60_000),
+          gt: new Date(now.getTime() - 7 * 24 * 60 * 60_000),
           lte: now,
         },
         handoffNotifiedAt: null,
