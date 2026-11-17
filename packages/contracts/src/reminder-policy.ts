@@ -12,7 +12,7 @@ const rules = [
   { flag: 'reminder2HourEnabled', minutes: 120, type: '2_HOUR' },
 ] as const;
 
-/** Pure policy shared by SQL and Firestore; queue adapters resolve the anchor. */
+/** Queue adapters resolve the anchor before applying the reminder policy. */
 export function reminderSchedule(input: ReminderScheduleInput) {
   if (input.status !== 'CONFIRMED' || !input.allowed) return [];
   return rules.flatMap((rule) => {

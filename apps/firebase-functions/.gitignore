@@ -1,6 +1,0 @@
-dist/
-*-debug.log
-.firebase/
-test-results/
-.env*
-!.env.example

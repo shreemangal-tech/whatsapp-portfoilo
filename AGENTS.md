@@ -16,7 +16,7 @@ The legacy `MASTER_DEVELOPMENT_PLAN.md` and `CODEX_START_HERE.md` describe the i
 - One bookable owner/resource per business tenant; no selectable doctors/team calendars/token queue.
 - Many isolated businesses supported. Do not confuse one-to-one scheduling with single global tenant.
 - Reuse existing secure authentication, provider adapter, webhook ingestion, durable delivery, messaging policy and scheduling safety.
-- Use PostgreSQL for current Portfolio work. Preserve the inherited Firebase and clinic paths.
+- Use PostgreSQL for Portfolio work. Preserve the inherited PostgreSQL clinic paths.
 - Client business/clinic ID is only a selector verified against authenticated membership.
 - Owner-only profile and booking controls enforce permissions server-side.
 - Inquiries are distinct from bookings, and never silently create an appointment.
@@ -33,13 +33,13 @@ The legacy `MASTER_DEVELOPMENT_PLAN.md` and `CODEX_START_HERE.md` describe the i
 - Robust loading, error and empty states; responsive and accessible owner UI.
 - No unsolicited marketing broadcasts or hidden automations.
 - Add tests covering authorization, transactions, idempotency, concurrency, cancellation and live behavior.
-- Every code package must pass formatting, lint, typecheck, unit, emulator/integration, build and relevant browser journeys before completion is claimed.
+- Every code package must pass formatting, lint, typecheck, unit, integration, build and relevant browser journeys before completion is claimed.
 - No destructive migrations. Never change the original Receptionio repo.
 
 ## Work order
 
-Complete `P-001` through `P-008` in `docs/portfolio/IMPLEMENTATION_PLAN.md`; track actual verification in `docs/portfolio/IMPLEMENTATION_STATUS.md`. If a work package is incomplete, report it as incomplete. External Meta/Firebase credentials are only needed for final live acceptance, not for implementing local deterministic behavior.
+Complete `P-001` through `P-008` in `docs/portfolio/IMPLEMENTATION_PLAN.md`; track actual verification in `docs/portfolio/IMPLEMENTATION_STATUS.md`. If a work package is incomplete, report it as incomplete. Local implementation uses deterministic fixtures. Final live acceptance requires Meta credentials.
 
 ## Definition of done
 
-V1 can only be declared ready after login; business profile; single-owner calendar; inquiry flow; appointments; owner inbox; WhatsApp connection; reminders; tenant security; failure recovery; CI; emulator; browser E2E; and real pilot verification are each demonstrated. Do not equate an attractive UI, plan, partial PR or compiling code with a complete product.
+V1 requires verified login, business profile, single-owner calendar, inquiry flow, appointments, owner inbox, WhatsApp connection, reminders, tenant security, failure recovery, CI, PostgreSQL integration, browser E2E, and a real pilot. Do not equate an attractive UI, plan, partial PR or compiling code with a complete product.

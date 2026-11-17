@@ -34,7 +34,7 @@ This document records functional gaps, backend dependencies, and external integr
   4. Notice the SPA initial session exchange returns 401 and falls back to sign-in card.
 - **Impact**: Local developer experience requires in-app navigation or re-login upon hard reload.
 - **Evidence**: Network log confirms `POST http://localhost:3001/api/v1/auth/refresh` returns 401 on hard reload when cross-port `SameSite=Strict` cookie is omitted.
-- **Dependency / Implementation Needed**: In production, Next.js and NestJS are hosted behind an Nginx reverse proxy or Firebase Hosting rewrites under the same origin (e.g., `portfolio.domain.com` and `portfolio.domain.com/api/v1`), which sends same-origin cookies without cross-port isolation.
+- **Dependency / Implementation Needed**: In production, an Nginx reverse proxy can serve Next.js and NestJS under the same origin (e.g., `portfolio.domain.com` and `portfolio.domain.com/api/v1`) so the browser sends same-origin cookies.
 
 ---
 

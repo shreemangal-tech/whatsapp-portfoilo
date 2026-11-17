@@ -120,7 +120,7 @@ export const appointmentAnalyticsSchema = z.object({
 });
 
 export type AnalyticsCounts = z.infer<typeof analyticsCountsSchema>;
-/** Shared SQL/Firestore presentation of the same appointment lifecycle states. */
+/** Shared presentation of the appointment lifecycle states. */
 export function countsForAppointmentStatuses(
   values?: ReadonlyMap<AppointmentStatus, number>,
 ): AnalyticsCounts {

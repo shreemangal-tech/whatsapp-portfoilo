@@ -32,11 +32,11 @@ The imported clinic functionality still exists. The new portfolio feature branch
 
 ## Technical layout
 
-The monorepo contains Next.js admin (`apps/admin`), NestJS API (`apps/api`), Prisma/PostgreSQL (`packages/database`), shared contracts, and inherited Firebase functions. New booking/profile/inquiry work on the NestJS side uses PostgreSQL; the inherited Firebase path remains for compatibility and is not silently migrated.
+The monorepo contains the Next.js admin (`apps/admin`), NestJS API (`apps/api`), Prisma/PostgreSQL (`packages/database`), and shared contracts. Business profiles, bookings, inquiries, and conversations use PostgreSQL.
 
 ## Local development
 
-Requirements: Node.js 24+, pnpm 11+, Firebase emulator tooling and/or the inherited Docker test dependencies.
+Requirements: Node.js 24+, pnpm 11+, PostgreSQL, and Redis. Docker Compose can start PostgreSQL and Redis locally.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -46,7 +46,7 @@ pnpm test
 pnpm build
 ```
 
-Consult existing [Receptionio setup notes](docs/PROJECT_STRUCTURE_AND_HOSTING_GUIDE.md) for the inherited runtime. Do not enable real Meta sending or production Firebase without validated credentials and pilot testing.
+Consult the [Receptionio setup notes](docs/PROJECT_STRUCTURE_AND_HOSTING_GUIDE.md) for the inherited runtime. Real Meta sending requires validated credentials and pilot testing.
 
 ## OpenRouter for business questions
 

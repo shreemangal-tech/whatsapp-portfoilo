@@ -33,6 +33,5 @@ allowBuilds:
   sharp: true
   unrs-resolver: false
   msgpackr-extract: false
-  '@firebase/util': false
   protobufjs: false
   re2: false

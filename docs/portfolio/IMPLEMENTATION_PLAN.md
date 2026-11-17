@@ -25,7 +25,7 @@ Work in dependency order. Do not claim V1 finished before P-002–P-008 pass.
 - Booking settings: `GET/PUT /api/v1/business/current/booking-policy`; meeting types, policy mode, buffers, scheduling hours.
 - Inquiries: `GET /api/v1/inquiries`, `GET/PATCH /api/v1/inquiries/:id`; tenant scope, filter/status, no cross-account access.
 - Owner only one resource; enforce uniqueness in server-side transaction, not front-end form.
-- Native Firestore data: choose a versioned, scoped `clinics/{clinicId}/...` layout with IDs and access checks; make current clinic profile compatible with old records. No uncontrolled nested collection scans.
+- PostgreSQL data is scoped by business ID. Validate authenticated membership and retain compatibility with existing records.
 - Stable API schemas in `packages/contracts`. Update OpenAPI/contracts alongside implementations.
 - Existing webhook adapter remains the only Meta entry point. Business inquiries use its validated inbound and durable worker; never a second webhook.
 
@@ -61,9 +61,9 @@ Onboarding: profile → hours & booking policy → connect WhatsApp → test & a
 
 The owner explicitly chose **PostgreSQL, not Firebase**, for the new personal-business portfolio. Implement P-003 and subsequent new business-domain persistence in the existing `apps/api` NestJS + `packages/database` Prisma/PostgreSQL stack. Reuse `infra/docker/compose.yaml`, existing authentication and WhatsApp provider/webhook where compatible; do not introduce a second webhook or new AI dependency.
 
-- Keep existing Firebase/Receptionio code intact until equivalent PostgreSQL behavior has been verified; do not silently remove or migrate live records.
+- Preserve the inherited PostgreSQL Receptionio paths and existing records.
 - Create exactly one booking calendar per business with a unique database constraint; enforce business membership/OWNER authorization on every read and mutation.
 - Use PostgreSQL transactions and database-enforced collision protection for simultaneous requests; recheck availability when approving pending bookings. Never label pending requests confirmed.
 - Persist meeting types, weekly hours, breaks, exceptions and booking modes in PostgreSQL, with timezone-aware UTC timestamps for appointments.
 - Add Prisma migration, NestJS endpoints, owner UI, and PostgreSQL integration/concurrency/isolation tests before claiming P-003 complete.
-- Existing Firebase emulator checks remain regression checks for the legacy app during migration, not proof that the new PostgreSQL implementation works.
+- Run PostgreSQL integration, API end-to-end, and browser checks for changes to shared functionality.

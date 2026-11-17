@@ -11,7 +11,6 @@
     "baseline:capture": "playwright test redesign-baseline.spec.ts --project=chromium",
     "test:e2e": "playwright test --project=chromium && playwright test cross-browser-boundaries.spec.ts record-deletion.spec.ts --project=edge --project=firefox --project=webkit",
     "test:e2e:cross-browser": "playwright test cross-browser-boundaries.spec.ts --project=chromium --project=edge --project=firefox --project=webkit",
-    "test:e2e:firebase": "playwright test --config playwright.firebase.config.ts --project=chromium",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -3,6 +3,16 @@
 Updated 2026-11-17 on `codex/portfolio-messaging-audit`, based on `main` at
 `80abedce0f84775a9d31f0c68194f3348ba9cc0e`.
 
+## PostgreSQL-only workspace — 2026-11-17
+
+The owner retired the unused Firebase implementation, emulator, and hosting
+tooling from this repository. The API and worker use Prisma/PostgreSQL and
+Redis. Firebase results below are historical. The release checks are the
+PostgreSQL, API, browser, hosted CI, and live provider checks.
+The frozen install, workspace unit suite, Portfolio production build,
+48 PostgreSQL integration tests, six API E2E tests, and 13 Chromium
+journeys passed after removal.
+
 ## Messaging audit remediation — 2026-11-17
 
 | Finding       | Implementation and remaining verification                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |

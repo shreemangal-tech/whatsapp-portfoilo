@@ -41,7 +41,7 @@ Owners can enable OpenRouter to match unmatched WhatsApp questions to published 
 ## Technical reuse
 
 - Reuse tested Receptionio identity/session, membership security, Meta connection and signature validation, idempotent durable inbound/outbound processing, message statuses, live inbox, deterministic scheduling, reminder cancellation, audit and rate limiting.
-- Current Portfolio releases use PostgreSQL. The earlier Firebase work remains available for compatibility.
+- Portfolio uses PostgreSQL for application persistence.
 - Keep internal `clinicId` identifiers while migrating; expose **Business** labels in the new UI and new contracts. Never accept a tenant ID from the browser as authorization.
 - Preserve existing data compatibility and avoid destructive schema changes.
 

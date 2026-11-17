@@ -124,7 +124,6 @@ jobs:
       - name: Apply database migrations
         run: pnpm db:deploy
 
-      # Firebase integration suites use isolated Auth/Firestore emulators in firebase-spike.yml.
       - name: Run PostgreSQL integration tests
         run: pnpm --filter @clinic/database --filter @clinic/api test:integration
 

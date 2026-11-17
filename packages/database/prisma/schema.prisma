@@ -1337,7 +1337,7 @@ model PortfolioMeeting {
   @@map("portfolio_meetings")
 }
 
-/** PostgreSQL profile for the single-owner business, independent of legacy Firebase. */
+/** PostgreSQL profile for the single-owner business. */
 model PortfolioAssistant {
   aiEnabled    Boolean  @default(false) @map("ai_enabled")
   clinicId     String   @id @map("clinic_id") @db.Uuid

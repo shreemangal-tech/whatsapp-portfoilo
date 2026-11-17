@@ -13,9 +13,7 @@ export default defineConfig({
   // UI journeys share a dev server; bound browser memory and cold compilation load.
   workers: 1,
   testDir: './e2e',
-  // Static Hosting headers require the dedicated Hosting emulator configuration.
   testIgnore: [
-    '**/firebase-hosting.spec.ts',
     ...(workspaceMode === 'clinic' ? ['**/business-profile.spec.ts'] : []),
   ],
   use: {

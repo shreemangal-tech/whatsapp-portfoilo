@@ -9,9 +9,6 @@
     "pnpm": ">=11.0.0"
   },
   "scripts": {
-    "firebase:parity": "node infra/firebase/api-parity.mjs",
-    "firebase:parity:report": "node infra/firebase/api-parity.mjs --write",
-    "firebase:parity:test": "node --test infra/firebase/api-parity.test.mjs",
     "build": "turbo run build",
     "dev": "turbo run dev",
     "db:deploy": "pnpm --filter @clinic/database db:deploy",
