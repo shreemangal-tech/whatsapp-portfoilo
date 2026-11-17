@@ -181,7 +181,7 @@ export function PortfolioInquiryAlert({
   onUnauthorized,
   ...access
 }: Access & { onReview: () => void; onUnauthorized: () => void }) {
-  const { state } = useBusinessData(
+  const { state, reload } = useBusinessData(
     '/business/current/summary',
     summarySchema,
     access,
@@ -192,6 +192,14 @@ export function PortfolioInquiryAlert({
   const count = state.status === 'ready' ? state.data.newInquiries : 0;
   return (
     <div aria-live="polite">
+      {state.status === 'error' && (
+        <div role="alert">
+          <span>Couldn’t check new inquiries. </span>
+          <MaterialButton type="button" variant="outlined" onClick={reload}>
+            Retry
+          </MaterialButton>
+        </div>
+      )}
       {count > 0 && (
         <MaterialButton
           className="m-3"
