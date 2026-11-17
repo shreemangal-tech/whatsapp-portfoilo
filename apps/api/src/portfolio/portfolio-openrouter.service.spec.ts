@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildBusinessFacts,
+  isTransientBusinessAiFailure,
   retrieveBusinessFacts,
   selectBusinessAnswer,
 } from './portfolio-openrouter.service.js';
@@ -48,6 +49,33 @@ describe('Grounded FAQ reply generation', () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
+
+  it('does not permanently hand off an owner conversation for temporary AI outages', () => {
+    expect(isTransientBusinessAiFailure('deadline')).toBe(true);
+    expect(isTransientBusinessAiFailure('provider_error')).toBe(true);
+    for (const outcome of [
+      null,
+      'insufficient_evidence',
+      'invalid_evidence',
+      'verification_rejected',
+      'generation_unusable',
+      'verification_unusable',
+    ] as const) {
+      expect(isTransientBusinessAiFailure(outcome)).toBe(false);
+    }
+  });
+
+  it.each([429, 503])(
+    'keeps a rejected OpenRouter %i response from becoming a fabricated fact',
+    async (status) => {
+      vi.stubEnv('OPENROUTER_API_KEY', 'unit-test-key');
+      vi.stubEnv('OPENROUTER_MODEL', 'unit-test-model');
+      const fetchMock = vi.fn().mockResolvedValue({ ok: false, status });
+      vi.stubGlobal('fetch', fetchMock);
+      await expect(selectBusinessAnswer('Website price?', facts)).resolves.toBeNull();
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
 
   it('combines two owner facts into one natural WhatsApp answer', async () => {
     const fetchMock = provider({
