@@ -1128,6 +1128,7 @@ export function ClinicWorkspace({
             <PortfolioInquiryAlert
               key={`inquiry-alert-${clinicId}`}
               clinicId={clinicId}
+              readOnly={portfolioSupport}
               token={session.session.accessToken}
               onReview={() => {
                 requestViewChange('Dashboard');
