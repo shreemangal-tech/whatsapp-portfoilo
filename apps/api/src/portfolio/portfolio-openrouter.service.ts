@@ -367,15 +367,26 @@ function supportedNumbersAndLinks(reply: string, source: string): boolean {
   const values = (text: string) =>
     (
       normalizeDevanagariDigits(text).match(/\p{Nd}+(?:[.,]\p{Nd}+)*/gu) ?? []
-    ).map((value) => value.replaceAll(',', ''));
+    ).map((value) => {
+      // Strip commas only when the whole value uses Western or Indian grouping.
+      const grouped =
+        /^(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})(?:\.[0-9]+)?$/u;
+      return grouped.test(value) ? value.replaceAll(',', '') : value;
+    });
   const allowed = new Set(values(source));
   if (values(reply).some((value) => !allowed.has(value))) return false;
-  const links = reply.match(/https?:\/\/[^\s<>()]+/gi) ?? [];
-  if (links.some((url) => !source.includes(url.replace(/[.,!?]+$/, ''))))
-    return false;
-  const emails = reply.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi) ?? [];
-  if (emails.some((email) => !source.includes(email))) return false;
-  return true;
+  const links = (text: string) =>
+    (text.match(/https?:\/\/[^\s<>()"']+/gi) ?? []).map((url) =>
+      url.replace(/[.,!?]+$/, ''),
+    );
+  const emails = (text: string) =>
+    text.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi) ?? [];
+  const allowedLinks = new Set(links(source));
+  const allowedEmails = new Set(emails(source));
+  return (
+    links(reply).every((url) => allowedLinks.has(url)) &&
+    emails(reply).every((email) => allowedEmails.has(email))
+  );
 }
 
 const verificationFormat = {

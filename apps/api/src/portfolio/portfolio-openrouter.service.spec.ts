@@ -253,6 +253,25 @@ describe('Grounded FAQ reply generation', () => {
     ).resolves.toBeNull();
   });
 
+  it.each([
+    ['₹1,5', '₹15', false],
+    ['₹15', '₹1,5', false],
+    ['₹15,000.50', '₹15000.50', true],
+    ['₹१,५०,०००', '₹150000', true],
+  ] as const)(
+    'only treats valid grouped prices as equivalent to plain numbers (%s to %s)',
+    async (published, proposed, supported) => {
+      const question = 'What is the website price?';
+      const evidence = [{ question, answer: `The price is ${published}.` }];
+      const reply = `The price is ${proposed}.`;
+      const fetchMock = provider({ factIds: [1], reply, complete: true });
+      await expect(selectBusinessAnswer(question, evidence)).resolves.toEqual(
+        supported ? { reply, evidence } : null,
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(supported ? 2 : 1);
+    },
+  );
+
   it('checks a Devanagari price against the cited numeric evidence', async () => {
     const fetchMock = provider({
       factIds: [1],
@@ -375,6 +394,42 @@ describe('Grounded FAQ reply generation', () => {
       selectBusinessAnswer('Website link?', facts),
     ).resolves.toBeNull();
   });
+
+  it.each([
+    {
+      question: 'Where is your website link?',
+      published: 'See "https://studio.example/services/list".',
+      fabricated: 'See https://studio.example/services.',
+      exact: 'See https://studio.example/services/list.',
+    },
+    {
+      question: 'What is your support email?',
+      published: 'Contact studio-support@example.test.',
+      fabricated: 'Contact support@example.test.',
+      exact: 'Contact studio-support@example.test.',
+    },
+  ])(
+    'requires exact published contact details for $question',
+    async ({ question, published, fabricated, exact }) => {
+      const evidence = [{ question, answer: published }];
+      const rejected = provider({
+        factIds: [1],
+        reply: fabricated,
+        complete: true,
+      });
+      await expect(
+        selectBusinessAnswer(question, evidence),
+      ).resolves.toBeNull();
+      expect(rejected).toHaveBeenCalledTimes(1);
+
+      const accepted = provider({ factIds: [1], reply: exact, complete: true });
+      await expect(selectBusinessAnswer(question, evidence)).resolves.toEqual({
+        reply: exact,
+        evidence,
+      });
+      expect(accepted).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it('never leaks contact details in the model question', async () => {
     const fetchMock = provider({
