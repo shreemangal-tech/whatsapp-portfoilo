@@ -235,6 +235,9 @@ test('portfolio platform navigation and billing work at desktop and mobile width
   newInquiries = 2;
   await page.getByRole('button', { name: 'Open workspace' }).click();
   await expect(page.getByText(/read-only platform support/i)).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const businessNav = page.getByRole('navigation', { name: 'Main navigation' });
+  await businessNav.getByRole('button', { name: 'Inbox' }).click();
   const inquiryBanner = page.locator('.portfolio-inquiry-notification-bar');
   await expect(inquiryBanner).toContainText(
     '2 new inquiries recorded in this business',
@@ -245,10 +248,10 @@ test('portfolio platform navigation and billing work at desktop and mobile width
   await expect(
     inquiryBanner.getByRole('button', { name: 'Review inquiries' }),
   ).toHaveCount(0);
+  await businessNav.getByRole('button', { name: 'Dashboard' }).click();
   await expect(
     page.getByRole('heading', { name: 'Welcome to Studio North' }),
   ).toBeVisible();
-  await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({
     path: info.outputPath('support-dashboard.png'),
     fullPage: true,
@@ -315,7 +318,7 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
     .getByRole('button', { name: 'Review handoffs', exact: true })
     .click();
   const row = page.getByRole('button', { name: /Asha Mehta/ });
-  await expect(row).toContainText('Waiting 15 min');
+  await expect(row).toContainText('Awaiting owner 15 min');
   await expect(row).toContainText('Response target passed');
   expect(
     handoffRequests.some((url) => url.searchParams.get('limit') === '1'),
@@ -328,9 +331,9 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
   const thread = page.getByRole('region', {
     name: 'Conversation with Asha Mehta',
   });
-  await expect(thread.getByText('Waiting 15 min')).toBeVisible();
+  await expect(thread.getByText('Awaiting owner 15 min')).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(thread.getByText('Waiting 15 min')).toBeVisible();
+  await expect(thread.getByText('Awaiting owner 15 min')).toBeVisible();
   await expect(
     thread.getByText('Customer asked to talk to the owner'),
   ).toBeVisible();
