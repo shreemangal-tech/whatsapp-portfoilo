@@ -16,6 +16,13 @@ const editableFields = z.strictObject({
   aiEnabled: z.boolean().optional(),
   welcomeText: z.string().trim().min(1).max(500),
   fallbackText: z.string().trim().min(1).max(500),
+  responseTargetMinutes: z
+    .number()
+    .int()
+    .positive()
+    .max(2_147_483_647)
+    .nullable()
+    .optional(),
   items: z.array(businessAssistantItemSchema).max(businessAssistantItemLimit),
 });
 

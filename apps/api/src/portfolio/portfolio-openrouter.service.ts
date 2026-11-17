@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   findPortfolioAnswer,
+  portfolioHandoffDueAt,
   publicBusinessSelect,
   publicBusinessView,
   type PortfolioMenuProfile,
@@ -786,11 +787,17 @@ export class PortfolioOpenRouterService {
       if (persisted.count !== 1) return null;
       const handedOff = !answer && !input.sideQuestion;
       if (handedOff) {
+        const handoffRequestedAt = new Date();
+        const handoffDueAt = portfolioHandoffDueAt(
+          handoffRequestedAt,
+          assistant.responseTargetMinutes,
+        );
         await tx.conversation.updateMany({
           where: { clinicId, id: conversationId, mode: 'BOT' },
           data: {
             mode: 'HUMAN',
-            handoffRequestedAt: new Date(),
+            handoffRequestedAt,
+            handoffDueAt,
             handoffReason: 'AI_FALLBACK',
           },
         });
@@ -802,6 +809,7 @@ export class PortfolioOpenRouterService {
             mode: 'HUMAN',
             source: 'BUSINESS_AI_FALLBACK',
             reason: 'AI_FALLBACK',
+            handoffDueAt: handoffDueAt?.toISOString() ?? null,
           },
           clinicId,
           entityId: conversationId,

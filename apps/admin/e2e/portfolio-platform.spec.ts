@@ -281,6 +281,7 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
   await page.getByRole('button', { name: 'Needs reply', exact: true }).click();
   const row = page.getByRole('button', { name: /Asha Mehta/ });
   await expect(row).toContainText('Waiting 15 min');
+  await expect(row).toContainText('Response target passed');
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await row.click();
   const thread = page.getByRole('region', {
@@ -292,6 +293,7 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
   await expect(
     thread.getByText('Customer asked to talk to the owner'),
   ).toBeVisible();
+  await expect(thread.getByText('Response target passed')).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
 
   await expect(

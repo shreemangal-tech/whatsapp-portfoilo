@@ -27,7 +27,11 @@ import styles from './settings-business-assistant.module.css';
 type DraftItem = Omit<BusinessAssistantItem, 'keywords'> & {
   keywordsText: string;
 };
-type Draft = Omit<UpdateBusinessAssistantConfig, 'items' | 'aiEnabled'> & {
+type Draft = Omit<
+  UpdateBusinessAssistantConfig,
+  'items' | 'aiEnabled' | 'responseTargetMinutes'
+> & {
+  responseTargetMinutes: string;
   aiEnabled: boolean;
   items: DraftItem[];
 };
@@ -62,6 +66,10 @@ function asDraft(saved: BusinessAssistantConfig): Draft {
     aiEnabled: saved.aiEnabled ?? false,
     welcomeText: saved.welcomeText,
     fallbackText: saved.fallbackText,
+    responseTargetMinutes:
+      saved.responseTargetMinutes == null
+        ? ''
+        : String(saved.responseTargetMinutes),
     items: saved.items.map((item) => ({
       ...item,
       keywordsText: item.keywords.join(', '),
@@ -74,6 +82,9 @@ function normalize(draft: Draft): UpdateBusinessAssistantConfig {
     aiEnabled: draft.aiEnabled,
     welcomeText: draft.welcomeText.trim(),
     fallbackText: draft.fallbackText.trim(),
+    responseTargetMinutes: draft.responseTargetMinutes.trim()
+      ? Number(draft.responseTargetMinutes)
+      : null,
     items: draft.items.map(({ keywordsText, ...item }) => ({
       ...item,
       question: item.question.trim(),
@@ -567,7 +578,7 @@ export function SettingsBusinessAssistant({
           </SettingsCard>
         </div>
         <details className={styles.messageSettings}>
-          <summary>Welcome and fallback messages</summary>
+          <summary>Welcome, fallback and response target</summary>
           <div className={styles.introGrid}>
             <SettingsCard>
               <div className={styles.fields}>
@@ -614,6 +625,25 @@ export function SettingsBusinessAssistant({
                       Use single-owner wording
                     </MaterialButton>
                   )}
+                </label>
+                <label className="settings-v2-field">
+                  <span>Owner response target (minutes)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    max="2147483647"
+                    value={draft.responseTargetMinutes}
+                    onChange={(event) => {
+                      updateDraft({
+                        responseTargetMinutes: event.target.value,
+                      });
+                    }}
+                  />
+                  <small>
+                    Inbox tracks this target until you claim the handoff or
+                    queue a reply. Leave blank to track wait time only.
+                  </small>
                 </label>
               </div>
             </SettingsCard>

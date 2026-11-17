@@ -1108,6 +1108,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         clinicId,
         aiEnabled: true,
         welcomeText: 'Welcome!',
+        responseTargetMinutes: 30,
         fallbackText: 'The owner can help with that.',
         itemsJson: [
           {
@@ -1387,12 +1388,25 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       );
       await processor.process(fallback.job);
       expect(openRouter).toHaveBeenCalledTimes(9);
-      await expect(
-        database.client.conversation.findUniqueOrThrow({
+      const ownerHandoff = await database.client.conversation.findUniqueOrThrow(
+        {
           where: { id: conversationId },
-          select: { mode: true, handoffReason: true },
-        }),
-      ).resolves.toEqual({ mode: 'HUMAN', handoffReason: 'AI_FALLBACK' });
+          select: {
+            mode: true,
+            handoffReason: true,
+            handoffDueAt: true,
+            handoffRequestedAt: true,
+          },
+        },
+      );
+      expect(ownerHandoff).toMatchObject({
+        mode: 'HUMAN',
+        handoffReason: 'AI_FALLBACK',
+      });
+      expect(ownerHandoff.handoffRequestedAt).toBeInstanceOf(Date);
+      expect(ownerHandoff.handoffDueAt?.getTime()).toBe(
+        (ownerHandoff.handoffRequestedAt?.getTime() ?? NaN) + 30 * 60_000,
+      );
       await expect(
         database.client.message.findUniqueOrThrow({
           where: { id: fallback.job.messageId },

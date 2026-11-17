@@ -594,6 +594,12 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
 
   it('requests the existing human handoff and records the audit', async () => {
     const { service, tx, audit } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      ...defaultBusinessAssistantText,
+      responseTargetMinutes: 30,
+      itemsJson: [],
+      updatedAt: now,
+    });
     await service.process(
       tx as never,
       conversation,
@@ -605,6 +611,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         data: expect.objectContaining({
           mode: 'HUMAN',
           handoffReason: 'OWNER_REQUESTED',
+          handoffDueAt: new Date(now.getTime() + 30 * 60_000),
         }) as unknown,
       }),
     );

@@ -83,6 +83,15 @@ export function isPortfolioAiQuestion(input: string): boolean {
   );
 }
 
+export function portfolioHandoffDueAt(
+  requestedAt: Date,
+  responseTargetMinutes: number | null | undefined,
+): Date | null {
+  return responseTargetMinutes == null
+    ? null
+    : new Date(requestedAt.getTime() + responseTargetMinutes * 60_000);
+}
+
 export const ownerReplyExpectation =
   'The business owner can reply in this chat. A response time is not guaranteed.';
 

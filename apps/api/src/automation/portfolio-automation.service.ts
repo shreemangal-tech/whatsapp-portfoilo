@@ -26,6 +26,7 @@ import { PortfolioMeetingsService } from '../portfolio/portfolio-meetings.servic
 import {
   buildPortfolioMenuReply,
   portfolioAiFallback,
+  portfolioHandoffDueAt,
   publicBusinessView,
   routePortfolioInput,
   ownerReplyExpectation,
@@ -186,6 +187,7 @@ export class PortfolioAutomationService {
         assistantRow?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
       fallbackText:
         assistantRow?.fallbackText ?? defaultBusinessAssistantText.fallbackText,
+      responseTargetMinutes: assistantRow?.responseTargetMinutes ?? null,
       items: assistantRow?.itemsJson ?? [],
       updatedAt: (assistantRow?.updatedAt ?? occurredAt).toISOString(),
     });
@@ -729,6 +731,10 @@ export class PortfolioAutomationService {
       reply = menu.text;
     }
 
+    const handoffDueAt = portfolioHandoffDueAt(
+      occurredAt,
+      parsedAssistant.data?.responseTargetMinutes,
+    );
     const reason = handoffReason ?? 'OWNER_REQUESTED';
     const savedState: State = { ...next, updatedAt: occurredAt.toISOString() };
     const updated = await tx.conversation.updateMany({
@@ -741,6 +747,7 @@ export class PortfolioAutomationService {
               mode: 'HUMAN',
               handoffRequestedAt: occurredAt,
               handoffReason: reason,
+              handoffDueAt,
             }
           : {}),
       },
@@ -753,6 +760,7 @@ export class PortfolioAutomationService {
           botState: 'PORTFOLIO_MENU',
           mode: 'HUMAN',
           reason,
+          handoffDueAt: handoffDueAt?.toISOString() ?? null,
         },
         before: { botState: conversation.botState, mode: conversation.mode },
         clinicId: conversation.clinicId,

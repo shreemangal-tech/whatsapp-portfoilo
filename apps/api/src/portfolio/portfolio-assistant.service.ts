@@ -59,6 +59,7 @@ export class PortfolioAssistantService {
         saved?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
       fallbackText:
         saved?.fallbackText ?? defaultBusinessAssistantText.fallbackText,
+      responseTargetMinutes: saved?.responseTargetMinutes ?? null,
       items: saved?.itemsJson ?? [],
       updatedAt: (saved?.updatedAt ?? new Date()).toISOString(),
     });
@@ -156,6 +157,7 @@ export class PortfolioAssistantService {
           aiEnabled: parsed.data.aiEnabled ?? false,
           welcomeText: parsed.data.welcomeText,
           fallbackText: parsed.data.fallbackText,
+          responseTargetMinutes: parsed.data.responseTargetMinutes ?? null,
           itemsJson: parsed.data.items,
         },
         update: {
@@ -164,6 +166,9 @@ export class PortfolioAssistantService {
             : { aiEnabled: parsed.data.aiEnabled }),
           welcomeText: parsed.data.welcomeText,
           fallbackText: parsed.data.fallbackText,
+          ...(parsed.data.responseTargetMinutes === undefined
+            ? {}
+            : { responseTargetMinutes: parsed.data.responseTargetMinutes }),
           itemsJson: parsed.data.items,
         },
       });
@@ -173,6 +178,7 @@ export class PortfolioAssistantService {
         aiAvailable: isOpenRouterConfigured(),
         welcomeText: saved.welcomeText,
         fallbackText: saved.fallbackText,
+        responseTargetMinutes: saved.responseTargetMinutes ?? null,
         items: saved.itemsJson,
         updatedAt: saved.updatedAt.toISOString(),
       });
@@ -186,9 +192,14 @@ export class PortfolioAssistantService {
                 aiEnabled: previous.aiEnabled,
                 welcomeText: previous.welcomeText,
                 fallbackText: previous.fallbackText,
+                responseTargetMinutes: previous.responseTargetMinutes,
                 items: previous.itemsJson,
               },
-        after: { ...parsed.data, aiEnabled: saved.aiEnabled },
+        after: {
+          ...parsed.data,
+          aiEnabled: saved.aiEnabled,
+          responseTargetMinutes: saved.responseTargetMinutes ?? null,
+        },
         clinicId: businessId,
         entityId: businessId,
         entityType: 'BusinessAssistant',

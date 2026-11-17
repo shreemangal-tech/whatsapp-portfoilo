@@ -19,6 +19,7 @@ import type { ConversationCollection } from './inbox-types';
 import {
   conversationStateLabel,
   handoffWaitLabel,
+  isHandoffOverdue,
   relativeConversationTime,
 } from './inbox-runtime';
 
@@ -252,6 +253,9 @@ function ConversationRow({
               </span>
             )}
             {waiting && <small>{waiting}</small>}
+            {portfolio && isHandoffOverdue(conversation, nowMs) && (
+              <small>Response target passed</small>
+            )}
             {!portfolio && conversation.assignedUser !== null && (
               <span className="inbox-v2-assigned-to">
                 {conversation.assignedUser.name}

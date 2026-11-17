@@ -29,6 +29,7 @@ import { formatClinicDateTime } from '../../lib/clinic-format';
 import { manualReplyWindow } from '../../lib/reply-window';
 import {
   handoffWaitLabel,
+  isHandoffOverdue,
   humanizeTemplateName,
   needsStaffAttention,
 } from './inbox-runtime';
@@ -199,6 +200,13 @@ export function InboxConversationThread({
                 : ''}
             </span>
             {waiting && <small>{waiting}</small>}
+            {portfolio && needsStaff && detail.handoffDueAt && (
+              <small>
+                {isHandoffOverdue(detail, nowMs)
+                  ? 'Response target passed'
+                  : `Response target ${formatClinicDateTime(detail.handoffDueAt, clinicTimezone)}`}
+              </small>
+            )}
             {handoffReason && <small>{handoffReason}</small>}
           </div>
         </div>

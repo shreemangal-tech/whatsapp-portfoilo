@@ -50,6 +50,19 @@ export function needsStaffAttention(input: {
   );
 }
 
+export function isHandoffOverdue(
+  conversation: Parameters<typeof needsStaffAttention>[0] & {
+    handoffDueAt?: string | null | undefined;
+  },
+  nowMs: number,
+): boolean {
+  return (
+    needsStaffAttention(conversation) &&
+    conversation.handoffDueAt != null &&
+    Date.parse(conversation.handoffDueAt) <= nowMs
+  );
+}
+
 export function handoffWaitLabel(
   requestedAt: string | null,
   nowMs: number,

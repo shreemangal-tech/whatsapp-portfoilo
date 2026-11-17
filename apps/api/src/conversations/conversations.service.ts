@@ -637,6 +637,7 @@ export class ConversationsService {
                   botState: 'ROOT_MENU',
                   handoffRequestedAt: null,
                   handoffReason: null,
+                  handoffDueAt: null,
                   mode,
                   takenOverAt: null,
                   takenOverByUserId: null,
@@ -751,6 +752,7 @@ export class ConversationsService {
     botState: string;
     handoffRequestedAt: Date | null;
     handoffReason: ConversationHandoffReason | null;
+    handoffDueAt: Date | null;
     mode: 'BOT' | 'HUMAN';
     takenOverAt: Date | null;
     takenOverByUserId: string | null;
@@ -760,6 +762,7 @@ export class ConversationsService {
       handoffReason: conversation.handoffReason,
       handoffRequestedAt:
         conversation.handoffRequestedAt?.toISOString() ?? null,
+      handoffDueAt: conversation.handoffDueAt?.toISOString() ?? null,
       mode: conversation.mode,
       takenOverAt: conversation.takenOverAt?.toISOString() ?? null,
       takenOverByUserId: conversation.takenOverByUserId,
@@ -772,6 +775,7 @@ export class ConversationsService {
     clinicId: string;
     handoffRequestedAt: Date | null;
     handoffReason: ConversationHandoffReason | null;
+    handoffDueAt: Date | null;
     id: string;
     mode: 'BOT' | 'HUMAN';
     status: 'OPEN' | 'CLOSED';
@@ -782,6 +786,7 @@ export class ConversationsService {
       ...conversation,
       handoffRequestedAt:
         conversation.handoffRequestedAt?.toISOString() ?? null,
+      handoffDueAt: conversation.handoffDueAt?.toISOString() ?? null,
       takenOverAt: conversation.takenOverAt?.toISOString() ?? null,
     });
   }
@@ -793,6 +798,7 @@ export class ConversationsService {
       ...conversation,
       handoffRequestedAt:
         conversation.handoffRequestedAt?.toISOString() ?? null,
+      handoffDueAt: conversation.handoffDueAt?.toISOString() ?? null,
       lastInboundAt: conversation.lastInboundAt?.toISOString() ?? null,
       lastMessage:
         conversation.messages[0] === undefined

@@ -5,6 +5,7 @@ import {
   conversationStateLabel,
   earlierMessagesQuery,
   handoffWaitLabel,
+  isHandoffOverdue,
   humanizeTemplateName,
   isNearThreadBottom,
   mergeEarlierMessages,
@@ -15,6 +16,24 @@ import {
 } from './inbox-runtime';
 
 describe('inbox runtime helpers', () => {
+  it('marks only active unclaimed handoffs at or beyond their response target', () => {
+    const now = Date.parse('2026-11-17T11:00:00.000Z');
+    const handoff = {
+      mode: 'HUMAN' as const,
+      handoffRequestedAt: '2026-11-17T10:30:00.000Z',
+      handoffDueAt: '2026-11-17T11:00:00.000Z',
+      takenOverAt: null,
+    };
+    expect(isHandoffOverdue(handoff, now - 1)).toBe(false);
+    expect(isHandoffOverdue(handoff, now)).toBe(true);
+    expect(
+      isHandoffOverdue({ ...handoff, takenOverAt: handoff.handoffDueAt }, now),
+    ).toBe(false);
+    expect(isHandoffOverdue({ ...handoff, handoffDueAt: null }, now)).toBe(
+      false,
+    );
+  });
+
   it('uses the handoff request time for the displayed wait', () => {
     const now = Date.parse('2026-11-17T11:00:00.000Z');
     expect(handoffWaitLabel('2026-11-17T10:45:00.000Z', now)).toBe(
