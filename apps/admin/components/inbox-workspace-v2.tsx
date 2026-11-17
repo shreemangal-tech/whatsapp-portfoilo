@@ -709,7 +709,7 @@ export function InboxWorkspace({
             className={`inbox-v3-live live-${liveState}`}
             title={
               liveState === 'live'
-                ? 'Live updates are connected'
+                ? 'Inbox live updates are connected (not WhatsApp or AI health)'
                 : liveState === 'connecting'
                   ? 'Connecting live updates'
                   : 'Reconnecting live updates'
@@ -722,10 +722,10 @@ export function InboxWorkspace({
             )}
             <span>
               {liveState === 'live'
-                ? 'Live'
+                ? 'Live updates'
                 : liveState === 'connecting'
-                  ? 'Connecting'
-                  : 'Reconnecting'}
+                  ? 'Connecting updates'
+                  : 'Reconnecting updates'}
             </span>
           </span>
           <MaterialButton
