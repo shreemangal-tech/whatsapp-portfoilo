@@ -446,6 +446,8 @@ export function PortfolioDashboard({
       inquiries.reload();
       summary.reload();
     } catch (reason) {
+      if (reason instanceof ApiRequestError && reason.status === 401)
+        onUnauthorized();
       setInquiryMessage({ text: businessErrorMessage(reason), error: true });
     } finally {
       setInquiryPending(false);
@@ -1154,6 +1156,8 @@ function InquiryDetails({
       setDraft(null);
       setNotice({ text: 'Private note saved.', error: false });
     } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401)
+        onUnauthorized();
       setNotice({ text: businessErrorMessage(error), error: true });
     } finally {
       setBusy(false);
