@@ -39,6 +39,7 @@ Only ONE phase is active at a time. A phase is `COMPLETE` only after changes are
 - Business subscription date field: clarifies exclusive end-date semantics with `First day without subscription access`.
 - Pending meeting table now has booking-mode-aware accessible names; it no longer announces every pending record as awaiting approval when the business is in automatic-confirmation or inquiry-only mode. Added pure unit coverage for all modes and unknown policy.
 - Regression tests were added for dashboard ordering and truthful cancellation dialog wording.
+- Inquiry list usability: clarified that inquiries are not synonymous with every WhatsApp message; inquiry row buttons now announce their action to screen readers, and the `LOST` state is visibly labeled `Lost` instead of the ambiguous `Closed` (stored status unchanged).
 
 ### Phase 1 — next required work / acceptance gates
 
@@ -94,3 +95,5 @@ Only ONE phase is active at a time. A phase is `COMPLETE` only after changes are
 | 2026-11-17 07:38 IST | 1 | [Draft PR #4](https://github.com/shreemangal-tech/whatsapp-portfoilo/pull/4), commits `71b64773`, `b8388c5b` | Re-read `main@d302e2d3`, PR head `ffcbc899` before edits, root/admin AGENTS, tracker, dashboard, tests and CI YAML. Latest completed PR-head CI [43993818656](https://github.com/shreemangal-tech/whatsapp-portfoilo/actions/runs/43993818656) failed both `validate` and `admin-browser`; direct GitHub REST jobs show `runner_id: 0`, empty runner name, zero executed steps, and jobs completed within 1–2 seconds. Exact infrastructure/policy/billing cause unknown; cannot claim code-test failure or success. Implemented booking-mode-dependent accessible table names and pure regression tests. No local lint/typecheck/unit/browser run claimed; post-commit CI unverified. | IN_PROGRESS; CI runner/startup BLOCKED |
 
 The recurring task must update this file with actual PR/check links, the specific change SHA and completed acceptance evidence after every review. Do not advance phases to satisfy a calendar date.
+
+| 2026-11-17 08:36 IST | 1 | [Draft PR #4](https://github.com/shreemangal-tech/whatsapp-portfoilo/pull/4), commit `f75c14bc` | Re-read unchanged main `d302e2d3`, PR head `2ac6f205` before edit, root/admin AGENTS, tracker, CI YAML and dashboard code. Latest completed PR-head CI [44000836448](https://github.com/shreemangal-tech/whatsapp-portfoilo/actions/runs/44000836448) failed both `validate` and `admin-browser`; job wrapper did not expose step/runner details. Fixed inaccurate inquiries empty-state copy, clarified inquiry action accessibility, and aligned `LOST` dropdown label with its actual persisted status. No local lint/typecheck/unit/Playwright run claimed; new-head CI not verified. | IN_PROGRESS; CI verification BLOCKED |
