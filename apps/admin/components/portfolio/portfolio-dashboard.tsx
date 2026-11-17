@@ -187,8 +187,13 @@ function useBusinessData<T>(
 export function PortfolioInquiryAlert({
   onReview,
   onUnauthorized,
+  readOnly = false,
   ...access
-}: Access & { onReview: () => void; onUnauthorized: () => void }) {
+}: Access & {
+  onReview: () => void;
+  onUnauthorized: () => void;
+  readOnly?: boolean;
+}) {
   const { state, reload } = useBusinessData(
     '/business/current/summary',
     summarySchema,
@@ -216,7 +221,7 @@ export function PortfolioInquiryAlert({
               <strong>
                 {count} new {count === 1 ? 'inquiry' : 'inquiries'}
               </strong>{' '}
-              waiting for review
+              {readOnly ? 'recorded in this business' : 'awaiting owner review'}
             </span>
           </div>
           <MaterialButton
@@ -225,7 +230,7 @@ export function PortfolioInquiryAlert({
             color="primary"
             onClick={onReview}
           >
-            Review inquiries
+            {readOnly ? 'View inquiries' : 'Review inquiries'}
           </MaterialButton>
         </div>
       )}
