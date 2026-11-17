@@ -15,7 +15,10 @@ describe('Portfolio owner handoff email recovery', () => {
         handoffRequestedAt: handoffAt,
         clinic: {
           memberships: [
-            { userId: '33333333-3333-4333-8333-333333333333', user: { email: 'owner@example.test' } },
+            {
+              userId: '33333333-3333-4333-8333-333333333333',
+              user: { email: 'owner@example.test' },
+            },
           ],
         },
       },
@@ -48,7 +51,9 @@ describe('Portfolio owner handoff email recovery', () => {
     );
     expect(sendHandoffAlert).toHaveBeenCalledWith(
       'owner@example.test',
-      expect.stringContaining('business-handoff/22222222-2222-4222-8222-222222222222/3/'),
+      expect.stringContaining(
+        'business-handoff/22222222-2222-4222-8222-222222222222/3/',
+      ),
     );
     expect(updateMany).toHaveBeenCalledTimes(2);
     expect(updateMany.mock.calls[0]?.[0]).toMatchObject({
@@ -68,7 +73,10 @@ describe('Portfolio owner handoff email recovery', () => {
         handoffRequestedAt: new Date('2026-11-18T09:30:00.000Z'),
         clinic: {
           memberships: [
-            { userId: '33333333-3333-4333-8333-333333333333', user: { email: 'owner@example.test' } },
+            {
+              userId: '33333333-3333-4333-8333-333333333333',
+              user: { email: 'owner@example.test' },
+            },
           ],
         },
       },
