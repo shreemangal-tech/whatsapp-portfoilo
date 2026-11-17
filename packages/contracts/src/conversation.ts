@@ -3,6 +3,16 @@ import { z } from 'zod';
 import { appointmentSchema } from './appointment.js';
 
 export const conversationModeSchema = z.enum(['BOT', 'HUMAN']);
+export const conversationHandoffReasonSchema = z.enum([
+  'OWNER_REQUESTED',
+  'INQUIRY_SUBMITTED',
+  'BOOKING_CHANGE_HELP',
+  'AI_FALLBACK',
+  'MANUAL_TAKEOVER',
+]);
+export type ConversationHandoffReason = z.infer<
+  typeof conversationHandoffReasonSchema
+>;
 export const conversationStatusSchema = z.enum(['OPEN', 'CLOSED']);
 
 export const conversationListQuerySchema = z.strictObject({
@@ -34,6 +44,7 @@ export const conversationActionResultSchema = z.object({
   botState: z.string(),
   clinicId: z.uuid(),
   handoffRequestedAt: z.iso.datetime({ offset: true }).nullable(),
+  handoffReason: conversationHandoffReasonSchema.nullable().optional(),
   takenOverAt: z.iso.datetime({ offset: true }).nullable(),
   takenOverByUserId: z.uuid().nullable(),
   id: z.uuid(),
@@ -114,6 +125,7 @@ export const conversationSummarySchema = z.object({
   botState: z.string(),
   clinicId: z.uuid(),
   handoffRequestedAt: z.iso.datetime({ offset: true }).nullable(),
+  handoffReason: conversationHandoffReasonSchema.nullable().optional(),
   takenOverAt: z.iso.datetime({ offset: true }).nullable(),
   takenOverBy: z.object({ id: z.uuid(), name: z.string().min(1) }).nullable(),
   id: z.uuid(),

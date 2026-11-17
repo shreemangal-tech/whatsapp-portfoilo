@@ -289,6 +289,9 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
   await expect(thread.getByText('Waiting 15 min')).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(thread.getByText('Waiting 15 min')).toBeVisible();
+  await expect(
+    thread.getByText('Customer asked to talk to the owner'),
+  ).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
 
   await expect(
@@ -299,6 +302,9 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
   ).toHaveCount(0);
   await page.getByRole('button', { name: 'Switch to automatic mode' }).click();
   await expect(page.getByRole('button', { name: 'Take over' })).toBeVisible();
+  await expect(
+    thread.getByText('Customer asked to talk to the owner'),
+  ).toHaveCount(0);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Take over' }).click();

@@ -19,7 +19,10 @@ import {
   UserRoundCheck,
 } from 'lucide-react';
 
-import type { ConversationTemplateOption } from '@clinic/contracts';
+import type {
+  ConversationHandoffReason,
+  ConversationTemplateOption,
+} from '@clinic/contracts';
 
 import { appointmentDateTimeLabel } from '../../lib/appointment-view';
 import { formatClinicDateTime } from '../../lib/clinic-format';
@@ -35,6 +38,14 @@ import type {
   ThreadState,
 } from './inbox-types';
 import { InboxMessageThread } from './inbox-message-thread';
+
+const handoffReasons: Record<ConversationHandoffReason, string> = {
+  OWNER_REQUESTED: 'Customer asked to talk to the owner',
+  INQUIRY_SUBMITTED: 'Customer submitted an inquiry',
+  BOOKING_CHANGE_HELP: 'Customer needs help changing a booking',
+  AI_FALLBACK: 'Automatic reply could not answer the question',
+  MANUAL_TAKEOVER: 'Owner switched to manual replies',
+};
 
 export function InboxConversationThread({
   canWrite = true,
@@ -130,6 +141,11 @@ export function InboxConversationThread({
       ? handoffWaitLabel(detail.handoffRequestedAt, nowMs)
       : null;
 
+  const handoffReason =
+    portfolio && detail.mode === 'HUMAN' && detail.handoffReason
+      ? handoffReasons[detail.handoffReason]
+      : null;
+
   const manualRecovery =
     portfolio &&
     messages.findLast((message) => message.direction === 'OUTBOUND')
@@ -183,6 +199,7 @@ export function InboxConversationThread({
                 : ''}
             </span>
             {waiting && <small>{waiting}</small>}
+            {handoffReason && <small>{handoffReason}</small>}
           </div>
         </div>
 

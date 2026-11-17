@@ -1390,9 +1390,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       await expect(
         database.client.conversation.findUniqueOrThrow({
           where: { id: conversationId },
-          select: { mode: true },
+          select: { mode: true, handoffReason: true },
         }),
-      ).resolves.toEqual({ mode: 'HUMAN' });
+      ).resolves.toEqual({ mode: 'HUMAN', handoffReason: 'AI_FALLBACK' });
       await expect(
         database.client.message.findUniqueOrThrow({
           where: { id: fallback.job.messageId },

@@ -602,7 +602,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
+        data: expect.objectContaining({
+          mode: 'HUMAN',
+          handoffReason: 'OWNER_REQUESTED',
+        }) as unknown,
       }),
     );
     expect(audit.record).toHaveBeenCalled();

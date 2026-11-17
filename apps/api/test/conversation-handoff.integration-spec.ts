@@ -327,6 +327,7 @@ describe('conversation handoff and manual reply', () => {
             mode: 'HUMAN',
             status: closed ? 'CLOSED' : 'OPEN',
             handoffRequestedAt: new Date(now - minutes * 60_000),
+            handoffReason: 'INQUIRY_SUBMITTED',
             ...(claimed ? { takenOverAt: new Date(now - 1000) } : {}),
             lastMessageAt: new Date(now - minutes * 60_000),
           },
@@ -351,6 +352,12 @@ describe('conversation handoff and manual reply', () => {
       expect(
         await service.list(clinicId, { ...query, limit: 100 }, true),
       ).toHaveLength(2);
+      expect(oldest.handoffReason).toBe('INQUIRY_SUBMITTED');
+      const claimed = await service.handoff(clinicId, oldest.id, userId);
+      expect(claimed.handoffReason).toBe('INQUIRY_SUBMITTED');
+      expect(claimed.takenOverAt).not.toBeNull();
+      const resumed = await service.resumeBot(clinicId, oldest.id, userId);
+      expect(resumed.handoffReason).toBeNull();
       await database.client.patient.update({
         where: { id: contact.id },
         data: { deletedAt: new Date() },

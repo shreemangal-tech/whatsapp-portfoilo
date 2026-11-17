@@ -729,13 +729,20 @@ export class PortfolioAutomationService {
       reply = menu.text;
     }
 
+    const reason = handoffReason ?? 'OWNER_REQUESTED';
     const savedState: State = { ...next, updatedAt: occurredAt.toISOString() };
     const updated = await tx.conversation.updateMany({
       where: { clinicId: conversation.clinicId, id: conversation.id },
       data: {
         botState: 'PORTFOLIO_MENU',
         botContextJson: savedState,
-        ...(handoff ? { mode: 'HUMAN', handoffRequestedAt: occurredAt } : {}),
+        ...(handoff
+          ? {
+              mode: 'HUMAN',
+              handoffRequestedAt: occurredAt,
+              handoffReason: reason,
+            }
+          : {}),
       },
     });
     if (handoff && updated.count === 1) {
@@ -745,7 +752,7 @@ export class PortfolioAutomationService {
         after: {
           botState: 'PORTFOLIO_MENU',
           mode: 'HUMAN',
-          reason: handoffReason ?? 'OWNER_REQUESTED',
+          reason,
         },
         before: { botState: conversation.botState, mode: conversation.mode },
         clinicId: conversation.clinicId,

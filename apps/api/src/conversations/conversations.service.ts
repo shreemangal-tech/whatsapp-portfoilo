@@ -16,6 +16,7 @@ import {
   conversationTemplateOptionSchema,
   queuedManualMessageSchema,
   type ConversationActionResult,
+  type ConversationHandoffReason,
   type ConversationAssignee,
   type ConversationDetail,
   type ConversationMessage,
@@ -623,6 +624,10 @@ export class ConversationsService {
               ? {
                   botState: 'HANDOFF',
                   handoffRequestedAt: before.handoffRequestedAt ?? changedAt,
+                  handoffReason:
+                    before.mode === 'BOT'
+                      ? 'MANUAL_TAKEOVER'
+                      : before.handoffReason,
                   mode,
                   takenOverAt: changedAt,
                   takenOverByUserId: actorUserId,
@@ -631,6 +636,7 @@ export class ConversationsService {
                   botContextJson: createConversationContext(changedAt),
                   botState: 'ROOT_MENU',
                   handoffRequestedAt: null,
+                  handoffReason: null,
                   mode,
                   takenOverAt: null,
                   takenOverByUserId: null,
@@ -744,12 +750,14 @@ export class ConversationsService {
   private modeSnapshot(conversation: {
     botState: string;
     handoffRequestedAt: Date | null;
+    handoffReason: ConversationHandoffReason | null;
     mode: 'BOT' | 'HUMAN';
     takenOverAt: Date | null;
     takenOverByUserId: string | null;
   }): Prisma.InputJsonObject {
     return {
       botState: conversation.botState,
+      handoffReason: conversation.handoffReason,
       handoffRequestedAt:
         conversation.handoffRequestedAt?.toISOString() ?? null,
       mode: conversation.mode,
@@ -763,6 +771,7 @@ export class ConversationsService {
     botState: string;
     clinicId: string;
     handoffRequestedAt: Date | null;
+    handoffReason: ConversationHandoffReason | null;
     id: string;
     mode: 'BOT' | 'HUMAN';
     status: 'OPEN' | 'CLOSED';

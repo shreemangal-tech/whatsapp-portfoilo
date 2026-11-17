@@ -788,13 +788,21 @@ export class PortfolioOpenRouterService {
       if (handedOff) {
         await tx.conversation.updateMany({
           where: { clinicId, id: conversationId, mode: 'BOT' },
-          data: { mode: 'HUMAN', handoffRequestedAt: new Date() },
+          data: {
+            mode: 'HUMAN',
+            handoffRequestedAt: new Date(),
+            handoffReason: 'AI_FALLBACK',
+          },
         });
         await this.audit.record(tx, {
           action: 'CONVERSATION_HANDOFF_REQUESTED',
           actorType: 'SYSTEM',
           before: { mode: 'BOT' },
-          after: { mode: 'HUMAN', source: 'BUSINESS_AI_FALLBACK' },
+          after: {
+            mode: 'HUMAN',
+            source: 'BUSINESS_AI_FALLBACK',
+            reason: 'AI_FALLBACK',
+          },
           clinicId,
           entityId: conversationId,
           entityType: 'CONVERSATION',

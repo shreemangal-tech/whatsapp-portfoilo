@@ -244,6 +244,7 @@ export async function installDeterministicApi(
         ...(unclaimedHandoff
           ? {
               handoffRequestedAt: '2026-09-24T04:15:00.000Z',
+              handoffReason: 'OWNER_REQUESTED',
               takenOverAt: null,
               takenOverBy: null,
             }
