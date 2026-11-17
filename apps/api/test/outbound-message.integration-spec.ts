@@ -1291,16 +1291,16 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         tiedTimestamp,
         new Date(tiedTimestamp.getTime() + 1),
       );
-      openRouter
-        .mockResolvedValueOnce(
-          modelResult({
-            factIds: [1],
-            reply: 'We accept UPI.',
-            complete: true,
-          }),
-        )
-        .mockResolvedValueOnce(modelResult({ supported: true }));
+      const attemptCount = await database.client.portfolioAiReplyAttempt.count({
+        where: { clinicId, conversationId },
+      });
       await processor.process(older.job);
+      expect(openRouter).toHaveBeenCalledTimes(4);
+      expect(
+        await database.client.portfolioAiReplyAttempt.count({
+          where: { clinicId, conversationId },
+        }),
+      ).toBe(attemptCount);
       await expect(
         database.client.message.findUniqueOrThrow({
           where: { id: older.job.messageId },
@@ -1383,7 +1383,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         'Do you accept UPI and can I sell some old furniture?',
       );
       await processor.process(fallback.job);
-      expect(openRouter).toHaveBeenCalledTimes(11);
+      expect(openRouter).toHaveBeenCalledTimes(9);
       await expect(
         database.client.conversation.findUniqueOrThrow({
           where: { id: conversationId },
@@ -1557,6 +1557,28 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       ).resolves.toEqual({
         status: 'FAILED',
         failureCode: 'BUSINESS_AI_REPLY_SUPERSEDED',
+      });
+      const callsBeforeUnknown = openRouter.mock.calls.length;
+      const attemptsBeforeUnknown =
+        await database.client.portfolioAiReplyAttempt.count({
+          where: { clinicId, conversationId },
+        });
+      const unrelated = await receive('Zebrafish migration routes?');
+      await processor.process(unrelated.job);
+      expect(openRouter).toHaveBeenCalledTimes(callsBeforeUnknown);
+      expect(
+        await database.client.portfolioAiReplyAttempt.count({
+          where: { clinicId, conversationId },
+        }),
+      ).toBe(attemptsBeforeUnknown);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: unrelated.job.messageId },
+          select: { status: true, textBody: true },
+        }),
+      ).resolves.toMatchObject({
+        status: 'SENT',
+        textBody: expect.stringContaining('The owner can help') as unknown,
       });
     } finally {
       vi.unstubAllGlobals();

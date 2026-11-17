@@ -366,16 +366,7 @@ export async function requestStructuredAnswer(
   }
 }
 
-/**
- * Generate and verify one reply for the customer’s whole meaningful question. The worker still
- * re-checks consented business configuration, latest inbound and takeover.
- * A null result triggers the existing owner handoff, never a fabricated reply.
- */
-export async function selectBusinessAnswer(
-  question: string,
-  facts: BusinessFact[],
-  reportUsage?: ReportUsage,
-): Promise<string | null> {
+function prepareBusinessQuestion(question: string, facts: BusinessFact[]) {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   const model = process.env.OPENROUTER_MODEL?.trim();
   if (!key || !model || facts.length === 0 || question.length > 600)
@@ -389,6 +380,31 @@ export async function selectBusinessAnswer(
   if (!sanitized) return null;
   const candidates = retrieveBusinessFacts(sanitized, facts);
   if (candidates.length === 0) return null;
+  return { key, model, sanitized, candidates };
+}
+
+export async function selectBusinessAnswer(
+  question: string,
+  facts: BusinessFact[],
+): Promise<string | null> {
+  const prepared = prepareBusinessQuestion(question, facts);
+  return prepared ? generateBusinessAnswer(prepared) : null;
+}
+
+/**
+ * Generate and verify one reply for the customer’s whole meaningful question. The worker still
+ * re-checks consented business configuration, latest inbound and takeover.
+ * A null result triggers the existing owner handoff, never a fabricated reply.
+ */
+async function generateBusinessAnswer(
+  {
+    key,
+    model,
+    sanitized,
+    candidates,
+  }: NonNullable<ReturnType<typeof prepareBusinessQuestion>>,
+  reportUsage?: ReportUsage,
+): Promise<string | null> {
   try {
     const signal = AbortSignal.timeout(8_000);
     const output = await requestStructuredAnswer(
@@ -505,6 +521,15 @@ export class PortfolioOpenRouterService {
     ) {
       return null;
     }
+    if (
+      (await this.latestInboundSource(
+        this.database.client,
+        input,
+        inbound.createdAt,
+      )) !== source
+    ) {
+      return null;
+    }
     const { profile, meetingTypes } = publicBusinessView(knowledge);
     const items = z
       .array(businessAssistantItemSchema)
@@ -520,12 +545,11 @@ export class PortfolioOpenRouterService {
           ?.answer
       : undefined;
     let answer = saved ?? null;
-    if (
-      !answer &&
-      assistant?.aiEnabled &&
-      isOpenRouterConfigured() &&
-      facts.length
-    ) {
+    const prepared =
+      !answer && assistant?.aiEnabled
+        ? prepareBusinessQuestion(inbound.textBody, facts)
+        : null;
+    if (prepared) {
       const attempt = await reservePortfolioAiAttempt(
         this.database.client,
         clinicId,
@@ -541,21 +565,17 @@ export class PortfolioOpenRouterService {
           providerCostCredits: 0,
         };
         try {
-          answer = await selectBusinessAnswer(
-            inbound.textBody,
-            facts,
-            (reported) => {
-              usage.providerCalls += 1;
-              if (reported === null) return;
-              usage.meteredCalls += 1;
-              usage.promptTokens += reported.prompt_tokens;
-              usage.completionTokens += reported.completion_tokens;
-              if (reported.cost != null) {
-                usage.costReportedCalls += 1;
-                usage.providerCostCredits += reported.cost;
-              }
-            },
-          );
+          answer = await generateBusinessAnswer(prepared, (reported) => {
+            usage.providerCalls += 1;
+            if (reported === null) return;
+            usage.meteredCalls += 1;
+            usage.promptTokens += reported.prompt_tokens;
+            usage.completionTokens += reported.completion_tokens;
+            if (reported.cost != null) {
+              usage.costReportedCalls += 1;
+              usage.providerCostCredits += reported.cost;
+            }
+          });
         } finally {
           await finishPortfolioAiAttempt(
             this.database.client,
@@ -591,21 +611,11 @@ export class PortfolioOpenRouterService {
         select: { id: true },
       });
       if (!current) return null;
-      // Meta message timestamps can tie at one-second precision. Compare the
-      // webhook arrival order among persisted messages for this conversation.
-      const [latest] = await tx.$queryRaw<{ provider_message_id: string }[]>`
-        SELECT m.provider_message_id
-        FROM messages m
-        JOIN webhook_events w
-          ON w.clinic_id = m.clinic_id AND w.event_key = m.provider_message_id
-        WHERE m.clinic_id = ${clinicId}::uuid
-          AND m.conversation_id = ${conversationId}::uuid
-          AND m.direction = 'INBOUND'
-          AND m.created_at = ${inbound.createdAt}
-        ORDER BY w.received_at DESC, w.id DESC
-        LIMIT 1
-      `;
-      if (latest?.provider_message_id !== source) return null;
+      if (
+        (await this.latestInboundSource(tx, input, inbound.createdAt)) !==
+        source
+      )
+        return null;
       const unchanged =
         assistant?.aiEnabled === true &&
         (await this.sameConfiguration(tx, clinicId, knowledge, assistant));
@@ -648,6 +658,28 @@ export class PortfolioOpenRouterService {
       }
       return { content: reply, handedOff };
     });
+  }
+
+  private async latestInboundSource(
+    client: Pick<Prisma.TransactionClient, '$queryRaw'>,
+    { clinicId, conversationId }: PendingReply,
+    createdAt: Date,
+  ): Promise<string | undefined> {
+    // Meta message timestamps can tie at one-second precision. Compare the
+    // webhook arrival order among persisted messages for this conversation.
+    const [latest] = await client.$queryRaw<{ provider_message_id: string }[]>`
+        SELECT m.provider_message_id
+        FROM messages m
+        JOIN webhook_events w
+          ON w.clinic_id = m.clinic_id AND w.event_key = m.provider_message_id
+        WHERE m.clinic_id = ${clinicId}::uuid
+          AND m.conversation_id = ${conversationId}::uuid
+          AND m.direction = 'INBOUND'
+          AND m.created_at = ${createdAt}
+        ORDER BY w.received_at DESC, w.id DESC
+        LIMIT 1
+      `;
+    return latest?.provider_message_id;
   }
 
   private async sameConfiguration(
