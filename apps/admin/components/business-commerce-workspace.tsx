@@ -80,6 +80,8 @@ interface PlanForm {
   billingPeriod: 'MONTHLY' | 'YEARLY';
   aiDailyReplyLimit: string;
   aiDailyCompletionTokenLimit: string;
+  aiDailyPromptTokenThreshold: string;
+  aiDailyCostThreshold: string;
 }
 
 const blankPlan = (): PlanForm => ({
@@ -91,6 +93,8 @@ const blankPlan = (): PlanForm => ({
   billingPeriod: 'MONTHLY',
   aiDailyReplyLimit: '',
   aiDailyCompletionTokenLimit: '',
+  aiDailyPromptTokenThreshold: '',
+  aiDailyCostThreshold: '',
 });
 
 function ErrorNotice({ error, notice }: { error: string; notice: string }) {
@@ -192,6 +196,14 @@ export function BusinessPlansWorkspace({
               plan.aiDailyCompletionTokenLimit == null
                 ? ''
                 : String(plan.aiDailyCompletionTokenLimit),
+            aiDailyPromptTokenThreshold:
+              plan.aiDailyPromptTokenThreshold == null
+                ? ''
+                : String(plan.aiDailyPromptTokenThreshold),
+            aiDailyCostThreshold:
+              plan.aiDailyCostThresholdMicros == null
+                ? ''
+                : String(plan.aiDailyCostThresholdMicros / 1_000_000),
           }
         : blankPlan(),
     );
@@ -218,6 +230,14 @@ export function BusinessPlansWorkspace({
           form.aiDailyCompletionTokenLimit === ''
             ? null
             : Number(form.aiDailyCompletionTokenLimit),
+        aiDailyPromptTokenThreshold:
+          form.aiDailyPromptTokenThreshold === ''
+            ? null
+            : Number(form.aiDailyPromptTokenThreshold),
+        aiDailyCostThresholdMicros:
+          form.aiDailyCostThreshold === ''
+            ? null
+            : Math.round(Number(form.aiDailyCostThreshold) * 1_000_000),
       };
       await apiRequest(
         editing
@@ -342,10 +362,47 @@ export function BusinessPlansWorkspace({
                   }}
                 />
                 <span className="field-help">
-                  Leave blank to use the reply attempt limit alone. Each request
-                  needs room for up to 460 output tokens.
+                  Each request needs room for up to 460 output tokens. Leave
+                  blank for no output-token limit.
                 </span>
               </label>
+              <label>
+                <span>AI input token threshold per 24 hours</span>
+                <MaterialInput
+                  type="number"
+                  min="0"
+                  max="2147483647"
+                  step="1"
+                  value={form.aiDailyPromptTokenThreshold}
+                  onChange={(e) => {
+                    setForm({
+                      ...form,
+                      aiDailyPromptTokenThreshold: e.target.value,
+                    });
+                  }}
+                />
+              </label>
+              <label>
+                <span>
+                  AI spend threshold in OpenRouter credits per 24 hours
+                </span>
+                <MaterialInput
+                  type="number"
+                  min="0"
+                  max="2147.483647"
+                  step="0.000001"
+                  value={form.aiDailyCostThreshold}
+                  onChange={(e) => {
+                    setForm({ ...form, aiDailyCostThreshold: e.target.value });
+                  }}
+                />
+              </label>
+              <p className="field-help form-field-full">
+                These thresholds stop new paid WhatsApp replies based on
+                reported usage per business. A reply can cross a threshold.
+                Missing usage pauses paid replies. Leave either field blank to
+                skip that threshold.
+              </p>
               <label className="form-field-full">
                 <span>Plan name</span>
                 <MaterialInput

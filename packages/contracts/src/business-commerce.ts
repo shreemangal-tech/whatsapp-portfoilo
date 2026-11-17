@@ -38,6 +38,8 @@ export const businessPlanCreateSchema = z.strictObject({
   billingPeriod: planBillingPeriodSchema,
   aiDailyReplyLimit: businessPlanAiReplyLimitSchema.nullable().optional(),
   aiDailyCompletionTokenLimit: aiDailyCompletionTokenLimitSchema,
+  aiDailyPromptTokenThreshold: aiDailyCompletionTokenLimitSchema,
+  aiDailyCostThresholdMicros: aiDailyCompletionTokenLimitSchema,
 });
 
 export const businessPlanUpdateSchema = businessPlanCreateSchema
@@ -54,6 +56,8 @@ export const businessPlanSchema = z.strictObject({
   billingPeriod: planBillingPeriodSchema,
   aiDailyReplyLimit: businessPlanAiReplyLimitSchema.nullable().optional(),
   aiDailyCompletionTokenLimit: aiDailyCompletionTokenLimitSchema,
+  aiDailyPromptTokenThreshold: aiDailyCompletionTokenLimitSchema,
+  aiDailyCostThresholdMicros: aiDailyCompletionTokenLimitSchema,
   isActive: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),

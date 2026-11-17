@@ -57,6 +57,12 @@ export class BusinessCommerceService {
       ...(record.aiDailyCompletionTokenLimit === null
         ? {}
         : { aiDailyCompletionTokenLimit: record.aiDailyCompletionTokenLimit }),
+      ...(record.aiDailyPromptTokenThreshold === null
+        ? {}
+        : { aiDailyPromptTokenThreshold: record.aiDailyPromptTokenThreshold }),
+      ...(record.aiDailyCostThresholdMicros === null
+        ? {}
+        : { aiDailyCostThresholdMicros: record.aiDailyCostThresholdMicros }),
       isActive: record.isActive,
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
@@ -107,6 +113,10 @@ export class BusinessCommerceService {
             aiDailyReplyLimit: input.aiDailyReplyLimit ?? null,
             aiDailyCompletionTokenLimit:
               input.aiDailyCompletionTokenLimit ?? null,
+            aiDailyPromptTokenThreshold:
+              input.aiDailyPromptTokenThreshold ?? null,
+            aiDailyCostThresholdMicros:
+              input.aiDailyCostThresholdMicros ?? null,
           },
         });
         const after = this.plan(created);
@@ -178,6 +188,15 @@ export class BusinessCommerceService {
                   aiDailyCompletionTokenLimit:
                     input.aiDailyCompletionTokenLimit,
                 }
+              : {}),
+            ...(input.aiDailyPromptTokenThreshold !== undefined
+              ? {
+                  aiDailyPromptTokenThreshold:
+                    input.aiDailyPromptTokenThreshold,
+                }
+              : {}),
+            ...(input.aiDailyCostThresholdMicros !== undefined
+              ? { aiDailyCostThresholdMicros: input.aiDailyCostThresholdMicros }
               : {}),
           },
         });

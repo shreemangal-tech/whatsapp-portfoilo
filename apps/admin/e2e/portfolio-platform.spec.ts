@@ -155,6 +155,10 @@ test('portfolio platform navigation and billing work at desktop and mobile width
   await page
     .getByLabel('AI output tokens per business per 24 hours')
     .fill('5000');
+  await page.getByLabel('AI input token threshold per 24 hours').fill('12000');
+  await page
+    .getByLabel('AI spend threshold in OpenRouter credits per 24 hours')
+    .fill('0.125');
   await page
     .getByRole('button', { name: 'Save business plan', exact: true })
     .click();
@@ -163,6 +167,8 @@ test('portfolio platform navigation and billing work at desktop and mobile width
   ).toBeVisible();
   expect(plans[0]?.aiDailyReplyLimit).toBe(25);
   expect(plans[0]?.aiDailyCompletionTokenLimit).toBe(5000);
+  expect(plans[0]?.aiDailyPromptTokenThreshold).toBe(12000);
+  expect(plans[0]?.aiDailyCostThresholdMicros).toBe(125000);
   await page.screenshot({ path: info.outputPath('plans.png'), fullPage: true });
 
   await page.getByRole('button', { name: 'Go to billing' }).click();

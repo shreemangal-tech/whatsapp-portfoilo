@@ -1134,6 +1134,103 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     },
   );
 
+  it.each(['prompt tokens', 'cost'] as const)(
+    'stops paid admissions at the per-plan %s threshold or when usage is missing',
+    async (budget) => {
+      const now = Date.now();
+      const threshold =
+        budget === 'cost'
+          ? { aiDailyCostThresholdMicros: 1_000 }
+          : { aiDailyPromptTokenThreshold: 100 };
+      const plan = await app
+        .get(BusinessCommerceService)
+        .createPlan(platformOwnerId, {
+          code: `AUDIT_${randomUUID().replaceAll('-', '')}`,
+          name: 'Metered integration plan',
+          currency: 'USD',
+          billingPeriod: 'MONTHLY',
+          priceMinor: 100,
+          ...threshold,
+        });
+      const reserve = () =>
+        reservePortfolioAiAttempt(database.client, clinicId, randomUUID());
+      const fullyReported = {
+        providerCalls: 1,
+        meteredCalls: 1,
+        promptTokens: 40,
+        completionTokens: 5,
+        costReportedCalls: 1,
+        providerCostCredits: 0.0004,
+      };
+      const expire = () =>
+        database.client.portfolioAiReplyAttempt.updateMany({
+          where: { clinicId },
+          data: { createdAt: new Date(now - 25 * 60 * 60_000) },
+        });
+      try {
+        expect(plan).toMatchObject(threshold);
+        await database.client.businessSubscription.create({
+          data: {
+            businessId: clinicId,
+            planId: plan.id,
+            agreedPriceMinor: 100,
+            currency: 'USD',
+            startsAt: new Date(now - 2000),
+            endsAt: new Date(now + 300_000),
+          },
+        });
+        const attempts = await Promise.all([reserve(), reserve(), reserve()]);
+        const admitted = attempts.filter((id) => id !== null);
+        expect(admitted).toHaveLength(1);
+        const first = admitted[0];
+        if (!first) throw new Error('Missing first reservation');
+        await expect(
+          reservePortfolioAiAttempt(
+            database.client,
+            otherClinicId,
+            randomUUID(),
+          ),
+        ).resolves.toEqual(expect.any(String));
+        await finishPortfolioAiAttempt(
+          database.client,
+          clinicId,
+          first,
+          fullyReported,
+        );
+        const second = await reserve();
+        if (!second)
+          throw new Error('Missing second reservation below threshold');
+        await finishPortfolioAiAttempt(database.client, clinicId, second, {
+          ...fullyReported,
+          promptTokens: 60,
+          providerCostCredits: 0.0006,
+        });
+        await expect(reserve()).resolves.toBeNull();
+        await expire();
+        const unmetered = await reserve();
+        if (!unmetered)
+          throw new Error('Missing reservation after window rolled');
+        await finishPortfolioAiAttempt(database.client, clinicId, unmetered, {
+          ...fullyReported,
+          ...(budget === 'cost'
+            ? { costReportedCalls: 0, providerCostCredits: 0 }
+            : { meteredCalls: 0, promptTokens: 0 }),
+        });
+        await expect(reserve()).resolves.toBeNull();
+        await expire();
+        await expect(reserve()).resolves.toEqual(expect.any(String));
+      } finally {
+        await database.client.portfolioAiReplyAttempt.deleteMany({
+          where: { clinicId: { in: [clinicId, otherClinicId] } },
+        });
+        await database.client.businessSubscription.deleteMany({
+          where: { businessId: clinicId },
+        });
+        await database.client.businessPlan.delete({ where: { id: plan.id } });
+      }
+    },
+  );
+
   it('emails an opted-in verified owner once and retries a failed handoff alert with the same key', async () => {
     const now = new Date();
     const email = `handoff-${randomUUID()}@example.test`;

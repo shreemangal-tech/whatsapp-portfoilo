@@ -72,6 +72,8 @@ export async function reservePortfolioAiAttempt(
           select: {
             aiDailyReplyLimit: true,
             aiDailyCompletionTokenLimit: true,
+            aiDailyPromptTokenThreshold: true,
+            aiDailyCostThresholdMicros: true,
           },
         },
       },
@@ -92,8 +94,13 @@ export async function reservePortfolioAiAttempt(
       subscription?.plan.aiDailyReplyLimit ?? daily,
     );
     const completionLimit = subscription?.plan.aiDailyCompletionTokenLimit;
+    const promptThreshold =
+      subscription?.plan.aiDailyPromptTokenThreshold ?? null;
+    const costThreshold = subscription?.plan.aiDailyCostThresholdMicros ?? null;
     if (
       limit === 0 ||
+      promptThreshold === 0 ||
+      costThreshold === 0 ||
       (completionLimit != null && completionLimit < reservedCompletionTokens)
     ) {
       return null;
@@ -103,7 +110,14 @@ export async function reservePortfolioAiAttempt(
       WHERE clinic_id = ${clinicId}::uuid AND created_at < clock_timestamp() - interval '30 days'
     `;
     const [counts] = await tx.$queryRaw<
-      { daily: number; burst: number; active: number; completion: bigint }[]
+      {
+        daily: number;
+        burst: number;
+        active: number;
+        completion: bigint;
+        promptThresholdReached: boolean;
+        costThresholdReached: boolean;
+      }[]
     >`
       -- Treat missing usage as a full reservation even after an attempt finishes.
       SELECT count(*)::int AS daily,
@@ -119,7 +133,15 @@ export async function reservePortfolioAiAttempt(
                     AND provider_calls = metered_calls
                THEN completion_tokens
                ELSE GREATEST(completion_tokens, ${reservedCompletionTokens}::int)
-             END), 0) AS completion
+             END), 0) AS completion,
+             CASE WHEN ${promptThreshold}::int IS NULL THEN false
+               ELSE COALESCE(sum(prompt_tokens), 0) >= ${promptThreshold}::int
+                 OR bool_or(finished_at IS NULL OR metered_calls < provider_calls) IS TRUE
+             END AS "promptThresholdReached",
+             CASE WHEN ${costThreshold}::int IS NULL THEN false
+               ELSE COALESCE(sum(provider_cost_credits), 0) >= ${costThreshold}::numeric / 1000000
+                 OR bool_or(finished_at IS NULL OR cost_reported_calls < provider_calls) IS TRUE
+             END AS "costThresholdReached"
       FROM portfolio_ai_reply_attempts
       WHERE clinic_id = ${clinicId}::uuid
         AND created_at >= clock_timestamp() - interval '1 day'
@@ -129,6 +151,8 @@ export async function reservePortfolioAiAttempt(
       counts.daily >= limit ||
       counts.burst >= burst ||
       counts.active >= concurrent ||
+      counts.promptThresholdReached ||
+      counts.costThresholdReached ||
       (completionLimit != null &&
         counts.completion + BigInt(reservedCompletionTokens) >
           BigInt(completionLimit))
