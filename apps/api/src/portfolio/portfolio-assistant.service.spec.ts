@@ -251,7 +251,11 @@ describe('Business assistant owner isolation (code-only tests)', () => {
 
   it('saves and audits only the owner’s business configuration', async () => {
     const { service, tx, audit } = setup();
-    const updated = { ...config, responseTargetMinutes: 30 };
+    const updated = {
+      ...config,
+      responseTargetMinutes: 30,
+      handoffEmailEnabled: true,
+    };
     tx.portfolioAssistant.upsert.mockResolvedValue({
       ...updated,
       aiEnabled: false,
@@ -261,15 +265,18 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     const result = await service.put(clinicId, 'OWNER', updated, 'user-1');
     expect(result.businessId).toBe(clinicId);
     expect(result.responseTargetMinutes).toBe(30);
+    expect(result.handoffEmailEnabled).toBe(true);
     expect(tx.portfolioAssistant.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { clinicId },
         create: expect.objectContaining({
           clinicId,
           responseTargetMinutes: 30,
+          handoffEmailEnabled: true,
         }) as unknown,
         update: expect.objectContaining({
           responseTargetMinutes: 30,
+          handoffEmailEnabled: true,
         }) as unknown,
       }),
     );

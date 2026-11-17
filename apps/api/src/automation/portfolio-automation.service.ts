@@ -747,6 +747,8 @@ export class PortfolioAutomationService {
           ? {
               mode: 'HUMAN',
               handoffRequestedAt: occurredAt,
+              handoffNotifiedAt: null,
+              handoffEmailAttemptAt: null,
               handoffReason: reason,
               handoffDueAt,
             }

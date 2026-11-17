@@ -829,6 +829,8 @@ export class PortfolioOpenRouterService {
           data: {
             mode: 'HUMAN',
             handoffRequestedAt,
+            handoffNotifiedAt: null,
+            handoffEmailAttemptAt: null,
             handoffDueAt,
             handoffReason: 'AI_FALLBACK',
           },

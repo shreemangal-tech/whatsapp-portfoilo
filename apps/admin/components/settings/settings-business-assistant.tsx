@@ -64,6 +64,7 @@ type State =
 function asDraft(saved: BusinessAssistantConfig): Draft {
   return {
     aiEnabled: saved.aiEnabled ?? false,
+    handoffEmailEnabled: saved.handoffEmailEnabled ?? false,
     welcomeText: saved.welcomeText,
     fallbackText: saved.fallbackText,
     responseTargetMinutes:
@@ -80,6 +81,7 @@ function asDraft(saved: BusinessAssistantConfig): Draft {
 function normalize(draft: Draft): UpdateBusinessAssistantConfig {
   return {
     aiEnabled: draft.aiEnabled,
+    handoffEmailEnabled: draft.handoffEmailEnabled ?? false,
     welcomeText: draft.welcomeText.trim(),
     fallbackText: draft.fallbackText.trim(),
     responseTargetMinutes: draft.responseTargetMinutes.trim()
@@ -649,6 +651,27 @@ export function SettingsBusinessAssistant({
                     queue a reply. Leave blank to track wait time only.
                   </small>
                 </label>
+                <div>
+                  <div className={styles.questionActions}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        aria-describedby="handoff-email-help"
+                        checked={draft.handoffEmailEnabled ?? false}
+                        onChange={(event) => {
+                          updateDraft({
+                            handoffEmailEnabled: event.target.checked,
+                          });
+                        }}
+                      />
+                      Email me when a conversation needs my reply
+                    </label>
+                  </div>
+                  <small id="handoff-email-help">
+                    Alerts go to the verified owner email when email delivery is
+                    available.
+                  </small>
+                </div>
               </div>
             </SettingsCard>
             <aside className={styles.preview} aria-label="WhatsApp preview">

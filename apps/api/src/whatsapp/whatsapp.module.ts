@@ -5,9 +5,11 @@ import { AutomationModule } from '../automation/automation.module.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { LiveEventsModule } from '../live-events/live-events.module.js';
+import { MailModule } from '../mail/mail.module.js';
 import { TenancyModule } from '../tenancy/tenancy.module.js';
 import { PortfolioOpenRouterService } from '../portfolio/portfolio-openrouter.service.js';
 import { PortfolioInquiryModule } from '../portfolio/portfolio-inquiry.module.js';
+import { PortfolioHandoffEmailService } from '../portfolio/portfolio-handoff-email.service.js';
 
 import {
   FetchMetaHttpClient,
@@ -51,6 +53,7 @@ import { ReadReceiptWorker } from './read-receipts/read-receipt.worker.js';
     AuthModule,
     AutomationModule,
     LiveEventsModule,
+    MailModule,
     PortfolioInquiryModule,
     TenancyModule,
   ],
@@ -95,6 +98,7 @@ import { ReadReceiptWorker } from './read-receipts/read-receipt.worker.js';
     OutboundMessageDispatcher,
     OutboundMessageProcessor,
     PortfolioOpenRouterService,
+    PortfolioHandoffEmailService,
     OutboundMessageWorker,
     BullMqReadReceiptQueue,
     { provide: READ_RECEIPT_QUEUE, useExisting: BullMqReadReceiptQueue },

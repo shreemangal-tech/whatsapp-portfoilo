@@ -54,6 +54,19 @@ export class MailService {
     });
   }
 
+  sendHandoffAlert(email: string, idempotencyKey: string): Promise<void> {
+    const inboxUrl = new URL(this.config.getOrThrow<string>('ADMIN_BASE_URL'));
+    inboxUrl.searchParams.set('view', 'Inbox');
+    const message = 'A WhatsApp conversation is waiting for your reply.';
+    return this.provider.send({
+      html: `<p>${message}</p><p><a href="${this.escapeHtml(inboxUrl.href)}">Open Inbox</a></p>`,
+      idempotencyKey,
+      subject: 'A WhatsApp conversation needs your reply',
+      text: `${message}\n\nOpen Inbox\n${inboxUrl.href}`,
+      to: email,
+    });
+  }
+
   private escapeHtml(value: string): string {
     return value.replace(/[&<>"']/g, (character) => {
       const entities: Record<string, string> = {

@@ -1,6 +1,7 @@
 ﻿import { randomUUID } from 'node:crypto';
 
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -11,6 +12,8 @@ import { BusinessCommerceService } from '../src/business-commerce/business-comme
 import { configureApplication } from '../src/app.setup.js';
 import { ConversationsService } from '../src/conversations/conversations.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { MailService } from '../src/mail/mail.service.js';
+import { PortfolioHandoffEmailService } from '../src/portfolio/portfolio-handoff-email.service.js';
 import {
   finishPortfolioAiAttempt,
   reservePortfolioAiAttempt,
@@ -1130,6 +1133,99 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       }
     },
   );
+
+  it('emails an opted-in verified owner once and retries a failed handoff alert with the same key', async () => {
+    const now = new Date();
+    const email = `handoff-${randomUUID()}@example.test`;
+    const owner = await database.client.user.create({
+      data: {
+        email,
+        emailVerifiedAt: now,
+        name: 'Verified alert owner',
+        memberships: { create: { clinicId, role: 'OWNER' } },
+      },
+    });
+    try {
+      await database.client.clinic.update({
+        where: { id: clinicId },
+        data: { portfolioActivatedAt: now },
+      });
+      await database.client.portfolioAssistant.create({
+        data: { clinicId, welcomeText: 'Welcome', fallbackText: 'Please wait' },
+      });
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: {
+          mode: 'HUMAN',
+          handoffReason: 'AI_FALLBACK',
+          handoffRequestedAt: now,
+        },
+      });
+      const send = vi.fn().mockRejectedValueOnce(new Error('Unavailable'));
+      const config = new ConfigService({
+        ADMIN_BASE_URL: 'https://admin.example.test/',
+      });
+      const mail = new MailService({ send }, config);
+      const first = new PortfolioHandoffEmailService(database, mail, config);
+      const second = new PortfolioHandoffEmailService(database, mail, config);
+      await first.reconcile(now);
+      expect(send).not.toHaveBeenCalled();
+      await database.client.portfolioAssistant.update({
+        where: { clinicId },
+        data: { handoffEmailEnabled: true },
+      });
+      await database.client.user.update({
+        where: { id: owner.id },
+        data: { emailVerifiedAt: null },
+      });
+      await first.reconcile(now);
+      expect(send).not.toHaveBeenCalled();
+      await database.client.user.update({
+        where: { id: owner.id },
+        data: { emailVerifiedAt: now },
+      });
+      await Promise.all([first.reconcile(now), second.reconcile(now)]);
+      expect(send).toHaveBeenCalledTimes(1);
+      const retryAt = new Date(now.getTime() + 5 * 60_000);
+      await first.reconcile(new Date(retryAt.getTime() - 1));
+      expect(send).toHaveBeenCalledTimes(1);
+      await Promise.all([first.reconcile(retryAt), second.reconcile(retryAt)]);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+      expect(send).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          to: email,
+          text: 'A WhatsApp conversation is waiting for your reply.\n\nOpen Inbox\nhttps://admin.example.test/?view=Inbox',
+        }),
+      );
+      await first.reconcile(new Date(retryAt.getTime() + 5 * 60_000));
+      expect(send).toHaveBeenCalledTimes(2);
+      const notified = await database.client.conversation.findUniqueOrThrow({
+        where: { id: conversationId },
+        select: { handoffNotifiedAt: true },
+      });
+      expect(notified.handoffNotifiedAt).toBeInstanceOf(Date);
+    } finally {
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: {
+          mode: 'BOT',
+          handoffReason: null,
+          handoffRequestedAt: null,
+          handoffNotifiedAt: null,
+          handoffEmailAttemptAt: null,
+        },
+      });
+      await database.client.portfolioAssistant.deleteMany({
+        where: { clinicId },
+      });
+      await database.client.clinic.update({
+        where: { id: clinicId },
+        data: { portfolioActivatedAt: null },
+      });
+      await database.client.user.delete({ where: { id: owner.id } });
+    }
+  });
 
   it('resolves an unmatched business question after queueing and hands off when AI has no answer', async () => {
     await database.client.clinic.update({

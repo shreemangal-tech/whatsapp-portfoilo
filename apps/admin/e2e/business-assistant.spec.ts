@@ -35,7 +35,10 @@ for (const width of [1440, 375]) {
       if (route.request().method() === 'PUT') {
         const update = route.request().postDataJSON() as Pick<
           BusinessAssistantConfig,
-          'items' | 'aiEnabled' | 'responseTargetMinutes'
+          | 'items'
+          | 'aiEnabled'
+          | 'responseTargetMinutes'
+          | 'handoffEmailEnabled'
         >;
         assistant = { ...assistant, ...update };
       }
@@ -139,10 +142,16 @@ for (const width of [1440, 375]) {
       .getByText('Welcome, fallback and response target', { exact: true })
       .click();
     await page.getByLabel('Owner response target (minutes)').fill('30');
+    await page
+      .getByRole('checkbox', {
+        name: 'Email me when a conversation needs my reply',
+      })
+      .check();
     await page.getByRole('button', { name: 'Publish answers' }).click();
     await expect.poll(() => assistant.items.length).toBe(26);
     await expect.poll(() => assistant.aiEnabled).toBe(true);
     await expect.poll(() => assistant.responseTargetMinutes).toBe(30);
+    await expect.poll(() => assistant.handoffEmailEnabled).toBe(true);
     await expect(
       page.getByRole('heading', { name: /Customer questions.*26\/100/ }),
     ).toBeVisible();

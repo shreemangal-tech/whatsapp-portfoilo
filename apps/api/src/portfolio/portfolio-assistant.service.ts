@@ -61,6 +61,7 @@ export class PortfolioAssistantService {
       fallbackText:
         saved?.fallbackText ?? defaultBusinessAssistantText.fallbackText,
       responseTargetMinutes: saved?.responseTargetMinutes ?? null,
+      handoffEmailEnabled: saved?.handoffEmailEnabled ?? false,
       items: saved?.itemsJson ?? [],
       updatedAt: (saved?.updatedAt ?? new Date()).toISOString(),
     });
@@ -159,6 +160,7 @@ export class PortfolioAssistantService {
           welcomeText: parsed.data.welcomeText,
           fallbackText: parsed.data.fallbackText,
           responseTargetMinutes: parsed.data.responseTargetMinutes ?? null,
+          handoffEmailEnabled: parsed.data.handoffEmailEnabled ?? false,
           itemsJson: parsed.data.items,
         },
         update: {
@@ -170,6 +172,9 @@ export class PortfolioAssistantService {
           ...(parsed.data.responseTargetMinutes === undefined
             ? {}
             : { responseTargetMinutes: parsed.data.responseTargetMinutes }),
+          ...(parsed.data.handoffEmailEnabled === undefined
+            ? {}
+            : { handoffEmailEnabled: parsed.data.handoffEmailEnabled }),
           itemsJson: parsed.data.items,
         },
       });
@@ -180,6 +185,7 @@ export class PortfolioAssistantService {
         welcomeText: saved.welcomeText,
         fallbackText: saved.fallbackText,
         responseTargetMinutes: saved.responseTargetMinutes ?? null,
+        handoffEmailEnabled: saved.handoffEmailEnabled,
         items: saved.itemsJson,
         updatedAt: saved.updatedAt.toISOString(),
       });
@@ -194,12 +200,14 @@ export class PortfolioAssistantService {
                 welcomeText: previous.welcomeText,
                 fallbackText: previous.fallbackText,
                 responseTargetMinutes: previous.responseTargetMinutes,
+                handoffEmailEnabled: previous.handoffEmailEnabled,
                 items: previous.itemsJson,
               },
         after: {
           ...parsed.data,
           aiEnabled: saved.aiEnabled,
           responseTargetMinutes: saved.responseTargetMinutes ?? null,
+          handoffEmailEnabled: saved.handoffEmailEnabled,
         },
         clinicId: businessId,
         entityId: businessId,
