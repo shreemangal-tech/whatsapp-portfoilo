@@ -34,7 +34,7 @@ describe('Portfolio owner handoff email recovery', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           mode: 'HUMAN',
-          handoffReason: { not: null },
+          // Include unresolved legacy handoffs with a null reason.
           handoffNotifiedAt: null,
           handoffRequestedAt: {
             gt: new Date('2026-11-11T10:00:00.000Z'),
