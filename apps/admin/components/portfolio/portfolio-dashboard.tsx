@@ -651,8 +651,11 @@ export function PortfolioDashboard({
           />
         ) : pending.length === 0 ? (
           <Empty>
-            You’re all caught up. Meeting requests waiting for approval will
-            appear here.
+            {policy?.mode === 'REQUEST_ONLY'
+              ? 'Meeting bookings are turned off. Customer inquiries will appear in Recent inquiries.'
+              : policy?.mode === 'AUTO_CONFIRM'
+                ? 'Available meetings confirm automatically. Check Upcoming meetings for confirmed bookings.'
+                : 'No meeting requests need approval right now. New requests will appear here.'}
           </Empty>
         ) : (
           <table
