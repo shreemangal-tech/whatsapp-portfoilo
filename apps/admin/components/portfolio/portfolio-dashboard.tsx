@@ -290,6 +290,18 @@ export function pendingRequestsTableLabel(
   return 'Pending meeting requests';
 }
 
+/** Distinguish a saved booking from a WhatsApp notification delivery result. */
+export function meetingConfirmationFeedback(
+  state: 'QUEUED' | 'SENT' | 'MANUAL_REQUIRED' | 'FAILED' | 'PENDING' | 'UNCHANGED' | undefined,
+): string {
+  if (state === 'SENT') return 'Meeting confirmed. Customer notification sent.';
+  if (state === 'QUEUED' || state === 'PENDING')
+    return 'Meeting confirmed. Customer notification is pending; delivery is not confirmed.';
+  if (state === 'FAILED' || state === 'MANUAL_REQUIRED')
+    return 'Meeting confirmed. Customer notification was not delivered automatically. Follow up with the customer.';
+  return 'Meeting confirmed. Customer notification delivery has not been verified.';
+}
+
 export function PortfolioDashboard({
   businessName,
   timezone,
@@ -393,10 +405,7 @@ export function PortfolioDashboard({
       );
       const state = confirmed.customerNotification?.state;
       setDecision({
-        text:
-          state === 'FAILED' || state === 'MANUAL_REQUIRED'
-            ? 'Meeting confirmed. Let the customer know the time from your Inbox or email.'
-            : 'Meeting confirmed.',
+        text: meetingConfirmationFeedback(state),
         error: false,
       });
       pendingMeetings.reload();
