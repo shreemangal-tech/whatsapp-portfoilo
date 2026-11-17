@@ -1230,9 +1230,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           }),
         )
         .mockResolvedValueOnce(modelResult({ supported: true }));
-      const unknown = await receive(
-        'Can I pay via Unified Payments Interface? My email is customer@example.test',
-      );
+      const paymentQuestion =
+        'Can I pay via Unified Payments Interface? My email is customer@example.test';
+      const unknown = await receive(paymentQuestion);
       expect(openRouter).not.toHaveBeenCalled();
       await expect(
         database.client.message.findUniqueOrThrow({
@@ -1277,8 +1277,27 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         }),
       ).resolves.toEqual({ textBody: 'We accept UPI.', status: 'SENT' });
 
+      const attemptsBeforeRepeat =
+        await database.client.portfolioAiReplyAttempt.count({
+          where: { clinicId, conversationId },
+        });
+      const repeated = await receive(paymentQuestion);
+      await processor.process(repeated.job);
+      expect(openRouter).toHaveBeenCalledTimes(2);
+      await expect(
+        database.client.portfolioAiReplyAttempt.count({
+          where: { clinicId, conversationId },
+        }),
+      ).resolves.toBe(attemptsBeforeRepeat);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: repeated.job.messageId },
+          select: { textBody: true, status: true },
+        }),
+      ).resolves.toEqual({ textBody: 'We accept UPI.', status: 'SENT' });
+
       const owner = app.get(ConversationsService);
-      const beforeResume = await receive('Is UPI an option?');
+      const beforeResume = await receive(paymentQuestion);
       await owner.handoff(clinicId, conversationId, platformOwnerId);
       await owner.resumeBot(clinicId, conversationId, platformOwnerId);
       await processor.process(beforeResume.job);

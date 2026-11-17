@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   findPortfolioAnswer,
@@ -603,6 +604,11 @@ interface PendingReply {
 
 @Injectable()
 export class PortfolioOpenRouterService {
+  private readonly verifiedReplies = new Map<
+    string,
+    { reply: string; expiresAt: number; expiryTimer: NodeJS.Timeout }
+  >();
+
   constructor(
     private readonly database: DatabaseService,
     private readonly audit: AuditService,
@@ -685,12 +691,35 @@ export class PortfolioOpenRouterService {
       !answer && assistant?.aiEnabled
         ? prepareBusinessQuestion(inbound.textBody, facts)
         : null;
+    let verifiedReplyToCache: { cacheKey: string; reply: string } | undefined;
     if (prepared) {
-      const attempt = await reservePortfolioAiAttempt(
-        this.database.client,
-        clinicId,
-        conversationId,
-      );
+      const cacheKey = createHash('sha256')
+        .update(
+          JSON.stringify([
+            clinicId,
+            conversationId,
+            revision,
+            assistant?.updatedAt,
+            prepared.model,
+            prepared.sanitized,
+            prepared.candidates,
+          ]),
+        )
+        .digest('hex');
+      const cached = this.verifiedReplies.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        answer = cached.reply;
+      } else if (cached) {
+        clearTimeout(cached.expiryTimer);
+        this.verifiedReplies.delete(cacheKey);
+      }
+      const attempt = answer
+        ? null
+        : await reservePortfolioAiAttempt(
+            this.database.client,
+            clinicId,
+            conversationId,
+          );
       if (attempt) {
         const usage: PortfolioAiUsage = {
           providerCalls: 0,
@@ -723,6 +752,7 @@ export class PortfolioOpenRouterService {
             },
           );
           answer = generated.answer?.reply ?? null;
+          if (answer) verifiedReplyToCache = { cacheKey, reply: answer };
           usage.replyOutcome = generated.outcome;
         } finally {
           await finishPortfolioAiAttempt(
@@ -739,7 +769,7 @@ export class PortfolioOpenRouterService {
       }
     }
 
-    return this.database.client.$transaction(async (tx) => {
+    const authorized = await this.database.client.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR SHARE`;
       await tx.$queryRaw`SELECT id FROM conversations WHERE clinic_id = ${clinicId}::uuid AND id = ${conversationId}::uuid FOR UPDATE`;
       const current = await tx.conversation.findFirst({
@@ -821,6 +851,32 @@ export class PortfolioOpenRouterService {
       }
       return { content: reply, handedOff };
     });
+    if (authorized && verifiedReplyToCache) {
+      const { cacheKey, reply } = verifiedReplyToCache;
+      const previous = this.verifiedReplies.get(cacheKey);
+      if (previous) {
+        clearTimeout(previous.expiryTimer);
+        this.verifiedReplies.delete(cacheKey);
+      }
+      if (this.verifiedReplies.size >= 256) {
+        const oldest = this.verifiedReplies.keys().next();
+        if (!oldest.done) {
+          const entry = this.verifiedReplies.get(oldest.value);
+          if (entry) clearTimeout(entry.expiryTimer);
+          this.verifiedReplies.delete(oldest.value);
+        }
+      }
+      const ttl = 5 * 60_000;
+      this.verifiedReplies.set(cacheKey, {
+        reply,
+        expiresAt: Date.now() + ttl,
+        expiryTimer: setTimeout(
+          () => this.verifiedReplies.delete(cacheKey),
+          ttl,
+        ).unref(),
+      });
+    }
+    return authorized;
   }
 
   private async latestInboundSource(
