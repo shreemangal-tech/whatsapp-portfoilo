@@ -34,6 +34,7 @@ describe('ConversationAutomationService', () => {
     expect(transition).not.toHaveBeenCalled();
     expect(updateMany).not.toHaveBeenCalled();
   });
+
   it('acknowledges a later greeting once without resuming automation or closing the owner handoff', async () => {
     const transition = vi.fn();
     const service = new ConversationAutomationService(
@@ -146,7 +147,11 @@ describe('ConversationAutomationService', () => {
       patientId: '33333333-3333-4333-8333-333333333333',
     };
     for (const snapshot of [
-      { ...base, handoffReason: 'AI_FALLBACK', takenOverAt: new Date('2026-11-17T19:05:00.000Z') },
+      {
+        ...base,
+        handoffReason: 'AI_FALLBACK',
+        takenOverAt: new Date('2026-11-17T19:05:00.000Z'),
+      },
       { ...base, handoffReason: 'OWNER_REQUESTED', takenOverAt: null },
     ]) {
       const result = await service.processInbound(
@@ -159,5 +164,4 @@ describe('ConversationAutomationService', () => {
     }
     expect(findFirst).not.toHaveBeenCalled();
   });
-
 });
