@@ -38,11 +38,16 @@ function setup() {
   };
   const client = {
     portfolioAssistant: { findUnique: vi.fn().mockResolvedValue(null) },
-    portfolioProfile: {
+    clinic: {
       findUnique: vi.fn().mockResolvedValue({
-        description: 'Owner-approved business information.',
-        website: null,
-        address: null,
+        name: 'Acme Business',
+        phone: null,
+        timezone: 'Asia/Kolkata',
+        email: null,
+        portfolioProfile: {
+          description: 'Owner-approved business information.',
+        },
+        portfolioCalendar: null,
       }),
     },
     $transaction: vi.fn(
@@ -133,7 +138,10 @@ describe('Business assistant owner isolation (code-only tests)', () => {
       question: 'Do you rent private jets?',
       draft: config,
     });
-    expect(result).toEqual({ source: 'FALLBACK', reply: config.fallbackText });
+    expect(result).toEqual({
+      source: 'FALLBACK',
+      reply: config.fallbackText + '\nReply MENU to see the options.',
+    });
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 
@@ -199,11 +207,11 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     });
     expect(result).toEqual({
       source: 'FALLBACK',
-      reply: config.fallbackText,
+      reply: expect.stringContaining(config.fallbackText) as unknown,
     });
   });
 
-  it('previews a configured FAQ before the built-in services menu', async () => {
+  it('previews the built-in services menu ahead of an overlapping FAQ', async () => {
     const { service } = setup();
     const result = await service.preview(clinicId, 'OWNER', {
       question: 'What services do you offer?',
@@ -222,10 +230,8 @@ describe('Business assistant owner isolation (code-only tests)', () => {
         ],
       },
     });
-    expect(result).toEqual({
-      source: 'SAVED_ANSWER',
-      reply: 'Our published services are listed on our website.',
-    });
+    expect(result.source).toBe('BUILT_IN');
+    expect(result.reply).toContain('Owner-approved business information.');
   });
 
   it('saves and audits only the owner’s business configuration', async () => {

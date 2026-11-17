@@ -1,7 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ArrowRight, ArrowUpRight, CalendarDays, Clock3, Inbox } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  CalendarDays,
+  Clock3,
+  Inbox,
+} from 'lucide-react';
 import { z, type ZodType } from 'zod';
 import { businessBookingPolicySchema } from '@clinic/contracts';
 

@@ -1,5 +1,11 @@
-import { findPortfolioAnswer } from './portfolio-whatsapp-menu.js';
-import { Injectable } from '@nestjs/common';
+import {
+  findPortfolioAnswer,
+  publicBusinessSelect,
+  publicBusinessView,
+  type PortfolioMenuProfile,
+  type PortfolioMenuMeetingType,
+} from './portfolio-whatsapp-menu.js';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   businessAssistantItemLimit,
   businessAssistantItemSchema,
@@ -12,6 +18,11 @@ import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
 import { DatabaseService } from '../database/database.service.js';
+
+import {
+  finishPortfolioAiAttempt,
+  reservePortfolioAiAttempt,
+} from './portfolio-ai-budget.js';
 
 const responseSchema = z.object({
   choices: z
@@ -37,11 +48,12 @@ const generatedReplySchema = z.strictObject({
 
 const sourceSchema = z.object({
   portfolioAiSource: z.string().min(1).max(1000),
+  portfolioAiSideQuestion: z.boolean().optional(),
 });
 
-export function getPortfolioAiSource(payload: unknown): string | undefined {
+export function getPortfolioAiRequest(payload: unknown) {
   const parsed = sourceSchema.safeParse(payload);
-  return parsed.success ? parsed.data.portfolioAiSource : undefined;
+  return parsed.success ? parsed.data : undefined;
 }
 
 export function isOpenRouterConfigured(): boolean {
@@ -56,16 +68,11 @@ export interface BusinessFact {
   answer: string;
 }
 
-export interface BusinessPublicKnowledge {
-  description?: string | null;
-  website?: string | null;
-  address?: string | null;
-}
-
-/** Dynamic owner-approved facts shared by live AI and owner preview. */
+/** Only fields also published by the business menu and booking configuration. */
 export function buildBusinessFacts(
   items: readonly BusinessAssistantItem[],
-  profile: BusinessPublicKnowledge,
+  profile: Partial<PortfolioMenuProfile>,
+  meetingTypes: readonly PortfolioMenuMeetingType[] = [],
 ): BusinessFact[] {
   const facts: BusinessFact[] = items
     .filter((item) => item.enabled)
@@ -73,21 +80,41 @@ export function buildBusinessFacts(
       question: [question, ...keywords].join(' / '),
       answer,
     }));
-  if (profile.description)
-    facts.push({
-      question: 'What does the business do?',
-      answer: profile.description,
-    });
-  if (profile.website)
-    facts.push({
-      question: 'What is the business website?',
-      answer: profile.website,
-    });
-  if (profile.address)
-    facts.push({
-      question: 'Where is the business located?',
-      answer: profile.address,
-    });
+  const publicFields = [
+    ['What is the business name? / naam / नाम', profile.name],
+    ['Who owns the business? / owner / मालिक', profile.ownerName],
+    [
+      'What does the business do? / services / seva / सेवाएं',
+      profile.description,
+    ],
+    ['What is the business website?', profile.website],
+    ['Where is the business located? / address / pata / पता', profile.address],
+    [
+      'What is the contact phone number? / mobile / number / फोन / नंबर',
+      profile.phone,
+    ],
+    ['What is the contact email address? / email / ईमेल', profile.email],
+    [
+      'How does booking and approval work? / booking policy / appointment confirmation',
+      profile.bookingMode === 'INSTANT'
+        ? 'Available times can be booked directly after completing the booking steps.'
+        : profile.bookingMode === 'OWNER_APPROVAL'
+          ? 'Meeting requests need business owner approval before confirmation.'
+          : profile.bookingMode === 'REQUEST_ONLY'
+            ? 'Please contact the owner to request a meeting time.'
+            : null,
+    ],
+  ] as const;
+  for (const [question, answer] of publicFields) {
+    if (answer?.trim()) facts.push({ question, answer });
+  }
+  for (const type of meetingTypes) {
+    if (type.active)
+      facts.push({
+        question: `What meeting types are offered and how long is ${type.name}? / duration / kitne minute / समय`,
+        answer: `${type.name} lasts ${String(type.durationMinutes)} minutes.`,
+      });
+  }
   return facts;
 }
 
@@ -124,14 +151,53 @@ const groundingResponseFormat = {
   },
 } as const;
 
+const stopWords = new Set(
+  'what when where why how who which does did the are can could would will you your about tell business for and with kya kaise hai hain aur मुझे क्या आप है हैं'.split(
+    ' ',
+  ),
+);
+const synonyms = new Map(
+  Object.entries({
+    shipping: 'delivery',
+    charge: 'cost',
+    price: 'cost',
+    pricing: 'cost',
+    payments: 'payment',
+    kharcha: 'cost',
+    keemat: 'cost',
+    कीमत: 'cost',
+    दाम: 'cost',
+    din: 'time',
+    दिन: 'time',
+    working: 'time',
+    days: 'time',
+    duration: 'time',
+    pata: 'address',
+    पता: 'address',
+    location: 'address',
+    mobile: 'phone',
+    फोन: 'phone',
+    नंबर: 'number',
+    ईमेल: 'email',
+    मालिक: 'owner',
+    सेवा: 'services',
+    सेवाएं: 'services',
+  }),
+);
+const logger = new Logger('PortfolioOpenRouter');
+
 function normalizedTokens(value: string): string[] {
   return Array.from(
     new Set(
-      value
-        .normalize('NFKC')
-        .toLocaleLowerCase('en')
-        .match(/[\p{L}\p{M}\p{N}]+/gu)
-        ?.filter((token) => token.length >= 3 || /\p{N}/u.test(token)) ?? [],
+      (
+        value
+          .normalize('NFKC')
+          .toLocaleLowerCase('en')
+          .replace(/\bunified payments interface\b/gu, 'upi')
+          .match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+      )
+        .filter((token) => token.length >= 2 && !stopWords.has(token))
+        .map((token) => synonyms.get(token) ?? token),
     ),
   );
 }
@@ -153,6 +219,7 @@ export function retrieveBusinessFacts(
       );
       return { fact, index, score };
     })
+    .filter(({ score }) => score > 0)
     .sort(
       (left, right) => right.score - left.score || left.index - right.index,
     );
@@ -164,6 +231,7 @@ export function retrieveBusinessFacts(
     const size = JSON.stringify(candidate).length + 1;
     // Keep the full fact so a condition or exception is never cut off.
     if (size > remaining) continue;
+    if (selection.length >= 12) break;
     selection.push(candidate);
     remaining -= size;
   }
@@ -222,40 +290,59 @@ export async function requestStructuredAnswer(
   data: object,
   maxTokens: number,
 ): Promise<unknown> {
-  const response = await fetch(
-    'https://openrouter.ai/api/v1/chat/completions',
-    {
-      method: 'POST',
-      redirect: 'error',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-      },
-      signal,
-      body: JSON.stringify({
-        model,
-        max_tokens: maxTokens,
-        temperature: 0,
-        provider: {
-          data_collection: 'deny',
-          require_parameters: true,
-          zdr: true,
+  const started = performance.now();
+  const stage = format.json_schema.name;
+  let outcome = 'transport_error';
+  try {
+    const response = await fetch(
+      'https://openrouter.ai/api/v1/chat/completions',
+      {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
         },
-        response_format: format,
-        messages: [
-          { role: 'system', content: instructions },
-          {
-            role: 'user',
-            content: JSON.stringify(data),
+        signal,
+        body: JSON.stringify({
+          model,
+          max_tokens: maxTokens,
+          temperature: 0,
+          provider: {
+            data_collection: 'deny',
+            require_parameters: true,
+            zdr: true,
           },
-        ],
-      }),
-    },
-  );
-  if (!response.ok) return null;
-  const output = responseSchema.safeParse(await response.json());
-  if (!output.success) return null;
-  return JSON.parse(output.data.choices[0]?.message.content ?? '') as unknown;
+          response_format: format,
+          messages: [
+            { role: 'system', content: instructions },
+            {
+              role: 'user',
+              content: JSON.stringify(data),
+            },
+          ],
+        }),
+      },
+    );
+    if (!response.ok) {
+      outcome = response.status === 429 ? 'rate_limited' : 'provider_rejected';
+      return null;
+    }
+    outcome = 'invalid_response';
+    const output = responseSchema.safeParse(await response.json());
+    if (!output.success) return null;
+    const result: unknown = JSON.parse(
+      output.data.choices[0]?.message.content ?? '',
+    );
+    outcome = 'response_received';
+    return result;
+  } finally {
+    logger.debug({
+      stage,
+      outcome: signal.aborted ? 'timeout' : outcome,
+      durationMs: Math.round(performance.now() - started),
+    });
+  }
 }
 
 /**
@@ -334,6 +421,7 @@ interface PendingReply {
   messageId: string;
   source: string;
   fallback: TextReply;
+  sideQuestion?: boolean;
 }
 
 @Injectable()
@@ -343,7 +431,9 @@ export class PortfolioOpenRouterService {
     private readonly audit: AuditService,
   ) {}
 
-  async prepare(input: PendingReply): Promise<TextReply | null> {
+  async prepare(
+    input: PendingReply,
+  ): Promise<{ content: TextReply; handedOff: boolean } | null> {
     const { clinicId, conversationId, source } = input;
     const [inbound, business] = await Promise.all([
       this.database.client.message.findFirst({
@@ -364,15 +454,8 @@ export class PortfolioOpenRouterService {
           portfolioActivatedAt: { not: null },
         },
         select: {
+          ...publicBusinessSelect,
           portfolioAssistant: true,
-          portfolioProfile: {
-            select: {
-              description: true,
-              website: true,
-              address: true,
-              updatedAt: true,
-            },
-          },
           conversations: {
             where: {
               id: conversationId,
@@ -395,22 +478,48 @@ export class PortfolioOpenRouterService {
     }
 
     const assistant = business.portfolioAssistant;
-    const profile = business.portfolioProfile;
+    const { profile, meetingTypes } = publicBusinessView(business);
     const items = z
       .array(businessAssistantItemSchema)
       .max(businessAssistantItemLimit)
       .safeParse(assistant?.itemsJson);
     const facts = buildBusinessFacts(
       items.success ? items.data : [],
-      profile ?? {},
+      profile,
+      meetingTypes,
     );
-    const answer = assistant?.aiEnabled
-      ? ((await selectBusinessAnswer(inbound.textBody, facts)) ??
-        (items.success
-          ? findPortfolioAnswer(inbound.textBody, { items: items.data }, true)
-              ?.answer
-          : null))
-      : null;
+    const saved = items.success
+      ? findPortfolioAnswer(inbound.textBody, { items: items.data }, true)
+          ?.answer
+      : undefined;
+    let answer = saved ?? null;
+    if (
+      !answer &&
+      assistant?.aiEnabled &&
+      isOpenRouterConfigured() &&
+      facts.length
+    ) {
+      const attempt = await reservePortfolioAiAttempt(
+        this.database.client,
+        clinicId,
+        conversationId,
+      );
+      if (attempt) {
+        try {
+          answer = await selectBusinessAnswer(inbound.textBody, facts);
+        } finally {
+          await finishPortfolioAiAttempt(
+            this.database.client,
+            clinicId,
+            attempt,
+          ).catch(() => {
+            logger.warn(
+              'Could not close an AI reply attempt. Its reservation will expire.',
+            );
+          });
+        }
+      }
+    }
 
     return this.database.client.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR SHARE`;
@@ -452,12 +561,14 @@ export class PortfolioOpenRouterService {
           tx,
           clinicId,
           assistant.updatedAt,
-          profile?.updatedAt,
+          business,
         ));
       if (!unchanged) return null;
       const reply = answer
         ? { type: 'TEXT' as const, text: answer }
         : input.fallback;
+      // This write is the final send authorization under the conversation lock.
+      // An inbound or takeover that commits afterwards cannot retract an in-flight send.
       const persisted = await tx.message.updateMany({
         where: {
           clinicId,
@@ -469,11 +580,11 @@ export class PortfolioOpenRouterService {
           textBody: reply.text,
           // Keep the source and original fallback until Meta acknowledges an
           // answer so a rejected send must re-check freshness before retrying.
-          ...(answer ? {} : { structuredPayloadJson: reply }),
         },
       });
       if (persisted.count !== 1) return null;
-      if (!answer) {
+      const handedOff = !answer && !input.sideQuestion;
+      if (handedOff) {
         await tx.conversation.updateMany({
           where: { clinicId, id: conversationId, mode: 'BOT' },
           data: { mode: 'HUMAN', handoffRequestedAt: new Date() },
@@ -489,7 +600,7 @@ export class PortfolioOpenRouterService {
           requestId: currentRequestId(),
         });
       }
-      return reply;
+      return { content: reply, handedOff };
     });
   }
 
@@ -497,22 +608,27 @@ export class PortfolioOpenRouterService {
     tx: Prisma.TransactionClient,
     clinicId: string,
     assistantUpdatedAt: Date,
-    profileUpdatedAt: Date | undefined,
+    previous: Prisma.ClinicGetPayload<{ select: typeof publicBusinessSelect }>,
   ): Promise<boolean> {
-    const [assistant, profile] = await Promise.all([
-      tx.portfolioAssistant.findUnique({
-        where: { clinicId },
-        select: { updatedAt: true, aiEnabled: true },
-      }),
-      tx.portfolioProfile.findUnique({
-        where: { clinicId },
-        select: { updatedAt: true },
-      }),
-    ]);
+    const current = await tx.clinic.findUnique({
+      where: { id: clinicId },
+      select: {
+        ...publicBusinessSelect,
+        portfolioAssistant: { select: { updatedAt: true, aiEnabled: true } },
+      },
+    });
     return (
-      assistant?.aiEnabled === true &&
-      assistant.updatedAt.getTime() === assistantUpdatedAt.getTime() &&
-      profile?.updatedAt.getTime() === profileUpdatedAt?.getTime()
+      current?.portfolioAssistant?.aiEnabled === true &&
+      current.portfolioAssistant.updatedAt.getTime() ===
+        assistantUpdatedAt.getTime() &&
+      current.name === previous.name &&
+      current.phone === previous.phone &&
+      current.email === previous.email &&
+      current.timezone === previous.timezone &&
+      current.portfolioProfile?.updatedAt.getTime() ===
+        previous.portfolioProfile?.updatedAt.getTime() &&
+      current.portfolioCalendar?.updatedAt.getTime() ===
+        previous.portfolioCalendar?.updatedAt.getTime()
     );
   }
 }

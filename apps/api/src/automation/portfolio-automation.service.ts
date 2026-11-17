@@ -17,12 +17,18 @@ import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import { isOpenRouterConfigured } from '../portfolio/portfolio-openrouter.service.js';
 import { currentRequestId } from '../common/request-context.js';
+import {
+  bookingPreferenceSchema,
+  filterPreferredSlots,
+  isNaturalBookingRequest,
+  parseBookingPreference,
+} from '../portfolio/portfolio-booking-preference.js';
 import { PortfolioInquiryService } from '../portfolio/portfolio-inquiry.service.js';
 import { PortfolioMeetingsService } from '../portfolio/portfolio-meetings.service.js';
 import {
   buildPortfolioMenuReply,
-  classifyPortfolioMenuInput,
-  findPortfolioAnswer,
+  isPortfolioAiQuestion,
+  ownerReplyExpectation,
 } from '../portfolio/portfolio-whatsapp-menu.js';
 import type { ProviderInboundContent } from '../whatsapp/provider/messaging-provider.js';
 import type { OutboundMessageContent } from '../whatsapp/outbound/outbound-message.types.js';
@@ -53,6 +59,7 @@ const stateSchema = z.strictObject({
   meetingCustomerName: z.string().min(1).max(120).optional(),
   meetingCustomerEmail: z.email().max(254).optional(),
   date: z.iso.date().optional(),
+  preference: bookingPreferenceSchema.optional(),
   page: z.number().int().min(0).max(100).optional(),
   typeChoices: z.array(z.uuid()).max(20).optional(),
   slotChoices: z.array(z.iso.datetime()).max(10).optional(),
@@ -67,6 +74,29 @@ interface Conversation {
   id: string;
   mode: 'BOT' | 'HUMAN';
   patientId: string;
+}
+
+const intakePrompts: Partial<Record<State['stage'], string>> = {
+  NAME: 'Please reply with your name, for example Priya Sharma, or reply MENU.',
+  MEETING_EMAIL:
+    'Please reply with your email, for example name@example.com, or reply MENU.',
+  MEETING_PURPOSE: 'Please reply with a short meeting reason, or reply MENU.',
+  INQUIRY_NAME: 'Please reply with your name, or reply MENU.',
+  INQUIRY_TOPIC: 'Please reply with an inquiry topic, or reply MENU.',
+  INQUIRY_DETAILS: 'Please send your inquiry details, or reply MENU.',
+};
+
+function looksLikeQuestion(input: string): boolean {
+  return (
+    /[?？]/u.test(input) ||
+    /^(?:what|where|when|why|how|who|which|can (?:i|we|you)|could (?:i|we|you)|do you|is (?:it|there)|kya|kaise|kab|kahan|kitn[aei])\s/iu.test(
+      input,
+    ) ||
+    /(?:^|\s)(?:क्या|कब|कहाँ|कहां|कैसे|कितना|कितने|कितनी)(?=\s|$)/u.test(
+      input,
+    ) ||
+    /\b(?:kya|kitna|kitne|kitni|kahan|kaise|kab)\b/iu.test(input)
+  );
 }
 
 const MAX_PAGE_SIZE = 10;
@@ -112,6 +142,7 @@ export class PortfolioAutomationService {
     response: OutboundMessageContent;
     status: 'PROCESSED';
     portfolioAiSource?: string;
+    portfolioAiSideQuestion?: boolean;
   } | null> {
     const clinic = await tx.clinic.findUniqueOrThrow({
       where: { id: conversation.clinicId },
@@ -171,8 +202,11 @@ export class PortfolioAutomationService {
         };
 
     const incoming = inputText(content);
+    const preference =
+      content.type === 'TEXT'
+        ? parseBookingPreference(incoming, occurredAt, timezone)
+        : null;
     const normalized = incoming.toLowerCase();
-    const intent = classifyPortfolioMenuInput(incoming);
     const numberReply = /^(\d+)[.)]?$/.exec(incoming)?.[1];
     const previous = stateSchema.safeParse(conversation.botContextJson);
     const activeState =
@@ -189,13 +223,32 @@ export class PortfolioAutomationService {
     let next = activeState ?? initial;
     let reply: string;
     let handoff = false;
+    let handoffReason:
+      | 'OWNER_REQUESTED'
+      | 'INQUIRY_SUBMITTED'
+      | 'BOOKING_CHANGE_HELP'
+      | undefined;
     let portfolioAiSource: string | undefined;
+    let portfolioAiSideQuestion = false;
     const aiForQuestion =
       content.type === 'TEXT' &&
       !!sourceMessageId &&
       parsedAssistant.success &&
       assistantRow?.aiEnabled === true &&
       isOpenRouterConfigured();
+    const isMenu = next.stage === 'MENU';
+    const naturalBooking =
+      isMenu && preference !== null && isNaturalBookingRequest(incoming);
+    const menu = buildPortfolioMenuReply(
+      naturalBooking ? 'portfolio:book' : incoming,
+      publicProfile,
+      types,
+      assistant,
+      aiForQuestion || Boolean(intakePrompts[next.stage]),
+      isMenu,
+    );
+    const { intent } = menu;
+    const intakePrompt = intakePrompts[next.stage];
     const customerPhone = async () =>
       (
         await tx.patient.findFirstOrThrow({
@@ -208,29 +261,83 @@ export class PortfolioAutomationService {
         })
       ).whatsappE164;
 
-    // Menu and owner handoff remain available while collecting meeting details.
-    if (intent === 'TALK_TO_OWNER') {
-      const menu = buildPortfolioMenuReply(
-        'portfolio:owner',
-        publicProfile,
-        types,
-        assistant,
-      );
+    if (intent === 'TALK_TO_OWNER' || intent === 'WELCOME') {
       next = initial;
       reply = menu.text;
       handoff = menu.handoff;
-    } else if (intent === 'WELCOME') {
-      next = initial;
-      reply = buildPortfolioMenuReply(
-        'menu',
-        publicProfile,
-        types,
-        assistant,
-      ).text;
+      if (handoff) handoffReason = 'OWNER_REQUESTED';
+    } else if (
+      intent === 'BOOK' &&
+      (isMenu || ['book', 'portfolio:book'].includes(normalized))
+    ) {
+      next =
+        !policy || policy.mode === 'REQUEST_ONLY' || types.length === 0
+          ? initial
+          : {
+              ...initial,
+              stage: 'TYPE',
+              typeChoices: types.slice(0, 20).map((type) => type.id),
+              ...(naturalBooking && preference !== 'AMBIGUOUS'
+                ? { preference }
+                : {}),
+            };
+      reply = menu.text;
+    } else if (intent === 'MY_BOOKINGS') {
+      const bookings = await this.meetings.customerBookings(
+        tx,
+        conversation.clinicId,
+        await customerPhone(),
+      );
+      next = bookings.length
+        ? {
+            ...initial,
+            stage: 'BOOKINGS',
+            bookingChoices: bookings.map(({ id }) => id),
+          }
+        : initial;
+      const lines = bookings.map(
+        (booking, index) =>
+          `${String(index + 1)}. ${this.bookingTime(booking.startsAt, timezone)} · ${booking.status === 'CONFIRMED' ? 'Confirmed' : 'Awaiting approval'}`,
+      );
+      reply = lines.length
+        ? `Your upcoming meetings:\n${lines.join('\n')}\nReply with a number to manage a meeting, or MENU to go back.`
+        : 'You have no upcoming meetings here. Reply MENU for other options.';
     } else if (intent === 'INQUIRY' && !next.stage.startsWith('INQUIRY_')) {
       next = { ...initial, stage: 'INQUIRY_NAME' };
-      reply =
-        'What name should the business use for your inquiry? Reply MENU to exit.';
+      reply = menu.text;
+    } else if (
+      normalized === 'cancel' &&
+      !['MENU', 'BOOKING_ACTION', 'CANCEL_CONFIRM'].includes(next.stage)
+    ) {
+      next = initial;
+      reply = 'The current form has been closed. Reply MENU to start again.';
+    } else if (
+      intent === 'SERVICES' ||
+      intent === 'BUSINESS_INFO' ||
+      intent === 'CUSTOM'
+    ) {
+      reply = intakePrompt ? menu.text + '\n\n' + intakePrompt : menu.text;
+    } else if (
+      intakePrompt &&
+      ((next.stage !== 'INQUIRY_DETAILS' && looksLikeQuestion(incoming)) ||
+        [
+          'help',
+          'skip',
+          'back',
+          'yes',
+          'no',
+          'inquiry',
+          'book',
+          'change',
+          'my bookings',
+        ].includes(normalized) ||
+        intent !== 'UNKNOWN' ||
+        /^portfolio:/i.test(incoming))
+    ) {
+      reply = looksLikeQuestion(incoming)
+        ? "I don't have a published answer to that question. Reply OWNER to ask the business.\n\n" +
+          intakePrompt
+        : intakePrompt;
     } else if (next.stage === 'INQUIRY_NAME') {
       if (
         content.type !== 'TEXT' ||
@@ -266,9 +373,14 @@ export class PortfolioAutomationService {
         const inquiryId = await this.inquiries.completeGuidedInquiry(
           tx,
           conversation.clinicId,
-          sourceMessageId,
-          next.inquiryName,
-          next.inquirySubject,
+          {
+            sourceMessageId,
+            customerPhone: await customerPhone(),
+            customerName: next.inquiryName,
+            subject: next.inquirySubject,
+            details: incoming,
+            receivedAt: occurredAt.toISOString(),
+          },
         );
         await this.audit.record(tx, {
           action: 'BUSINESS_GUIDED_INQUIRY_COMPLETED',
@@ -282,29 +394,10 @@ export class PortfolioAutomationService {
         });
         next = initial;
         handoff = true;
+        handoffReason = 'INQUIRY_SUBMITTED';
         reply =
-          'Your inquiry has been recorded for the business owner. They can reply in this chat.';
+          'Your inquiry is in the business inbox. ' + ownerReplyExpectation;
       }
-    } else if (intent === 'MY_BOOKINGS') {
-      const bookings = await this.meetings.customerBookings(
-        tx,
-        conversation.clinicId,
-        await customerPhone(),
-      );
-      next = bookings.length
-        ? {
-            ...initial,
-            stage: 'BOOKINGS',
-            bookingChoices: bookings.map(({ id }) => id),
-          }
-        : initial;
-      const lines = bookings.map(
-        (booking, index) =>
-          `${String(index + 1)}. ${this.bookingTime(booking.startsAt, timezone)} · ${booking.status === 'CONFIRMED' ? 'Confirmed' : 'Awaiting approval'}`,
-      );
-      reply = lines.length
-        ? `Your upcoming meetings:\n${lines.join('\n')}\nReply with a number to manage a meeting, or MENU to go back.`
-        : 'You have no upcoming meetings here. Reply MENU for other options.';
     } else if (next.stage === 'BOOKINGS') {
       const bookingId = next.bookingChoices?.[Number(numberReply) - 1];
       if (!bookingId) {
@@ -357,6 +450,7 @@ export class PortfolioAutomationService {
         ) {
           next = initial;
           handoff = true;
+          handoffReason = 'BOOKING_CHANGE_HELP';
           reply =
             'The owner will help you change this meeting. Your current booking is unchanged. Please share your preferred date and time.';
         } else {
@@ -484,78 +578,24 @@ export class PortfolioAutomationService {
       }
     } else if (
       aiForQuestion &&
-      numberReply === undefined &&
-      !['BOOK', 'MY_BOOKINGS', 'INQUIRY', 'TALK_TO_OWNER'].includes(intent) &&
-      !['BOOKING_ACTION', 'CANCEL_CONFIRM', 'CHANGE_CONFIRM'].includes(
-        next.stage,
-      ) &&
-      ![
-        'more',
-        'next',
-        'previous',
-        'back',
-        'yes',
-        'no',
-        'cancel',
-        'change',
-      ].includes(normalized) &&
-      !(next.stage === 'DATE' && z.iso.date().safeParse(incoming).success)
+      intent === 'UNKNOWN' &&
+      (isMenu
+        ? isPortfolioAiQuestion(incoming)
+        : (!['DATE', 'SLOT'].includes(next.stage) || preference === null) &&
+          looksLikeQuestion(incoming))
     ) {
-      // An AI reply is composed after the database transaction, in the
-      // existing outbound worker. Business facts are never hardcoded here.
-      // Keep any unfinished booking step intact while answering a side question.
+      // The existing outbound worker composes the reply after commit.
       portfolioAiSource = sourceMessageId;
-      reply = assistant.fallbackText;
-    } else if (
-      (next.stage === 'MENU' || numberReply === undefined) &&
-      findPortfolioAnswer(incoming, assistant)
-    ) {
-      // A side question must not discard the customer's selected booking step.
-      reply = buildPortfolioMenuReply(
-        incoming,
-        publicProfile,
-        types,
-        assistant,
-      ).text;
-    } else if (
-      next.stage !== 'MENU' &&
-      numberReply === undefined &&
-      ['SERVICES', 'BUSINESS_INFO', 'TALK_TO_OWNER'].includes(intent)
-    ) {
-      // Public info and human support can interrupt the meeting flow safely.
-      next = initial;
-      const menu = buildPortfolioMenuReply(
-        incoming,
-        publicProfile,
-        types,
-        assistant,
-      );
-      reply = menu.text;
-      handoff = menu.handoff;
-    } else if (next.stage !== 'MENU' && incoming.endsWith('?')) {
-      // Open-ended questions do not consume a date or slot, or reset the flow.
-      reply = buildPortfolioMenuReply(
-        incoming,
-        publicProfile,
-        types,
-        assistant,
-      ).text;
-      if (
-        content.type === 'TEXT' &&
-        sourceMessageId &&
-        parsedAssistant.success &&
-        assistantRow?.aiEnabled &&
-        isOpenRouterConfigured() &&
-        intent === 'UNKNOWN'
-      ) {
-        portfolioAiSource = sourceMessageId;
-      }
+      portfolioAiSideQuestion = !isMenu;
+      reply = isMenu
+        ? assistant.fallbackText + '\n\n' + ownerReplyExpectation
+        : 'I could not answer that from the published business information. Reply OWNER to ask the business, or continue with your selection.';
     } else if (next.stage === 'TYPE') {
       const choice = next.typeChoices?.[Number(numberReply) - 1];
       const selected = types.find((type) => type.id === choice);
       if (!selected) {
         next = {
-          ...initial,
+          ...next,
           stage: 'TYPE',
           typeChoices: types.slice(0, 20).map((type) => type.id),
         };
@@ -566,39 +606,56 @@ export class PortfolioAutomationService {
           assistant,
         ).text;
       } else {
-        next = { ...initial, stage: 'DATE', meetingTypeId: selected.id };
-        reply = `You selected ${selected.name}. Send a date in YYYY-MM-DD format.`;
+        next = {
+          ...initial,
+          stage: 'DATE',
+          meetingTypeId: selected.id,
+          ...(next.preference ? { preference: next.preference } : {}),
+        };
+        reply = next.preference
+          ? `You selected ${selected.name}. Reply YES to check ${next.preference.date} in ${timezone}, or send another date.`
+          : `You selected ${selected.name}. Send a date in YYYY-MM-DD format, or try “tomorrow evening”. Use a date and AM or PM when “kal” or the time is ambiguous.`;
       }
     } else if (next.stage === 'DATE') {
       const type = types.find((item) => item.id === next.meetingTypeId);
+      const requested = normalized === 'yes' ? next.preference : preference;
       if (!type || !policy || policy.mode === 'REQUEST_ONLY') {
         next = initial;
         reply = 'Online booking is unavailable. Reply 4 to talk to the owner.';
-      } else if (!z.iso.date().safeParse(incoming).success) {
-        reply = 'Please send a valid date in YYYY-MM-DD format, or reply MENU.';
+      } else if (requested === 'AMBIGUOUS') {
+        reply =
+          'Please send the exact date in YYYY-MM-DD format and include AM or PM if you want a specific time.';
+      } else if (!requested) {
+        reply =
+          'Send a date in YYYY-MM-DD format or try “tomorrow evening”. Reply MENU to exit.';
       } else {
         const slots = await this.meetings.slots(
           conversation.clinicId,
           {
             meetingTypeId: type.id,
-            date: incoming,
+            date: requested.date,
           },
           tx,
         );
-        if (slots.length === 0) {
-          reply =
-            'No available times on that date. Please choose another date (YYYY-MM-DD).';
+        const matching = filterPreferredSlots(
+          slots,
+          policy.timezone,
+          requested,
+        );
+        if (matching.length === 0) {
+          reply = `No available times match ${requested.date} in ${policy.timezone}. Send another date or time.`;
         } else {
-          const listing = this.slotList(slots, policy.timezone, 0);
+          const listing = this.slotList(matching, policy.timezone, 0);
           next = {
             ...next,
             stage: 'SLOT',
             meetingTypeId: type.id,
-            date: incoming,
+            date: requested.date,
+            preference: requested,
             page: listing.page,
             slotChoices: listing.choices,
           };
-          reply = listing.text;
+          reply = `${requested.date} · ${policy.timezone}\n${listing.text}`;
         }
       }
     } else if (next.stage === 'SLOT') {
@@ -608,6 +665,15 @@ export class PortfolioAutomationService {
         reply = 'Availability changed. Reply 1 to start a new meeting request.';
       } else {
         const selected = next.slotChoices?.[Number(numberReply) - 1];
+        const slotRequest =
+          preference ??
+          (content.type === 'TEXT' && numberReply === undefined
+            ? parseBookingPreference(
+                next.date + ' ' + incoming,
+                occurredAt,
+                timezone,
+              )
+            : null);
         if (selected) {
           if (next.bookingId) {
             next = { ...next, stage: 'CHANGE_CONFIRM', slot: selected };
@@ -616,12 +682,20 @@ export class PortfolioAutomationService {
             next = { ...next, stage: 'NAME', slot: selected };
             reply = `Selected ${meetingLocalTime(selected, policy.timezone)}. Please reply with your name to request this meeting.`;
           }
+        } else if (slotRequest === 'AMBIGUOUS') {
+          reply = 'Please specify AM or PM, or choose a number from the list.';
         } else {
+          const requested =
+            slotRequest &&
+            (slotRequest.from !== undefined || preference !== null)
+              ? slotRequest
+              : next.preference;
+          const date = requested?.date ?? next.date;
           const slots = await this.meetings.slots(
             conversation.clinicId,
             {
               meetingTypeId: type.id,
-              date: next.date,
+              date,
             },
             tx,
           );
@@ -631,59 +705,29 @@ export class PortfolioAutomationService {
               ? -1
               : 0;
           const listing = this.slotList(
-            slots,
+            filterPreferredSlots(slots, policy.timezone, requested),
             policy.timezone,
             (next.page ?? 0) + direction,
           );
           next = listing.choices.length
-            ? { ...next, page: listing.page, slotChoices: listing.choices }
-            : { ...next, stage: 'DATE', meetingTypeId: type.id };
-          reply = listing.text;
+            ? {
+                ...next,
+                date,
+                ...(requested ? { preference: requested } : {}),
+                page: listing.page,
+                slotChoices: listing.choices,
+              }
+            : {
+                ...next,
+                stage: 'DATE',
+                meetingTypeId: type.id,
+                slotChoices: [],
+              };
+          reply = `${date} · ${policy.timezone}\n${listing.text}`;
         }
       }
     } else {
-      if (intent === 'BOOK') {
-        if (policy?.mode === 'REQUEST_ONLY' || types.length === 0) {
-          reply = buildPortfolioMenuReply(
-            incoming,
-            publicProfile,
-            types,
-            assistant,
-          ).text;
-        } else {
-          next = {
-            ...initial,
-            stage: 'TYPE',
-            typeChoices: types.slice(0, 20).map((type) => type.id),
-          };
-          reply = buildPortfolioMenuReply(
-            'book',
-            publicProfile,
-            types,
-            assistant,
-          ).text;
-        }
-      } else {
-        const menu = buildPortfolioMenuReply(
-          incoming,
-          publicProfile,
-          types,
-          assistant,
-        );
-        handoff = menu.handoff;
-        reply = menu.text;
-        if (
-          menu.intent === 'UNKNOWN' &&
-          content.type === 'TEXT' &&
-          incoming &&
-          sourceMessageId &&
-          parsedAssistant.success &&
-          assistantRow?.aiEnabled &&
-          isOpenRouterConfigured()
-        ) {
-          portfolioAiSource = sourceMessageId;
-        }
-      }
+      reply = menu.text;
     }
 
     const savedState: State = { ...next, updatedAt: occurredAt.toISOString() };
@@ -699,7 +743,11 @@ export class PortfolioAutomationService {
       await this.audit.record(tx, {
         action: 'CONVERSATION_HANDOFF_REQUESTED',
         actorType: 'PATIENT',
-        after: { botState: 'PORTFOLIO_MENU', mode: 'HUMAN' },
+        after: {
+          botState: 'PORTFOLIO_MENU',
+          mode: 'HUMAN',
+          reason: handoffReason ?? 'OWNER_REQUESTED',
+        },
         before: { botState: conversation.botState, mode: conversation.mode },
         clinicId: conversation.clinicId,
         entityId: conversation.id,
@@ -710,7 +758,9 @@ export class PortfolioAutomationService {
     return {
       response: { type: 'TEXT', text: reply },
       status: 'PROCESSED',
-      ...(portfolioAiSource ? { portfolioAiSource } : {}),
+      ...(portfolioAiSource
+        ? { portfolioAiSource, portfolioAiSideQuestion }
+        : {}),
     };
   }
 

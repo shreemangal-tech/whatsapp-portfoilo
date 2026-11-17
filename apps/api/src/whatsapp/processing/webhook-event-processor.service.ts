@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   customerServiceWindowClosed,
   nextDeliveryStatus,
@@ -10,7 +10,6 @@ import { Prisma } from '@clinic/database';
 
 import { ConversationAutomationService } from '../../automation/conversation-automation.service.js';
 import { DatabaseService } from '../../database/database.service.js';
-import { PortfolioInquiryService } from '../../portfolio/portfolio-inquiry.service.js';
 import { EntitlementService } from '../../entitlements/entitlement.service.js';
 import { restorePriorGrantForFailedMessage } from '../../patient-portal/appointment-link-rotation.js';
 import {
@@ -42,6 +41,7 @@ interface InboundPersistenceResult {
   ignored: boolean;
   response?: OutboundMessageContent;
   portfolioAiSource?: string;
+  portfolioAiSideQuestion?: boolean;
 }
 
 @Injectable()
@@ -55,7 +55,6 @@ export class WebhookEventProcessor {
     private readonly liveEvents: ConversationLiveEventBus,
     @Inject(READ_RECEIPT_QUEUE)
     private readonly readReceipts: ReadReceiptQueue,
-    @Optional() private readonly portfolioInquiries?: PortfolioInquiryService,
   ) {}
 
   async process(data: WebhookJobData): Promise<void> {
@@ -162,7 +161,12 @@ export class WebhookEventProcessor {
                   conversationId: conversation.id,
                   senderType: 'BOT',
                   ...(inbound.portfolioAiSource
-                    ? { portfolioAiSource: inbound.portfolioAiSource }
+                    ? {
+                        portfolioAiSource: inbound.portfolioAiSource,
+                        ...(inbound.portfolioAiSideQuestion
+                          ? { portfolioAiSideQuestion: true }
+                          : {}),
+                      }
                     : {}),
                 },
               );
@@ -402,9 +406,6 @@ export class WebhookEventProcessor {
         OR: [{ lastMessageAt: null }, { lastMessageAt: { lt: occurredAt } }],
       },
     });
-    // The existing signed webhook is the single entry point for both products.
-    // Capture every business inbound event, including human-handoff messages,
-    // using the same transaction as the legacy inbox message.
     const clinic = await transaction.clinic.findUnique({
       where: { id: clinicId },
       select: { businessWorkspace: true, portfolioActivatedAt: true },
@@ -412,25 +413,6 @@ export class WebhookEventProcessor {
     const isBusiness =
       clinic?.businessWorkspace === true ||
       clinic?.portfolioActivatedAt != null;
-    if (
-      clinicIsActive &&
-      patient.deletedAt == null &&
-      isBusiness &&
-      this.portfolioInquiries
-    ) {
-      await this.portfolioInquiries.recordInboundInTransaction(
-        transaction,
-        clinicId,
-        {
-          customerPhone: event.fromE164,
-          subject: (
-            this.inboxText(event.content) ?? `[${event.content.type} message]`
-          ).slice(0, 500),
-          sourceMessageId: event.providerEventId,
-          receivedAt: event.occurredAt,
-        },
-      );
-    }
     if (
       !clinicIsActive ||
       (isBusiness && !clinic.portfolioActivatedAt) ||
@@ -451,7 +433,12 @@ export class WebhookEventProcessor {
     return {
       ignored: false,
       ...(automation.portfolioAiSource
-        ? { portfolioAiSource: automation.portfolioAiSource }
+        ? {
+            portfolioAiSource: automation.portfolioAiSource,
+            ...(automation.portfolioAiSideQuestion
+              ? { portfolioAiSideQuestion: true }
+              : {}),
+          }
         : {}),
       ...(automation.response === undefined
         ? {}

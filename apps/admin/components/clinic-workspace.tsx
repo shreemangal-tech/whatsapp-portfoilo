@@ -228,11 +228,18 @@ function resolveView(value: string | null): MainView | null {
   return null;
 }
 
-function syncUrlView(view: MainView, mode: 'push' | 'replace' = 'push', portfolio = false): void {
+function syncUrlView(
+  view: MainView,
+  mode: 'push' | 'replace' = 'push',
+  portfolio = false,
+): void {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
   const targetParam = portfolio && view === 'Clinics' ? 'Businesses' : view;
-  if (url.searchParams.get('view') !== targetParam && (view !== 'Clinics' || url.searchParams.get('view') !== 'Clinics')) {
+  if (
+    url.searchParams.get('view') !== targetParam &&
+    (view !== 'Clinics' || url.searchParams.get('view') !== 'Clinics')
+  ) {
     url.searchParams.set('view', targetParam);
     if (mode === 'replace') {
       window.history.replaceState({ view }, '', url.toString());

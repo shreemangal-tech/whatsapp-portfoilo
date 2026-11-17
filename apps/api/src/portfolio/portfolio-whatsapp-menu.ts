@@ -1,4 +1,6 @@
+import type { Prisma } from '@clinic/database';
 import {
+  businessBookingPolicySchema,
   defaultBusinessAssistantText,
   type BusinessAssistantItem,
 } from '@clinic/contracts';
@@ -35,6 +37,60 @@ export interface PortfolioMenuMeetingType {
   durationMinutes: number;
   active: boolean;
 }
+export const publicBusinessSelect = {
+  name: true,
+  phone: true,
+  email: true,
+  timezone: true,
+  portfolioProfile: {
+    select: {
+      ownerName: true,
+      description: true,
+      website: true,
+      address: true,
+      updatedAt: true,
+    },
+  },
+  portfolioCalendar: { select: { policyJson: true, updatedAt: true } },
+} satisfies Prisma.ClinicSelect;
+
+export function publicBusinessView(
+  business: Prisma.ClinicGetPayload<{ select: typeof publicBusinessSelect }>,
+) {
+  const { portfolioProfile, portfolioCalendar, name, phone, email } = business;
+  const policy = businessBookingPolicySchema.safeParse(
+    portfolioCalendar?.policyJson,
+  );
+  const profile: PortfolioMenuProfile = {
+    ...portfolioProfile,
+    name,
+    phone,
+    email,
+    bookingMode: policy.success ? policy.data.mode : 'REQUEST_ONLY',
+  };
+  return {
+    profile,
+    timezone: policy.success ? policy.data.timezone : business.timezone,
+    meetingTypes: policy.success
+      ? policy.data.meetingTypes.filter(({ active }) => active)
+      : [],
+  };
+}
+
+export function isPortfolioAiQuestion(input: string): boolean {
+  return (
+    input.length <= 600 &&
+    !/^portfolio:/i.test(input.trim()) &&
+    (input.match(/[\p{L}\p{M}]+/gu)?.length ?? 0) >= 2
+  );
+}
+
+export const ownerReplyExpectation =
+  'The business owner can reply in this chat. A response time is not guaranteed.';
+
+export const inquiryStartPrompt =
+  'What name should the business use for your inquiry? Reply MENU to exit.';
+
 export interface PortfolioMenuReply {
   intent: PortfolioMenuIntent;
   text: string;
@@ -88,6 +144,11 @@ const intents: Readonly<Record<string, PortfolioMenuIntent>> = {
   'where are you located': 'BUSINESS_INFO',
   'what is your address': 'BUSINESS_INFO',
   'contact details': 'BUSINESS_INFO',
+  'what is your phone number': 'BUSINESS_INFO',
+  'what is your email address': 'BUSINESS_INFO',
+  'phone number kya hai': 'BUSINESS_INFO',
+  'aapka address kya hai': 'BUSINESS_INFO',
+  'आपका पता क्या है': 'BUSINESS_INFO',
   'portfolio:info': 'BUSINESS_INFO',
   '4': 'TALK_TO_OWNER',
   owner: 'TALK_TO_OWNER',
@@ -163,6 +224,7 @@ export function findPortfolioAnswer(
   input: unknown,
   assistant?: Pick<PortfolioAssistantContent, 'items'>,
   exactOnly = false,
+  menuNumbers = true,
 ): BusinessAssistantItem | null {
   if (typeof input !== 'string' || input.length > 500 || !assistant)
     return null;
@@ -172,9 +234,17 @@ export function findPortfolioAnswer(
   if (answerId) {
     return enabled.find((item) => item.id.toLowerCase() === answerId) ?? null;
   }
-  const selected = Number(input.trim());
-  if (/^\d+$/.test(input.trim()) && selected >= 5) {
-    return enabled.filter((item) => item.showInMenu)[selected - 5] ?? null;
+  if (
+    /^portfolio:/i.test(input.trim()) ||
+    classifyPortfolioMenuInput(input) !== 'UNKNOWN'
+  )
+    return null;
+  const numberChoice = /^(\d+)[.)]?$/.exec(input.trim());
+  if (numberChoice) {
+    const selected = Number(numberChoice[1]);
+    return menuNumbers && selected >= 5
+      ? (enabled.filter((item) => item.showInMenu)[selected - 5] ?? null)
+      : null;
   }
   const question = normalizedQuestion(input);
   if (question.length < 3) return null;
@@ -212,8 +282,13 @@ export function buildPortfolioMenuReply(
   profile: PortfolioMenuProfile,
   meetingTypes: readonly PortfolioMenuMeetingType[],
   assistant?: PortfolioAssistantContent,
+  exactFaqOnly = false,
+  menuNumbers = true,
 ): PortfolioMenuReply {
-  const intent = classifyPortfolioMenuInput(input);
+  const intent =
+    !menuNumbers && typeof input === 'string' && /^\d+[.)]?$/.test(input.trim())
+      ? 'UNKNOWN'
+      : classifyPortfolioMenuInput(input);
   const name = clean(profile.name, 100) ?? 'Our Business';
   const coreChoices = CHOICES.map(({ id, title }) => ({ id, title }));
   const customChoices = (assistant?.items ?? [])
@@ -224,7 +299,12 @@ export function buildPortfolioMenuReply(
       title: clean(item.question, 60) ?? 'Question',
     }));
   const choices = [...coreChoices, ...customChoices];
-  const answer = findPortfolioAnswer(input, assistant);
+  const answer = findPortfolioAnswer(
+    input,
+    assistant,
+    exactFaqOnly,
+    menuNumbers,
+  );
   if (answer) {
     return {
       intent: 'CUSTOM',
@@ -235,12 +315,15 @@ export function buildPortfolioMenuReply(
         defaultBusinessAssistantText.fallbackText,
     };
   }
+  if (intent === 'INQUIRY') {
+    return { intent, handoff: false, choices, text: inquiryStartPrompt };
+  }
   if (intent === 'TALK_TO_OWNER') {
     return {
       intent,
       handoff: true,
       choices: [],
-      text: 'Thank you. Your message will be shared with the business owner.',
+      text: 'Your message is in the business inbox. ' + ownerReplyExpectation,
     };
   }
   if (intent === 'BOOK' && profile.bookingMode === 'REQUEST_ONLY') {

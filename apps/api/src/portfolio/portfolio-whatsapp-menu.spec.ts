@@ -109,6 +109,37 @@ describe('Deterministic WhatsApp menu', () => {
     expect(reply.handoff).toBe(true);
     expect(reply.choices).toEqual([]);
   });
+
+  it.each([
+    ['portfolio:owner', 'TALK_TO_OWNER'],
+    ['owner', 'TALK_TO_OWNER'],
+    ['talk to owner', 'TALK_TO_OWNER'],
+    ['portfolio:book', 'BOOK'],
+    ['portfolio:services', 'SERVICES'],
+    ['portfolio:info', 'BUSINESS_INFO'],
+  ] as const)('keeps %s outside the owner FAQ namespace', (input, intent) => {
+    const assistant = {
+      welcomeText: 'Welcome',
+      fallbackText: 'Ask the business',
+      items: [
+        'Portfolio owner',
+        'Portfolio book',
+        'Portfolio services',
+        'Portfolio info',
+      ].map((question) => ({
+        id: question,
+        question,
+        answer: 'Saved answer',
+        keywords: [],
+        enabled: true,
+        showInMenu: true,
+      })),
+    };
+    const reply = buildPortfolioMenuReply(input, profile, types, assistant);
+    expect(reply.intent).toBe(intent);
+    expect(reply.handoff).toBe(intent === 'TALK_TO_OWNER');
+    expect(reply.text).not.toBe('Saved answer');
+  });
   it('offers a fallback when booking is not configured', () => {
     expect(buildPortfolioMenuReply('book', profile, []).text).toContain(
       'not configured',

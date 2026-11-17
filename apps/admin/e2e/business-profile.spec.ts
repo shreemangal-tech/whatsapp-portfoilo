@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { BusinessProfile } from '@clinic/contracts';
 import { installDeterministicApi } from './fixtures/mock-api';
 
-for (const width of [1440, 375]) {
+for (const width of [320, 390, 768, 1440]) {
   test(`owner can preview, validate, save and reload a business profile at ${String(width)}px`, async ({
     page,
   }, info) => {
@@ -45,13 +45,20 @@ for (const width of [1440, 375]) {
       .fill('owner@example.test');
     await page.locator('input[type=password]').fill('synthetic-password');
     await page.getByRole('button', { name: 'Sign in securely' }).click();
-    if (width === 375) {
-      await page
-        .getByRole('combobox', { name: 'Settings section' })
-        .selectOption('business');
-    } else {
-      await page.getByRole('button', { name: /Business profile/i }).click();
-    }
+    const openBusinessProfile = async () => {
+      await expect(
+        page.getByRole('heading', { name: 'Settings', exact: true }),
+      ).toBeVisible();
+      const sectionPicker = page.getByRole('combobox', {
+        name: 'Settings section',
+      });
+      if (await sectionPicker.isVisible()) {
+        await sectionPicker.selectOption('business');
+      } else {
+        await page.getByRole('button', { name: /Business profile/i }).click();
+      }
+    };
+    await openBusinessProfile();
     const editor = page.getByRole('region', {
       name: 'Business profile',
       exact: true,
@@ -86,13 +93,7 @@ for (const width of [1440, 375]) {
     await expect(preview.getByText('Studio North Creative')).toBeVisible();
     await expect(preview.getByText('https://studio.example')).toHaveCount(0);
     await page.reload();
-    if (width === 375) {
-      await page
-        .getByRole('combobox', { name: 'Settings section' })
-        .selectOption('business');
-    } else {
-      await page.getByRole('button', { name: /Business profile/i }).click();
-    }
+    await openBusinessProfile();
     await expect(businessName).toHaveValue('Studio North Creative');
     expect(
       await editor.evaluate(

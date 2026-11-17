@@ -1,6 +1,42 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated: 2026-11-10. Branch: `feature/personal-business-portfolio-v1`.
+Updated 2026-11-17 on `codex/portfolio-messaging-audit`, based on `main` at
+`80abedce0f84775a9d31f0c68194f3348ba9cc0e`.
+
+## Messaging audit remediation — 2026-11-17
+
+| Finding       | Implementation and remaining verification                                                                                                                                                                                                                                                                                                            |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M01, M02, M07 | Protected commands and deterministic public information take precedence. Exact published answers skip AI. Form-side questions leave the saved step intact. Slot and meeting numbers are interpreted within the active step. Inquiry details can still contain a question.                                                                            |
+| M03           | Live replies and preview read the same tenant-scoped public knowledge fields, published FAQs, active meeting types, durations and booking mode. The outbound worker checks the configuration again before authorizing the send. The live calendar remains the authority for availability.                                                            |
+| M04           | Only submitting the guided inquiry form creates or updates a lead from WhatsApp. Ordinary messages remain in Conversations. Existing inquiry records are preserved.                                                                                                                                                                                  |
+| M05           | Handoffs use the durable Inbox queue, audit reason, customer-facing reply expectation and manual return to bot. The first owner reply acknowledges an unclaimed handoff in the same transaction. Separate off-platform alerts and SLA tracking remain open.                                                                                          |
+| M06           | A disconnected or expired-token automation reply records a failed delivery that requires owner action. Inbox shows recovery instructions. Reconnection does not replay a prior automated reply. The owner can send a current reply within the existing WhatsApp window.                                                                              |
+| M08           | English, Hindi and Hinglish booking preferences use deterministic parsing in the business timezone. Ambiguous dates or times require clarification. Selecting a numbered live slot remains a separate action. Language coverage is limited to supported expressions.                                                                                 |
+| M09           | Preview and live use the same menu reply builder and display the same deterministic replies at the start of a conversation. Preview explains MY BOOKINGS without accessing a customer's bookings or mutating state. Multi-turn preview remains open.                                                                                                 |
+| M10, M11      | Retrieval ignores zero-score candidates, ranks multilingual aliases and keywords, and bounds the evidence sent. Generation and verification durations and provider outcomes are logged without customer message text. The shared eight-second budget and second verification call remain. Owner-authored quality and latency benchmarks are pending. |
+| M12           | PostgreSQL reserves paid reply attempts per business, with per-conversation burst and in-flight limits. The worker uses the existing automation entitlement and owner opt-in. Limits are deployment settings. Plan-specific allowances and actual billed-token accounting remain open.                                                               |
+| M13           | Live OpenRouter provider retention, model quality and Meta acceptance remain unverified. Local tests simulate providers.                                                                                                                                                                                                                             |
+| M14           | The final AI send authorization occurs under the conversation lock. A newer committed inbound or an owner takeover suppresses reauthorization. The worker keeps the original source through known rejections. A provider request already in flight may complete after takeover.                                                                      |
+| M15           | Business delivery errors use business wording and show a recovery action in Inbox. The profile browser suite covers 320, 390, 768 and 1440 px. A complete UI copy pass and PR #4 reconciliation remain open.                                                                                                                                         |
+
+Both cited GitHub Actions runs still report failed jobs with no recorded
+steps. A local trial merge of PR #4 identified a conflict in the
+business-commerce workspace. The audit branch starts from current `main`.
+Current-head GitHub Actions and a real pilot remain release gates.
+
+Local verification used a disposable PostgreSQL database and provider
+fixtures. Frozen install, formatting, lint, typecheck, workspace unit tests
+and production build passed. All 46 migrations applied. Integration passed 250 API and 13
+database tests with PostgreSQL and Redis. The 24 outbound and live-event
+tests also passed on the final delivery changes. The API E2E suite passed
+6 tests, the Firebase Auth/Firestore compatibility suite passed 28 with
+JDK 21, and 13 Chromium journeys passed against the production Admin build.
+The Chromium journeys used API fixtures and checked the business profile at
+all four widths above.
+
+Admin moved to Next.js 16.4.6 after the installed version blocked the build
+on [GHSA-mfr8-8qww-v76h](https://github.com/advisories/GHSA-mfr8-8qww-v76h).
 
 ## Owner daily plan and appointment intake — 2026-11-16
 

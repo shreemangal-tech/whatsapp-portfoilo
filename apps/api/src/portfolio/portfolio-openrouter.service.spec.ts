@@ -256,7 +256,10 @@ describe('Grounded FAQ reply generation', () => {
       { description: 'Published profile' },
     );
     expect(all).toEqual([
-      { question: 'What does the business do?', answer: 'Published profile' },
+      {
+        question: 'What does the business do? / services / seva / सेवाएं',
+        answer: 'Published profile',
+      },
     ]);
   });
 });

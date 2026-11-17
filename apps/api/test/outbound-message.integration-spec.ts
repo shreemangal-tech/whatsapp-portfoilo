@@ -8,7 +8,12 @@ import { requiredPlanFeatures } from '@clinic/contracts';
 
 import { AppModule } from '../src/app.module.js';
 import { configureApplication } from '../src/app.setup.js';
+import { ConversationsService } from '../src/conversations/conversations.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import {
+  finishPortfolioAiAttempt,
+  reservePortfolioAiAttempt,
+} from '../src/portfolio/portfolio-ai-budget.js';
 import { CredentialCipher } from '../src/whatsapp/credentials/credential-cipher.js';
 import { META_HTTP_CLIENT } from '../src/whatsapp/meta/meta-http-client.js';
 import type {
@@ -997,6 +1002,34 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     });
   });
 
+  it('enforces tenant-isolated AI concurrency and burst caps in PostgreSQL', async () => {
+    vi.stubEnv('PORTFOLIO_AI_CONCURRENT_ATTEMPTS', '1');
+    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '1');
+    const call = (tenant: string, conversation: string) =>
+      reservePortfolioAiAttempt(database.client, tenant, conversation);
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 10 }, () => call(clinicId, conversationId)),
+      );
+      const accepted = results.filter((result) => result !== null);
+      expect(accepted).toHaveLength(1);
+      if (!accepted[0]) throw new Error('Expected an admitted attempt.');
+      await expect(call(otherClinicId, randomUUID())).resolves.toEqual(
+        expect.any(String),
+      );
+      await expect(call(clinicId, randomUUID())).resolves.toBeNull();
+      await finishPortfolioAiAttempt(database.client, clinicId, accepted[0]);
+      await expect(call(clinicId, conversationId)).resolves.toBeNull();
+      await expect(call(clinicId, randomUUID())).resolves.toEqual(
+        expect.any(String),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      await database.client
+        .$executeRaw`DELETE FROM portfolio_ai_reply_attempts WHERE clinic_id IN (${clinicId}::uuid, ${otherClinicId}::uuid)`;
+    }
+  });
+
   it('resolves an unmatched business question after queueing and hands off when AI has no answer', async () => {
     await database.client.clinic.update({
       where: { id: clinicId },
@@ -1034,6 +1067,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     });
     vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
     vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '20');
     const openRouter = vi.fn<typeof fetch>();
     vi.stubGlobal('fetch', openRouter);
     try {
@@ -1123,7 +1157,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         }),
       ).resolves.toEqual({ textBody: 'We accept UPI.', status: 'SENT' });
 
-      const superseded = await receive('Is Google Pay accepted here?');
+      const superseded = await receive('Is UPI accepted here?');
       openRouter
         .mockImplementationOnce(async () => {
           await database.client.conversation.update({
@@ -1155,7 +1189,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
 
       const tiedTimestamp = new Date();
       const older = await receive(
-        'Do you accept UPI?',
+        'Is UPI an option?',
         tiedTimestamp,
         tiedTimestamp,
       );
@@ -1201,7 +1235,6 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         }),
       ).resolves.toEqual({ status: 'SENT' });
 
-      openRouter.mockResolvedValueOnce(new Response(null, { status: 429 }));
       const saved = await receive('Do you accept UPI?');
       await processor.process(saved.job);
       await expect(
@@ -1217,8 +1250,16 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         }),
       ).resolves.toEqual({ mode: 'BOT' });
 
-      openRouter.mockResolvedValueOnce(new Response(null, { status: 429 }));
-      const retry = await receive('Do you accept UPI?');
+      openRouter
+        .mockResolvedValueOnce(
+          modelResult({
+            factIds: [1],
+            reply: 'We accept UPI.',
+            complete: true,
+          }),
+        )
+        .mockResolvedValueOnce(modelResult({ supported: true }));
+      const retry = await receive('Is UPI an option to pay?');
       http.responses.push({
         body: { error: { code: 2 } },
         headers: {},
@@ -1265,6 +1306,132 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         status: 'SENT',
         textBody: expect.stringContaining('The owner can help') as unknown,
       });
+      expect(
+        await database.client.portfolioInquiry.count({ where: { clinicId } }),
+      ).toBe(0);
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: { mode: 'BOT', botContextJson: {} },
+      });
+      for (const [index, text] of [
+        'Hi',
+        'services',
+        'INQUIRY',
+        'Asha',
+        'Weekend service',
+        'Could you help this weekend?',
+      ].entries()) {
+        const occurredAt = new Date(Date.now() + index + 10);
+        await receive(text, occurredAt, occurredAt);
+        expect(
+          await database.client.portfolioInquiry.count({ where: { clinicId } }),
+        ).toBe(index === 5 ? 1 : 0);
+      }
+      await expect(
+        database.client.portfolioInquiry.findFirstOrThrow({
+          where: { clinicId },
+          select: { customerName: true, subject: true },
+        }),
+      ).resolves.toEqual({ customerName: 'Asha', subject: 'Weekend service' });
+
+      await app
+        .get(ConversationsService)
+        .sendManualMessage(
+          clinicId,
+          conversationId,
+          platformOwnerId,
+          'Thanks, I can help.',
+        );
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+          select: { mode: true, takenOverByUserId: true, takenOverAt: true },
+        }),
+      ).resolves.toMatchObject({
+        mode: 'HUMAN',
+        takenOverByUserId: platformOwnerId,
+        takenOverAt: expect.any(Date) as unknown,
+      });
+
+      await database.client.whatsAppConnection.update({
+        where: { id: connectionId },
+        data: { connectionStatus: 'ERROR' },
+      });
+      const staged = await database.client.$transaction((tx) =>
+        service.stageAutomationMessage(tx, {
+          clinicId,
+          conversationId,
+          senderType: 'BOT',
+          content: {
+            type: 'TEXT',
+            text: 'Disconnected reply requiring owner action',
+          },
+        }),
+      );
+      expect(staged).toBeNull();
+      const manual = await database.client.message.findFirstOrThrow({
+        where: {
+          clinicId,
+          textBody: 'Disconnected reply requiring owner action',
+        },
+      });
+      expect(manual).toMatchObject({
+        status: 'FAILED',
+        outboundSendState: 'REJECTED',
+        failureCode: 'BUSINESS_REPLY_MANUAL_REQUIRED',
+      });
+      await database.client.whatsAppConnection.update({
+        where: { id: connectionId },
+        data: { connectionStatus: 'CONNECTED' },
+      });
+      await dispatcher.reconcile();
+      expect(queue.jobs.has(manual.id)).toBe(false);
+
+      // Once Meta has a request in flight, a takeover can stop future bot
+      // replies but cannot retract this request.
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: {
+          mode: 'BOT',
+          handoffRequestedAt: null,
+          takenOverAt: null,
+          takenOverByUserId: null,
+        },
+      });
+      const inFlight = await receive('Is UPI supported?');
+      openRouter
+        .mockResolvedValueOnce(
+          modelResult({
+            factIds: [1],
+            reply: 'We accept UPI.',
+            complete: true,
+          }),
+        )
+        .mockResolvedValueOnce(modelResult({ supported: true }));
+      const requestCount = http.requests.length;
+      const response = http.deferNextResponse();
+      const sending = processor.process(inFlight.job);
+      try {
+        await vi.waitFor(() => {
+          expect(http.requests).toHaveLength(requestCount + 1);
+        });
+        await database.client.conversation.update({
+          where: { id: conversationId },
+          data: { mode: 'HUMAN' },
+        });
+      } finally {
+        response.resolve({
+          status: 200,
+          headers: {},
+          body: {
+            contacts: [{ wa_id: '14155550100' }],
+            messages: [{ id: `wamid.sent.${randomUUID()}` }],
+          },
+        });
+        await sending;
+      }
+      await processor.process(inFlight.job);
+      expect(http.requests).toHaveLength(requestCount + 1);
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

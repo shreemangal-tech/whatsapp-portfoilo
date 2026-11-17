@@ -122,6 +122,11 @@ export function InboxConversationThread({
   const patientName = detail.patient.name ?? detail.patient.whatsappE164;
   const needsStaff = needsStaffAttention(detail);
 
+  const manualRecovery =
+    portfolio &&
+    messages.findLast((message) => message.direction === 'OUTBOUND')
+      ?.failureCode === 'BUSINESS_REPLY_MANUAL_REQUIRED';
+
   return (
     <section
       aria-label={`Conversation with ${patientName}`}
@@ -270,8 +275,16 @@ export function InboxConversationThread({
       ) : detail.mode === 'BOT' ? (
         <div className="inbox-v2-next-action bot-mode">
           <div>
-            <strong>Bot is replying</strong>
-            <span>Take over when someone needs a personal reply.</span>
+            <strong>
+              {manualRecovery
+                ? 'Automated reply needs attention'
+                : 'Bot is replying'}
+            </strong>
+            <span>
+              {manualRecovery
+                ? 'Reconnect WhatsApp, then take over to send a current reply.'
+                : 'Take over when someone needs a personal reply.'}
+            </span>
           </div>
           <MaterialButton
             variant="contained"

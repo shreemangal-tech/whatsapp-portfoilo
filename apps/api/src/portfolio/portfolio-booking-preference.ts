@@ -1,0 +1,131 @@
+import { DateTime } from 'luxon';
+import { z } from 'zod';
+
+const weekdays = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+];
+
+export const bookingPreferenceSchema = z.strictObject({
+  date: z.iso.date(),
+  from: z.number().int().min(0).max(1439).optional(),
+  until: z.number().int().min(1).max(1440).optional(),
+});
+export type BookingPreference = z.infer<typeof bookingPreferenceSchema>;
+
+// Treat a preference as a booking request only when the customer asks to book.
+export function isNaturalBookingRequest(text: string): boolean {
+  const input = text.normalize('NFKC').toLowerCase().trim();
+  if (
+    /\b(?:not|never|don['’]t|cancel|change|move|reschedule|and|or|but|nahi|nahin|aur)\b/u.test(
+      input,
+    ) ||
+    /नहीं|मत|और/u.test(input)
+  )
+    return false;
+  return (
+    /\b(?:book|schedule|arrange) (?:me |us )?(?:an? )?(?:meeting|appointment)\b/u.test(
+      input,
+    ) ||
+    /(?:meeting|appointment|booking|मीटिंग|अपॉइंटमेंट)\s+(?:chahiye|karni hai|book karni hai|चाहिए|करनी है)(?:[.!?]|$)/iu.test(
+      input,
+    )
+  );
+}
+
+/** Interpret a limited date vocabulary. Only a later numbered reply selects a slot. */
+export function parseBookingPreference(
+  text: string,
+  now: Date,
+  timezone: string,
+): BookingPreference | 'AMBIGUOUS' | null {
+  const input = text
+    .normalize('NFKC')
+    .toLowerCase()
+    .trim()
+    .replace(/[०-९]/gu, (digit) => String(digit.charCodeAt(0) - 0x966));
+  const today = DateTime.fromJSDate(now, { zone: timezone }).startOf('day');
+  if (!today.isValid) return null;
+  const explicitDates = Array.from(
+    input.matchAll(/(?:^|\s)(\d{4}-\d{2}-\d{2})(?=\s|$)/gu),
+  );
+  if (
+    explicitDates.length > 1 ||
+    /\b(?:or|ya)\b|(?:^|\s)या(?=\s|$)/u.test(input)
+  ) {
+    return 'AMBIGUOUS';
+  }
+  const isoDate = explicitDates[0]?.[1];
+  const weekday =
+    /\b(next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/u.exec(
+      input,
+    );
+  let day: DateTime = today;
+  if (isoDate) day = DateTime.fromISO(isoDate, { zone: timezone });
+  else if (/\btomorrow\b/u.test(input)) day = today.plus({ days: 1 });
+  else if (weekday?.[2]) {
+    const delta = (weekdays.indexOf(weekday[2]) + 1 - today.weekday + 7) % 7;
+    if (weekday[1])
+      day = today.plus({
+        days: 8 - today.weekday + weekdays.indexOf(weekday[2]),
+      });
+    else day = today.plus({ days: delta });
+  } else if (/(?:^|\s)(?:kal|कल)(?=\s|$)/u.test(input)) {
+    return 'AMBIGUOUS';
+  } else if (!/(?:^|\s)(?:today|aaj|आज)(?=\s|$)/u.test(input)) return null;
+
+  const date = day.toISODate();
+  if (!date || !day.isValid || day < today) return null;
+  const clock =
+    /(?:^|\s)(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje|बजे)(?=\s|$)/u.exec(input);
+  if (clock?.[1]) {
+    const hour = Number(clock[1]);
+    const minute = Number(clock[2] ?? '0');
+    if (minute > 59 || hour < 1 || hour > 12) return null;
+    const meridiem = clock[3];
+    const evening = /(?:^|\s)(?:shaam|sham|शाम)(?=\s|$)/u.test(input);
+    const morning = /(?:^|\s)(?:subah|सुबह)(?=\s|$)/u.test(input);
+    if (meridiem !== 'am' && meridiem !== 'pm' && evening === morning) {
+      return 'AMBIGUOUS';
+    }
+    const from =
+      ((hour % 12) +
+        (meridiem === 'pm' || (meridiem !== 'am' && evening) ? 12 : 0)) *
+        60 +
+      minute;
+    return { date, from, until: from + 1 };
+  }
+  const clock24 = /(?:^|\s)([01]\d|2[0-3]):([0-5]\d)(?=\s|$)/u.exec(input);
+  if (clock24) {
+    const from = Number(clock24[1]) * 60 + Number(clock24[2]);
+    return { date, from, until: from + 1 };
+  }
+  if (/\bafternoon\b/u.test(input)) return { date, from: 720, until: 1020 };
+  if (/(?:^|\s)(?:evening|shaam|sham|शाम)(?=\s|$)/u.test(input)) {
+    return { date, from: 1020, until: 1440 };
+  }
+  if (/(?:^|\s)(?:morning|subah|सुबह)(?=\s|$)/u.test(input)) {
+    return { date, from: 0, until: 720 };
+  }
+  return { date };
+}
+
+export function filterPreferredSlots(
+  slots: string[],
+  timezone: string,
+  preference?: BookingPreference,
+): string[] {
+  if (preference?.from === undefined || preference.until === undefined)
+    return slots;
+  const { from, until } = preference;
+  return slots.filter((slot) => {
+    const local = DateTime.fromISO(slot, { zone: timezone });
+    const minute = local.hour * 60 + local.minute;
+    return minute >= from && minute < until;
+  });
+}

@@ -197,7 +197,10 @@ export function PortfolioInquiryAlert({
           <div className="portfolio-inquiry-notification-text">
             <MessageCircleMore size={18} aria-hidden="true" />
             <span>
-              <strong>{count} new {count === 1 ? 'inquiry' : 'inquiries'}</strong> waiting for review
+              <strong>
+                {count} new {count === 1 ? 'inquiry' : 'inquiries'}
+              </strong>{' '}
+              waiting for review
             </span>
           </div>
           <MaterialButton

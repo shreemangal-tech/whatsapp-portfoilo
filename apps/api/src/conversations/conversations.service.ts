@@ -223,6 +223,8 @@ export class ConversationsService {
     let job: OutboundMessageJobData;
     try {
       job = await this.database.client.$transaction(async (transaction) => {
+        // Match inbound and AI send authorization lock ordering.
+        await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR SHARE`;
         await this.lockConversation(transaction, conversationId);
         const conversation = await transaction.conversation.findFirst({
           select: { id: true, mode: true },
@@ -237,10 +239,19 @@ export class ConversationsService {
           senderType: 'USER',
           sentByUserId: actorUserId,
         });
+        const acknowledged = await this.acknowledgeBusinessHandoff(
+          transaction,
+          clinicId,
+          conversationId,
+          actorUserId,
+        );
         await this.audit.record(transaction, {
           action: 'CONVERSATION_MANUAL_MESSAGE_QUEUED',
           actorUserId,
-          after: { messageId: staged.messageId },
+          after: {
+            messageId: staged.messageId,
+            ...(acknowledged ? { handoffAcknowledged: true } : {}),
+          },
           before: {},
           clinicId,
           entityId: conversationId,
@@ -355,9 +366,7 @@ export class ConversationsService {
     let job: OutboundMessageJobData;
     try {
       job = await this.database.client.$transaction(async (transaction) => {
-        if (portfolioActive) {
-          await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR SHARE`;
-        }
+        await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR SHARE`;
         await this.lockConversation(transaction, conversationId);
         const conversation = await transaction.conversation.findFirst({
           select: {
@@ -435,12 +444,21 @@ export class ConversationsService {
           senderType: 'USER',
           sentByUserId: actorUserId,
         });
+        const acknowledged =
+          portfolioActive &&
+          (await this.acknowledgeBusinessHandoff(
+            transaction,
+            clinicId,
+            conversationId,
+            actorUserId,
+          ));
         await this.audit.record(transaction, {
           action: 'CONVERSATION_TEMPLATE_MESSAGE_QUEUED',
           actorUserId,
           after: {
             messageId: staged.messageId,
             templateId: template.id,
+            ...(acknowledged ? { handoffAcknowledged: true } : {}),
             ...(portfolioActive ? { customerConsentConfirmed } : {}),
           },
           before: {},
@@ -472,6 +490,26 @@ export class ConversationsService {
       id: job.messageId,
       status: 'QUEUED',
     });
+  }
+
+  private async acknowledgeBusinessHandoff(
+    transaction: Prisma.TransactionClient,
+    clinicId: string,
+    conversationId: string,
+    actorUserId: string,
+  ): Promise<boolean> {
+    const updated = await transaction.conversation.updateMany({
+      where: {
+        clinicId,
+        id: conversationId,
+        mode: 'HUMAN',
+        handoffRequestedAt: { not: null },
+        takenOverAt: null,
+        clinic: { portfolioActivatedAt: { not: null } },
+      },
+      data: { takenOverAt: new Date(), takenOverByUserId: actorUserId },
+    });
+    return updated.count === 1;
   }
 
   async assign(

@@ -152,20 +152,23 @@ export class PortfolioInquiryService {
   async completeGuidedInquiry(
     tx: Prisma.TransactionClient,
     clinicId: string,
-    sourceMessageId: string,
-    customerName: string,
-    subject: string,
+    input: {
+      sourceMessageId: string;
+      customerPhone: string;
+      customerName: string;
+      subject: string;
+      details: string;
+      receivedAt: string;
+    },
   ): Promise<string> {
-    const event = await tx.portfolioInquiryEvent.findUniqueOrThrow({
-      where: { clinicId_sourceMessageId: { clinicId, sourceMessageId } },
-      select: { inquiryId: true },
-    });
-    const updated = await tx.portfolioInquiry.updateMany({
-      where: { clinicId, id: event.inquiryId },
-      data: { customerName, subject },
-    });
-    if (updated.count !== 1) throw new NotFoundException('Inquiry not found.');
-    return event.inquiryId;
+    const { details, ...inquiry } = input;
+    const saved = await this.recordInboundInTransaction(
+      tx,
+      clinicId,
+      inquiry,
+      details,
+    );
+    return saved.id;
   }
 
   async recordInbound(clinicId: string, raw: unknown) {
@@ -182,6 +185,7 @@ export class PortfolioInquiryService {
     tx: Prisma.TransactionClient,
     clinicId: string,
     raw: unknown,
+    details?: string,
   ) {
     const parsed = inboundSchema.safeParse(raw);
     if (!parsed.success)
@@ -220,6 +224,7 @@ export class PortfolioInquiryService {
           where: { id: active.id },
           data: {
             ...(input.customerName ? { customerName: input.customerName } : {}),
+            ...(details === undefined ? {} : { subject: input.subject }),
             lastMessageAt:
               active.lastMessageAt && active.lastMessageAt > receivedAt
                 ? active.lastMessageAt
@@ -242,7 +247,7 @@ export class PortfolioInquiryService {
         clinicId,
         inquiryId: inquiry.id,
         sourceMessageId: input.sourceMessageId,
-        content: input.subject,
+        content: details ?? input.subject,
         receivedAt,
       },
     });

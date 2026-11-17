@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
 import {
   businessAssistantConfigSchema,
@@ -19,8 +20,15 @@ import {
   selectBusinessAnswer,
 } from './portfolio-openrouter.service.js';
 import {
-  classifyPortfolioMenuInput,
-  findPortfolioAnswer,
+  isNaturalBookingRequest,
+  parseBookingPreference,
+} from './portfolio-booking-preference.js';
+import {
+  buildPortfolioMenuReply,
+  isPortfolioAiQuestion,
+  ownerReplyExpectation,
+  publicBusinessSelect,
+  publicBusinessView,
 } from './portfolio-whatsapp-menu.js';
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
@@ -72,40 +80,46 @@ export class PortfolioAssistantService {
       throw new BadRequestException(z.treeifyError(parsed.error));
 
     const { question, draft } = parsed.data;
-    // Greeting and transactional commands have dedicated, trusted flows.
-    if (
-      ['WELCOME', 'BOOK', 'MY_BOOKINGS', 'INQUIRY', 'TALK_TO_OWNER'].includes(
-        classifyPortfolioMenuInput(question),
-      )
-    ) {
+    const business = await this.database.client.clinic.findUnique({
+      where: { id: businessId },
+      select: publicBusinessSelect,
+    });
+    if (!business) throw new NotFoundException('Business not found.');
+    const { profile, meetingTypes, timezone } = publicBusinessView(business);
+    const aiEnabled = draft.aiEnabled === true && isOpenRouterConfigured();
+    const naturalBooking =
+      isNaturalBookingRequest(question) &&
+      parseBookingPreference(question, new Date(), timezone) !== null;
+    const route = buildPortfolioMenuReply(
+      naturalBooking ? 'portfolio:book' : question,
+      profile,
+      meetingTypes,
+      draft,
+      aiEnabled,
+    );
+    if (route.intent === 'CUSTOM')
+      return { source: 'SAVED_ANSWER', reply: route.text };
+    if (route.intent === 'MY_BOOKINGS') {
       return {
         source: 'BUILT_IN',
         reply:
-          'This is a WhatsApp greeting or a verified booking/owner action. No AI message is simulated.',
+          'WhatsApp verifies the customer and lists their upcoming meetings.',
       };
     }
-
-    // With AI enabled, *every* meaningful business question is composed from
-    // approved facts, including direct keyword or FAQ matches.
-    if (draft.aiEnabled && isOpenRouterConfigured()) {
-      const profile = await this.database.client.portfolioProfile.findUnique({
-        where: { clinicId: businessId },
-        select: { description: true, website: true, address: true },
-      });
+    if (route.intent !== 'UNKNOWN')
+      return { source: 'BUILT_IN', reply: route.text };
+    if (aiEnabled && isPortfolioAiQuestion(question)) {
       const answer = await selectBusinessAnswer(
         question,
-        buildBusinessFacts(draft.items, profile ?? {}),
+        buildBusinessFacts(draft.items, profile, meetingTypes),
       );
       if (answer) return { source: 'AI_MATCH', reply: answer };
-      const exact = findPortfolioAnswer(question, draft, true);
-      if (exact) return { source: 'SAVED_ANSWER', reply: exact.answer };
-      return { source: 'FALLBACK', reply: draft.fallbackText };
+      return {
+        source: 'FALLBACK',
+        reply: draft.fallbackText + '\n\n' + ownerReplyExpectation,
+      };
     }
-
-    // Explicitly disabled/unconfigured AI keeps the existing free FAQ path.
-    const direct = findPortfolioAnswer(question, draft);
-    if (direct) return { source: 'SAVED_ANSWER', reply: direct.answer };
-    return { source: 'FALLBACK', reply: draft.fallbackText };
+    return { source: 'FALLBACK', reply: route.text };
   }
 
   async put(

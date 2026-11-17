@@ -325,7 +325,8 @@ export function SettingsBusinessBooking({
                   Business timezone: {draft.timezone}
                 </strong>
                 <span className="text-xs text-slate-500">
-                  Timezone controls meeting scheduling and WhatsApp operating hours.
+                  Timezone controls meeting scheduling and WhatsApp operating
+                  hours.
                 </span>
               </div>
               <MaterialButton
@@ -521,9 +522,13 @@ export function SettingsBusinessBooking({
                   key={day.weekday}
                 >
                   <div className="md:pt-1">
-                    <h3 className="font-semibold text-slate-900">{weekdays[day.weekday]}</h3>
+                    <h3 className="font-semibold text-slate-900">
+                      {weekdays[day.weekday]}
+                    </h3>
                     <span className="text-xs text-slate-500">
-                      {day.windows.length === 0 ? 'Closed' : `${day.windows.length} shift${day.windows.length > 1 ? 's' : ''}`}
+                      {day.windows.length === 0
+                        ? 'Closed'
+                        : `${String(day.windows.length)} shift${day.windows.length > 1 ? 's' : ''}`}
                     </span>
                   </div>
                   <div className="grid gap-3">

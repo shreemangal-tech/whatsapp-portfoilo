@@ -29,7 +29,12 @@ export interface QueueOutboundMessageInput {
   senderType: 'BOT' | 'SYSTEM' | 'USER';
   sentByUserId?: string;
   portfolioAiSource?: string;
+  portfolioAiSideQuestion?: boolean;
 }
+
+export const businessReplyManualRequired = 'BUSINESS_REPLY_MANUAL_REQUIRED';
+export const businessReplyManualRequiredText =
+  'This automated reply was not sent. Reconnect WhatsApp, review the latest conversation, and reply from Inbox if the messaging window is open.';
 
 @Injectable()
 export class OutboundMessageService {
@@ -86,7 +91,7 @@ export class OutboundMessageService {
     await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${rawInput.clinicId}::uuid FOR SHARE`;
     const clinic = await transaction.clinic.findFirst({
       where: { id: rawInput.clinicId, deletedAt: null },
-      select: { id: true },
+      select: { id: true, businessWorkspace: true, portfolioActivatedAt: true },
     });
     if (clinic === null) throw new OutboundMessageError('CLINIC_DELETED');
     await transaction.$queryRaw`SELECT id FROM patients WHERE clinic_id = ${rawInput.clinicId}::uuid AND id = (SELECT patient_id FROM conversations WHERE clinic_id = ${rawInput.clinicId}::uuid AND id = ${rawInput.conversationId}::uuid) FOR UPDATE`;
@@ -132,15 +137,22 @@ export class OutboundMessageService {
         provider: META_PROVIDER_NAME,
       },
     });
-    if (connection === null) {
+    const isBusiness =
+      clinic.businessWorkspace || clinic.portfolioActivatedAt != null;
+    const manualReplyRequired =
+      isBusiness &&
+      persistWhenConnectionUnavailable &&
+      rawInput.senderType === 'BOT';
+    if (connection === null && !manualReplyRequired) {
       throw new OutboundMessageError('WHATSAPP_CONNECTION_UNAVAILABLE');
     }
-    const connectionAvailable = connection.connectionStatus === 'CONNECTED';
+    const connectionAvailable = connection?.connectionStatus === 'CONNECTED';
     if (!connectionAvailable && !persistWhenConnectionUnavailable) {
       throw new OutboundMessageError('WHATSAPP_CONNECTION_UNAVAILABLE');
     }
-    const failureCode =
-      connection.lastErrorCode ?? 'WHATSAPP_CONNECTION_UNAVAILABLE';
+    const failureCode = manualReplyRequired
+      ? businessReplyManualRequired
+      : (connection?.lastErrorCode ?? 'WHATSAPP_CONNECTION_UNAVAILABLE');
     const message = await transaction.message.create({
       data: {
         clinicId: rawInput.clinicId,
@@ -150,8 +162,12 @@ export class OutboundMessageService {
           ? {}
           : {
               failureCode,
-              failureMessage:
-                failureCode === 'PROVIDER_AUTHENTICATION_FAILED'
+              ...(manualReplyRequired
+                ? { outboundSendState: 'REJECTED' as const }
+                : {}),
+              failureMessage: manualReplyRequired
+                ? businessReplyManualRequiredText
+                : failureCode === 'PROVIDER_AUTHENTICATION_FAILED'
                   ? 'The WhatsApp access token is expired or invalid. Reconnect WhatsApp in Settings.'
                   : 'WhatsApp is not ready for this clinic. Ask a Clinic Owner to check WhatsApp setup.',
             }),
@@ -169,7 +185,13 @@ export class OutboundMessageService {
           rawInput.senderType === 'BOT' &&
           parsed.data.type === 'TEXT' &&
           rawInput.portfolioAiSource
-            ? { ...parsed.data, portfolioAiSource: rawInput.portfolioAiSource }
+            ? {
+                ...parsed.data,
+                portfolioAiSource: rawInput.portfolioAiSource,
+                ...(rawInput.portfolioAiSideQuestion
+                  ? { portfolioAiSideQuestion: true }
+                  : {}),
+              }
             : parsed.data,
         ...(parsed.data.type === 'TEXT' ? { textBody: parsed.data.text } : {}),
         ...(rawInput.sentByUserId === undefined

@@ -79,28 +79,33 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
     });
   });
 
-  it('completes intake against the existing inbound event and tenant', async () => {
+  it('creates a scoped inquiry only when the customer submits the guided form', async () => {
     const { service, tx } = setup();
     await expect(
-      service.completeGuidedInquiry(
-        tx as never,
-        clinicId,
-        'wamid.final',
-        'Customer',
-        'Delivery',
-      ),
+      service.completeGuidedInquiry(tx as never, clinicId, {
+        sourceMessageId: 'wamid.final',
+        customerPhone: '+919999999999',
+        customerName: 'Customer',
+        subject: 'Delivery',
+        details: 'Do you deliver on weekends?',
+        receivedAt: '2026-11-10T10:00:00.000Z',
+      }),
     ).resolves.toBe(id);
-    expect(tx.portfolioInquiryEvent.findUniqueOrThrow).toHaveBeenCalledWith({
-      where: {
-        clinicId_sourceMessageId: { clinicId, sourceMessageId: 'wamid.final' },
-      },
-      select: { inquiryId: true },
+    expect(tx.portfolioInquiry.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        clinicId,
+        customerName: 'Customer',
+        subject: 'Delivery',
+      }) as unknown,
     });
-    expect(tx.portfolioInquiry.updateMany).toHaveBeenCalledWith({
-      where: { clinicId, id },
-      data: { customerName: 'Customer', subject: 'Delivery' },
+    expect(tx.portfolioInquiryEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        clinicId,
+        inquiryId: id,
+        sourceMessageId: 'wamid.final',
+        content: 'Do you deliver on weekends?',
+      }) as unknown,
     });
-    expect(tx.portfolioInquiry.create).not.toHaveBeenCalled();
   });
 
   it('scopes detail and event history to the authenticated tenant', async () => {

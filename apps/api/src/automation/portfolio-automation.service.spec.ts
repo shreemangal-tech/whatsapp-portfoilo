@@ -97,6 +97,74 @@ const setup = () => {
 describe('Verified business WhatsApp flow (tests written only)', () => {
   afterEach(() => vi.unstubAllEnvs());
 
+  it.each([
+    ['NAME', 'What is the price?'],
+    ['MEETING_EMAIL', 'आपका पता क्या है'],
+    ['MEETING_PURPOSE', 'Price kya hai'],
+    ['INQUIRY_NAME', 'Kitna kharcha aayega'],
+  ])('keeps %s intact when the customer asks %s', async (stage, question) => {
+    const { service, tx, meetings } = setup();
+    const botContextJson = {
+      flow: 'BUSINESS_WHATSAPP_V1',
+      stage,
+      meetingTypeId: typeId,
+      slot: '2026-12-01T10:00:00.000Z',
+      updatedAt: now.toISOString(),
+    };
+    const reply = await service.process(
+      tx as never,
+      { ...conversation, botContextJson },
+      { type: 'TEXT', text: question },
+      now,
+      'wamid.side-question',
+    );
+    expect(reply?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Please reply'),
+    );
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith({
+      where: { clinicId, id: conversation.id },
+      data: { botState: 'PORTFOLIO_MENU', botContextJson },
+    });
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('selects slot four without interpreting it as a request for the owner', async () => {
+    const { service, tx } = setup();
+    const slotChoices = [
+      '2026-12-01T10:00:00.000Z',
+      '2026-12-01T10:30:00.000Z',
+      '2026-12-01T11:00:00.000Z',
+      '2026-12-01T11:30:00.000Z',
+    ];
+    const botContextJson = {
+      flow: 'BUSINESS_WHATSAPP_V1',
+      stage: 'SLOT',
+      meetingTypeId: typeId,
+      date: '2026-12-01',
+      slotChoices,
+      updatedAt: now.toISOString(),
+    };
+    await service.process(
+      tx as never,
+      { ...conversation, botContextJson },
+      { type: 'TEXT', text: '4' },
+      now,
+      'wamid.slot-four',
+    );
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith({
+      where: { clinicId, id: conversation.id },
+      data: {
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          ...botContextJson,
+          stage: 'NAME',
+          slot: slotChoices[3],
+        },
+      },
+    });
+  });
+
   it('leaves non-portfolio clinic tenants on the existing automation path', async () => {
     const { service, tx } = setup();
     tx.clinic.findUniqueOrThrow.mockResolvedValue({
@@ -395,9 +463,12 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(inquiries.completeGuidedInquiry).toHaveBeenCalledWith(
       tx,
       clinicId,
-      'wamid.inquiry.3',
-      'Customer Name',
-      'Delivery',
+      expect.objectContaining({
+        sourceMessageId: 'wamid.inquiry.3',
+        customerName: 'Customer Name',
+        subject: 'Delivery',
+        details: 'Do you deliver on weekends?',
+      }),
     );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
@@ -577,11 +648,14 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       'wamid.ai-faq',
     );
     expect(result?.portfolioAiSource).toBe('wamid.ai-faq');
-    expect(result?.response).toHaveProperty('text', 'The owner will help.');
+    expect(result?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('The owner will help.'),
+    );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
 
-  it('routes ordinary service questions through AI, but greetings are free', async () => {
+  it('routes known service questions and greetings deterministically with AI enabled', async () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
     vi.stubEnv('OPENROUTER_MODEL', 'test-only-model');
     const { service, tx } = setup();
@@ -599,7 +673,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.ai-service',
     );
-    expect(question?.portfolioAiSource).toBe('wamid.ai-service');
+    expect(question?.portfolioAiSource).toBeUndefined();
+    expect(question?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Available consultation or meeting options'),
+    );
     const welcome = await service.process(
       tx as never,
       conversation,

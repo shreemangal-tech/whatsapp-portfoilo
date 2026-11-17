@@ -60,6 +60,7 @@ export class ConversationAutomationService {
   ): Promise<{
     response?: OutboundMessageContent;
     portfolioAiSource?: string;
+    portfolioAiSideQuestion?: boolean;
     status: 'BYPASSED_HUMAN' | 'PROCESSED';
   }> {
     if (conversation.mode === 'HUMAN') return { status: 'BYPASSED_HUMAN' };

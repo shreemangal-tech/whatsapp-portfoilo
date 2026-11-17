@@ -17,7 +17,7 @@ import {
   isPortfolioReminder,
 } from '../../portfolio/portfolio-reminder-policy.js';
 import {
-  getPortfolioAiSource,
+  getPortfolioAiRequest,
   PortfolioOpenRouterService,
 } from '../../portfolio/portfolio-openrouter.service.js';
 import { WhatsAppMessagingPolicy } from './messaging-policy.service.js';
@@ -47,6 +47,10 @@ import {
   type WhatsAppProviderConfig,
 } from '../whatsapp.config.js';
 import {
+  businessReplyManualRequired,
+  businessReplyManualRequiredText,
+} from './outbound-message.service.js';
+import {
   outboundMessageContentSchema,
   type OutboundMessageContent,
 } from './outbound-message.types.js';
@@ -73,6 +77,9 @@ export class OutboundMessageProcessor {
       include: {
         conversation: { select: { whatsappPhoneNumberId: true } },
         reminder: { select: { id: true } },
+        clinic: {
+          select: { businessWorkspace: true, portfolioActivatedAt: true },
+        },
       },
       where: {
         clinicId: data.clinicId,
@@ -352,9 +359,16 @@ export class OutboundMessageProcessor {
         provider: 'META',
       },
     });
+    const businessBot =
+      message.senderType === 'BOT' &&
+      (message.clinic.businessWorkspace ||
+        message.clinic.portfolioActivatedAt !== null);
     if (connection === null) {
-      await this.fail(message.id, 'WHATSAPP_CONNECTION_UNAVAILABLE');
-      throw new UnrecoverableError('WHATSAPP_CONNECTION_UNAVAILABLE');
+      const code = businessBot
+        ? businessReplyManualRequired
+        : 'WHATSAPP_CONNECTION_UNAVAILABLE';
+      await this.fail(message.id, code);
+      throw new UnrecoverableError(code);
     }
     if (!parsed.success) {
       await this.fail(message.id, 'MESSAGE_CONTENT_INVALID');
@@ -392,21 +406,22 @@ export class OutboundMessageProcessor {
       throw new UnrecoverableError('MESSAGING_WINDOW_CLOSED');
     }
     let content = parsed.data;
-    const aiSource = getPortfolioAiSource(message.structuredPayloadJson);
-    if (
-      content.type === 'TEXT' &&
-      message.senderType === 'BOT' &&
-      aiSource &&
-      this.portfolioAi
-    ) {
+    const aiRequest = getPortfolioAiRequest(message.structuredPayloadJson);
+    let handedOff = false;
+    if (content.type === 'TEXT' && message.senderType === 'BOT' && aiRequest) {
+      if (!this.portfolioAi) {
+        await this.fail(message.id, businessReplyManualRequired);
+        return;
+      }
       let prepared;
       try {
         prepared = await this.portfolioAi.prepare({
           clinicId: data.clinicId,
           conversationId: message.conversationId,
           messageId: message.id,
-          source: aiSource,
+          source: aiRequest.portfolioAiSource,
           fallback: content,
+          ...(aiRequest.portfolioAiSideQuestion ? { sideQuestion: true } : {}),
         });
       } catch (error) {
         // The Meta send has not started. A database failure here can safely retry.
@@ -428,7 +443,15 @@ export class OutboundMessageProcessor {
         await this.fail(message.id, 'BUSINESS_AI_REPLY_SUPERSEDED');
         return;
       }
-      content = prepared;
+      content = prepared.content;
+      handedOff = prepared.handedOff;
+      if (handedOff) {
+        this.liveEvents.publish(
+          data.clinicId,
+          'CONVERSATION_UPDATED',
+          message.conversationId,
+        );
+      }
       try {
         this.messagingPolicy.assertCanSend(content, recipient.lastInboundAt);
       } catch {
@@ -535,7 +558,7 @@ export class OutboundMessageProcessor {
                 ? {}
                 : { recipientId: result.recipientId },
             outboundSendState: 'ACKNOWLEDGED',
-            ...(aiSource ? { structuredPayloadJson: content } : {}),
+            ...(aiRequest ? { structuredPayloadJson: content } : {}),
           },
           where: { id: message.id },
         });
@@ -593,18 +616,23 @@ export class OutboundMessageProcessor {
         }
         throw new UnrecoverableError('OUTBOUND_DELIVERY_UNCERTAIN');
       }
+      // A failed acknowledgement after handoff needs a human reply. Replaying it
+      // in a paused conversation could deliver a stale automation message.
+      const manualRequired =
+        handedOff || (businessBot && code === 'PROVIDER_AUTHENTICATION_FAILED');
+      const retryable = providerError.retryable && !manualRequired;
       await this.database.client.message.update({
         data: {
-          failureCode: code,
-          failureMessage: this.failureMessage(providerError),
-          ...(!providerError.retryable ? { status: 'FAILED' } : {}),
-          outboundSendState: !providerError.retryable
-            ? 'REJECTED'
-            : 'NOT_STARTED',
+          failureCode: manualRequired ? businessReplyManualRequired : code,
+          failureMessage: manualRequired
+            ? businessReplyManualRequiredText
+            : this.failureMessage(providerError),
+          ...(!retryable ? { status: 'FAILED' } : {}),
+          outboundSendState: !retryable ? 'REJECTED' : 'NOT_STARTED',
         },
         where: { id: message.id },
       });
-      if (!providerError.retryable) {
+      if (!retryable) {
         await this.database.client.reminderRecord.updateMany({
           data: { lastError: code, status: 'FAILED' },
           where: { messageId: message.id, status: 'SCHEDULED' },
@@ -639,8 +667,10 @@ export class OutboundMessageProcessor {
         'MESSAGE_STATUS_UPDATED',
         message.conversationId,
       );
-      if (!providerError.retryable) {
-        throw new UnrecoverableError(code);
+      if (!retryable) {
+        throw new UnrecoverableError(
+          manualRequired ? businessReplyManualRequired : code,
+        );
       }
       throw error;
     }
@@ -658,7 +688,7 @@ export class OutboundMessageProcessor {
       return 'The WhatsApp access token is expired or invalid. Reconnect WhatsApp in Settings.';
     }
     if (error.code === 'PROVIDER_REQUEST_INVALID') {
-      return 'Meta rejected this message. For a Meta test number, confirm the patient is an allowed test recipient and generate a fresh temporary token.';
+      return 'Meta rejected this message. For a Meta test number, confirm the contact is an allowed test recipient and generate a fresh temporary token.';
     }
     if (error.code === 'PROVIDER_RATE_LIMITED') {
       return 'Meta is temporarily limiting messages. The system will retry automatically.';
@@ -734,7 +764,9 @@ export class OutboundMessageProcessor {
             failureMessage:
               code === 'BUSINESS_AI_REPLY_SUPERSEDED'
                 ? 'A newer message or an owner takeover superseded this AI reply.'
-                : 'The outbound message cannot be sent.',
+                : code === businessReplyManualRequired
+                  ? businessReplyManualRequiredText
+                  : 'The outbound message cannot be sent.',
             status: 'FAILED',
             outboundSendState: 'REJECTED',
           },
