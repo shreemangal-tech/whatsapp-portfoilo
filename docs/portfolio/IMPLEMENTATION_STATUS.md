@@ -18,11 +18,13 @@ Updated 2026-11-17 on `codex/portfolio-messaging-audit`, based on `main` at
 | M12           | PostgreSQL reserves paid reply attempts per business, with per-conversation burst and in-flight limits. The worker uses the existing automation entitlement and owner opt-in. Limits are deployment settings. Plan-specific allowances and actual billed-token accounting remain open.                                                               |
 | M13           | Live OpenRouter provider retention, model quality and Meta acceptance remain unverified. Local tests simulate providers.                                                                                                                                                                                                                             |
 | M14           | The final AI send authorization occurs under the conversation lock. A newer committed inbound or an owner takeover suppresses reauthorization. The worker keeps the original source through known rejections. A provider request already in flight may complete after takeover.                                                                      |
-| M15           | Business delivery errors use business wording and show a recovery action in Inbox. The profile browser suite covers 320, 390, 768 and 1440 px. A complete UI copy pass and PR #4 reconciliation remain open.                                                                                                                                         |
+| M15           | Business delivery errors use business wording and show a recovery action in Inbox. The profile browser suite covers 320, 390, 768 and 1440 px. The draft UI changes are reconciled locally. Full product copy verification remains open.                                                                                                             |
 
 Both cited GitHub Actions runs still report failed jobs with no recorded
-steps. A local trial merge of PR #4 identified a conflict in the
-business-commerce workspace. The audit branch starts from current `main`.
+steps. The audit branch starts from `main` and includes PR #4's draft head.
+The local merge resolved the billing end-date label and Inbox recovery copy.
+Admin typecheck, 13 dashboard and calendar unit tests, and three Chromium
+dashboard, billing and handoff journeys passed against the merged code.
 Current-head GitHub Actions and a real pilot remain release gates.
 
 Local verification used a disposable PostgreSQL database and provider

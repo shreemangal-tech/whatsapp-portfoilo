@@ -230,7 +230,15 @@ test('portfolio platform navigation and billing work at desktop and mobile width
     fullPage: true,
   });
   await page.setViewportSize({ width: 320, height: 900 });
-  await mobileNav.getByRole('button', { name: 'More' }).click();
+  const more = mobileNav.getByRole('button', { name: 'More' });
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(mobileNav.locator('#mobile-more-navigation')).toBeVisible();
+  await page.getByRole('heading', { name: 'Welcome to Studio North' }).click();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await expect(mobileNav.locator('#mobile-more-navigation')).toHaveCount(0);
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
   await mobileNav
     .getByRole('button', { name: 'Calendar', exact: true })
     .click();
@@ -270,18 +278,18 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
   await page.getByRole('button', { name: /Asha Mehta/ }).click();
 
   await expect(
-    page.getByRole('button', { name: 'Return to bot' }),
+    page.getByRole('button', { name: 'Switch to automatic mode' }),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Conversation options' }),
   ).toHaveCount(0);
-  await page.getByRole('button', { name: 'Return to bot' }).click();
+  await page.getByRole('button', { name: 'Switch to automatic mode' }).click();
   await expect(page.getByRole('button', { name: 'Take over' })).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Take over' }).click();
   await expect(
-    page.getByRole('button', { name: 'Return to bot' }),
+    page.getByRole('button', { name: 'Switch to automatic mode' }),
   ).toBeVisible();
   expect(assigneeRequests).toEqual([]);
   const conversationActions = fixture.mutationRequests

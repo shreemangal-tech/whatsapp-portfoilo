@@ -160,7 +160,9 @@ export function InboxConversationThread({
               }`}
             >
               {detail.mode === 'BOT'
-                ? 'Bot active'
+                ? portfolio
+                  ? 'Automatic mode'
+                  : 'Bot active'
                 : needsStaff
                   ? 'Needs reply'
                   : portfolio
@@ -278,12 +280,16 @@ export function InboxConversationThread({
             <strong>
               {manualRecovery
                 ? 'Automated reply needs attention'
-                : 'Bot is replying'}
+                : portfolio
+                  ? 'Automatic mode selected'
+                  : 'Bot is replying'}
             </strong>
             <span>
               {manualRecovery
-                ? 'Reconnect WhatsApp, then take over to send a current reply.'
-                : 'Take over when someone needs a personal reply.'}
+                ? 'Check WhatsApp in Settings, then take over to send a current reply.'
+                : portfolio
+                  ? 'Replies depend on your WhatsApp connection, published answers and messaging rules. Take over to reply yourself.'
+                  : 'Take over when someone needs a personal reply.'}
             </span>
           </div>
           <MaterialButton
@@ -331,7 +337,8 @@ export function InboxConversationThread({
               }}
               type="button"
             >
-              <Bot aria-hidden="true" size={15} /> Return to bot
+              <Bot aria-hidden="true" size={15} />{' '}
+              {portfolio ? 'Switch to automatic mode' : 'Return to bot'}
             </MaterialButton>
           </div>
           <form className="inbox-v2-reply-composer" onSubmit={onReply}>
@@ -436,7 +443,8 @@ function StartingMessageComposer({
           }}
           type="button"
         >
-          <Bot aria-hidden="true" size={15} /> Return to bot
+          <Bot aria-hidden="true" size={15} />{' '}
+          {portfolio ? 'Switch to automatic mode' : 'Return to bot'}
         </MaterialButton>
       </div>
 

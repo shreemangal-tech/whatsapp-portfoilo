@@ -694,7 +694,7 @@ export function InboxWorkspace({
           />
           <FilterButton
             active={filter === 'bot_active'}
-            label="Bot active"
+            label={portfolio ? 'Automatic mode' : 'Bot active'}
             onClick={() => {
               setFilter('bot_active');
             }}
@@ -873,7 +873,7 @@ function friendlyActionError(error: unknown): string {
       return 'Staff reply mode changed. Refresh the conversation and try again.';
     }
     if (error.message.includes('WhatsApp is not ready')) {
-      return 'WhatsApp is not ready for this clinic. Ask the Clinic Owner to check WhatsApp setup.';
+      return 'WhatsApp is not ready for this workspace. Check WhatsApp settings before trying again.';
     }
     return 'This conversation changed while you were working. Refresh and try again.';
   }

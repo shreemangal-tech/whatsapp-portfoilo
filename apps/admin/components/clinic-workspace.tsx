@@ -298,6 +298,7 @@ export function ClinicWorkspace({
     useState<PendingWorkspaceChange | null>(null);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const mobileMoreButtonRef = useRef<HTMLButtonElement | null>(null);
+  const mobileMorePanelRef = useRef<HTMLDivElement | null>(null);
   const mobileMoreFirstItemRef = useRef<HTMLButtonElement | null>(null);
   const allowNextHistoryNavigationRef = useRef(false);
 
@@ -595,13 +596,13 @@ export function ClinicWorkspace({
   const providerNavigation = platformNavigation;
   const navigationGroups: NavigationGroupDefinition[] = portfolioOwner
     ? [
-        ...(platformOwner
-          ? [{ items: providerNavigation, label: 'Platform' }]
-          : []),
         {
           items: [...operationItems, ...administrationItems],
           label: 'Workspace',
         },
+        ...(platformOwner
+          ? [{ items: providerNavigation, label: 'Platform' }]
+          : []),
       ]
     : platformOwner && !platformClinicOpen
       ? [{ items: providerNavigation, label: 'Platform' }]
@@ -620,8 +621,17 @@ export function ClinicWorkspace({
             : []),
         ];
   const navigationItems = navigationGroups.flatMap(({ items }) => items);
-  const mobilePrimaryItems = navigationItems.slice(0, 4);
-  const mobileOverflowItems = navigationItems.slice(4);
+  // A platform owner supporting a business needs its customer actions on mobile,
+  // not the platform administration links that lead the desktop sidebar.
+  const mobileNavigationItems = portfolioOwner
+    ? [
+        ...operationItems,
+        ...administrationItems,
+        ...(platformOwner ? providerNavigation : []),
+      ]
+    : navigationItems;
+  const mobilePrimaryItems = mobileNavigationItems.slice(0, 4);
+  const mobileOverflowItems = mobileNavigationItems.slice(4);
 
   useEffect(() => {
     if (portfolio) window.scrollTo(0, 0);
@@ -689,7 +699,24 @@ export function ClinicWorkspace({
   }, [activeView, clinicId]);
 
   useEffect(() => {
-    if (mobileMoreOpen) mobileMoreFirstItemRef.current?.focus();
+    if (!mobileMoreOpen) return;
+    (mobileMoreFirstItemRef.current ?? mobileMorePanelRef.current)?.focus();
+
+    const dismissOutsideMenu = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (
+        mobileMoreButtonRef.current?.contains(target) ||
+        mobileMorePanelRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setMobileMoreOpen(false);
+    };
+    document.addEventListener('pointerdown', dismissOutsideMenu);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutsideMenu);
+    };
   }, [mobileMoreOpen]);
 
   if (session.status === 'checking') return <WorkspaceLoading />;
@@ -1420,7 +1447,14 @@ export function ClinicWorkspace({
           {(!portfolio || mobileOverflowItems.length > 0) && (
             <MaterialButton
               ref={mobileMoreButtonRef}
-              aria-controls="mobile-more-navigation"
+              aria-controls={
+                mobileMoreOpen ? 'mobile-more-navigation' : undefined
+              }
+              aria-label={
+                mobileOverflowItems.length > 0
+                  ? 'More navigation destinations'
+                  : 'App information'
+              }
               aria-current={
                 mobileOverflowItems.some(({ label }) => label === activeView)
                   ? 'page'
@@ -1453,6 +1487,8 @@ export function ClinicWorkspace({
           <div
             className="mobile-more-panel"
             id="mobile-more-navigation"
+            ref={mobileMorePanelRef}
+            tabIndex={-1}
             onKeyDown={(event) => {
               if (event.key !== 'Escape') return;
               event.preventDefault();

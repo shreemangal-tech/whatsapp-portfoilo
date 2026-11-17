@@ -181,7 +181,7 @@ export function PortfolioInquiryAlert({
   onUnauthorized,
   ...access
 }: Access & { onReview: () => void; onUnauthorized: () => void }) {
-  const { state } = useBusinessData(
+  const { state, reload } = useBusinessData(
     '/business/current/summary',
     summarySchema,
     access,
@@ -192,6 +192,14 @@ export function PortfolioInquiryAlert({
   const count = state.status === 'ready' ? state.data.newInquiries : 0;
   return (
     <div aria-live="polite">
+      {state.status === 'error' && (
+        <div role="alert">
+          <span>Couldn’t check new inquiries. </span>
+          <MaterialButton type="button" variant="outlined" onClick={reload}>
+            Retry
+          </MaterialButton>
+        </div>
+      )}
       {count > 0 && (
         <div className="portfolio-inquiry-notification-bar">
           <div className="portfolio-inquiry-notification-text">
@@ -267,6 +275,60 @@ function Empty({ children }: { children: string }) {
 }
 
 /** Business-only owner dashboard. Never consumes clinical, doctor or patient APIs. */
+export function meetingRequestsEmptyMessage(
+  mode: BusinessBookingPolicy['mode'] | null,
+): string {
+  if (mode === 'REQUEST_ONLY') {
+    return 'Meeting bookings are turned off. Customer inquiries will appear in Recent inquiries.';
+  }
+  if (mode === 'INSTANT') {
+    return 'Available meetings confirm automatically. Check Upcoming meetings for confirmed bookings.';
+  }
+  if (mode === null) {
+    return 'Booking mode is not available yet. Review availability in Settings.';
+  }
+  return 'No meeting requests need approval right now. New requests will appear here.';
+}
+
+export function pendingRequestsCaption(
+  mode: BusinessBookingPolicy['mode'] | null,
+): string {
+  if (mode === 'OWNER_APPROVAL') return 'Need your approval';
+  if (mode === 'INSTANT') return 'Review unexpected pending requests';
+  if (mode === 'REQUEST_ONLY') return 'Review any existing requests';
+  return 'Booking mode unavailable';
+}
+
+/** Accessible table description must not claim approval is required in every mode. */
+export function pendingRequestsTableLabel(
+  mode: BusinessBookingPolicy['mode'] | null,
+): string {
+  if (mode === 'OWNER_APPROVAL')
+    return 'Meeting requests awaiting owner approval';
+  if (mode === 'INSTANT') return 'Pending meetings requiring review';
+  if (mode === 'REQUEST_ONLY') return 'Existing pending meeting requests';
+  return 'Pending meeting requests';
+}
+
+/** Distinguish a saved booking from a WhatsApp notification delivery result. */
+export function meetingConfirmationFeedback(
+  state:
+    | 'QUEUED'
+    | 'SENT'
+    | 'MANUAL_REQUIRED'
+    | 'FAILED'
+    | 'PENDING'
+    | 'UNCHANGED'
+    | undefined,
+): string {
+  if (state === 'SENT') return 'Meeting confirmed. Customer notification sent.';
+  if (state === 'QUEUED' || state === 'PENDING')
+    return 'Meeting confirmed. Customer notification is pending; delivery is not confirmed.';
+  if (state === 'FAILED' || state === 'MANUAL_REQUIRED')
+    return 'Meeting confirmed. Customer notification was not delivered automatically. Follow up with the customer.';
+  return 'Meeting confirmed. Customer notification delivery has not been verified.';
+}
+
 export function PortfolioDashboard({
   businessName,
   timezone,
@@ -370,10 +432,7 @@ export function PortfolioDashboard({
       );
       const state = confirmed.customerNotification?.state;
       setDecision({
-        text:
-          state === 'FAILED' || state === 'MANUAL_REQUIRED'
-            ? 'Meeting confirmed. Let the customer know the time from your Inbox or email.'
-            : 'Meeting confirmed.',
+        text: meetingConfirmationFeedback(state),
         error: false,
       });
       pendingMeetings.reload();
@@ -406,6 +465,8 @@ export function PortfolioDashboard({
       inquiries.reload();
       summary.reload();
     } catch (reason) {
+      if (reason instanceof ApiRequestError && reason.status === 401)
+        onUnauthorized();
       setInquiryMessage({ text: businessErrorMessage(reason), error: true });
     } finally {
       setInquiryPending(false);
@@ -536,14 +597,6 @@ export function PortfolioDashboard({
         </div>
       </section>
 
-      {canManageDay && !readOnly && (
-        <PortfolioDayTasks
-          {...access}
-          onUnauthorized={onUnauthorized}
-          today={taskDate}
-        />
-      )}
-
       <section
         className="portfolio-dash-overview"
         aria-labelledby="portfolio-dash-stats-title"
@@ -572,6 +625,7 @@ export function PortfolioDashboard({
         <div className="portfolio-dash-metrics">
           <Metric
             title="Meetings today"
+            actionLabel="Open calendar"
             value={
               summary.state.status === 'ready'
                 ? summary.state.data.todayMeetings
@@ -584,18 +638,20 @@ export function PortfolioDashboard({
           />
           <Metric
             title="Pending requests"
+            actionLabel="Review meeting requests"
             value={
               summary.state.status === 'ready'
                 ? summary.state.data.pendingMeetings
                 : null
             }
-            caption="Need your approval"
+            caption={pendingRequestsCaption(policy?.mode ?? null)}
             icon={Clock3}
             tone="amber"
             onClick={onOpenCalendar}
           />
           <Metric
             title="New inquiries"
+            actionLabel="Jump to recent inquiries"
             value={
               summary.state.status === 'ready'
                 ? summary.state.data.newInquiries
@@ -604,15 +660,24 @@ export function PortfolioDashboard({
             caption="Waiting to be reviewed"
             icon={Inbox}
             tone="blue"
-            onClick={onOpenInbox}
+            onClick={() => {
+              const heading = document.getElementById(
+                'portfolio-dash-inquiries-title',
+              );
+              heading?.scrollIntoView({ block: 'start' });
+              heading?.focus();
+            }}
           />
           <Metric
             title="Answers ready"
+            actionLabel="Manage published answers"
             value={publishedAnswers}
             caption="Customer questions covered"
             icon={MessageCircleMore}
             tone="purple"
-            onClick={onOpenSettings}
+            onClick={
+              onOpenSettings ? () => onOpenSettings('assistant') : undefined
+            }
           />
         </div>
         {summary.state.status === 'error' && (
@@ -659,14 +724,11 @@ export function PortfolioDashboard({
             onRetry={pendingMeetings.reload}
           />
         ) : pending.length === 0 ? (
-          <Empty>
-            You’re all caught up. Meeting requests waiting for approval will
-            appear here.
-          </Empty>
+          <Empty>{meetingRequestsEmptyMessage(policy?.mode ?? null)}</Empty>
         ) : (
           <table
             className="portfolio-appointment-requests"
-            aria-label="Appointments awaiting approval"
+            aria-label={pendingRequestsTableLabel(policy?.mode ?? null)}
           >
             <thead>
               <tr>
@@ -786,7 +848,9 @@ export function PortfolioDashboard({
         >
           <div className="portfolio-dash-panel-head">
             <div>
-              <h2 id="portfolio-dash-inquiries-title">Recent inquiries</h2>
+              <h2 id="portfolio-dash-inquiries-title" tabIndex={-1}>
+                Recent inquiries
+              </h2>
             </div>
             {onOpenInbox && (
               <button
@@ -836,7 +900,7 @@ export function PortfolioDashboard({
             <Empty>
               {showClosed
                 ? 'No recently closed inquiries.'
-                : 'No open inquiries. New customer messages will appear here.'}
+                : 'No open inquiries. New customer inquiries will appear here.'}
             </Empty>
           ) : (
             <ul className="portfolio-dash-rows">
@@ -853,6 +917,7 @@ export function PortfolioDashboard({
                       type="button"
                       className="min-h-11 text-left font-semibold underline focus-visible:outline-2"
                       aria-expanded={selectedInquiry === inquiry.id}
+                      aria-label={`View inquiry from ${inquiry.customerName?.trim() ? inquiry.customerName : inquiry.customerPhone}`}
                       onClick={() => {
                         setSelectedInquiry(
                           selectedInquiry === inquiry.id ? null : inquiry.id,
@@ -885,7 +950,7 @@ export function PortfolioDashboard({
                     <option value="NEW">New</option>
                     <option value="FOLLOW_UP">Follow-up</option>
                     <option value="WON">Won</option>
-                    <option value="LOST">Closed</option>
+                    <option value="LOST">Lost</option>
                   </select>
                 </li>
               ))}
@@ -1013,6 +1078,15 @@ export function PortfolioDashboard({
           </div>
         </section>
       </div>
+
+      {/* Customer actions and readiness come before optional personal planning. */}
+      {canManageDay && !readOnly && (
+        <PortfolioDayTasks
+          {...access}
+          onUnauthorized={onUnauthorized}
+          today={taskDate}
+        />
+      )}
     </div>
   );
 }
@@ -1021,6 +1095,7 @@ type MetricTone = 'green' | 'amber' | 'blue' | 'purple';
 
 function Metric({
   title,
+  actionLabel,
   value,
   caption,
   icon: Icon,
@@ -1028,6 +1103,7 @@ function Metric({
   onClick,
 }: {
   title: string;
+  actionLabel: string;
   value: number | null;
   caption: string;
   icon: LucideIcon;
@@ -1049,7 +1125,7 @@ function Metric({
       type="button"
       className="portfolio-dash-metric clickable"
       onClick={onClick}
-      aria-label={`${title}: ${String(value ?? 'unavailable')}. Open section`}
+      aria-label={`${title}: ${String(value ?? 'unavailable')}. ${actionLabel}`}
     >
       {body}
       <ArrowUpRight
@@ -1101,6 +1177,8 @@ function InquiryDetails({
       setDraft(null);
       setNotice({ text: 'Private note saved.', error: false });
     } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401)
+        onUnauthorized();
       setNotice({ text: businessErrorMessage(error), error: true });
     } finally {
       setBusy(false);

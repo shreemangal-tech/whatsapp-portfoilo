@@ -25,6 +25,27 @@ test('owner plans their day and confirms a WhatsApp appointment', async ({
     status: 'PENDING',
   };
   let confirmed = false;
+  await page.route('**/business/current/booking-policy', async (route) => {
+    await route.fulfill({
+      json: {
+        businessId: randomUUID(),
+        mode: 'OWNER_APPROVAL',
+        timezone: 'Asia/Kolkata',
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
+        minimumNoticeMinutes: 60,
+        maximumAdvanceDays: 60,
+        meetingTypes: [],
+        weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+          weekday,
+          windows: [],
+          breaks: [],
+        })),
+        closedDates: [],
+        updatedAt: '2026-09-24T00:00:00.000Z',
+      },
+    });
+  });
   await page.route('**/business/current/summary', async (route) => {
     await route.fulfill({
       json: {
@@ -159,14 +180,14 @@ test('owner plans their day and confirms a WhatsApp appointment', async ({
   await expect(planner.getByText('No tasks for this day.')).toBeVisible();
 
   const requests = page.getByRole('table', {
-    name: 'Appointments awaiting approval',
+    name: 'Meeting requests awaiting owner approval',
   });
   await expect(requests.getByText(meeting.purpose)).toBeVisible();
   await expect(requests.getByText(meeting.customerEmail)).toBeVisible();
   await page.setViewportSize({ width: 320, height: 844 });
   const accessibility = await new AxeBuilder({ page })
     .include('.portfolio-day-tasks')
-    .include('table[aria-label="Appointments awaiting approval"]')
+    .include('table[aria-label="Meeting requests awaiting owner approval"]')
     .withTags(['wcag2a', 'wcag2aa'])
     .analyze();
   expect(
@@ -183,7 +204,7 @@ test('owner plans their day and confirms a WhatsApp appointment', async ({
     .click();
   await expect(
     page.getByText(
-      'Meeting confirmed. Let the customer know the time from your Inbox or email.',
+      'Meeting confirmed. Customer notification was not delivered automatically. Follow up with the customer.',
     ),
   ).toBeVisible();
   const upcoming = page.getByRole('region', { name: 'Upcoming meetings' });
