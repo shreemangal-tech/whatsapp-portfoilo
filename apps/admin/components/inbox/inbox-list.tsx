@@ -253,6 +253,11 @@ function ConversationRow({
               </span>
             )}
             {waiting && <small>{waiting}</small>}
+            {portfolio &&
+              needsStaff &&
+              conversation.handoffReason === 'AI_FALLBACK' && (
+                <small>AI could not answer</small>
+              )}
             {portfolio && isHandoffOverdue(conversation, nowMs) && (
               <small>Response target passed</small>
             )}
