@@ -42,6 +42,7 @@ test('portfolio platform navigation and billing work at desktop and mobile width
   });
   const plans: BusinessPlan[] = [];
   const payments: BusinessPayment[] = [];
+  let newInquiries = 0;
   let subscription: BusinessSubscription | undefined;
   await page.route('**/business/current/meetings?*', async (route) => {
     await route.fulfill({ json: [] });
@@ -51,7 +52,7 @@ test('portfolio platform navigation and billing work at desktop and mobile width
   });
   await page.route('**/business/current/summary', async (route) => {
     await route.fulfill({
-      json: { todayMeetings: 0, pendingMeetings: 0, newInquiries: 0 },
+      json: { todayMeetings: 0, pendingMeetings: 0, newInquiries },
     });
   });
   await page.route('**/platform/clinics', async (route) => {
@@ -231,8 +232,19 @@ test('portfolio platform navigation and billing work at desktop and mobile width
 
   const mobileNav = page.getByRole('navigation', { name: 'Mobile navigation' });
   await mobileNav.getByRole('button', { name: 'Businesses' }).click();
+  newInquiries = 2;
   await page.getByRole('button', { name: 'Open workspace' }).click();
   await expect(page.getByText(/read-only platform support/i)).toBeVisible();
+  const inquiryBanner = page.locator('.portfolio-inquiry-notification-bar');
+  await expect(inquiryBanner).toContainText(
+    '2 new inquiries recorded in this business',
+  );
+  await expect(
+    inquiryBanner.getByRole('button', { name: 'View inquiries' }),
+  ).toBeVisible();
+  await expect(
+    inquiryBanner.getByRole('button', { name: 'Review inquiries' }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole('heading', { name: 'Welcome to Studio North' }),
   ).toBeVisible();
