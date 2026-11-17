@@ -166,13 +166,16 @@ const groundingResponseFormat = {
 } as const;
 
 const stopWords = new Set(
-  'what when where why how who which does did the are can could would will you your about tell business for and with kya kaise hai hain aur मुझे क्या आप है हैं'.split(
+  'what when where why how who which does did the is are can could would will you your about tell business for and with kya kaise hai hain aur kitna kitni kitne kab mujhe aap aapka please बताइए मुझे क्या आप आपका कितनी कितना कब और है हैं की का के'.split(
     ' ',
   ),
 );
 const synonyms = new Map(
   Object.entries({
     shipping: 'delivery',
+    डिलीवरी: 'delivery',
+    charges: 'cost',
+    chargesheet: 'chargesheet',
     charge: 'cost',
     price: 'cost',
     pricing: 'cost',
@@ -186,6 +189,16 @@ const synonyms = new Map(
     working: 'time',
     days: 'time',
     duration: 'time',
+    समय: 'time',
+    samay: 'time',
+    भुगतान: 'payment',
+    bhugtan: 'payment',
+    advance: 'deposit',
+    अग्रिम: 'deposit',
+    वेबसाइट: 'website',
+    बुकिंग: 'booking',
+    सेवाएँ: 'services',
+    patah: 'address',
     pata: 'address',
     पता: 'address',
     location: 'address',
@@ -200,11 +213,17 @@ const synonyms = new Map(
 );
 const logger = new Logger('PortfolioOpenRouter');
 
+function normalizeDevanagariDigits(value: string): string {
+  return value.replace(/[०-९]/gu, (digit) =>
+    String(digit.charCodeAt(0) - 0x966),
+  );
+}
+
 function normalizedTokens(value: string): string[] {
   return Array.from(
     new Set(
       (
-        value
+        normalizeDevanagariDigits(value)
           .normalize('NFKC')
           .toLocaleLowerCase('en')
           .replace(/\bunified payments interface\b/gu, 'upi')
@@ -221,42 +240,109 @@ export function retrieveBusinessFacts(
   question: string,
   facts: readonly BusinessFact[],
 ): { id: number; question: string; answer: string }[] {
-  const tokens = normalizedTokens(question);
-  const ranked = facts
-    .map((fact, index) => {
-      const title = new Set(normalizedTokens(fact.question));
-      const detail = new Set(normalizedTokens(fact.answer));
-      const score = tokens.reduce(
-        (total, token) =>
-          total + (title.has(token) ? 3 : detail.has(token) ? 1 : 0),
+  const published = facts.map((fact, index) => ({
+    fact,
+    id: index + 1,
+    title: new Set(normalizedTokens(fact.question)),
+    detail: new Set(normalizedTokens(fact.answer)),
+    primaryQuestion: normalizedTokens(fact.question.split(' / ')[0] ?? '').join(
+      ' ',
+    ),
+  }));
+  // Equivalent primary questions can come from different published sources.
+  // Keep their own aliases for retrieval, but never guess between opposing answers.
+  const answersByQuestion = new Map<string, Set<string>>();
+  for (const { primaryQuestion, fact } of published) {
+    if (!primaryQuestion) continue;
+    const answers = answersByQuestion.get(primaryQuestion) ?? new Set<string>();
+    answers.add(
+      normalizeDevanagariDigits(fact.answer).normalize('NFKC').trim(),
+    );
+    answersByQuestion.set(primaryQuestion, answers);
+  }
+  const indexed = published.filter(
+    ({ primaryQuestion }) =>
+      (answersByQuestion.get(primaryQuestion)?.size ?? 0) < 2,
+  );
+  const titleVocabulary = new Set(indexed.flatMap(({ title }) => [...title]));
+  const tokens = [
+    ...new Set(
+      normalizedTokens(question).map((token) =>
+        correctUnambiguousTitleTypo(token, titleVocabulary),
+      ),
+    ),
+  ];
+  const weights = new Map(
+    tokens.map((token) => {
+      const frequency = indexed.filter(
+        ({ title, detail }) => title.has(token) || detail.has(token),
+      ).length;
+      return [token, 1 + Math.log((indexed.length + 1) / (frequency + 1))];
+    }),
+  );
+  const remainingFacts = indexed.flatMap(({ fact, id, title, detail }) => {
+    const matches = tokens.flatMap((token) => {
+      const fieldWeight = title.has(token) ? 3 : detail.has(token) ? 1 : 0;
+      return fieldWeight
+        ? [{ token, weight: (weights.get(token) ?? 1) * fieldWeight }]
+        : [];
+    });
+    const candidate = { id, ...fact };
+    return matches.length
+      ? [{ candidate, matches, size: JSON.stringify(candidate).length + 1 }]
+      : [];
+  });
+  const uncovered = new Set(tokens);
+  const selected: { id: number; question: string; answer: string }[] = [];
+  let remaining = 14_000;
+  while (selected.length < 12 && remainingFacts.length > 0) {
+    const score = (entry: (typeof remainingFacts)[number]) =>
+      entry.matches.reduce(
+        (sum, { token, weight }) =>
+          sum + (uncovered.has(token) ? 3 * weight : weight),
         0,
       );
-      return { fact, index, score };
-    })
-    .filter(({ score }) => score > 0)
-    .sort(
-      (left, right) => right.score - left.score || left.index - right.index,
+    remainingFacts.sort(
+      (left, right) =>
+        score(right) - score(left) || left.candidate.id - right.candidate.id,
     );
-
-  let remaining = 14_000;
-  const selection: { id: number; question: string; answer: string }[] = [];
-  for (const { fact, index } of ranked) {
-    const candidate = { id: index + 1, ...fact };
-    const size = JSON.stringify(candidate).length + 1;
-    // Keep the full fact so a condition or exception is never cut off.
-    if (size > remaining) continue;
-    if (selection.length >= 12) break;
-    selection.push(candidate);
-    remaining -= size;
+    const entry = remainingFacts.shift();
+    if (!entry || entry.size > remaining) continue;
+    selected.push(entry.candidate);
+    remaining -= entry.size;
+    for (const { token } of entry.matches) uncovered.delete(token);
   }
-  return selection;
+  return selected;
+}
+
+function correctUnambiguousTitleTypo(
+  token: string,
+  vocabulary: ReadonlySet<string>,
+): string {
+  if (vocabulary.has(token) || !/^[a-z]{5,}$/u.test(token)) return token;
+  const matches = [...vocabulary].filter(
+    (word) => /^[a-z]{5,}$/u.test(word) && oneEditApart(token, word),
+  );
+  return matches.length === 1 ? (matches[0] ?? token) : token;
+}
+
+function oneEditApart(left: string, right: string): boolean {
+  if (left.length > right.length) return oneEditApart(right, left);
+  if (right.length - left.length > 1) return false;
+  let index = 0;
+  while (index < left.length && left[index] === right[index]) index += 1;
+  if (index === right.length) return false;
+  return (
+    left.slice(index + (left.length === right.length ? 1 : 0)) ===
+    right.slice(index + 1)
+  );
 }
 
 function supportedNumbersAndLinks(reply: string, source: string): boolean {
   const values = (text: string) =>
-    (text.match(/\d+(?:[.,]\d+)*/g) ?? []).map((value) =>
-      value.replaceAll(',', ''),
-    );
+    (
+      normalizeDevanagariDigits(text).match(/\p{Nd}+(?:[.,]\p{Nd}+)*/gu) ?? []
+    ).map((value) => value.replaceAll(',', ''));
   const allowed = new Set(values(source));
   if (values(reply).some((value) => !allowed.has(value))) return false;
   const links = reply.match(/https?:\/\/[^\s<>()]+/gi) ?? [];
@@ -375,7 +461,7 @@ function prepareBusinessQuestion(question: string, facts: BusinessFact[]) {
   // No phone number, e-mail or earlier conversation history is sent.
   const sanitized = question
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
-    .replace(/\+?\d(?:[ ().-]*\d){6,}/g, '[number]')
+    .replace(/\+?\p{Nd}(?:[\p{Zs}().-]*\p{Nd}){6,}/gu, '[number]')
     .trim();
   if (!sanitized) return null;
   const candidates = retrieveBusinessFacts(sanitized, facts);

@@ -200,6 +200,110 @@ describe('Grounded FAQ reply generation', () => {
     ).resolves.toBeNull();
   });
 
+  it('checks a Devanagari price against the cited numeric evidence', async () => {
+    const fetchMock = provider({
+      factIds: [1],
+      reply: 'कीमत ₹९९९।',
+      complete: true,
+    });
+    await expect(
+      selectBusinessAnswer('वेबसाइट की कीमत?', facts),
+    ).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    provider({ factIds: [1], reply: 'कीमत ₹१५००० से शुरू।', complete: true });
+    await expect(
+      selectBusinessAnswer('वेबसाइट की कीमत?', facts),
+    ).resolves.toEqual({
+      reply: 'कीमत ₹१५००० से शुरू।',
+      evidence: [facts[0]],
+    });
+  });
+
+  it('keeps a distinct payment fact ahead of a crowded price topic', () => {
+    const prices = Array.from({ length: 14 }, (_, index) => ({
+      question: `Website price package ${String(index)}`,
+      answer: `Package ${String(index)} starts at ₹5000.`,
+    }));
+    const payment = {
+      question: 'Payment',
+      answer: 'An invoice is due in 15 days.',
+    };
+    const matches = retrieveBusinessFacts(
+      'Website package ki keemat aur भुगतान?',
+      [...prices, payment],
+    );
+    expect(matches[1]).toMatchObject({ id: 15, ...payment });
+  });
+
+  it('repairs a unique title typo without guessing an ambiguous match', () => {
+    const delivery = {
+      question: 'Delivery',
+      answer: 'Delivery takes 10 days.',
+    };
+    expect(retrieveBusinessFacts('delivry', [delivery])).toEqual([
+      { id: 1, ...delivery },
+    ]);
+    expect(
+      retrieveBusinessFacts('plnning', [
+        { question: 'Planning', answer: 'One hour.' },
+        { question: 'Pinning', answer: 'Five minutes.' },
+        { question: 'Plonning', answer: 'Unavailable.' },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('withholds conflicting equivalent questions while retaining unrelated facts', () => {
+    const conflicting = [
+      { question: 'Website price / Website charge', answer: '₹5000.' },
+      { question: 'वेबसाइट की कीमत', answer: '₹9000.' },
+      { question: 'Payment by UPI', answer: 'UPI is available.' },
+    ];
+    expect(retrieveBusinessFacts('Website price?', conflicting)).toEqual([]);
+    expect(retrieveBusinessFacts('Can I pay with UPI?', conflicting)).toEqual([
+      { ...conflicting[2], id: 3 },
+    ]);
+  });
+
+  it.each([
+    ['Website setup price?', [1]],
+    ['वेबसाइट की कीमत?', [1]],
+    ['Website ka kharcha?', [1]],
+    ['Delivery turnaround?', [2]],
+    ['डिलीवरी में कितना समय?', [2]],
+    ['Delivry kitne din?', [2]],
+    ['Is UPI an option?', [3]],
+    ['UPI से भुगतान?', [3]],
+    ['UPI payment kaise?', [3]],
+    ['Business contact location?', [4]],
+    ['व्यवसाय का पता?', [4]],
+    ['Aapka patah?', [4]],
+    ['Website की कीमत और UPI payment?', [1, 3]],
+    ['डिलीवरी का समय और पता?', [2, 4]],
+    ['Do you rent jet skis?', []],
+  ] as const)('measures retrieval separately for %s', (question, expected) => {
+    const fixture = [
+      {
+        question: 'Website setup price',
+        answer: 'From ₹5000 for a one-page site.',
+      },
+      {
+        question: 'Delivery time / Turnaround',
+        answer: 'Five business days after approval.',
+      },
+      { question: 'UPI payment', answer: 'UPI is accepted for invoices.' },
+      { question: 'Contact address', answer: '100 Example Street.' },
+      {
+        question: 'Appointment policy',
+        answer: 'Bookings require owner approval.',
+      },
+    ];
+    const ids = retrieveBusinessFacts(question, fixture)
+      .slice(0, 3)
+      .map(({ id }) => id);
+    if (expected.length === 0) expect(ids).toEqual([]);
+    else for (const id of expected) expect(ids).toContain(id);
+  });
+
   it('rejects a fabricated link or a source ID not in the supplied facts', async () => {
     provider({
       factIds: [3],
@@ -226,12 +330,13 @@ describe('Grounded FAQ reply generation', () => {
       complete: true,
     });
     await selectBusinessAnswer(
-      'Email me test@example.com or phone +919999999999, website cost?',
+      'Email me test@example.com or phone +९१९९९९९९९९९९, website cost?',
       facts,
     );
     const body = (fetchMock.mock.calls[0]?.[1] as { body: string }).body;
     expect(body).not.toContain('test@example.com');
     expect(body).not.toContain('+919999999999');
+    expect(body).not.toContain('+९१९९९९९९९९९९');
   });
 
   it('bounds retrieval without hardcoded business questions', () => {
