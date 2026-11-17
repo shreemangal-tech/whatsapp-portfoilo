@@ -466,7 +466,12 @@ export async function requestStructuredAnswer(
     );
     signal.throwIfAborted();
     if (!response.ok) {
-      outcome = response.status === 429 ? 'rate_limited' : 'provider_rejected';
+      outcome =
+        response.status === 429
+          ? 'rate_limited'
+          : response.status >= 500
+            ? 'transport_error'
+            : 'provider_rejected';
       return null;
     }
     outcome = 'invalid_response';
@@ -532,6 +537,19 @@ async function generateBusinessAnswer(
   reportCall?: ReportCall,
 ): Promise<BusinessAnswerResult> {
   const signal = AbortSignal.timeout(8_000);
+  // A transient provider outage should not permanently pause the conversation.
+  // Insufficient facts and unsafe answers must still request owner assistance.
+  let retryableProviderFailure = false;
+  const captureCall: ReportCall = (call) => {
+    if (
+      call.outcome === 'rate_limited' ||
+      call.outcome === 'transport_error' ||
+      call.outcome === 'timeout'
+    ) {
+      retryableProviderFailure = true;
+    }
+    reportCall?.(call);
+  };
   try {
     const output = await requestStructuredAnswer(
       key,
@@ -541,15 +559,17 @@ async function generateBusinessAnswer(
       GROUNDING_INSTRUCTIONS,
       { question: sanitized, facts: candidates },
       generationCompletionLimit,
-      reportCall,
+      captureCall,
     );
     const generated = generatedReplySchema.safeParse(output);
     if (!generated.success)
       return {
         answer: null,
-        outcome: incompleteReplySchema.safeParse(output).success
-          ? 'insufficient_evidence'
-          : 'generation_unusable',
+        outcome: retryableProviderFailure
+          ? 'provider_error'
+          : incompleteReplySchema.safeParse(output).success
+            ? 'insufficient_evidence'
+            : 'generation_unusable',
       };
     const byId = new Map(
       candidates.map((candidate) => [candidate.id, candidate]),
@@ -577,11 +597,16 @@ async function generateBusinessAnswer(
       verificationInstructions,
       { question: sanitized, reply, citedFactIds: factIds, facts: candidates },
       verificationCompletionLimit,
-      reportCall,
+      captureCall,
     );
     const verified = verificationSchema.safeParse(verdict);
     if (!verified.success)
-      return { answer: null, outcome: 'verification_unusable' };
+      return {
+        answer: null,
+        outcome: retryableProviderFailure
+          ? 'provider_error'
+          : 'verification_unusable',
+      };
     if (!verified.data.supported)
       return { answer: null, outcome: 'verification_rejected' };
     return {
@@ -601,6 +626,17 @@ async function generateBusinessAnswer(
     };
   }
 }
+
+/** Timeouts and provider outages may recover on the next customer message. */
+export function isTransientBusinessAiFailure(
+  outcome: PortfolioAiReplyOutcome | null,
+): boolean {
+  return outcome === 'deadline' || outcome === 'provider_error';
+}
+
+const temporaryAiUnavailableText =
+  'The automatic assistant could not check that answer right now. ' +
+  'Please try your question again, or reply OWNER for personal help.';
 
 type TextReply = Extract<OutboundMessageContent, { type: 'TEXT' }>;
 interface PendingReply {
@@ -698,6 +734,7 @@ export class PortfolioOpenRouterService {
           ?.answer
       : undefined;
     let answer = saved ?? null;
+    let aiOutcome: PortfolioAiReplyOutcome | null = null;
     const prepared =
       !answer && assistant?.aiEnabled
         ? prepareBusinessQuestion(inbound.textBody, facts)
@@ -764,6 +801,7 @@ export class PortfolioOpenRouterService {
           );
           answer = generated.answer?.reply ?? null;
           if (answer) verifiedReplyToCache = { cacheKey, reply: answer };
+          aiOutcome = generated.outcome;
           usage.replyOutcome = generated.outcome;
         } finally {
           await finishPortfolioAiAttempt(
@@ -809,9 +847,13 @@ export class PortfolioOpenRouterService {
         assistant?.aiEnabled === true &&
         (await this.sameConfiguration(tx, clinicId, knowledge, assistant));
       if (!unchanged) return null;
+      const temporaryFailure =
+        !answer && isTransientBusinessAiFailure(aiOutcome);
       const reply = answer
         ? { type: 'TEXT' as const, text: answer }
-        : input.fallback;
+        : temporaryFailure
+          ? { type: 'TEXT' as const, text: temporaryAiUnavailableText }
+          : input.fallback;
       // This write is the final send authorization under the conversation lock.
       // An inbound or takeover that commits afterwards cannot retract an in-flight send.
       const persisted = await tx.message.updateMany({
@@ -828,7 +870,8 @@ export class PortfolioOpenRouterService {
         },
       });
       if (persisted.count !== 1) return null;
-      const handedOff = !answer && !input.sideQuestion;
+      const handedOff =
+        !answer && !input.sideQuestion && !temporaryFailure;
       if (handedOff) {
         const handoffRequestedAt = new Date();
         const handoffDueAt = portfolioHandoffDueAt(
