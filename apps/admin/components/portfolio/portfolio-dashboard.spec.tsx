@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   meetingRequestsEmptyMessage,
   pendingRequestsCaption,
+  pendingRequestsTableLabel,
   PortfolioDashboard,
 } from './portfolio-dashboard';
 
@@ -79,6 +80,19 @@ describe('Portfolio business dashboard (code-only tests)', () => {
       'Review any existing requests',
     );
     expect(pendingRequestsCaption(null)).toBe('Booking mode unavailable');
+  });
+
+  it('labels pending meetings without falsely claiming approval in other booking modes', () => {
+    expect(pendingRequestsTableLabel('OWNER_APPROVAL')).toBe(
+      'Meeting requests awaiting owner approval',
+    );
+    expect(pendingRequestsTableLabel('AUTO_CONFIRM')).toBe(
+      'Pending meetings requiring review',
+    );
+    expect(pendingRequestsTableLabel('REQUEST_ONLY')).toBe(
+      'Existing pending meeting requests',
+    );
+    expect(pendingRequestsTableLabel(null)).toBe('Pending meeting requests');
   });
 
   it('does not render clinic, doctor, patient or meeting-link UI', () => {
