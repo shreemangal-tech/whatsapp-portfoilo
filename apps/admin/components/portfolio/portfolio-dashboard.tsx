@@ -14,6 +14,7 @@ import {
 import {
   businessAssistantConfigSchema,
   businessBookingPolicySchema,
+  conversationSummarySchema,
   whatsappConnectionSchema,
   type BusinessBookingPolicy,
   type WhatsappConnection,
@@ -39,6 +40,7 @@ const summarySchema = z.object({
   pendingMeetings: z.number().int().nonnegative(),
   newInquiries: z.number().int().nonnegative(),
 });
+const handoffAlertSchema = conversationSummarySchema.array().max(1);
 const meetingSchema = z.object({
   id: z.uuid(),
   customerName: z.string(),
@@ -146,16 +148,22 @@ function useBusinessData<T>(
       }
     }
 
+    function refreshVisible() {
+      if (!document.hidden) void load();
+    }
     void load();
     const interval =
       refreshMs === undefined
         ? undefined
-        : window.setInterval(() => {
-            if (!document.hidden) void load();
-          }, refreshMs);
+        : window.setInterval(refreshVisible, refreshMs);
+    if (interval !== undefined)
+      document.addEventListener('visibilitychange', refreshVisible);
     return () => {
       controller.abort();
-      if (interval !== undefined) window.clearInterval(interval);
+      if (interval !== undefined) {
+        window.clearInterval(interval);
+        document.removeEventListener('visibilitychange', refreshVisible);
+      }
     };
   }, [
     access.clinicId,
@@ -218,6 +226,44 @@ export function PortfolioInquiryAlert({
             onClick={onReview}
           >
             Review inquiries
+          </MaterialButton>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PortfolioHandoffAlert({
+  onReview,
+  onUnauthorized,
+  ...access
+}: Access & { onReview: () => void; onUnauthorized: () => void }) {
+  const { state, reload } = useBusinessData(
+    '/conversations?handoffOnly=true&limit=1',
+    handoffAlertSchema,
+    access,
+    onUnauthorized,
+    true,
+    30_000,
+  );
+  return (
+    <div aria-live="polite">
+      {state.status === 'error' && (
+        <div role="alert">
+          <span>Couldn’t check for conversations that need a reply. </span>
+          <MaterialButton type="button" variant="outlined" onClick={reload}>
+            Retry Inbox check
+          </MaterialButton>
+        </div>
+      )}
+      {state.status === 'ready' && state.data.length > 0 && (
+        <div className="portfolio-inquiry-notification-bar">
+          <div className="portfolio-inquiry-notification-text">
+            <Inbox size={18} aria-hidden="true" />
+            <strong>Customers are waiting for your reply</strong>
+          </div>
+          <MaterialButton type="button" variant="contained" onClick={onReview}>
+            Review handoffs
           </MaterialButton>
         </div>
       )}

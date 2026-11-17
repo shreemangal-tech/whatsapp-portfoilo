@@ -51,6 +51,7 @@ export function InboxWorkspace({
   clinicId,
   clinicTimezone,
   initialConversationId = '',
+  initialNeedsReply = false,
   portfolio = false,
   onOpenSettings,
   onUnauthorized,
@@ -60,6 +61,7 @@ export function InboxWorkspace({
   clinicId: string;
   clinicTimezone: string;
   initialConversationId?: string;
+  initialNeedsReply?: boolean;
   portfolio?: boolean;
   onOpenSettings?: () => void;
   onUnauthorized: () => void;
@@ -79,7 +81,9 @@ export function InboxWorkspace({
   );
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<InboxFilter>('all');
+  const [filter, setFilter] = useState<InboxFilter>(
+    initialNeedsReply ? 'needs_staff' : 'all',
+  );
   const [listReload, setListReload] = useState(0);
   const [threadReload, setThreadReload] = useState(0);
   const [assigneeReload, setAssigneeReload] = useState(0);

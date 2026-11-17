@@ -65,6 +65,7 @@ import { CreateBusinessWorkspace } from './portfolio/create-business-workspace';
 import { PortfolioCalendar } from './portfolio/portfolio-owner-workspace';
 import {
   PortfolioDashboard,
+  PortfolioHandoffAlert,
   PortfolioInquiryAlert,
 } from './portfolio/portfolio-dashboard';
 import { AppVersion } from './app-version';
@@ -167,7 +168,7 @@ interface NavItem {
   label: MainView;
 }
 type PendingWorkspaceChange =
-  | { kind: 'view'; view: MainView }
+  | { kind: 'view'; view: MainView; inboxNeedsReply: boolean }
   | { kind: 'history'; view: MainView }
   | { clinicId: string; kind: 'clinic' }
   | { kind: 'logout' };
@@ -285,6 +286,7 @@ export function ClinicWorkspace({
     null,
   );
   const [inboxConversationId, setInboxConversationId] = useState('');
+  const [inboxNeedsReply, setInboxNeedsReply] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [servicesDirty, setServicesDirty] = useState(false);
   const [doctorsDirty, setDoctorsDirty] = useState(false);
@@ -523,6 +525,7 @@ export function ClinicWorkspace({
       setClinicContextState({ status: 'idle' });
       setPlatformClinic(null);
       setInboxConversationId('');
+      setInboxNeedsReply(false);
       setSettingsDirty(false);
       setServicesDirty(false);
       setDoctorsDirty(false);
@@ -759,6 +762,7 @@ export function ClinicWorkspace({
   function applyViewChange(
     nextView: MainView,
     historyMode: 'none' | 'push' | 'replace' = 'push',
+    inboxNeedsReply = false,
   ): void {
     if (
       (nextView === 'Clinics' ||
@@ -770,6 +774,7 @@ export function ClinicWorkspace({
       setClinicId('');
       setClinicContextState({ status: 'idle' });
       setInboxConversationId('');
+      setInboxNeedsReply(false);
       setSettingsDirty(false);
       setServicesDirty(false);
       setDoctorsDirty(false);
@@ -793,19 +798,27 @@ export function ClinicWorkspace({
     ) {
       return;
     }
+    setInboxNeedsReply(nextView === 'Inbox' && inboxNeedsReply);
     if (nextView === 'Inbox') setInboxConversationId('');
     setActiveView(nextView);
     if (historyMode !== 'none') syncUrlView(nextView, historyMode);
   }
 
-  function requestViewChange(nextView: MainView): void {
+  function requestViewChange(
+    nextView: MainView,
+    inboxNeedsReply = false,
+  ): void {
     if (nextView !== 'Settings') setSettingsSectionTarget(undefined);
     if (nextView === activeView && nextView !== 'Clinics') return;
     if (hasUnsavedWorkspaceChanges) {
-      setPendingWorkspaceChange({ kind: 'view', view: nextView });
+      setPendingWorkspaceChange({
+        kind: 'view',
+        view: nextView,
+        inboxNeedsReply,
+      });
       return;
     }
-    applyViewChange(nextView);
+    applyViewChange(nextView, 'push', inboxNeedsReply);
   }
 
   function openPortfolioSettings(section?: PortfolioSetupTarget): void {
@@ -827,6 +840,7 @@ export function ClinicWorkspace({
     )
       return;
     setInboxConversationId(conversationId ?? '');
+    setInboxNeedsReply(false);
     setActiveView('Inbox');
     syncUrlView('Inbox', 'push');
   }
@@ -839,6 +853,7 @@ export function ClinicWorkspace({
     setClinicId(nextClinicId);
     setClinicContextState({ status: 'loading' });
     setInboxConversationId('');
+    setInboxNeedsReply(false);
     setSettingsDirty(false);
     setServicesDirty(false);
     setDoctorsDirty(false);
@@ -872,6 +887,7 @@ export function ClinicWorkspace({
     setClinicId(selectedClinic.id);
     setClinicContextState({ status: 'loading' });
     setInboxConversationId('');
+    setInboxNeedsReply(false);
     setSettingsDirty(false);
     setServicesDirty(false);
     setDoctorsDirty(false);
@@ -1091,6 +1107,21 @@ export function ClinicWorkspace({
           </section>
         )}
 
+        {portfolioOwner &&
+          !portfolioSupport &&
+          clinic?.role === 'OWNER' &&
+          activeView !== 'Inbox' &&
+          operationItems.includes(inboxItem) && (
+            <PortfolioHandoffAlert
+              key={`handoff-alert-${clinicId}`}
+              clinicId={clinicId}
+              token={session.session.accessToken}
+              onReview={() => {
+                requestViewChange('Inbox', true);
+              }}
+              onUnauthorized={handleUnauthorized}
+            />
+          )}
         {portfolioOwner &&
           activeView !== 'Dashboard' &&
           operationItems.includes(dashboardItem) && (
@@ -1322,6 +1353,7 @@ export function ClinicWorkspace({
             clinicId={clinicId}
             clinicTimezone={clinic.clinic.timezone}
             initialConversationId={inboxConversationId}
+            initialNeedsReply={inboxNeedsReply}
             token={session.session.accessToken}
             onUnauthorized={handleUnauthorized}
           />
@@ -1563,7 +1595,7 @@ export function ClinicWorkspace({
               allowNextHistoryNavigationRef.current = true;
               window.history.back();
             } else {
-              applyViewChange(pending.view, 'push');
+              applyViewChange(pending.view, 'push', pending.inboxNeedsReply);
             }
           }}
           pending={false}

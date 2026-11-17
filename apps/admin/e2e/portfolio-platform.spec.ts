@@ -270,22 +270,41 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
     unclaimedInboxHandoff: true,
   });
   const assigneeRequests: string[] = [];
+  const handoffRequests: URL[] = [];
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname.endsWith('/conversations/assignees')) {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/conversations/assignees')) {
       assigneeRequests.push(request.url());
+    }
+    if (
+      url.pathname.endsWith('/conversations') &&
+      url.searchParams.has('handoffOnly')
+    ) {
+      handoffRequests.push(url);
     }
   });
 
-  await page.goto('/?view=Inbox');
+  await page.goto('/?view=Dashboard');
   await page
     .getByLabel(/Email address|Email or login ID/)
     .fill('owner@example.test');
   await page.locator('input[type=password]').fill('synthetic-password');
   await page.getByRole('button', { name: 'Sign in securely' }).click();
-  await page.getByRole('button', { name: 'Needs reply', exact: true }).click();
+  await expect(
+    page.getByText('Customers are waiting for your reply'),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Review handoffs', exact: true })
+    .click();
   const row = page.getByRole('button', { name: /Asha Mehta/ });
   await expect(row).toContainText('Waiting 15 min');
   await expect(row).toContainText('Response target passed');
+  expect(
+    handoffRequests.some((url) => url.searchParams.get('limit') === '1'),
+  ).toBe(true);
+  expect(
+    handoffRequests.some((url) => url.searchParams.get('limit') !== '1'),
+  ).toBe(true);
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await row.click();
   const thread = page.getByRole('region', {
@@ -333,4 +352,19 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('button', { name: 'Dashboard', exact: true })
+    .click();
+  await expect
+    .poll(
+      () =>
+        handoffRequests.filter((url) => url.searchParams.get('limit') === '1')
+          .length,
+    )
+    .toBeGreaterThan(1);
+  await expect(
+    page.getByRole('button', { name: 'Review handoffs' }),
+  ).toHaveCount(0);
 });
