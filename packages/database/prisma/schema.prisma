@@ -635,6 +635,7 @@ model BusinessPlan {
   currency      String              @db.Char(3)
   billingPeriod PlanBillingPeriod   @default(MONTHLY) @map("billing_period")
   aiDailyReplyLimit Int?           @map("ai_daily_reply_limit")
+  aiDailyCompletionTokenLimit Int? @map("ai_daily_completion_token_limit")
   isActive      Boolean             @default(true) @map("is_active")
   createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)

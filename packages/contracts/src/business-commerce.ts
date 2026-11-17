@@ -21,6 +21,13 @@ export const businessPlanAiReplyLimitSchema = z
   .min(0)
   .max(10_000);
 const isoSchema = z.iso.datetime({ offset: true });
+const aiDailyCompletionTokenLimitSchema = z
+  .number()
+  .int()
+  .nonnegative()
+  .max(2_147_483_647)
+  .nullable()
+  .optional();
 
 export const businessPlanCreateSchema = z.strictObject({
   code: inputCodeSchema,
@@ -30,6 +37,7 @@ export const businessPlanCreateSchema = z.strictObject({
   currency: currencySchema,
   billingPeriod: planBillingPeriodSchema,
   aiDailyReplyLimit: businessPlanAiReplyLimitSchema.nullable().optional(),
+  aiDailyCompletionTokenLimit: aiDailyCompletionTokenLimitSchema,
 });
 
 export const businessPlanUpdateSchema = businessPlanCreateSchema
@@ -45,6 +53,7 @@ export const businessPlanSchema = z.strictObject({
   currency: currencySchema,
   billingPeriod: planBillingPeriodSchema,
   aiDailyReplyLimit: businessPlanAiReplyLimitSchema.nullable().optional(),
+  aiDailyCompletionTokenLimit: aiDailyCompletionTokenLimitSchema,
   isActive: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),

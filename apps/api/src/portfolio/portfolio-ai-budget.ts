@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@clinic/database';
 
+export const generationCompletionLimit = 420;
+export const verificationCompletionLimit = 40;
+const reservedCompletionTokens =
+  generationCompletionLimit + verificationCompletionLimit;
+
 export type PortfolioAiCallOutcome =
   | 'transport_error'
   | 'timeout'
@@ -63,7 +68,12 @@ export async function reservePortfolioAiAttempt(
         startsAt: true,
         endsAt: true,
         status: true,
-        plan: { select: { aiDailyReplyLimit: true } },
+        plan: {
+          select: {
+            aiDailyReplyLimit: true,
+            aiDailyCompletionTokenLimit: true,
+          },
+        },
       },
     });
     const now = new Date();
@@ -81,14 +91,21 @@ export async function reservePortfolioAiAttempt(
       daily,
       subscription?.plan.aiDailyReplyLimit ?? daily,
     );
-    if (limit === 0) return null;
+    const completionLimit = subscription?.plan.aiDailyCompletionTokenLimit;
+    if (
+      limit === 0 ||
+      (completionLimit != null && completionLimit < reservedCompletionTokens)
+    ) {
+      return null;
+    }
     await tx.$executeRaw`
       DELETE FROM portfolio_ai_reply_attempts
       WHERE clinic_id = ${clinicId}::uuid AND created_at < clock_timestamp() - interval '30 days'
     `;
     const [counts] = await tx.$queryRaw<
-      { daily: number; burst: number; active: number }[]
+      { daily: number; burst: number; active: number; completion: bigint }[]
     >`
+      -- Treat missing usage as a full reservation even after an attempt finishes.
       SELECT count(*)::int AS daily,
              count(*) FILTER (
                WHERE conversation_id = ${conversationId}::uuid
@@ -96,7 +113,13 @@ export async function reservePortfolioAiAttempt(
              )::int AS burst,
              count(*) FILTER (
                WHERE finished_at IS NULL AND created_at >= clock_timestamp() - interval '30 seconds'
-             )::int AS active
+             )::int AS active,
+             COALESCE(sum(CASE
+               WHEN finished_at IS NOT NULL AND provider_calls > 0
+                    AND provider_calls = metered_calls
+               THEN completion_tokens
+               ELSE GREATEST(completion_tokens, ${reservedCompletionTokens}::int)
+             END), 0) AS completion
       FROM portfolio_ai_reply_attempts
       WHERE clinic_id = ${clinicId}::uuid
         AND created_at >= clock_timestamp() - interval '1 day'
@@ -105,7 +128,10 @@ export async function reservePortfolioAiAttempt(
       !counts ||
       counts.daily >= limit ||
       counts.burst >= burst ||
-      counts.active >= concurrent
+      counts.active >= concurrent ||
+      (completionLimit != null &&
+        counts.completion + BigInt(reservedCompletionTokens) >
+          BigInt(completionLimit))
     ) {
       return null;
     }

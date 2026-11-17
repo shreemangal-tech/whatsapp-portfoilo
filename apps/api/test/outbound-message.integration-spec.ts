@@ -1031,68 +1031,105 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     }
   });
 
-  it('enforces each subscribed business plan allowance and stops expired paid replies', async () => {
-    const planIds: string[] = [];
-    try {
-      const now = Date.now();
-      for (const [tenant, limit] of [
-        [clinicId, 1],
-        [otherClinicId, 2],
-      ] as const) {
-        const commerce = app.get(BusinessCommerceService);
-        const plan = await commerce.createPlan(platformOwnerId, {
-          code: `AUDIT_${randomUUID().replaceAll('-', '')}`,
-          name: 'Integration plan',
-          currency: 'USD',
-          billingPeriod: 'MONTHLY',
-          priceMinor: 100,
-        });
-        planIds.push(plan.id);
-        await expect(
-          commerce.updatePlan(plan.id, platformOwnerId, {
-            aiDailyReplyLimit: limit,
-          }),
-        ).resolves.toMatchObject({ aiDailyReplyLimit: limit });
-        await database.client.businessSubscription.create({
-          data: {
-            businessId: tenant,
-            planId: plan.id,
-            agreedPriceMinor: 100,
+  it.each(['attempts', 'completion tokens'] as const)(
+    'enforces each plan allowance in %s and stops expired paid replies',
+    async (budget) => {
+      const planIds: string[] = [];
+      try {
+        const now = Date.now();
+        for (const [tenant, limit] of [
+          [clinicId, 1],
+          [otherClinicId, 2],
+        ] as const) {
+          const commerce = app.get(BusinessCommerceService);
+          const plan = await commerce.createPlan(platformOwnerId, {
+            code: `AUDIT_${randomUUID().replaceAll('-', '')}`,
+            name: 'Integration plan',
             currency: 'USD',
-            startsAt: new Date(now - 2000),
-            endsAt: new Date(now + 60_000),
-          },
+            billingPeriod: 'MONTHLY',
+            priceMinor: 100,
+          });
+          planIds.push(plan.id);
+          const allowance =
+            budget === 'attempts'
+              ? { aiDailyReplyLimit: limit }
+              : { aiDailyCompletionTokenLimit: limit * 500 };
+          await expect(
+            commerce.updatePlan(plan.id, platformOwnerId, allowance),
+          ).resolves.toMatchObject(allowance);
+          await database.client.businessSubscription.create({
+            data: {
+              businessId: tenant,
+              planId: plan.id,
+              agreedPriceMinor: 100,
+              currency: 'USD',
+              startsAt: new Date(now - 2000),
+              endsAt: new Date(now + 60_000),
+            },
+          });
+          const reservations = await Promise.all(
+            Array.from({ length: 3 }, () =>
+              reservePortfolioAiAttempt(database.client, tenant, randomUUID()),
+            ),
+          );
+          expect(reservations.filter((id) => id !== null)).toHaveLength(limit);
+          if (budget === 'completion tokens') {
+            for (const id of reservations) {
+              if (id === null) continue;
+              await finishPortfolioAiAttempt(database.client, tenant, id, {
+                providerCalls: 2,
+                meteredCalls: limit === 1 ? 1 : 2,
+                promptTokens: 300,
+                completionTokens: 20,
+                costReportedCalls: 0,
+                providerCostCredits: 0,
+              });
+            }
+            if (limit === 1) {
+              await expect(
+                reservePortfolioAiAttempt(
+                  database.client,
+                  tenant,
+                  randomUUID(),
+                ),
+              ).resolves.toBeNull();
+              await database.client.portfolioAiReplyAttempt.updateMany({
+                where: { clinicId: tenant },
+                data: { createdAt: new Date(now - 25 * 60 * 60 * 1000) },
+              });
+            }
+            const next = await reservePortfolioAiAttempt(
+              database.client,
+              tenant,
+              randomUUID(),
+            );
+            expect(next).toEqual(expect.any(String));
+          }
+        }
+        await database.client.businessSubscription.update({
+          where: { businessId: clinicId },
+          data: { endsAt: new Date(now - 1000) },
         });
-        const reservations = await Promise.all(
-          Array.from({ length: 3 }, () =>
-            reservePortfolioAiAttempt(database.client, tenant, randomUUID()),
-          ),
-        );
-        expect(reservations.filter((id) => id !== null)).toHaveLength(limit);
+        await database.client.portfolioAiReplyAttempt.deleteMany({
+          where: { clinicId },
+        });
+        await expect(
+          reservePortfolioAiAttempt(database.client, clinicId, conversationId),
+        ).resolves.toBeNull();
+      } finally {
+        const businessId = { in: [clinicId, otherClinicId] };
+        await database.client.portfolioAiReplyAttempt.deleteMany({
+          where: { clinicId: businessId },
+        });
+        await database.client.businessSubscription.deleteMany({
+          where: { businessId },
+        });
+        await database.client.businessPlan.deleteMany({
+          where: { id: { in: planIds } },
+        });
       }
-      await database.client.businessSubscription.update({
-        where: { businessId: clinicId },
-        data: { endsAt: new Date(now - 1000) },
-      });
-      await database.client.portfolioAiReplyAttempt.deleteMany({
-        where: { clinicId },
-      });
-      await expect(
-        reservePortfolioAiAttempt(database.client, clinicId, conversationId),
-      ).resolves.toBeNull();
-    } finally {
-      const businessId = { in: [clinicId, otherClinicId] };
-      await database.client.portfolioAiReplyAttempt.deleteMany({
-        where: { clinicId: businessId },
-      });
-      await database.client.businessSubscription.deleteMany({
-        where: { businessId },
-      });
-      await database.client.businessPlan.deleteMany({
-        where: { id: { in: planIds } },
-      });
-    }
-  });
+    },
+  );
 
   it('resolves an unmatched business question after queueing and hands off when AI has no answer', async () => {
     await database.client.clinic.update({

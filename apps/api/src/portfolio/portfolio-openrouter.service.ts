@@ -23,7 +23,9 @@ import { DatabaseService } from '../database/database.service.js';
 
 import {
   finishPortfolioAiAttempt,
+  generationCompletionLimit,
   reservePortfolioAiAttempt,
+  verificationCompletionLimit,
   type PortfolioAiCallOutcome,
   type PortfolioAiReplyOutcome,
   type PortfolioAiUsage,
@@ -526,7 +528,7 @@ async function generateBusinessAnswer(
       groundingResponseFormat,
       GROUNDING_INSTRUCTIONS,
       { question: sanitized, facts: candidates },
-      420,
+      generationCompletionLimit,
       reportCall,
     );
     const generated = generatedReplySchema.safeParse(output);
@@ -562,7 +564,7 @@ async function generateBusinessAnswer(
       verificationFormat,
       verificationInstructions,
       { question: sanitized, reply, citedFactIds: factIds, facts: candidates },
-      40,
+      verificationCompletionLimit,
       reportCall,
     );
     const verified = verificationSchema.safeParse(verdict);

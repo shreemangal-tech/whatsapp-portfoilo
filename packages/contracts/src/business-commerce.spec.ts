@@ -44,6 +44,20 @@ describe('business commerce input validation', () => {
           .success,
       ).toBe(false);
     }
+    for (const aiDailyCompletionTokenLimit of [0, 5000, null]) {
+      expect(
+        businessPlanCreateSchema.parse({ ...plan, aiDailyCompletionTokenLimit })
+          .aiDailyCompletionTokenLimit,
+      ).toBe(aiDailyCompletionTokenLimit);
+    }
+    for (const aiDailyCompletionTokenLimit of [-1, 0.5, 2_147_483_648]) {
+      expect(
+        businessPlanCreateSchema.safeParse({
+          ...plan,
+          aiDailyCompletionTokenLimit,
+        }).success,
+      ).toBe(false);
+    }
   });
 
   it('refuses inverted subscription periods and extra business identifiers', () => {

@@ -54,6 +54,9 @@ export class BusinessCommerceService {
       ...(record.aiDailyReplyLimit === null
         ? {}
         : { aiDailyReplyLimit: record.aiDailyReplyLimit }),
+      ...(record.aiDailyCompletionTokenLimit === null
+        ? {}
+        : { aiDailyCompletionTokenLimit: record.aiDailyCompletionTokenLimit }),
       isActive: record.isActive,
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
@@ -102,6 +105,8 @@ export class BusinessCommerceService {
             code: input.code.toUpperCase(),
             description: input.description ?? null,
             aiDailyReplyLimit: input.aiDailyReplyLimit ?? null,
+            aiDailyCompletionTokenLimit:
+              input.aiDailyCompletionTokenLimit ?? null,
           },
         });
         const after = this.plan(created);
@@ -167,6 +172,12 @@ export class BusinessCommerceService {
               : {}),
             ...(input.aiDailyReplyLimit !== undefined
               ? { aiDailyReplyLimit: input.aiDailyReplyLimit }
+              : {}),
+            ...(input.aiDailyCompletionTokenLimit !== undefined
+              ? {
+                  aiDailyCompletionTokenLimit:
+                    input.aiDailyCompletionTokenLimit,
+                }
               : {}),
           },
         });

@@ -79,6 +79,7 @@ interface PlanForm {
   currency: string;
   billingPeriod: 'MONTHLY' | 'YEARLY';
   aiDailyReplyLimit: string;
+  aiDailyCompletionTokenLimit: string;
 }
 
 const blankPlan = (): PlanForm => ({
@@ -89,6 +90,7 @@ const blankPlan = (): PlanForm => ({
   currency: 'INR',
   billingPeriod: 'MONTHLY',
   aiDailyReplyLimit: '',
+  aiDailyCompletionTokenLimit: '',
 });
 
 function ErrorNotice({ error, notice }: { error: string; notice: string }) {
@@ -186,6 +188,10 @@ export function BusinessPlansWorkspace({
               plan.aiDailyReplyLimit == null
                 ? ''
                 : String(plan.aiDailyReplyLimit),
+            aiDailyCompletionTokenLimit:
+              plan.aiDailyCompletionTokenLimit == null
+                ? ''
+                : String(plan.aiDailyCompletionTokenLimit),
           }
         : blankPlan(),
     );
@@ -208,6 +214,10 @@ export function BusinessPlansWorkspace({
         billingPeriod: form.billingPeriod,
         aiDailyReplyLimit:
           form.aiDailyReplyLimit === '' ? null : Number(form.aiDailyReplyLimit),
+        aiDailyCompletionTokenLimit:
+          form.aiDailyCompletionTokenLimit === ''
+            ? null
+            : Number(form.aiDailyCompletionTokenLimit),
       };
       await apiRequest(
         editing
@@ -314,6 +324,26 @@ export function BusinessPlansWorkspace({
                 <span className="field-help">
                   Leave blank for the deployment limit. Enter 0 to disable paid
                   AI replies.
+                </span>
+              </label>
+              <label>
+                <span>AI output tokens per business per 24 hours</span>
+                <MaterialInput
+                  type="number"
+                  min="0"
+                  max="2147483647"
+                  step="1"
+                  value={form.aiDailyCompletionTokenLimit}
+                  onChange={(e) => {
+                    setForm({
+                      ...form,
+                      aiDailyCompletionTokenLimit: e.target.value,
+                    });
+                  }}
+                />
+                <span className="field-help">
+                  Leave blank to use the reply attempt limit alone. Each request
+                  needs room for up to 460 output tokens.
                 </span>
               </label>
               <label className="form-field-full">
