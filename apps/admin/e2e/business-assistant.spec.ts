@@ -48,6 +48,28 @@ for (const width of [1440, 375]) {
       '**/api/v1/business/current/assistant/preview',
       async (route) => {
         const request = route.request().postDataJSON() as { question: string };
+        if (request.question === 'INQUIRY') {
+          await route.fulfill({
+            json: {
+              source: 'BUILT_IN',
+              intent: 'INQUIRY',
+              reply: 'What is your name?',
+              inquiryStage: 'INQUIRY_NAME',
+            },
+          });
+          return;
+        }
+        if (request.question === 'Sample Name') {
+          expect(request).toMatchObject({ inquiryStage: 'INQUIRY_NAME' });
+          await route.fulfill({
+            json: {
+              source: 'BUILT_IN',
+              reply: 'What is your inquiry about?',
+              inquiryStage: 'INQUIRY_TOPIC',
+            },
+          });
+          return;
+        }
         if (request.question === 'MY BOOKINGS') {
           await route.fulfill({
             json: {
@@ -137,6 +159,18 @@ for (const width of [1440, 375]) {
     await expect(
       page.getByText('You have no upcoming meetings here.', { exact: false }),
     ).toBeVisible();
+    await page.getByLabel('Customer question', { exact: true }).fill('INQUIRY');
+    await page.getByRole('button', { name: 'Test reply' }).click();
+    await expect(page.getByText('What is your name?')).toBeVisible();
+    const followUp = page.getByLabel('Customer reply', { exact: true });
+    await expect(followUp).toHaveValue('');
+    await followUp.fill('Sample Name');
+    await page.getByRole('button', { name: 'Test reply' }).click();
+    await expect(page.getByText('What is your inquiry about?')).toBeVisible();
+    await page.getByRole('button', { name: 'Restart preview' }).click();
+    await expect(
+      page.getByLabel('Customer question', { exact: true }),
+    ).toHaveValue('');
     await page.getByRole('checkbox', { name: 'Enable AI replies' }).check();
     await page
       .getByText('Welcome, fallback and response target', { exact: true })

@@ -21,6 +21,10 @@ import {
 } from './portfolio-openrouter.service.js';
 import { parseBookingPreference } from './portfolio-booking-preference.js';
 import {
+  closedPortfolioFormReply,
+  portfolioInquiryTurn,
+} from './portfolio-inquiry-flow.js';
+import {
   noUpcomingPortfolioMeetingsReply,
   routePortfolioInput,
   portfolioAiFallback,
@@ -78,7 +82,7 @@ export class PortfolioAssistantService {
     if (!parsed.success)
       throw new BadRequestException(z.treeifyError(parsed.error));
 
-    const { question, draft } = parsed.data;
+    const { question, draft, inquiryStage } = parsed.data;
     const business = await this.database.client.clinic.findUnique({
       where: { id: businessId },
       select: publicBusinessSelect,
@@ -87,11 +91,46 @@ export class PortfolioAssistantService {
     const { profile, meetingTypes, timezone } = publicBusinessView(business);
     const aiEnabled = draft.aiEnabled === true && isOpenRouterConfigured();
     const route = routePortfolioInput(question, profile, meetingTypes, draft, {
-      inMenu: true,
+      inMenu: inquiryStage === undefined,
+      exactFaqOnly: inquiryStage !== undefined,
       aiEnabled,
       preference: parseBookingPreference(question, new Date(), timezone),
     });
     const { intent, handoff } = route;
+    if (
+      inquiryStage &&
+      !['WELCOME', 'TALK_TO_OWNER', 'MY_BOOKINGS'].includes(intent) &&
+      !(
+        intent === 'BOOK' &&
+        ['book', 'portfolio:book'].includes(question.toLowerCase())
+      )
+    ) {
+      if (question.toLowerCase() === 'cancel') {
+        return {
+          source: 'BUILT_IN',
+          reply: closedPortfolioFormReply,
+          intent,
+          handoff: false,
+        };
+      }
+      const turn = portfolioInquiryTurn(inquiryStage, question, true, route);
+      return {
+        source: intent === 'CUSTOM' ? 'SAVED_ANSWER' : 'BUILT_IN',
+        reply: turn.reply,
+        intent,
+        handoff: turn.stage === 'MENU',
+        ...(turn.stage === 'MENU' ? {} : { inquiryStage: turn.stage }),
+        ...(route.evidence ? { evidence: [route.evidence] } : {}),
+      };
+    }
+    if (intent === 'INQUIRY')
+      return {
+        source: 'BUILT_IN',
+        reply: route.text,
+        intent,
+        handoff,
+        inquiryStage: 'INQUIRY_NAME',
+      };
     if (intent === 'CUSTOM')
       return {
         source: 'SAVED_ANSWER',

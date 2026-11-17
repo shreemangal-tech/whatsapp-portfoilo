@@ -118,10 +118,20 @@ export const businessAssistantConfigSchema = editableFields
   })
   .superRefine(validateItems);
 
+export const businessInquiryPreviewStageSchema = z.enum([
+  'INQUIRY_NAME',
+  'INQUIRY_TOPIC',
+  'INQUIRY_DETAILS',
+]);
+export type BusinessInquiryPreviewStage = z.infer<
+  typeof businessInquiryPreviewStageSchema
+>;
+
 /** Owner-only preview of unsaved business responses. */
 export const businessAssistantPreviewRequestSchema = z.strictObject({
   question: z.string().trim().min(1).max(600),
   draft: updateBusinessAssistantConfigSchema,
+  inquiryStage: businessInquiryPreviewStageSchema.optional(),
 });
 
 export const businessAssistantIntentSchema = z.enum([
@@ -145,6 +155,7 @@ export const businessAssistantPreviewResponseSchema = z.strictObject({
   intent: businessAssistantIntentSchema.optional(),
   handoff: z.boolean().optional(),
   scenario: z.literal('CUSTOMER_WITHOUT_BOOKINGS').optional(),
+  inquiryStage: businessInquiryPreviewStageSchema.optional(),
   evidence: z
     .array(z.object({ question: z.string(), answer: z.string() }))
     .max(5)

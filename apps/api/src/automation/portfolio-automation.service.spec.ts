@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defaultBusinessAssistantText } from '@clinic/contracts';
+import {
+  defaultBusinessAssistantText,
+  type BusinessInquiryPreviewStage,
+} from '@clinic/contracts';
 import { PortfolioAssistantService } from '../portfolio/portfolio-assistant.service.js';
 import { PortfolioAutomationService } from './portfolio-automation.service.js';
 
@@ -545,24 +548,57 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
   });
 
   it('completes a guided inquiry using the persisted inbound event, without booking a meeting', async () => {
-    const { service, tx, inquiries, meetings } = setup();
+    const { service, tx, inquiries, meetings, audit } = setup();
+    const client = {
+      clinic: {
+        findUnique: vi.fn().mockResolvedValue({
+          name: 'Solo Studio',
+          phone: null,
+          email: null,
+          timezone: 'Asia/Kolkata',
+          portfolioProfile: null,
+          portfolioCalendar: null,
+        }),
+      },
+      $transaction: vi.fn(),
+    };
+    const preview = new PortfolioAssistantService({ client } as never, audit);
     let snapshot = { ...conversation };
+    let inquiryStage: BusinessInquiryPreviewStage | undefined;
     for (const [index, value] of [
       'INQUIRY',
+      'CANCEL',
+      'INQUIRY',
+      '123',
+      'How much is it?',
       'Customer Name',
       'Delivery',
       'Do you deliver on weekends?',
     ].entries()) {
-      await service.process(
+      const live = await service.process(
         tx as never,
         snapshot,
         { type: 'TEXT', text: value },
         new Date(now.getTime() + index * 1000),
         `wamid.inquiry.${String(index)}`,
       );
+      const simulated = await preview.preview(clinicId, 'OWNER', {
+        question: value,
+        draft: { ...defaultBusinessAssistantText, items: [] },
+        ...(inquiryStage ? { inquiryStage } : {}),
+      });
       const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
-        data: { botContextJson: typeof snapshot.botContextJson };
+        data: {
+          botContextJson: typeof snapshot.botContextJson & { stage: string };
+        };
       };
+      expect(simulated.reply).toBe(
+        live?.response.type === 'TEXT' ? live.response.text : null,
+      );
+      expect(simulated.inquiryStage ?? 'MENU').toBe(
+        update.data.botContextJson.stage,
+      );
+      inquiryStage = simulated.inquiryStage;
       snapshot = { ...snapshot, botContextJson: update.data.botContextJson };
     }
     expect(inquiries.completeGuidedInquiry).toHaveBeenCalledTimes(1);
@@ -570,13 +606,14 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       tx,
       clinicId,
       expect.objectContaining({
-        sourceMessageId: 'wamid.inquiry.3',
+        sourceMessageId: 'wamid.inquiry.7',
         customerName: 'Customer Name',
         subject: 'Delivery',
         details: 'Do you deliver on weekends?',
       }),
     );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+    expect(client.$transaction).not.toHaveBeenCalled();
   });
 
   it('does not advertise bookable slots in inquiry-only mode', async () => {

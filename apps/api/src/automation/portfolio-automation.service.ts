@@ -22,6 +22,12 @@ import {
   parseBookingPreference,
 } from '../portfolio/portfolio-booking-preference.js';
 import { PortfolioInquiryService } from '../portfolio/portfolio-inquiry.service.js';
+import {
+  closedPortfolioFormReply,
+  isPortfolioInquiryStage,
+  looksLikeQuestion,
+  portfolioInquiryTurn,
+} from '../portfolio/portfolio-inquiry-flow.js';
 import { PortfolioMeetingsService } from '../portfolio/portfolio-meetings.service.js';
 import {
   buildPortfolioMenuReply,
@@ -30,7 +36,6 @@ import {
   portfolioHandoffDueAt,
   publicBusinessView,
   routePortfolioInput,
-  ownerReplyExpectation,
 } from '../portfolio/portfolio-whatsapp-menu.js';
 import type { ProviderInboundContent } from '../whatsapp/provider/messaging-provider.js';
 import type { OutboundMessageContent } from '../whatsapp/outbound/outbound-message.types.js';
@@ -83,23 +88,7 @@ const intakePrompts: Partial<Record<State['stage'], string>> = {
   MEETING_EMAIL:
     'Please reply with your email, for example name@example.com, or reply MENU.',
   MEETING_PURPOSE: 'Please reply with a short meeting reason, or reply MENU.',
-  INQUIRY_NAME: 'Please reply with your name, or reply MENU.',
-  INQUIRY_TOPIC: 'Please reply with an inquiry topic, or reply MENU.',
-  INQUIRY_DETAILS: 'Please send your inquiry details, or reply MENU.',
 };
-
-function looksLikeQuestion(input: string): boolean {
-  return (
-    /[?？]/u.test(input) ||
-    /^(?:what|where|when|why|how|who|which|can (?:i|we|you)|could (?:i|we|you)|do you|is (?:it|there)|kya|kaise|kab|kahan|kitn[aei])\s/iu.test(
-      input,
-    ) ||
-    /(?:^|\s)(?:क्या|कब|कहाँ|कहां|कैसे|कितना|कितने|कितनी)(?=\s|$)/u.test(
-      input,
-    ) ||
-    /\b(?:kya|kitna|kitne|kitni|kahan|kaise|kab)\b/iu.test(input)
-  );
-}
 
 const MAX_PAGE_SIZE = 10;
 const SESSION_MS = 30 * 60_000;
@@ -235,6 +224,10 @@ export class PortfolioAutomationService {
       assistantRow?.aiEnabled === true &&
       isOpenRouterConfigured();
     const isMenu = next.stage === 'MENU';
+    const inquiryStage = isPortfolioInquiryStage(next.stage)
+      ? next.stage
+      : undefined;
+    const intakePrompt = intakePrompts[next.stage];
     const menu = routePortfolioInput(
       incoming,
       publicProfile,
@@ -243,12 +236,11 @@ export class PortfolioAutomationService {
       {
         inMenu: isMenu,
         aiEnabled: aiForQuestion,
-        exactFaqOnly: Boolean(intakePrompts[next.stage]),
+        exactFaqOnly: Boolean(inquiryStage ?? intakePrompt),
         preference,
       },
     );
     const { intent, naturalBooking } = menu;
-    const intakePrompt = intakePrompts[next.stage];
     const customerPhone = async () =>
       (
         await tx.patient.findFirstOrThrow({
@@ -304,7 +296,7 @@ export class PortfolioAutomationService {
       reply = lines.length
         ? `Your upcoming meetings:\n${lines.join('\n')}\nReply with a number to manage a meeting, or MENU to go back.`
         : noUpcomingPortfolioMeetingsReply;
-    } else if (intent === 'INQUIRY' && !next.stage.startsWith('INQUIRY_')) {
+    } else if (intent === 'INQUIRY' && !inquiryStage) {
       next = { ...initial, stage: 'INQUIRY_NAME' };
       reply = menu.text;
     } else if (
@@ -312,62 +304,33 @@ export class PortfolioAutomationService {
       !['MENU', 'BOOKING_ACTION', 'CANCEL_CONFIRM'].includes(next.stage)
     ) {
       next = initial;
-      reply = 'The current form has been closed. Reply MENU to start again.';
-    } else if (
-      intent === 'SERVICES' ||
-      intent === 'BUSINESS_INFO' ||
-      intent === 'CUSTOM'
-    ) {
-      reply = intakePrompt ? menu.text + '\n\n' + intakePrompt : menu.text;
-    } else if (
-      intakePrompt &&
-      ((next.stage !== 'INQUIRY_DETAILS' && looksLikeQuestion(incoming)) ||
-        [
-          'help',
-          'skip',
-          'back',
-          'yes',
-          'no',
-          'inquiry',
-          'book',
-          'change',
-          'my bookings',
-        ].includes(normalized) ||
-        intent !== 'UNKNOWN' ||
-        /^portfolio:/i.test(incoming))
-    ) {
-      reply = looksLikeQuestion(incoming)
-        ? "I don't have a published answer to that question. Reply OWNER to ask the business.\n\n" +
-          intakePrompt
-        : intakePrompt;
-    } else if (next.stage === 'INQUIRY_NAME') {
-      if (
-        content.type !== 'TEXT' ||
-        !/\p{L}/u.test(incoming) ||
-        incoming.length > 120
+      reply = closedPortfolioFormReply;
+    } else if (inquiryStage) {
+      const turn = portfolioInquiryTurn(
+        inquiryStage,
+        incoming,
+        content.type === 'TEXT',
+        menu,
+      );
+      reply = turn.reply;
+      if (turn.stage === 'INQUIRY_TOPIC' && inquiryStage === 'INQUIRY_NAME') {
+        next = { ...initial, stage: turn.stage, inquiryName: incoming };
+      } else if (
+        turn.stage === 'INQUIRY_DETAILS' &&
+        inquiryStage === 'INQUIRY_TOPIC'
       ) {
-        reply = 'Please enter your name (up to 120 characters), or reply MENU.';
-      } else {
-        next = { ...initial, stage: 'INQUIRY_TOPIC', inquiryName: incoming };
-        reply = 'What is your inquiry about? Include your company if it helps.';
-      }
-    } else if (next.stage === 'INQUIRY_TOPIC') {
-      if (content.type !== 'TEXT' || !incoming || incoming.length > 200) {
-        reply =
-          'Please enter a topic in 200 characters or fewer, or reply MENU.';
-      } else {
-        next = { ...next, stage: 'INQUIRY_DETAILS', inquirySubject: incoming };
-        reply =
-          'Send the details in up to 500 characters. The owner can reply here. If you prefer another contact method, include it only if you want to share it.';
-      }
-    } else if (next.stage === 'INQUIRY_DETAILS') {
-      if (content.type !== 'TEXT' || !incoming || incoming.length > 500) {
-        reply =
-          'Please send your inquiry in up to 500 characters, or reply MENU.';
-      } else if (!next.inquiryName || !next.inquirySubject) {
+        next = { ...next, stage: turn.stage, inquirySubject: incoming };
+      } else if (
+        turn.stage === 'MENU' &&
+        (!next.inquiryName || !next.inquirySubject)
+      ) {
         next = initial;
         reply = 'Reply INQUIRY to start again.';
-      } else {
+      } else if (
+        turn.stage === 'MENU' &&
+        next.inquiryName &&
+        next.inquirySubject
+      ) {
         if (!sourceMessageId)
           throw new Error(
             'Guided inquiries require a verified provider message ID.',
@@ -397,9 +360,34 @@ export class PortfolioAutomationService {
         next = initial;
         handoff = true;
         handoffReason = 'INQUIRY_SUBMITTED';
-        reply =
-          'Your inquiry is in the business inbox. ' + ownerReplyExpectation;
       }
+    } else if (
+      intent === 'SERVICES' ||
+      intent === 'BUSINESS_INFO' ||
+      intent === 'CUSTOM'
+    ) {
+      reply = intakePrompt ? menu.text + '\n\n' + intakePrompt : menu.text;
+    } else if (
+      intakePrompt &&
+      (looksLikeQuestion(incoming) ||
+        [
+          'help',
+          'skip',
+          'back',
+          'yes',
+          'no',
+          'inquiry',
+          'book',
+          'change',
+          'my bookings',
+        ].includes(normalized) ||
+        intent !== 'UNKNOWN' ||
+        /^portfolio:/i.test(incoming))
+    ) {
+      reply = looksLikeQuestion(incoming)
+        ? "I don't have a published answer to that question. Reply OWNER to ask the business.\n\n" +
+          intakePrompt
+        : intakePrompt;
     } else if (next.stage === 'BOOKINGS') {
       const bookingId = next.bookingChoices?.[Number(numberReply) - 1];
       if (!bookingId) {

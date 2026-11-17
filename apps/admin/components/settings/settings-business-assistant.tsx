@@ -111,6 +111,8 @@ export function SettingsBusinessAssistant({
   const previewAbort = useRef<AbortController | null>(null);
   const [attemptedPublish, setAttemptedPublish] = useState(false);
   const [previewQuestion, setPreviewQuestion] = useState('');
+  const [inquiryStage, setInquiryStage] =
+    useState<BusinessAssistantPreviewResponse['inquiryStage']>();
   const [previewState, setPreviewState] = useState<PreviewState>({
     status: 'idle',
   });
@@ -173,6 +175,7 @@ export function SettingsBusinessAssistant({
   };
   const updateDraft = (patch: Partial<Draft>) => {
     resetPreview();
+    setInquiryStage(undefined);
     setState((previous) =>
       previous.status === 'ready'
         ? { ...previous, draft: { ...previous.draft, ...patch } }
@@ -474,7 +477,9 @@ export function SettingsBusinessAssistant({
           >
             <div className={styles.testArea}>
               <label className={styles.testField}>
-                <span>Customer question</span>
+                <span>
+                  {inquiryStage ? 'Customer reply' : 'Customer question'}
+                </span>
                 <input
                   type="text"
                   value={previewQuestion}
@@ -510,13 +515,18 @@ export function SettingsBusinessAssistant({
                       body: {
                         question: previewQuestion.trim(),
                         draft: parsed.data,
+                        ...(inquiryStage ? { inquiryStage } : {}),
                       },
                       signal: controller.signal,
                     },
                   )
                     .then((result) => {
-                      if (!controller.signal.aborted)
+                      if (!controller.signal.aborted) {
+                        setInquiryStage(result.inquiryStage);
+                        if (inquiryStage !== result.inquiryStage)
+                          setPreviewQuestion('');
                         setPreviewState({ status: 'ready', result });
+                      }
                     })
                     .catch((reason: unknown) => {
                       if (!controller.signal.aborted)
@@ -534,6 +544,19 @@ export function SettingsBusinessAssistant({
                 )}
                 {previewState.status === 'loading' ? 'Checking…' : 'Test reply'}
               </MaterialButton>
+              {inquiryStage && (
+                <MaterialButton
+                  type="button"
+                  variant="outlined"
+                  onClick={() => {
+                    resetPreview();
+                    setInquiryStage(undefined);
+                    setPreviewQuestion('');
+                  }}
+                >
+                  Restart preview
+                </MaterialButton>
+              )}
             </div>
             {previewState.status === 'ready' && (
               <div className={styles.testResult} role="status">
