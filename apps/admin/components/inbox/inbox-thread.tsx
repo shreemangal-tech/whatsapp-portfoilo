@@ -143,8 +143,10 @@ export function InboxConversationThread({
       : null;
 
   const handoffReason =
-    portfolio && detail.mode === 'HUMAN' && detail.handoffReason
-      ? handoffReasons[detail.handoffReason]
+    portfolio && detail.mode === 'HUMAN'
+      ? detail.handoffReason
+        ? handoffReasons[detail.handoffReason]
+        : 'Automatic replies are paused. This older handoff did not record a reason.'
       : null;
 
   const manualRecovery =
