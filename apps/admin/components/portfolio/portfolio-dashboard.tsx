@@ -860,7 +860,7 @@ export function PortfolioDashboard({
             <Empty>
               {showClosed
                 ? 'No recently closed inquiries.'
-                : 'No open inquiries. New customer messages will appear here.'}
+                : 'No open inquiries. New customer inquiries will appear here.'}
             </Empty>
           ) : (
             <ul className="portfolio-dash-rows">
@@ -877,6 +877,7 @@ export function PortfolioDashboard({
                       type="button"
                       className="min-h-11 text-left font-semibold underline focus-visible:outline-2"
                       aria-expanded={selectedInquiry === inquiry.id}
+                      aria-label={`View inquiry from ${inquiry.customerName?.trim() ? inquiry.customerName : inquiry.customerPhone}`}
                       onClick={() => {
                         setSelectedInquiry(
                           selectedInquiry === inquiry.id ? null : inquiry.id,
@@ -909,7 +910,7 @@ export function PortfolioDashboard({
                     <option value="NEW">New</option>
                     <option value="FOLLOW_UP">Follow-up</option>
                     <option value="WON">Won</option>
-                    <option value="LOST">Closed</option>
+                    <option value="LOST">Lost</option>
                   </select>
                 </li>
               ))}
