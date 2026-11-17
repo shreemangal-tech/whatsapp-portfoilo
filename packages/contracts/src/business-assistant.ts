@@ -141,6 +141,14 @@ export const bookingIntakeStageSchema = z.enum([
 ]);
 export type BookingIntakeStage = z.infer<typeof bookingIntakeStageSchema>;
 
+const sampleMeetingSchema = z.strictObject({
+  meetingTypeId: z.uuid(),
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+  status: z.enum(['CONFIRMED', 'PENDING']),
+});
+export type PreviewSampleMeeting = z.infer<typeof sampleMeetingSchema>;
+
 const bookingPreviewSchema = z.discriminatedUnion('stage', [
   z.strictObject({
     stage: z.literal('TYPE'),
@@ -151,6 +159,7 @@ const bookingPreviewSchema = z.discriminatedUnion('stage', [
     stage: z.literal('DATE'),
     meetingTypeId: z.uuid(),
     preference: bookingPreferenceSchema.optional(),
+    sampleMeeting: sampleMeetingSchema.optional(),
   }),
   z.strictObject({
     stage: z.literal('SLOT'),
@@ -158,10 +167,21 @@ const bookingPreviewSchema = z.discriminatedUnion('stage', [
     preference: bookingPreferenceSchema,
     slotChoices: z.array(z.iso.datetime()).max(10),
     page: z.number().int().min(0).max(100),
+    sampleMeeting: sampleMeetingSchema.optional(),
   }),
   z.strictObject({
     stage: bookingIntakeStageSchema,
     meetingTypeId: z.uuid(),
+    slot: z.iso.datetime(),
+    date: z.iso.date(),
+  }),
+  z.strictObject({
+    stage: z.enum(['BOOKINGS', 'BOOKING_ACTION', 'CANCEL_CONFIRM']),
+    sampleMeeting: sampleMeetingSchema,
+  }),
+  z.strictObject({
+    stage: z.literal('CHANGE_CONFIRM'),
+    sampleMeeting: sampleMeetingSchema,
     slot: z.iso.datetime(),
     date: z.iso.date(),
   }),
@@ -175,6 +195,7 @@ export const businessAssistantPreviewRequestSchema = z
     draft: updateBusinessAssistantConfigSchema,
     inquiryStage: businessInquiryPreviewStageSchema.optional(),
     booking: bookingPreviewSchema.optional(),
+    includeSampleMeeting: z.boolean().optional(),
   })
   .refine(({ inquiryStage, booking }) => !inquiryStage || !booking);
 
@@ -198,7 +219,9 @@ export const businessAssistantPreviewResponseSchema = z.strictObject({
   reply: z.string().trim().min(1).max(4096),
   intent: businessAssistantIntentSchema.optional(),
   handoff: z.boolean().optional(),
-  scenario: z.literal('CUSTOMER_WITHOUT_BOOKINGS').optional(),
+  scenario: z
+    .enum(['CUSTOMER_WITHOUT_BOOKINGS', 'CUSTOMER_WITH_SAMPLE_BOOKING'])
+    .optional(),
   inquiryStage: businessInquiryPreviewStageSchema.optional(),
   booking: bookingPreviewSchema.optional(),
   bookingCompleted: z.literal(true).optional(),

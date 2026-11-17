@@ -115,6 +115,7 @@ export function SettingsBusinessAssistant({
     useState<BusinessAssistantPreviewResponse['inquiryStage']>();
   const [booking, setBooking] =
     useState<BusinessAssistantPreviewResponse['booking']>();
+  const [includeSampleMeeting, setIncludeSampleMeeting] = useState(false);
   const [previewState, setPreviewState] = useState<PreviewState>({
     status: 'idle',
   });
@@ -525,6 +526,9 @@ export function SettingsBusinessAssistant({
                         draft: parsed.data,
                         ...(inquiryStage ? { inquiryStage } : {}),
                         ...(booking ? { booking } : {}),
+                        ...(includeSampleMeeting
+                          ? { includeSampleMeeting: true }
+                          : {}),
                       },
                       signal: controller.signal,
                     },
@@ -572,6 +576,22 @@ export function SettingsBusinessAssistant({
                 </MaterialButton>
               )}
             </div>
+            <div className={styles.questionActions}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={includeSampleMeeting}
+                  onChange={(event) => {
+                    resetPreview();
+                    setInquiryStage(undefined);
+                    setBooking(undefined);
+                    setPreviewQuestion('');
+                    setIncludeSampleMeeting(event.target.checked);
+                  }}
+                />
+                Use a sample meeting for MY BOOKINGS
+              </label>
+            </div>
             {previewState.status === 'ready' && (
               <div className={styles.testResult} role="status">
                 <strong>
@@ -594,9 +614,13 @@ export function SettingsBusinessAssistant({
                   'CUSTOMER_WITHOUT_BOOKINGS' && (
                   <small>Simulated customer with no upcoming meetings</small>
                 )}
+                {previewState.result.scenario ===
+                  'CUSTOMER_WITH_SAMPLE_BOOKING' && (
+                  <small>Simulated customer with a sample meeting</small>
+                )}
                 <p>{previewState.result.reply}</p>
                 {previewState.result.bookingCompleted && (
-                  <small>Simulated outcome. No meeting was booked.</small>
+                  <small>Simulated outcome. No real booking changed.</small>
                 )}
                 {previewState.result.evidence &&
                   previewState.result.evidence.length > 0 && (

@@ -8,9 +8,16 @@ import {
 import {
   ambiguousBookingDatePrompt,
   ambiguousBookingSlotPrompt,
+  bookingActionPrompt,
+  bookingChangeDatePrompt,
+  bookingChangeHelp,
+  bookingChangeUnavailable,
+  bookingConfirmPrompt,
   bookingDatePrompt,
   bookingIntakeUnavailable,
   bookingSlotUnavailable,
+  bookingManageUnavailable,
+  bookingNumberPrompt,
   invalidMeetingEmail,
   invalidMeetingName,
   invalidMeetingPurpose,
@@ -19,6 +26,9 @@ import {
   meetingPurposeSchema,
   onlineBookingUnavailable,
   portfolioSlotList,
+  portfolioCancelBookingPrompt,
+  portfolioManageBookingPrompt,
+  portfolioMoveBookingPrompt,
   requestMeetingEmail,
   requestMeetingPurpose,
   selectedMeetingSlotPrompt,
@@ -53,7 +63,7 @@ export async function previewBookingTurn({
 }): Promise<
   Pick<
     BusinessAssistantPreviewResponse,
-    'reply' | 'booking' | 'bookingCompleted'
+    'reply' | 'booking' | 'bookingCompleted' | 'handoff'
   >
 > {
   const choice = /^([0-9]+)[.)]?$/.exec(question)?.[1];
@@ -90,6 +100,70 @@ export async function previewBookingTurn({
         meetingTypeId: selected.id,
         ...(booking.preference ? { preference: booking.preference } : {}),
       },
+    };
+  }
+  if (!('meetingTypeId' in booking)) {
+    const { sampleMeeting } = booking;
+    const startsAt = new Date(sampleMeeting.startsAt);
+    if (startsAt <= now) return { reply: bookingManageUnavailable };
+    if (booking.stage === 'BOOKINGS') {
+      return Number(choice) === 1
+        ? {
+            reply: portfolioManageBookingPrompt(startsAt, timezone),
+            booking: { ...booking, stage: 'BOOKING_ACTION' },
+          }
+        : { reply: bookingNumberPrompt, booking };
+    }
+    if (booking.stage === 'BOOKING_ACTION') {
+      if (normalized === 'cancel') {
+        return {
+          reply: portfolioCancelBookingPrompt(startsAt, timezone),
+          booking: { ...booking, stage: 'CANCEL_CONFIRM' },
+        };
+      }
+      if (normalized !== 'change')
+        return { reply: bookingActionPrompt, booking };
+      if (
+        bookingMode !== 'INSTANT' ||
+        !meetingTypes.some(({ id }) => id === sampleMeeting.meetingTypeId)
+      )
+        return { reply: bookingChangeHelp, handoff: true };
+      return {
+        reply: bookingChangeDatePrompt,
+        booking: {
+          stage: 'DATE',
+          meetingTypeId: sampleMeeting.meetingTypeId,
+          sampleMeeting,
+        },
+      };
+    }
+    if (normalized !== 'yes') return { reply: bookingConfirmPrompt, booking };
+    let outcome = {
+      startsAt: sampleMeeting.startsAt,
+      endsAt: sampleMeeting.endsAt,
+      status: 'CANCELLED' as 'CANCELLED' | 'CONFIRMED',
+    };
+    if ('slot' in booking) {
+      const type = meetingTypes.find(
+        ({ id }) => id === sampleMeeting.meetingTypeId,
+      );
+      if (
+        bookingMode !== 'INSTANT' ||
+        !type ||
+        !(await slots(type.id, booking.date)).includes(booking.slot)
+      )
+        return { reply: bookingChangeUnavailable };
+      outcome = {
+        startsAt: booking.slot,
+        endsAt: new Date(
+          Date.parse(booking.slot) + type.durationMinutes * 60_000,
+        ).toISOString(),
+        status: 'CONFIRMED',
+      };
+    }
+    return {
+      reply: formatBusinessMeetingNotice(outcome, timezone),
+      bookingCompleted: true,
     };
   }
   const meetingType = meetingTypes.find(
@@ -156,6 +230,17 @@ export async function previewBookingTurn({
   } else {
     const selected = booking.slotChoices[Number(choice) - 1];
     if (selected) {
+      if (booking.sampleMeeting) {
+        return {
+          reply: portfolioMoveBookingPrompt(new Date(selected), timezone),
+          booking: {
+            stage: 'CHANGE_CONFIRM',
+            sampleMeeting: booking.sampleMeeting,
+            slot: selected,
+            date: booking.preference.date,
+          },
+        };
+      }
       return {
         reply: selectedMeetingSlotPrompt(selected, timezone),
         booking: {
@@ -210,11 +295,17 @@ export async function previewBookingTurn({
           preference: requested,
           slotChoices: listing.choices,
           page: listing.page,
+          ...(booking.sampleMeeting
+            ? { sampleMeeting: booking.sampleMeeting }
+            : {}),
         }
       : {
           stage: 'DATE',
           meetingTypeId: booking.meetingTypeId,
           preference: booking.preference,
+          ...(booking.sampleMeeting
+            ? { sampleMeeting: booking.sampleMeeting }
+            : {}),
         },
   };
 }

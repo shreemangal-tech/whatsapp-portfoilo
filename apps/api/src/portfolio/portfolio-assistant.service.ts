@@ -25,6 +25,7 @@ import {
   bookingIntakeReminder,
   bookingSideQuestionFallback,
   isBookingIntakeStage,
+  portfolioBookingsList,
 } from './portfolio-booking-conversation.js';
 import { previewBookingTurn } from './portfolio-booking-preview.js';
 import { PortfolioMeetingsService } from './portfolio-meetings.service.js';
@@ -93,7 +94,8 @@ export class PortfolioAssistantService {
     if (!parsed.success)
       throw new BadRequestException(z.treeifyError(parsed.error));
 
-    const { question, draft, inquiryStage, booking } = parsed.data;
+    const { question, draft, inquiryStage, booking, includeSampleMeeting } =
+      parsed.data;
     const business = await this.database.client.clinic.findUnique({
       where: { id: businessId },
       select: publicBusinessSelect,
@@ -177,7 +179,11 @@ export class PortfolioAssistantService {
       booking &&
       !['WELCOME', 'TALK_TO_OWNER', 'MY_BOOKINGS'].includes(intent)
     ) {
-      if (question.toLowerCase() === 'cancel') {
+      if (
+        question.toLowerCase() === 'cancel' &&
+        booking.stage !== 'BOOKING_ACTION' &&
+        booking.stage !== 'CANCEL_CONFIRM'
+      ) {
         return {
           source: 'BUILT_IN',
           reply: closedPortfolioFormReply,
@@ -210,6 +216,7 @@ export class PortfolioAssistantService {
         };
       if (
         !bookingIntakeStage &&
+        ['TYPE', 'DATE', 'SLOT'].includes(booking.stage) &&
         aiEnabled &&
         intent === 'UNKNOWN' &&
         (booking.stage === 'TYPE' || preference === null) &&
@@ -261,6 +268,29 @@ export class PortfolioAssistantService {
         ...(route.evidence ? { evidence: [route.evidence] } : {}),
       };
     if (intent === 'MY_BOOKINGS') {
+      const sampleType = meetingTypes[0];
+      if (includeSampleMeeting && sampleType) {
+        const startsAt = new Date(now.getTime() + 7 * 86_400_000);
+        const sampleMeeting = {
+          startsAt: startsAt.toISOString(),
+          endsAt: new Date(
+            startsAt.getTime() + sampleType.durationMinutes * 60_000,
+          ).toISOString(),
+          status: 'CONFIRMED' as const,
+          meetingTypeId: sampleType.id,
+        };
+        return {
+          source: 'BUILT_IN',
+          reply: portfolioBookingsList(
+            [{ startsAt, status: sampleMeeting.status }],
+            timezone,
+          ),
+          scenario: 'CUSTOMER_WITH_SAMPLE_BOOKING',
+          intent,
+          handoff,
+          booking: { stage: 'BOOKINGS', sampleMeeting },
+        };
+      }
       return {
         source: 'BUILT_IN',
         reply: noUpcomingPortfolioMeetingsReply,

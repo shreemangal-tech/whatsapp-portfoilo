@@ -33,6 +33,11 @@ import {
   ambiguousBookingDatePrompt,
   ambiguousBookingSlotPrompt,
   bookingDatePrompt,
+  bookingActionPrompt,
+  bookingChangeDatePrompt,
+  bookingChangeHelp,
+  bookingChangeUnavailable,
+  bookingConfirmPrompt,
   bookingIntakeInterruption,
   bookingIntakeReminder,
   bookingIntakeUnavailable,
@@ -42,12 +47,17 @@ import {
   invalidMeetingName,
   invalidMeetingPurpose,
   isBookingIntakeStage,
-  meetingLocalTime,
+  bookingManageUnavailable,
+  bookingNumberPrompt,
   meetingEmailSchema,
   meetingNameSchema,
   meetingPurposeSchema,
   onlineBookingUnavailable,
   portfolioSlotList,
+  portfolioBookingsList,
+  portfolioCancelBookingPrompt,
+  portfolioManageBookingPrompt,
+  portfolioMoveBookingPrompt,
   requestMeetingEmail,
   requestMeetingPurpose,
   selectedMeetingSlotPrompt,
@@ -55,7 +65,6 @@ import {
 } from '../portfolio/portfolio-booking-conversation.js';
 import {
   buildPortfolioMenuReply,
-  noUpcomingPortfolioMeetingsReply,
   portfolioAiFallback,
   portfolioHandoffDueAt,
   publicBusinessView,
@@ -304,13 +313,7 @@ export class PortfolioAutomationService {
             bookingChoices: bookings.map(({ id }) => id),
           }
         : initial;
-      const lines = bookings.map(
-        (booking, index) =>
-          `${String(index + 1)}. ${this.bookingTime(booking.startsAt, timezone)} · ${booking.status === 'CONFIRMED' ? 'Confirmed' : 'Awaiting approval'}`,
-      );
-      reply = lines.length
-        ? `Your upcoming meetings:\n${lines.join('\n')}\nReply with a number to manage a meeting, or MENU to go back.`
-        : noUpcomingPortfolioMeetingsReply;
+      reply = portfolioBookingsList(bookings, timezone);
     } else if (intent === 'INQUIRY' && !inquiryStage) {
       next = { ...initial, stage: 'INQUIRY_NAME' };
       reply = menu.text;
@@ -387,8 +390,7 @@ export class PortfolioAutomationService {
     } else if (next.stage === 'BOOKINGS') {
       const bookingId = next.bookingChoices?.[Number(numberReply) - 1];
       if (!bookingId) {
-        reply =
-          'Reply with a meeting number from the list, or MENU to go back.';
+        reply = bookingNumberPrompt;
       } else {
         const booking = await this.meetings.customerBooking(
           tx,
@@ -402,11 +404,10 @@ export class PortfolioAutomationService {
           !['PENDING', 'CONFIRMED'].includes(booking.status)
         ) {
           next = initial;
-          reply =
-            'That meeting is no longer available to manage. Reply MY BOOKINGS to refresh.';
+          reply = bookingManageUnavailable;
         } else {
           next = { ...initial, stage: 'BOOKING_ACTION', bookingId };
-          reply = `Meeting on ${this.bookingTime(booking.startsAt, timezone)}. Reply CANCEL to cancel, CHANGE to choose another time, or MENU.`;
+          reply = portfolioManageBookingPrompt(booking.startsAt, timezone);
         }
       }
     } else if (next.stage === 'BOOKING_ACTION') {
@@ -424,11 +425,10 @@ export class PortfolioAutomationService {
         !['PENDING', 'CONFIRMED'].includes(booking.status)
       ) {
         next = initial;
-        reply =
-          'That meeting is no longer available to manage. Reply MY BOOKINGS to refresh.';
+        reply = bookingManageUnavailable;
       } else if (normalized === 'cancel') {
         next = { ...next, stage: 'CANCEL_CONFIRM' };
-        reply = `Cancel your meeting on ${this.bookingTime(booking.startsAt, timezone)}? Reply YES to cancel or MENU to keep it.`;
+        reply = portfolioCancelBookingPrompt(booking.startsAt, timezone);
       } else if (normalized === 'change') {
         if (
           policy?.mode !== 'INSTANT' ||
@@ -437,8 +437,7 @@ export class PortfolioAutomationService {
           next = initial;
           handoff = true;
           handoffReason = 'BOOKING_CHANGE_HELP';
-          reply =
-            'The owner will help you change this meeting. Your current booking is unchanged. Please share your preferred date and time.';
+          reply = bookingChangeHelp;
         } else {
           next = {
             ...initial,
@@ -446,18 +445,17 @@ export class PortfolioAutomationService {
             bookingId: booking.id,
             meetingTypeId: booking.meetingTypeId,
           };
-          reply =
-            'Send your preferred date in YYYY-MM-DD format. Your current time stays booked until you confirm a new time.';
+          reply = bookingChangeDatePrompt;
         }
       } else {
-        reply = 'Reply CANCEL, CHANGE, or MENU.';
+        reply = bookingActionPrompt;
       }
     } else if (
       next.stage === 'CANCEL_CONFIRM' ||
       next.stage === 'CHANGE_CONFIRM'
     ) {
       if (normalized !== 'yes' || content.type !== 'TEXT') {
-        reply = 'Reply YES to confirm, or MENU to exit.';
+        reply = bookingConfirmPrompt;
       } else {
         if (!sourceMessageId)
           throw new Error(
@@ -657,7 +655,7 @@ export class PortfolioAutomationService {
         if (selected) {
           if (next.bookingId) {
             next = { ...next, stage: 'CHANGE_CONFIRM', slot: selected };
-            reply = `Move your meeting to ${this.bookingTime(new Date(selected), timezone)}? Reply YES to confirm or MENU to keep the original time.`;
+            reply = portfolioMoveBookingPrompt(new Date(selected), timezone);
           } else {
             next = { ...next, stage: 'NAME', slot: selected };
             reply = selectedMeetingSlotPrompt(selected, policy.timezone);
@@ -759,17 +757,6 @@ export class PortfolioAutomationService {
     };
   }
 
-  private bookingTime(startsAt: Date, timezone: string): string {
-    const day = new Intl.DateTimeFormat('en', {
-      timeZone: timezone,
-      weekday: 'short',
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    }).format(startsAt);
-    return `${day}, ${meetingLocalTime(startsAt.toISOString(), timezone)}`;
-  }
-
   private eventKey(
     conversation: Conversation,
     sourceMessageId: string,
@@ -814,7 +801,7 @@ export class PortfolioAutomationService {
         error instanceof BadRequestException
       ) {
         return {
-          text: 'That change is no longer available. Reply MY BOOKINGS to refresh, or OWNER for help.',
+          text: bookingChangeUnavailable,
         };
       }
       throw error;

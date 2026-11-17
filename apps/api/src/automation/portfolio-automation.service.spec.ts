@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultBusinessAssistantText,
+  type BusinessAssistantPreviewResponse,
   type BusinessInquiryPreviewStage,
   type BookingPreview,
 } from '@clinic/contracts';
@@ -281,6 +282,129 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         booking: { stage: 'DATE', meetingTypeId: typeId },
       });
       expect(changed.bookingCompleted).toBeUndefined();
+      expect(client.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['CANCEL', 'CHANGE', 'OWNER_APPROVAL'] as const)(
+    'previews a sample meeting %s without changing a booking',
+    async (action) => {
+      const { service, tx, meetings, audit } = setup();
+      const managePolicy = {
+        ...policy,
+        mode: action === 'OWNER_APPROVAL' ? 'OWNER_APPROVAL' : 'INSTANT',
+      };
+      tx.portfolioCalendar.findUnique.mockResolvedValue({
+        policyJson: managePolicy,
+      });
+      const client = {
+        clinic: {
+          findUnique: vi.fn().mockResolvedValue({
+            name: 'Solo Studio',
+            phone: null,
+            email: null,
+            timezone: 'Asia/Kolkata',
+            portfolioProfile: null,
+            portfolioCalendar: { policyJson: managePolicy },
+          }),
+        },
+        $transaction: vi.fn(),
+      };
+      const nextSlot = new Date(Date.now() + 10 * 86_400_000).toISOString();
+      const readOnly = { slots: vi.fn().mockResolvedValue([nextSlot]) };
+      const preview = new PortfolioAssistantService(
+        { client } as never,
+        audit,
+        readOnly as never,
+      );
+      const draft = {
+        ...defaultBusinessAssistantText,
+        items: [],
+        aiEnabled: false,
+      };
+      const initial = await preview.preview(clinicId, 'OWNER', {
+        question: 'MY BOOKINGS',
+        draft,
+        includeSampleMeeting: true,
+      });
+      expect(initial.scenario).toBe('CUSTOMER_WITH_SAMPLE_BOOKING');
+      let booking: BookingPreview | undefined = initial.booking;
+      if (booking?.stage !== 'BOOKINGS')
+        throw new Error('Missing sample meeting');
+      const sample = {
+        ...booking.sampleMeeting,
+        id: bookingId,
+        startsAt: new Date(booking.sampleMeeting.startsAt),
+        endsAt: new Date(booking.sampleMeeting.endsAt),
+      };
+      meetings.customerBookings.mockResolvedValue([sample]);
+      meetings.customerBooking.mockResolvedValue(sample);
+      meetings.cancelForCustomer.mockResolvedValue({
+        changed: true,
+        meeting: { ...sample, status: 'CANCELLED' },
+      });
+      meetings.rescheduleInTransaction.mockResolvedValue({
+        changed: true,
+        meeting: {
+          ...sample,
+          startsAt: new Date(nextSlot),
+          endsAt: new Date(Date.parse(nextSlot) + 30 * 60_000),
+        },
+      });
+      meetings.slots.mockResolvedValue([nextSlot]);
+      const liveAt = new Date();
+      let snapshot = { ...conversation };
+      const messages =
+        action === 'CANCEL'
+          ? ['MY BOOKINGS', '1', 'CANCEL', 'YES']
+          : [
+              'MY BOOKINGS',
+              '1',
+              'CHANGE',
+              ...(action === 'CHANGE'
+                ? [nextSlot.slice(0, 10), '1', 'YES']
+                : []),
+            ];
+      for (const [index, question] of messages.entries()) {
+        const simulated: BusinessAssistantPreviewResponse =
+          index === 0
+            ? initial
+            : await preview.preview(clinicId, 'OWNER', {
+                question,
+                draft,
+                booking,
+              });
+        expect(meetings.cancelForCustomer).not.toHaveBeenCalled();
+        expect(meetings.rescheduleInTransaction).not.toHaveBeenCalled();
+        const live = await service.process(
+          tx as never,
+          snapshot,
+          { type: 'TEXT', text: question },
+          liveAt,
+          `wamid.manage-preview.${String(index)}`,
+        );
+        expect(simulated.reply).toBe(
+          live?.response.type === 'TEXT' ? live.response.text : null,
+        );
+        if (index === messages.length - 1) {
+          expect(simulated.handoff).toBe(action === 'OWNER_APPROVAL');
+          expect(simulated.bookingCompleted).toBe(
+            action === 'OWNER_APPROVAL' ? undefined : true,
+          );
+        }
+        const latest = tx.conversation.updateMany.mock.lastCall?.[0] as {
+          data: { botContextJson: typeof snapshot.botContextJson };
+        };
+        snapshot = { ...snapshot, botContextJson: latest.data.botContextJson };
+        booking = simulated.booking;
+      }
+      expect(booking).toBeUndefined();
+      expect(meetings.cancelForCustomer).toHaveBeenCalledTimes(
+        action === 'CANCEL' ? 1 : 0,
+      );
+      expect(meetings.rescheduleInTransaction).toHaveBeenCalledTimes(
+        action === 'CHANGE' ? 1 : 0,
+      );
       expect(client.$transaction).not.toHaveBeenCalled();
     },
   );

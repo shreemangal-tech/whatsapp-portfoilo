@@ -53,6 +53,7 @@ for (const width of [1440, 375]) {
         const request = route.request().postDataJSON() as {
           question: string;
           booking?: BookingPreview;
+          includeSampleMeeting?: boolean;
         };
         const meetingTypeId = 'd5f266a0-9fcc-4cf6-9e08-5123764682ee';
         const selection = {
@@ -60,9 +61,39 @@ for (const width of [1440, 375]) {
           date: '2026-12-01',
           slot: '2026-12-01T10:00:00.000Z',
         };
+        const sampleMeeting = {
+          meetingTypeId,
+          startsAt: selection.slot,
+          endsAt: '2026-12-01T10:30:00.000Z',
+          status: 'CONFIRMED' as const,
+        };
+        if (
+          request.question === 'MY BOOKINGS' &&
+          request.includeSampleMeeting
+        ) {
+          await route.fulfill({
+            json: {
+              source: 'BUILT_IN',
+              reply: 'Your upcoming meetings',
+              scenario: 'CUSTOMER_WITH_SAMPLE_BOOKING',
+              booking: { stage: 'BOOKINGS', sampleMeeting },
+            },
+          });
+          return;
+        }
         if (request.question === 'BOOK' || request.booking) {
           const stage = request.booking?.stage;
-          const scenarios = {
+          const scenarios: Partial<
+            Record<
+              BookingPreview['stage'],
+              {
+                question: string;
+                reply: string;
+                booking?: BookingPreview;
+                bookingCompleted?: boolean;
+              }
+            >
+          > = {
             TYPE: {
               question: '1',
               reply: 'You selected Consultation. Send a date.',
@@ -99,6 +130,22 @@ for (const width of [1440, 375]) {
               reply: 'Your meeting is confirmed.',
               bookingCompleted: true,
             },
+            BOOKINGS: {
+              question: '1',
+              reply:
+                'Reply CANCEL to cancel, CHANGE to choose another time, or MENU.',
+              booking: { stage: 'BOOKING_ACTION', sampleMeeting },
+            },
+            BOOKING_ACTION: {
+              question: 'CANCEL',
+              reply: 'Reply YES to cancel or MENU to keep it.',
+              booking: { stage: 'CANCEL_CONFIRM', sampleMeeting },
+            },
+            CANCEL_CONFIRM: {
+              question: 'YES',
+              reply: 'Your meeting was cancelled.',
+              bookingCompleted: true,
+            },
           };
           const scenario = stage
             ? scenarios[stage]
@@ -107,6 +154,7 @@ for (const width of [1440, 375]) {
                 reply: 'Choose a meeting type',
                 booking: { stage: 'TYPE', typeChoices: [meetingTypeId] },
               };
+          if (!scenario) throw new Error('Missing booking preview fixture');
           const { question, ...result } = scenario;
           expect(request.question).toBe(question);
           await route.fulfill({
@@ -258,9 +306,30 @@ for (const width of [1440, 375]) {
       );
     }
     await expect(
-      page.getByText('Simulated outcome. No meeting was booked.'),
+      page.getByText('Simulated outcome. No real booking changed.'),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Restart preview' }).click();
+    await page
+      .getByRole('checkbox', { name: 'Use a sample meeting for MY BOOKINGS' })
+      .check();
+    await page
+      .getByLabel('Customer question', { exact: true })
+      .fill('MY BOOKINGS');
+    await page.getByRole('button', { name: 'Test reply' }).click();
+    await expect(
+      page.getByText('Simulated customer with a sample meeting'),
+    ).toBeVisible();
+    for (const question of ['1', 'CANCEL', 'YES']) {
+      await followUp.fill(question);
+      await page.getByRole('button', { name: 'Test reply' }).click();
+      await expect(page.getByRole('button', { name: 'Checking…' })).toHaveCount(
+        0,
+      );
+    }
+    await expect(page.getByText('Your meeting was cancelled.')).toBeVisible();
+    await expect(
+      page.getByText('Simulated outcome. No real booking changed.'),
+    ).toBeVisible();
     await page.getByRole('checkbox', { name: 'Enable AI replies' }).check();
     await page
       .getByText('Welcome, fallback and response target', { exact: true })
