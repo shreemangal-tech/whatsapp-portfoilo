@@ -263,6 +263,7 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
   test.skip(process.env.NEXT_PUBLIC_WORKSPACE_MODE !== 'portfolio');
   const fixture = await installDeterministicApi(page, {
     inboxManagement: true,
+    unclaimedInboxHandoff: true,
   });
   const assigneeRequests: string[] = [];
   page.on('request', (request) => {
@@ -277,7 +278,18 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
     .fill('owner@example.test');
   await page.locator('input[type=password]').fill('synthetic-password');
   await page.getByRole('button', { name: 'Sign in securely' }).click();
-  await page.getByRole('button', { name: /Asha Mehta/ }).click();
+  await page.getByRole('button', { name: 'Needs reply', exact: true }).click();
+  const row = page.getByRole('button', { name: /Asha Mehta/ });
+  await expect(row).toContainText('Waiting 15 min');
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await row.click();
+  const thread = page.getByRole('region', {
+    name: 'Conversation with Asha Mehta',
+  });
+  await expect(thread.getByText('Waiting 15 min')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(thread.getByText('Waiting 15 min')).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await expect(
     page.getByRole('button', { name: 'Switch to automatic mode' }),
@@ -301,9 +313,6 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
     expect.stringMatching(/\/resume-bot$/),
     expect.stringMatching(/\/handoff$/),
   ]);
-  const thread = page.getByRole('region', {
-    name: 'Conversation with Asha Mehta',
-  });
   const unusedWidth = await thread.evaluate(
     (element) =>
       (element.parentElement?.clientWidth ?? 0) - element.clientWidth,

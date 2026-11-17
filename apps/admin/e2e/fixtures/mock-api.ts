@@ -88,6 +88,7 @@ interface FixtureOptions {
   platformManagement?: boolean;
   settingsManagement?: boolean;
   inboxManagement?: boolean;
+  unclaimedInboxHandoff?: boolean;
   outboundStatus?: ConversationMessage['status'];
 }
 
@@ -109,11 +110,13 @@ export async function installDeterministicApi(
     platformManagement = false,
     settingsManagement = false,
     inboxManagement = false,
+    unclaimedInboxHandoff = false,
     outboundStatus = 'FAILED',
   }: FixtureOptions = {},
 ): Promise<DeterministicApiFixture> {
   let authenticated = false;
   let conversationMode: ConversationDetail['mode'] = 'HUMAN';
+  let unclaimedHandoff = unclaimedInboxHandoff;
   let bookedPatient = {
     id: patientId,
     name: 'Asha Mehta',
@@ -220,6 +223,7 @@ export async function installDeterministicApi(
         path === `/conversations/${conversationId}/resume-bot`)
     ) {
       conversationMode = path.endsWith('/handoff') ? 'HUMAN' : 'BOT';
+      unclaimedHandoff = false;
       return json(route, 200, {
         id: conversationId,
         clinicId: primaryClinicId,
@@ -234,17 +238,30 @@ export async function installDeterministicApi(
     }
 
     if (inboxManagement && method === 'GET') {
-      if (path === '/conversations')
-        return json(route, 200, [
-          { ...reviewConversation(outboundStatus), mode: conversationMode },
-        ]);
+      const detail = {
+        ...reviewConversation(outboundStatus),
+        mode: conversationMode,
+        ...(unclaimedHandoff
+          ? {
+              handoffRequestedAt: '2026-09-24T04:15:00.000Z',
+              takenOverAt: null,
+              takenOverBy: null,
+            }
+          : {}),
+      };
+      if (path === '/conversations') {
+        return json(
+          route,
+          200,
+          url.searchParams.get('handoffOnly') === 'true' && !unclaimedHandoff
+            ? []
+            : [detail],
+        );
+      }
       if (path === '/conversations/assignees')
         return json(route, 200, [{ id: userId, name: 'Reception staff' }]);
       if (path === `/conversations/${conversationId}`)
-        return json(route, 200, {
-          ...reviewConversation(outboundStatus),
-          mode: conversationMode,
-        });
+        return json(route, 200, detail);
       if (path === `/conversations/${conversationId}/messages`)
         return json(route, 200, reviewMessages(outboundStatus));
       if (path === `/conversations/${conversationId}/templates`)

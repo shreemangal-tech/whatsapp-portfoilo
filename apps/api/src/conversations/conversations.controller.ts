@@ -57,7 +57,11 @@ export class ConversationsController {
     @CurrentClinic() clinic: ClinicContext,
     @Query() query: ConversationListQueryDto,
   ): Promise<ConversationSummary[]> {
-    return this.conversations.list(clinic.clinicId, query);
+    return this.conversations.list(
+      clinic.clinicId,
+      query,
+      clinic.portfolioWorkspace,
+    );
   }
 
   @Sse('events')

@@ -102,15 +102,19 @@ export class ConversationsService {
   async list(
     clinicId: string,
     query: ConversationListQueryDto,
+    portfolioActive = false,
   ): Promise<ConversationSummary[]> {
     const search = query.search?.trim();
+    const ownerQueue = portfolioActive && query.handoffOnly === 'true';
     const conversations = await this.database.client.conversation.findMany({
       include: conversationInclude,
-      orderBy: [
-        { lastMessageAt: { nulls: 'last', sort: 'desc' } },
-        { updatedAt: 'desc' },
-        { id: 'asc' },
-      ],
+      orderBy: ownerQueue
+        ? [{ handoffRequestedAt: 'asc' }, { id: 'asc' }]
+        : [
+            { lastMessageAt: { nulls: 'last', sort: 'desc' } },
+            { updatedAt: 'desc' },
+            { id: 'asc' },
+          ],
       ...(query.cursor === undefined
         ? {}
         : { cursor: { id: query.cursor }, skip: 1 }),
@@ -118,6 +122,7 @@ export class ConversationsService {
       where: {
         clinicId,
         ...(query.mode === undefined ? {} : { mode: query.mode }),
+        ...(ownerQueue ? { status: 'OPEN' } : {}),
         ...(query.status === undefined ? {} : { status: query.status }),
         ...(query.handoffOnly === 'true'
           ? {
@@ -126,16 +131,26 @@ export class ConversationsService {
               takenOverAt: null,
             }
           : {}),
-        ...(search === undefined || search.length === 0
-          ? {}
-          : {
+        ...(ownerQueue || search
+          ? {
               patient: {
-                OR: [
-                  { name: { contains: search, mode: 'insensitive' as const } },
-                  { whatsappE164: { contains: search } },
-                ],
+                ...(ownerQueue ? { deletedAt: null } : {}),
+                ...(search
+                  ? {
+                      OR: [
+                        {
+                          name: {
+                            contains: search,
+                            mode: 'insensitive' as const,
+                          },
+                        },
+                        { whatsappE164: { contains: search } },
+                      ],
+                    }
+                  : {}),
               },
-            }),
+            }
+          : {}),
       },
     });
     return conversations.map((conversation) =>

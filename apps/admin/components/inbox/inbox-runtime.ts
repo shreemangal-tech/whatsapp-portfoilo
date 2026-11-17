@@ -50,6 +50,22 @@ export function needsStaffAttention(input: {
   );
 }
 
+export function handoffWaitLabel(
+  requestedAt: string | null,
+  nowMs: number,
+): string | null {
+  if (!requestedAt) return null;
+  const timestamp = Date.parse(requestedAt);
+  if (!Number.isFinite(timestamp)) return null;
+  const minutes = Math.max(0, Math.floor((nowMs - timestamp) / 60_000));
+  if (minutes === 0) return 'Waiting less than a minute';
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) return `Waiting ${String(days)} ${days === 1 ? 'day' : 'days'}`;
+  if (hours > 0) return `Waiting ${String(hours)} hr`;
+  return `Waiting ${String(minutes)} min`;
+}
+
 export function nextLiveRetryDelay(
   attempt: number,
   randomValue = Math.random(),

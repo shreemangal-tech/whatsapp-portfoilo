@@ -4,6 +4,7 @@ import {
   buildInboxQuery,
   conversationStateLabel,
   earlierMessagesQuery,
+  handoffWaitLabel,
   humanizeTemplateName,
   isNearThreadBottom,
   mergeEarlierMessages,
@@ -14,6 +15,20 @@ import {
 } from './inbox-runtime';
 
 describe('inbox runtime helpers', () => {
+  it('uses the handoff request time for the displayed wait', () => {
+    const now = Date.parse('2026-11-17T11:00:00.000Z');
+    expect(handoffWaitLabel('2026-11-17T10:45:00.000Z', now)).toBe(
+      'Waiting 15 min',
+    );
+    expect(handoffWaitLabel('2026-11-16T11:00:00.000Z', now)).toBe(
+      'Waiting 1 day',
+    );
+    expect(handoffWaitLabel('2026-11-17T11:00:01.000Z', now)).toBe(
+      'Waiting less than a minute',
+    );
+    expect(handoffWaitLabel(null, now)).toBeNull();
+  });
+
   it('uses the oldest rendered message as a composite history cursor', () => {
     expect(
       earlierMessagesQuery(

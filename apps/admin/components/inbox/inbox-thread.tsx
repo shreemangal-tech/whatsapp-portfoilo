@@ -24,7 +24,11 @@ import type { ConversationTemplateOption } from '@clinic/contracts';
 import { appointmentDateTimeLabel } from '../../lib/appointment-view';
 import { formatClinicDateTime } from '../../lib/clinic-format';
 import { manualReplyWindow } from '../../lib/reply-window';
-import { humanizeTemplateName, needsStaffAttention } from './inbox-runtime';
+import {
+  handoffWaitLabel,
+  humanizeTemplateName,
+  needsStaffAttention,
+} from './inbox-runtime';
 import type {
   AssigneeState,
   PendingInboxAction,
@@ -121,6 +125,10 @@ export function InboxConversationThread({
     templates.find(({ id }) => id === selectedTemplateId) ?? null;
   const patientName = detail.patient.name ?? detail.patient.whatsappE164;
   const needsStaff = needsStaffAttention(detail);
+  const waiting =
+    portfolio && needsStaff
+      ? handoffWaitLabel(detail.handoffRequestedAt, nowMs)
+      : null;
 
   const manualRecovery =
     portfolio &&
@@ -174,6 +182,7 @@ export function InboxConversationThread({
                 ? ` · ${detail.takenOverBy.name}`
                 : ''}
             </span>
+            {waiting && <small>{waiting}</small>}
           </div>
         </div>
 

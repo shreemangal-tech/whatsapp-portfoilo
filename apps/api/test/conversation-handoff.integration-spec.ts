@@ -16,6 +16,7 @@ import {
 import { AppModule } from '../src/app.module.js';
 import { configureApplication } from '../src/app.setup.js';
 import { PasswordHasher } from '../src/auth/password-hasher.service.js';
+import { ConversationsService } from '../src/conversations/conversations.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { CredentialCipher } from '../src/whatsapp/credentials/credential-cipher.js';
 import { META_PROVIDER_NAME } from '../src/whatsapp/meta/meta.constants.js';
@@ -298,6 +299,69 @@ describe('conversation handoff and manual reply', () => {
 
     expect(retrieved.length).toBeGreaterThan(250);
     expect(retrieved).toContain(markerId);
+  });
+
+  it('serves the actionable business handoff queue oldest first across pages', async () => {
+    const service = app.get(ConversationsService);
+    const now = Date.now();
+    const contact = await database.client.patient.create({
+      data: {
+        clinicId,
+        whatsappE164: '+14155550817',
+        name: 'Queue test contact',
+      },
+    });
+    const ids: string[] = [];
+    try {
+      for (const [minutes, closed, claimed] of [
+        [20, false, false],
+        [50, false, false],
+        [90, true, false],
+        [100, false, true],
+      ] as const) {
+        const row = await database.client.conversation.create({
+          data: {
+            clinicId,
+            patientId: contact.id,
+            whatsappPhoneNumberId: randomUUID(),
+            mode: 'HUMAN',
+            status: closed ? 'CLOSED' : 'OPEN',
+            handoffRequestedAt: new Date(now - minutes * 60_000),
+            ...(claimed ? { takenOverAt: new Date(now - 1000) } : {}),
+            lastMessageAt: new Date(now - minutes * 60_000),
+          },
+        });
+        ids.push(row.id);
+      }
+      const query = {
+        handoffOnly: 'true' as const,
+        search: 'Queue test contact',
+        limit: 1,
+      };
+      const first = await service.list(clinicId, query, true);
+      expect(first.map(({ id }) => id)).toEqual([ids[1]]);
+      const oldest = first[0];
+      if (!oldest) throw new Error('Expected the oldest request.');
+      const next = await service.list(
+        clinicId,
+        { ...query, cursor: oldest.id },
+        true,
+      );
+      expect(next.map(({ id }) => id)).toEqual([ids[0]]);
+      expect(
+        await service.list(clinicId, { ...query, limit: 100 }, true),
+      ).toHaveLength(2);
+      await database.client.patient.update({
+        where: { id: contact.id },
+        data: { deletedAt: new Date() },
+      });
+      expect(await service.list(clinicId, query, true)).toEqual([]);
+    } finally {
+      await database.client.conversation.deleteMany({
+        where: { clinicId, id: { in: ids } },
+      });
+      await database.client.patient.delete({ where: { id: contact.id } });
+    }
   });
 
   it('requires HUMAN mode before a receptionist can send', async () => {

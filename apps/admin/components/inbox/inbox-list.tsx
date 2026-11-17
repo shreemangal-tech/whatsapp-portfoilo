@@ -18,6 +18,7 @@ import { conversationMessageText } from '@clinic/contracts';
 import type { ConversationCollection } from './inbox-types';
 import {
   conversationStateLabel,
+  handoffWaitLabel,
   relativeConversationTime,
 } from './inbox-runtime';
 
@@ -209,6 +210,10 @@ function ConversationRow({
   const state = conversationStateLabel(conversation);
   const human = conversation.mode === 'HUMAN';
   const needsStaff = state === 'Needs staff';
+  const waiting =
+    portfolio && needsStaff
+      ? handoffWaitLabel(conversation.handoffRequestedAt, nowMs)
+      : null;
 
   return (
     <MaterialButton
@@ -228,9 +233,9 @@ function ConversationRow({
           </small>
         </span>
         <span className="inbox-v2-preview">
-          {messagePreview(conversation.lastMessage)}
+          {messagePreview(conversation.lastMessage, portfolio)}
         </span>
-        {(human || conversation.assignedUser !== null) && (
+        {(human || (!portfolio && conversation.assignedUser !== null)) && (
           <span className="inbox-v2-row-footer">
             {human && (
               <span
@@ -246,7 +251,8 @@ function ConversationRow({
                     : 'Staff handling'}
               </span>
             )}
-            {conversation.assignedUser !== null && (
+            {waiting && <small>{waiting}</small>}
+            {!portfolio && conversation.assignedUser !== null && (
               <span className="inbox-v2-assigned-to">
                 {conversation.assignedUser.name}
               </span>
@@ -266,12 +272,17 @@ function ConversationRow({
   );
 }
 
-function messagePreview(message: ConversationMessage | null): string {
+function messagePreview(
+  message: ConversationMessage | null,
+  portfolio: boolean,
+): string {
   if (message === null) return 'No messages yet';
   const text = conversationMessageText(message) ?? messageTypeLabel(message);
   if (message.direction === 'INBOUND') return text;
-  if (message.senderType === 'USER') return `Staff: ${text}`;
-  if (message.senderType === 'BOT') return `Bot: ${text}`;
+  if (message.senderType === 'USER')
+    return `${portfolio ? 'Owner' : 'Staff'}: ${text}`;
+  if (message.senderType === 'BOT')
+    return `${portfolio ? 'Automatic reply' : 'Bot'}: ${text}`;
   return text;
 }
 
