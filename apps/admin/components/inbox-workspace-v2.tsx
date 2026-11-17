@@ -764,6 +764,7 @@ export function InboxWorkspace({
             setMobileThreadOpen(true);
           }}
           onShowAll={showAllConversations}
+          portfolio={portfolio}
           selectedId={selectedId}
           viewFiltered={currentViewIsFiltered}
         />

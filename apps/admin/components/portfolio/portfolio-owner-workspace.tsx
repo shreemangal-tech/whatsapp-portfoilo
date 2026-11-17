@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ArrowUpRight, CalendarDays, Clock3, Inbox } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CalendarDays, Clock3, Inbox } from 'lucide-react';
 import { z, type ZodType } from 'zod';
 import { businessBookingPolicySchema } from '@clinic/contracts';
 
@@ -345,7 +345,7 @@ export function PortfolioCalendar({
                 }}
               >
                 {bookingStatus.action ?? 'Configure availability'}{' '}
-                <ArrowUpRight size={16} aria-hidden="true" />
+                <ArrowRight size={16} aria-hidden="true" />
               </MaterialButton>
             )}
           </section>
@@ -353,7 +353,8 @@ export function PortfolioCalendar({
       <div className="flex flex-wrap gap-3">
         <MaterialButton
           type="button"
-          variant="outlined"
+          variant={!showPast ? 'contained' : 'outlined'}
+          color={!showPast ? 'primary' : 'inherit'}
           aria-pressed={!showPast}
           onClick={() => {
             if (showPast) {
@@ -366,7 +367,8 @@ export function PortfolioCalendar({
         </MaterialButton>
         <MaterialButton
           type="button"
-          variant="outlined"
+          variant={showPast ? 'contained' : 'outlined'}
+          color={showPast ? 'primary' : 'inherit'}
           aria-pressed={showPast}
           onClick={() => {
             if (!showPast) {

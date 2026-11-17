@@ -193,14 +193,22 @@ export function PortfolioInquiryAlert({
   return (
     <div aria-live="polite">
       {count > 0 && (
-        <MaterialButton
-          className="m-3"
-          type="button"
-          variant="outlined"
-          onClick={onReview}
-        >
-          {count} new {count === 1 ? 'inquiry' : 'inquiries'} · Review
-        </MaterialButton>
+        <div className="portfolio-inquiry-notification-bar">
+          <div className="portfolio-inquiry-notification-text">
+            <MessageCircleMore size={18} aria-hidden="true" />
+            <span>
+              <strong>{count} new {count === 1 ? 'inquiry' : 'inquiries'}</strong> waiting for review
+            </span>
+          </div>
+          <MaterialButton
+            type="button"
+            variant="contained"
+            color="primary"
+            onClick={onReview}
+          >
+            Review inquiries
+          </MaterialButton>
+        </div>
       )}
     </div>
   );

@@ -15,6 +15,7 @@ import {
   LoaderCircle,
   MoreVertical,
   Send,
+  ShieldCheck,
   UserRoundCheck,
 } from 'lucide-react';
 
@@ -262,7 +263,10 @@ export function InboxConversationThread({
       )}
 
       {!canWrite ? (
-        <p role="status">You have read-only access to this conversation.</p>
+        <div className="inbox-v2-readonly-notice" role="status">
+          <ShieldCheck size={18} aria-hidden="true" />
+          <span>You have read-only access to this conversation.</span>
+        </div>
       ) : detail.mode === 'BOT' ? (
         <div className="inbox-v2-next-action bot-mode">
           <div>

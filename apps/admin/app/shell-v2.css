@@ -144,11 +144,16 @@
     color: rgb(239 249 245 / 70%);
   }
   .desktop-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
     min-height: 5rem;
     padding: 0.75rem clamp(1rem, 2.5vw, 2rem);
     gap: 1.5rem;
     border-color: var(--color-border);
-    background: var(--color-surface);
+    border-bottom: 1px solid var(--line);
+    background: #ffffff;
+    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
   }
   .topbar-context {
     display: flex;

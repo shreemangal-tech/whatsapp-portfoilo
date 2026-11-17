@@ -108,6 +108,7 @@
   }
   .settings-v2-panel {
     min-width: 0;
+    padding-bottom: 5.5rem;
   }
   .settings-v2-section {
     display: grid;

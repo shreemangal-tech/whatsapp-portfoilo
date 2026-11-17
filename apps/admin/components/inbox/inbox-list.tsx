@@ -30,6 +30,7 @@ export function InboxConversationList({
   onOpenSettings,
   onSelect,
   onShowAll,
+  portfolio = false,
   selectedId,
   viewFiltered,
 }: {
@@ -41,6 +42,7 @@ export function InboxConversationList({
   onOpenSettings?: () => void;
   onSelect: (id: string) => void;
   onShowAll: () => void;
+  portfolio?: boolean;
   selectedId: string;
   viewFiltered: boolean;
 }) {
@@ -154,6 +156,7 @@ export function InboxConversationList({
               conversation={conversation}
               key={conversation.id}
               nowMs={nowMs}
+              portfolio={portfolio}
               selected={conversation.id === selectedId}
               onSelect={() => {
                 onSelect(conversation.id);
@@ -192,11 +195,13 @@ function ConversationRow({
   conversation,
   nowMs,
   onSelect,
+  portfolio = false,
   selected,
 }: {
   conversation: ConversationSummary;
   nowMs: number;
   onSelect: () => void;
+  portfolio?: boolean;
   selected: boolean;
 }) {
   const patientName =
@@ -234,7 +239,11 @@ function ConversationRow({
                 }`}
               >
                 <UserRoundCheck aria-hidden="true" size={12} />
-                {needsStaff ? 'Needs reply' : 'Staff handling'}
+                {needsStaff
+                  ? 'Needs reply'
+                  : portfolio
+                    ? 'Owner replies'
+                    : 'Staff handling'}
               </span>
             )}
             {conversation.assignedUser !== null && (

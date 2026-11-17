@@ -3,7 +3,7 @@
 import { MaterialAnchor } from '../ui/material-controls';
 import { MaterialButton, MaterialCard } from '../ui/material-controls';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, CircleAlert, LoaderCircle } from 'lucide-react';
+import { ArrowDown, CircleAlert, LoaderCircle, Mic } from 'lucide-react';
 
 import {
   conversationMessageText,
@@ -154,7 +154,21 @@ function MessageBubble({
     <MaterialCard
       className={`inbox-v2-message-bubble ${outbound ? 'outbound' : 'inbound'}`}
     >
-      <p>{body}</p>
+      {message.messageType === 'AUDIO' ? (
+        <div className="inbox-v2-audio-message">
+          <span className="inbox-v2-audio-icon">
+            <Mic aria-hidden="true" size={16} />
+          </span>
+          <div className="inbox-v2-audio-content">
+            <strong>Voice note</strong>
+            <span className="inbox-v2-audio-caption">
+              {body || 'Audio message'}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <p>{body}</p>
+      )}
       <MessageMetadata message={message} />
       <div className="inbox-v2-message-footer">
         <span>{formatClinicTime(message.createdAt, clinicTimezone)}</span>
@@ -284,7 +298,7 @@ function friendlyDeliveryError(message: ConversationMessage): string {
     message.failureCode === '190' ||
     message.failureCode === 'PROVIDER_AUTHENTICATION_FAILED'
   ) {
-    return 'WhatsApp needs attention. Ask the Clinic Owner to check the connection.';
+    return 'WhatsApp needs attention. Ask the business owner to check the connection.';
   }
   if (message.failureCode === 'OUTBOUND_QUEUE_UNAVAILABLE') {
     return 'The message could not be queued. Try again in a moment.';
@@ -296,7 +310,7 @@ function friendlyDeliveryError(message: ConversationMessage): string {
     message.failureCode?.startsWith('131') === true ||
     message.failureCode === 'PROVIDER_REQUEST_INVALID'
   ) {
-    return 'WhatsApp rejected this message. Check the patient number and try again.';
+    return 'WhatsApp rejected this message. Check the customer phone number and try again.';
   }
   return message.failureMessage ?? 'WhatsApp could not deliver this message.';
 }

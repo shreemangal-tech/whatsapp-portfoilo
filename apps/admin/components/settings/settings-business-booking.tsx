@@ -319,17 +319,23 @@ export function SettingsBusinessBooking({
                 </option>
               </select>
             </label>
-            <p className="text-sm text-slate-600">
-              Business timezone: {draft.timezone}.{' '}
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div>
+                <strong className="block text-sm font-semibold text-slate-900">
+                  Business timezone: {draft.timezone}
+                </strong>
+                <span className="text-xs text-slate-500">
+                  Timezone controls meeting scheduling and WhatsApp operating hours.
+                </span>
+              </div>
               <MaterialButton
                 type="button"
                 variant="outlined"
                 onClick={onOpenProfile}
               >
-                Change timezone in Business profile
-              </MaterialButton>{' '}
-              Save or discard unsaved changes before switching sections.
-            </p>
+                Change in Business profile
+              </MaterialButton>
+            </div>
             <details>
               <summary className="cursor-pointer font-medium">
                 Advanced scheduling rules
@@ -508,29 +514,36 @@ export function SettingsBusinessBooking({
                 Copy Monday to weekdays
               </MaterialButton>
             </div>
-            <div className="grid gap-4">
+            <div className="grid gap-3">
               {draft.weeklyHours.map((day) => (
                 <div
-                  className="grid gap-3 rounded-xl border border-slate-200 p-3"
+                  className="grid gap-3 rounded-xl border border-slate-200 p-3.5 md:grid md:grid-cols-[130px_1fr] md:items-start"
                   key={day.weekday}
                 >
-                  <h3>{weekdays[day.weekday]}</h3>
-                  <RangeEditor
-                    label="Working hours"
-                    kind="work"
-                    ranges={day.windows}
-                    onChange={(windows) => {
-                      updateDay(day.weekday, { windows });
-                    }}
-                  />
-                  <RangeEditor
-                    label="Break times"
-                    kind="break"
-                    ranges={day.breaks}
-                    onChange={(breaks) => {
-                      updateDay(day.weekday, { breaks });
-                    }}
-                  />
+                  <div className="md:pt-1">
+                    <h3 className="font-semibold text-slate-900">{weekdays[day.weekday]}</h3>
+                    <span className="text-xs text-slate-500">
+                      {day.windows.length === 0 ? 'Closed' : `${day.windows.length} shift${day.windows.length > 1 ? 's' : ''}`}
+                    </span>
+                  </div>
+                  <div className="grid gap-3">
+                    <RangeEditor
+                      label="Working hours"
+                      kind="work"
+                      ranges={day.windows}
+                      onChange={(windows) => {
+                        updateDay(day.weekday, { windows });
+                      }}
+                    />
+                    <RangeEditor
+                      label="Break times"
+                      kind="break"
+                      ranges={day.breaks}
+                      onChange={(breaks) => {
+                        updateDay(day.weekday, { breaks });
+                      }}
+                    />
+                  </div>
                 </div>
               ))}
             </div>

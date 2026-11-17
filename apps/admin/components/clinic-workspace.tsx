@@ -218,15 +218,22 @@ const ALL_VIEWS: readonly MainView[] = [
 function isMainView(value: string | null): value is MainView {
   return (
     typeof value === 'string' &&
-    (ALL_VIEWS as readonly string[]).includes(value)
+    (value === 'Businesses' || (ALL_VIEWS as readonly string[]).includes(value))
   );
 }
 
-function syncUrlView(view: MainView, mode: 'push' | 'replace' = 'push'): void {
+function resolveView(value: string | null): MainView | null {
+  if (value === 'Businesses') return 'Clinics';
+  if (isMainView(value)) return value;
+  return null;
+}
+
+function syncUrlView(view: MainView, mode: 'push' | 'replace' = 'push', portfolio = false): void {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
-  if (url.searchParams.get('view') !== view) {
-    url.searchParams.set('view', view);
+  const targetParam = portfolio && view === 'Clinics' ? 'Businesses' : view;
+  if (url.searchParams.get('view') !== targetParam && (view !== 'Clinics' || url.searchParams.get('view') !== 'Clinics')) {
+    url.searchParams.set('view', targetParam);
     if (mode === 'replace') {
       window.history.replaceState({ view }, '', url.toString());
     } else {
@@ -241,7 +248,15 @@ export function ClinicWorkspace({
   portfolio?: boolean;
 }) {
   const [navigationCollapsed, setNavigationCollapsed] = useState(false);
-  const [activeView, setActiveView] = useState<MainView>('Appointments');
+  const [activeView, setActiveView] = useState<MainView>(() => {
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      const requested = url.searchParams.get('view');
+      const resolved = resolveView(requested);
+      if (resolved) return resolved;
+    }
+    return portfolio ? 'Clinics' : 'Appointments';
+  });
   const [settingsSectionTarget, setSettingsSectionTarget] = useState<
     PortfolioSetupTarget | undefined
   >();
@@ -327,7 +342,8 @@ export function ClinicWorkspace({
           typeof window !== 'undefined'
             ? new URLSearchParams(window.location.search)
             : null;
-        const requestedView = params?.get('view') ?? null;
+        const rawRequestedView = params?.get('view') ?? null;
+        const requestedView = resolveView(rawRequestedView);
         const isPlatform =
           session.session.user.platformRole === 'PLATFORM_OWNER';
 
@@ -336,7 +352,7 @@ export function ClinicWorkspace({
           setClinicId('');
           setClinicContextState({ status: 'idle' });
           if (
-            isMainView(requestedView) &&
+            requestedView &&
             (requestedView === 'Clinics' ||
               requestedView === 'Plans' ||
               requestedView === 'Billing')
@@ -344,7 +360,7 @@ export function ClinicWorkspace({
             setActiveView(requestedView);
           } else {
             setActiveView('Clinics');
-            syncUrlView('Clinics', 'replace');
+            syncUrlView('Clinics', 'replace', portfolio);
           }
           return;
         }
@@ -352,7 +368,7 @@ export function ClinicWorkspace({
         if (first !== undefined) {
           setClinicId((current) => current || first.clinic.id);
           if (
-            isMainView(requestedView) &&
+            requestedView &&
             requestedView !== 'Clinics' &&
             requestedView !== 'Plans' &&
             requestedView !== 'Billing'
@@ -361,7 +377,7 @@ export function ClinicWorkspace({
           } else {
             const defView = defaultViewBeforeContext(first.role, portfolio);
             setActiveView(defView);
-            syncUrlView(defView, 'replace');
+            syncUrlView(defView, 'replace', portfolio);
           }
         }
       })
@@ -922,7 +938,7 @@ export function ClinicWorkspace({
               <small>
                 {platformOwner && isPlatformView
                   ? 'Platform workspace'
-                  : portfolioOwner
+                  : portfolioOwner || portfolio
                     ? 'Business workspace'
                     : 'Clinic workspace'}
               </small>

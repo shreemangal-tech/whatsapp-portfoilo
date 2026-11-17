@@ -259,7 +259,7 @@ export function WhatsAppEmbeddedSignup({
             <h2>WhatsApp connection</h2>
             <p>
               {connected
-                ? businessOwner
+                ? businessOwner || portfolio
                   ? 'WhatsApp is connected for this business.'
                   : 'WhatsApp is connected for this clinic.'
                 : pending

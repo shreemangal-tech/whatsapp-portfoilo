@@ -419,8 +419,8 @@ export function SettingsBusinessAssistant({
           title="AI replies"
           description={
             saved.aiAvailable
-              ? 'AI answers customer questions using your published information. The current question and relevant facts are sent to OpenRouter. Questions it cannot answer go to you.'
-              : 'AI replies are unavailable. Ask your platform administrator to set up OpenRouter.'
+              ? 'Our secure AI service matches customer questions to your published business information using saved facts. Unanswered questions are routed directly to the business owner.'
+              : 'AI replies are currently not enabled. Contact platform support to activate AI question answering.'
           }
         >
           <label>

@@ -25,7 +25,36 @@
   }
 
   .portfolio-shell .desktop-topbar {
-    background: #fff;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: #ffffff;
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
+  }
+
+  .portfolio-inquiry-notification-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0.85rem clamp(1rem, 2.5vw, 2rem) 0;
+    padding: 0.85rem 1.25rem;
+    border-radius: 0.85rem;
+    border: 1px solid rgba(23, 122, 98, 0.22);
+    background: #f1f9f5;
+    color: #164d3d;
+  }
+
+  .portfolio-inquiry-notification-text {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: 0.9rem;
+  }
+
+  .portfolio-inquiry-notification-text strong {
+    font-weight: 700;
   }
 
   .portfolio-shell .shell-page-context > small {

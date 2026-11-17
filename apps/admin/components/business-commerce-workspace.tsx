@@ -433,7 +433,7 @@ export function BusinessPlansWorkspace({
                     <span className="business-plan-pricing">
                       {money(plan.priceMinor, plan.currency)}
                       <span className="business-plan-cycle">
-                        /{plan.billingPeriod.toLowerCase()}
+                        /{plan.billingPeriod === 'YEARLY' ? 'year' : 'month'}
                       </span>
                     </span>
                     <span
@@ -863,7 +863,7 @@ export function BusinessBillingWorkspace({
                   />
                 </label>
                 <label>
-                  <span>Ends on (exclusive)</span>
+                  <span>Billing period end date</span>
                   <MaterialInput
                     type="date"
                     required
