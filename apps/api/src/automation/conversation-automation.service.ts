@@ -16,6 +16,14 @@ import {
 import { ConversationStateMachine } from './conversation-state-machine.js';
 import { InformationFlowService } from './information-flow.service.js';
 import { PortfolioAutomationService } from './portfolio-automation.service.js';
+import { classifyPortfolioMenuInput } from '../portfolio/portfolio-whatsapp-menu.js';
+
+// A single status acknowledgement must never become a reply loop during owner takeover.
+const PENDING_HANDOFF_ACK_COOLDOWN_MS = 15 * 60_000;
+const pendingHandoffAcknowledgement =
+  'Your earlier question still needs the business owner. ' +
+  'Automatic answers are paused for this chat, but you can send more details here. ' +
+  'The owner can read your messages in the business inbox.';
 
 interface ConversationSnapshot {
   botContextJson: Prisma.JsonValue;
@@ -23,6 +31,9 @@ interface ConversationSnapshot {
   clinicId: string;
   id: string;
   lastInboundAt: Date | null;
+  handoffReason?: string | null;
+  handoffRequestedAt?: Date | null;
+  takenOverAt?: Date | null;
   mode: 'BOT' | 'HUMAN';
   patientId: string;
 }
@@ -63,7 +74,53 @@ export class ConversationAutomationService {
     portfolioAiSideQuestion?: boolean;
     status: 'BYPASSED_HUMAN' | 'PROCESSED';
   }> {
-    if (conversation.mode === 'HUMAN') return { status: 'BYPASSED_HUMAN' };
+    if (conversation.mode === 'HUMAN') {
+      // A pending AI fallback must not leave repeated greetings unanswered forever.
+      // Do not resume AI or touch the handoff: an owner may still need to answer
+      // the original question. Never send an acknowledgement for an owner takeover,
+      // an explicitly requested handoff, or after a human has replied.
+      if (
+        !this.portfolio ||
+        conversation.handoffReason !== 'AI_FALLBACK' ||
+        !conversation.handoffRequestedAt ||
+        conversation.takenOverAt != null ||
+        content.type !== 'TEXT' ||
+        classifyPortfolioMenuInput(content.text) !== 'WELCOME' ||
+        occurredAt.getTime() <= conversation.handoffRequestedAt.getTime()
+      ) {
+        return { status: 'BYPASSED_HUMAN' };
+      }
+      const alreadyAddressed = await transaction.message.findFirst({
+        select: { id: true },
+        where: {
+          clinicId: conversation.clinicId,
+          conversationId: conversation.id,
+          direction: 'OUTBOUND',
+          OR: [
+            {
+              senderType: 'USER',
+              createdAt: { gte: conversation.handoffRequestedAt },
+            },
+            {
+              senderType: 'BOT',
+              createdAt: {
+                gte: new Date(
+                  occurredAt.getTime() - PENDING_HANDOFF_ACK_COOLDOWN_MS,
+                ),
+              },
+              status: { in: ['QUEUED', 'SENT', 'DELIVERED', 'READ'] },
+            },
+          ],
+        },
+      });
+      if (alreadyAddressed) return { status: 'BYPASSED_HUMAN' };
+      // The verified inbound queue owns idempotency and staging. Keep HUMAN
+      // mode and its audit trail intact while acknowledging this greeting once.
+      return {
+        response: { type: 'TEXT', text: pendingHandoffAcknowledgement },
+        status: 'PROCESSED',
+      };
+    }
     const portfolioResponse = await this.portfolio?.process(
       transaction,
       conversation,
