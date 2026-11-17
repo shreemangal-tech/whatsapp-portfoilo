@@ -9,6 +9,7 @@ import { PortfolioProfileController } from './portfolio-profile.controller.js';
 import { PortfolioWorkspaceController } from './portfolio-workspace.controller.js';
 import { PortfolioWorkspaceService } from './portfolio-workspace.service.js';
 import { PortfolioProfileService } from './portfolio-profile.service.js';
+import { PortfolioMeetingsService } from './portfolio-meetings.service.js';
 
 @Module({
   imports: [AuditModule, AuthModule, TenancyModule],
@@ -21,6 +22,7 @@ import { PortfolioProfileService } from './portfolio-profile.service.js';
     PortfolioProfileService,
     PortfolioAssistantService,
     PortfolioWorkspaceService,
+    PortfolioMeetingsService,
   ],
 })
 export class PortfolioProfileModule {}

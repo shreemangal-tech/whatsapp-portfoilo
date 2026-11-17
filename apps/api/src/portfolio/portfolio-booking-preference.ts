@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon';
-import { z } from 'zod';
+import type { BookingPreference } from '@clinic/contracts';
 
 const weekdays = [
   'monday',
@@ -11,12 +11,10 @@ const weekdays = [
   'sunday',
 ];
 
-export const bookingPreferenceSchema = z.strictObject({
-  date: z.iso.date(),
-  from: z.number().int().min(0).max(1439).optional(),
-  until: z.number().int().min(1).max(1440).optional(),
-});
-export type BookingPreference = z.infer<typeof bookingPreferenceSchema>;
+export {
+  bookingPreferenceSchema,
+  type BookingPreference,
+} from '@clinic/contracts';
 
 // Treat a preference as a booking request only when the customer asks to book.
 export function isNaturalBookingRequest(text: string): boolean {

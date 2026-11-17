@@ -57,7 +57,9 @@ function setup() {
   };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
   return {
-    service: new PortfolioAssistantService({ client } as never, audit),
+    service: new PortfolioAssistantService({ client } as never, audit, {
+      slots: vi.fn(),
+    } as never),
     client,
     tx,
     audit,

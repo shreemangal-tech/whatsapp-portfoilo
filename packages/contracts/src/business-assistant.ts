@@ -127,12 +127,43 @@ export type BusinessInquiryPreviewStage = z.infer<
   typeof businessInquiryPreviewStageSchema
 >;
 
-/** Owner-only preview of unsaved business responses. */
-export const businessAssistantPreviewRequestSchema = z.strictObject({
-  question: z.string().trim().min(1).max(600),
-  draft: updateBusinessAssistantConfigSchema,
-  inquiryStage: businessInquiryPreviewStageSchema.optional(),
+export const bookingPreferenceSchema = z.strictObject({
+  date: z.iso.date(),
+  from: z.number().int().min(0).max(1439).optional(),
+  until: z.number().int().min(1).max(1440).optional(),
 });
+export type BookingPreference = z.infer<typeof bookingPreferenceSchema>;
+
+const bookingPreviewSchema = z.discriminatedUnion('stage', [
+  z.strictObject({
+    stage: z.literal('TYPE'),
+    typeChoices: z.array(z.uuid()).max(20),
+    preference: bookingPreferenceSchema.optional(),
+  }),
+  z.strictObject({
+    stage: z.literal('DATE'),
+    meetingTypeId: z.uuid(),
+    preference: bookingPreferenceSchema.optional(),
+  }),
+  z.strictObject({
+    stage: z.literal('SLOT'),
+    meetingTypeId: z.uuid(),
+    preference: bookingPreferenceSchema,
+    slotChoices: z.array(z.iso.datetime()).max(10),
+    page: z.number().int().min(0).max(100),
+  }),
+]);
+export type BookingPreview = z.infer<typeof bookingPreviewSchema>;
+
+/** Owner-only preview of unsaved business responses. */
+export const businessAssistantPreviewRequestSchema = z
+  .strictObject({
+    question: z.string().trim().min(1).max(600),
+    draft: updateBusinessAssistantConfigSchema,
+    inquiryStage: businessInquiryPreviewStageSchema.optional(),
+    booking: bookingPreviewSchema.optional(),
+  })
+  .refine(({ inquiryStage, booking }) => !inquiryStage || !booking);
 
 export const businessAssistantIntentSchema = z.enum([
   'WELCOME',
@@ -156,6 +187,8 @@ export const businessAssistantPreviewResponseSchema = z.strictObject({
   handoff: z.boolean().optional(),
   scenario: z.literal('CUSTOMER_WITHOUT_BOOKINGS').optional(),
   inquiryStage: businessInquiryPreviewStageSchema.optional(),
+  booking: bookingPreviewSchema.optional(),
+  bookingSlotSelected: z.literal(true).optional(),
   evidence: z
     .array(z.object({ question: z.string(), answer: z.string() }))
     .max(5)

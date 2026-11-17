@@ -20,11 +20,16 @@ import {
   selectBusinessAnswer,
 } from './portfolio-openrouter.service.js';
 import { parseBookingPreference } from './portfolio-booking-preference.js';
+import { bookingSideQuestionFallback } from './portfolio-booking-conversation.js';
+import { previewBookingTurn } from './portfolio-booking-preview.js';
+import { PortfolioMeetingsService } from './portfolio-meetings.service.js';
 import {
   closedPortfolioFormReply,
+  looksLikeQuestion,
   portfolioInquiryTurn,
 } from './portfolio-inquiry-flow.js';
 import {
+  buildPortfolioMenuReply,
   noUpcomingPortfolioMeetingsReply,
   routePortfolioInput,
   portfolioAiFallback,
@@ -46,6 +51,7 @@ export class PortfolioAssistantService {
   constructor(
     private readonly database: DatabaseService,
     private readonly audit: AuditService,
+    private readonly meetings: PortfolioMeetingsService,
   ) {}
 
   async get(
@@ -82,28 +88,54 @@ export class PortfolioAssistantService {
     if (!parsed.success)
       throw new BadRequestException(z.treeifyError(parsed.error));
 
-    const { question, draft, inquiryStage } = parsed.data;
+    const { question, draft, inquiryStage, booking } = parsed.data;
     const business = await this.database.client.clinic.findUnique({
       where: { id: businessId },
       select: publicBusinessSelect,
     });
     if (!business) throw new NotFoundException('Business not found.');
-    const { profile, meetingTypes, timezone } = publicBusinessView(business);
+    const { profile, meetingTypes, timezone, policy } =
+      publicBusinessView(business);
+    const now = new Date();
+    const preference = parseBookingPreference(question, now, timezone);
     const aiEnabled = draft.aiEnabled === true && isOpenRouterConfigured();
+    const inMenu = inquiryStage === undefined && booking === undefined;
+    const bookable =
+      !!policy && policy.mode !== 'REQUEST_ONLY' && meetingTypes.length > 0;
     const route = routePortfolioInput(question, profile, meetingTypes, draft, {
-      inMenu: inquiryStage === undefined,
+      inMenu,
       exactFaqOnly: inquiryStage !== undefined,
       aiEnabled,
-      preference: parseBookingPreference(question, new Date(), timezone),
+      preference,
     });
     const { intent, handoff } = route;
+    const explicitBook = ['book', 'portfolio:book'].includes(
+      question.toLowerCase(),
+    );
+    if (intent === 'BOOK' && (inMenu || explicitBook)) {
+      return {
+        source: 'BUILT_IN',
+        reply: route.text,
+        intent,
+        handoff,
+        ...(bookable
+          ? {
+              booking: {
+                stage: 'TYPE',
+                typeChoices: meetingTypes.slice(0, 20).map(({ id }) => id),
+                ...(route.naturalBooking &&
+                preference &&
+                preference !== 'AMBIGUOUS'
+                  ? { preference }
+                  : {}),
+              },
+            }
+          : {}),
+      };
+    }
     if (
       inquiryStage &&
-      !['WELCOME', 'TALK_TO_OWNER', 'MY_BOOKINGS'].includes(intent) &&
-      !(
-        intent === 'BOOK' &&
-        ['book', 'portfolio:book'].includes(question.toLowerCase())
-      )
+      !['WELCOME', 'TALK_TO_OWNER', 'MY_BOOKINGS'].includes(intent)
     ) {
       if (question.toLowerCase() === 'cancel') {
         return {
@@ -131,6 +163,71 @@ export class PortfolioAssistantService {
         handoff,
         inquiryStage: 'INQUIRY_NAME',
       };
+    if (
+      booking &&
+      !['WELCOME', 'TALK_TO_OWNER', 'MY_BOOKINGS'].includes(intent)
+    ) {
+      if (question.toLowerCase() === 'cancel') {
+        return {
+          source: 'BUILT_IN',
+          reply: closedPortfolioFormReply,
+          intent,
+          handoff: false,
+        };
+      }
+      if (['SERVICES', 'BUSINESS_INFO', 'CUSTOM'].includes(intent)) {
+        return {
+          source: intent === 'CUSTOM' ? 'SAVED_ANSWER' : 'BUILT_IN',
+          reply: route.text,
+          intent,
+          handoff: false,
+          booking,
+          ...(route.evidence ? { evidence: [route.evidence] } : {}),
+        };
+      }
+      if (
+        aiEnabled &&
+        intent === 'UNKNOWN' &&
+        (booking.stage === 'TYPE' || preference === null) &&
+        looksLikeQuestion(question)
+      ) {
+        const answer = await selectBusinessAnswer(
+          question,
+          buildBusinessFacts(draft.items, profile, meetingTypes),
+        );
+        return answer
+          ? { source: 'AI_MATCH', ...answer, intent, handoff: false, booking }
+          : {
+              source: 'FALLBACK',
+              reply: bookingSideQuestionFallback,
+              intent,
+              handoff: false,
+              booking,
+            };
+      }
+      return {
+        source: 'BUILT_IN',
+        intent,
+        handoff: false,
+        ...(await previewBookingTurn({
+          booking,
+          question,
+          now,
+          timezone,
+          meetingTypes,
+          bookable,
+          preference,
+          bookingMenu: buildPortfolioMenuReply(
+            'book',
+            profile,
+            meetingTypes,
+            draft,
+          ).text,
+          slots: (meetingTypeId, date) =>
+            this.meetings.slots(businessId, { meetingTypeId, date }),
+        })),
+      };
+    }
     if (intent === 'CUSTOM')
       return {
         source: 'SAVED_ANSWER',

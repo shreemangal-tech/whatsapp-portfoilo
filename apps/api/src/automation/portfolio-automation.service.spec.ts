@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultBusinessAssistantText,
   type BusinessInquiryPreviewStage,
+  type BookingPreview,
 } from '@clinic/contracts';
 import { PortfolioAssistantService } from '../portfolio/portfolio-assistant.service.js';
 import { PortfolioAutomationService } from './portfolio-automation.service.js';
@@ -124,7 +125,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         },
         $transaction: vi.fn(),
       };
-      const preview = new PortfolioAssistantService({ client } as never, audit);
+      const preview = new PortfolioAssistantService(
+        { client } as never,
+        audit,
+        meetings as never,
+      );
       const draft = {
         aiEnabled,
         welcomeText: defaultBusinessAssistantText.welcomeText,
@@ -182,6 +187,54 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           intent === 'TALK_TO_OWNER' || (aiEnabled && intent === 'UNKNOWN'),
         );
       }
+      expect(client.$transaction).not.toHaveBeenCalled();
+      expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+      const turnAt = new Date();
+      const slot = new Date(turnAt.getTime() + 7 * 86_400_000).toISOString();
+      const date = slot.slice(0, 10);
+      meetings.slots.mockResolvedValue([slot]);
+      const readOnly = { slots: vi.fn().mockResolvedValue([slot]) };
+      const bookingPreview = new PortfolioAssistantService(
+        { client } as never,
+        audit,
+        readOnly as never,
+      );
+      let booking: BookingPreview | undefined;
+      let snapshot = { ...conversation };
+      for (const [index, question] of [
+        'BOOK',
+        '99',
+        '1',
+        date,
+        '1',
+      ].entries()) {
+        const live = await service.process(
+          tx as never,
+          snapshot,
+          { type: 'TEXT', text: question },
+          turnAt,
+          `wamid.booking-preview.${String(index)}`,
+        );
+        const result = await bookingPreview.preview(clinicId, 'OWNER', {
+          question,
+          draft,
+          ...(booking ? { booking } : {}),
+        });
+        expect(result.reply).toBe(
+          live?.response.type === 'TEXT' ? live.response.text : null,
+        );
+        expect(result.bookingSlotSelected).toBe(index === 4 ? true : undefined);
+        booking = result.booking;
+        const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
+          data: { botContextJson: typeof snapshot.botContextJson };
+        };
+        snapshot = { ...snapshot, botContextJson: update.data.botContextJson };
+      }
+      expect(booking).toBeUndefined();
+      expect(readOnly.slots).toHaveBeenCalledExactlyOnceWith(clinicId, {
+        meetingTypeId: typeId,
+        date,
+      });
       expect(client.$transaction).not.toHaveBeenCalled();
       expect(meetings.requestInTransaction).not.toHaveBeenCalled();
     },
@@ -562,7 +615,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       },
       $transaction: vi.fn(),
     };
-    const preview = new PortfolioAssistantService({ client } as never, audit);
+    const preview = new PortfolioAssistantService(
+      { client } as never,
+      audit,
+      meetings as never,
+    );
     let snapshot = { ...conversation };
     let inquiryStage: BusinessInquiryPreviewStage | undefined;
     for (const [index, value] of [

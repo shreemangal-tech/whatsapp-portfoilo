@@ -30,6 +30,17 @@ import {
 } from '../portfolio/portfolio-inquiry-flow.js';
 import { PortfolioMeetingsService } from '../portfolio/portfolio-meetings.service.js';
 import {
+  ambiguousBookingDatePrompt,
+  ambiguousBookingSlotPrompt,
+  bookingDatePrompt,
+  bookingSideQuestionFallback,
+  meetingLocalTime,
+  onlineBookingUnavailable,
+  portfolioSlotList,
+  selectedMeetingSlotPrompt,
+  selectedMeetingTypePrompt,
+} from '../portfolio/portfolio-booking-conversation.js';
+import {
   buildPortfolioMenuReply,
   noUpcomingPortfolioMeetingsReply,
   portfolioAiFallback,
@@ -90,7 +101,6 @@ const intakePrompts: Partial<Record<State['stage'], string>> = {
   MEETING_PURPOSE: 'Please reply with a short meeting reason, or reply MENU.',
 };
 
-const MAX_PAGE_SIZE = 10;
 const SESSION_MS = 30 * 60_000;
 
 function inputText(content: ProviderInboundContent): string {
@@ -99,15 +109,6 @@ function inputText(content: ProviderInboundContent): string {
     return content.id.trim();
   }
   return '';
-}
-
-function meetingLocalTime(instant: string, timezone: string): string {
-  return new Intl.DateTimeFormat('en', {
-    timeZone: timezone,
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'shortOffset',
-  }).format(new Date(instant));
 }
 
 /**
@@ -579,7 +580,7 @@ export class PortfolioAutomationService {
       portfolioAiSideQuestion = !isMenu;
       reply = isMenu
         ? portfolioAiFallback(assistant)
-        : 'I could not answer that from the published business information. Reply OWNER to ask the business, or continue with your selection.';
+        : bookingSideQuestionFallback;
     } else if (next.stage === 'TYPE') {
       const choice = next.typeChoices?.[Number(numberReply) - 1];
       const selected = types.find((type) => type.id === choice);
@@ -602,22 +603,22 @@ export class PortfolioAutomationService {
           meetingTypeId: selected.id,
           ...(next.preference ? { preference: next.preference } : {}),
         };
-        reply = next.preference
-          ? `You selected ${selected.name}. Reply YES to check ${next.preference.date} in ${timezone}, or send another date.`
-          : `You selected ${selected.name}. Send a date in YYYY-MM-DD format, or try “tomorrow evening”. Use a date and AM or PM when “kal” or the time is ambiguous.`;
+        reply = selectedMeetingTypePrompt(
+          selected.name,
+          timezone,
+          next.preference,
+        );
       }
     } else if (next.stage === 'DATE') {
       const type = types.find((item) => item.id === next.meetingTypeId);
       const requested = normalized === 'yes' ? next.preference : preference;
       if (!type || !policy || policy.mode === 'REQUEST_ONLY') {
         next = initial;
-        reply = 'Online booking is unavailable. Reply 4 to talk to the owner.';
+        reply = onlineBookingUnavailable;
       } else if (requested === 'AMBIGUOUS') {
-        reply =
-          'Please send the exact date in YYYY-MM-DD format and include AM or PM if you want a specific time.';
+        reply = ambiguousBookingDatePrompt;
       } else if (!requested) {
-        reply =
-          'Send a date in YYYY-MM-DD format or try “tomorrow evening”. Reply MENU to exit.';
+        reply = bookingDatePrompt;
       } else {
         const slots = await this.meetings.slots(
           conversation.clinicId,
@@ -635,7 +636,7 @@ export class PortfolioAutomationService {
         if (matching.length === 0) {
           reply = `No available times match ${requested.date} in ${policy.timezone}. Send another date or time.`;
         } else {
-          const listing = this.slotList(matching, policy.timezone, 0);
+          const listing = portfolioSlotList(matching, policy.timezone, 0);
           next = {
             ...next,
             stage: 'SLOT',
@@ -670,10 +671,10 @@ export class PortfolioAutomationService {
             reply = `Move your meeting to ${this.bookingTime(new Date(selected), timezone)}? Reply YES to confirm or MENU to keep the original time.`;
           } else {
             next = { ...next, stage: 'NAME', slot: selected };
-            reply = `Selected ${meetingLocalTime(selected, policy.timezone)}. Please reply with your name to request this meeting.`;
+            reply = selectedMeetingSlotPrompt(selected, policy.timezone);
           }
         } else if (slotRequest === 'AMBIGUOUS') {
-          reply = 'Please specify AM or PM, or choose a number from the list.';
+          reply = ambiguousBookingSlotPrompt;
         } else {
           const requested =
             slotRequest &&
@@ -694,7 +695,7 @@ export class PortfolioAutomationService {
             : ['previous', 'back'].includes(normalized)
               ? -1
               : 0;
-          const listing = this.slotList(
+          const listing = portfolioSlotList(
             filterPreferredSlots(slots, policy.timezone, requested),
             policy.timezone,
             (next.page ?? 0) + direction,
@@ -853,28 +854,5 @@ export class PortfolioAutomationService {
         timezone,
       ),
     };
-  }
-
-  private slotList(slots: string[], timezone: string, requestedPage: number) {
-    const lastPage = Math.max(0, Math.ceil(slots.length / MAX_PAGE_SIZE) - 1);
-    const page = Math.min(lastPage, Math.max(0, requestedPage));
-    const offset = page * MAX_PAGE_SIZE;
-    const choices = slots.slice(offset, offset + MAX_PAGE_SIZE);
-    if (choices.length === 0) {
-      return {
-        page,
-        choices,
-        text: 'No available times. Send another date in YYYY-MM-DD format.',
-      };
-    }
-    const lines = choices.map(
-      (slot, index) =>
-        `${String(index + 1)}. ${meetingLocalTime(slot, timezone)}`,
-    );
-    const text =
-      `Available times (${timezone}):\n${lines.join('\n')}\nReply with a number.` +
-      (page < lastPage ? '\nReply MORE for later times.' : '') +
-      (page > 0 ? '\nReply BACK for earlier times.' : '');
-    return { page, choices, text };
   }
 }
