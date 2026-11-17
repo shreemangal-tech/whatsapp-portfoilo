@@ -112,6 +112,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         ownerName: 'Solo Owner',
         description: 'Independent consulting',
       };
+      const calendarPolicy = {
+        ...policy,
+        mode: aiEnabled ? 'OWNER_APPROVAL' : 'INSTANT',
+      };
       const client = {
         clinic: {
           findUnique: vi.fn().mockResolvedValue({
@@ -120,7 +124,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
             email: null,
             timezone: 'Asia/Kolkata',
             portfolioProfile,
-            portfolioCalendar: { policyJson: policy },
+            portfolioCalendar: { policyJson: calendarPolicy },
           }),
         },
         $transaction: vi.fn(),
@@ -151,6 +155,9 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         updatedAt: now,
       });
       tx.portfolioProfile.findUnique.mockResolvedValue(portfolioProfile);
+      tx.portfolioCalendar.findUnique.mockResolvedValue({
+        policyJson: calendarPolicy,
+      });
       meetings.customerBookings.mockResolvedValue([]);
       for (const [question, intent] of [
         ['Hi', 'WELCOME'],
@@ -193,6 +200,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       const slot = new Date(turnAt.getTime() + 7 * 86_400_000).toISOString();
       const date = slot.slice(0, 10);
       meetings.slots.mockResolvedValue([slot]);
+      meetings.requestInTransaction.mockResolvedValueOnce({
+        startsAt: new Date(slot),
+        endsAt: new Date(Date.parse(slot) + 30 * 60_000),
+        status: aiEnabled ? 'PENDING' : 'CONFIRMED',
+      });
       const readOnly = { slots: vi.fn().mockResolvedValue([slot]) };
       const bookingPreview = new PortfolioAssistantService(
         { client } as never,
@@ -201,13 +213,21 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       );
       let booking: BookingPreview | undefined;
       let snapshot = { ...conversation };
-      for (const [index, question] of [
+      const questions = [
         'BOOK',
         '99',
         '1',
         date,
         '1',
-      ].entries()) {
+        '123',
+        'Sample Name',
+        'What services do you offer?',
+        'not-an-email',
+        'sample@example.test',
+        'ok',
+        'Discuss a new project',
+      ];
+      for (const [index, question] of questions.entries()) {
         const live = await service.process(
           tx as never,
           snapshot,
@@ -215,6 +235,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           turnAt,
           `wamid.booking-preview.${String(index)}`,
         );
+        const liveRequests = meetings.requestInTransaction.mock.calls.length;
         const result = await bookingPreview.preview(clinicId, 'OWNER', {
           question,
           draft,
@@ -223,7 +244,12 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         expect(result.reply).toBe(
           live?.response.type === 'TEXT' ? live.response.text : null,
         );
-        expect(result.bookingSlotSelected).toBe(index === 4 ? true : undefined);
+        expect(result.bookingCompleted).toBe(
+          index === questions.length - 1 ? true : undefined,
+        );
+        expect(meetings.requestInTransaction).toHaveBeenCalledTimes(
+          liveRequests,
+        );
         booking = result.booking;
         const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
           data: { botContextJson: typeof snapshot.botContextJson };
@@ -231,12 +257,31 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         snapshot = { ...snapshot, botContextJson: update.data.botContextJson };
       }
       expect(booking).toBeUndefined();
-      expect(readOnly.slots).toHaveBeenCalledExactlyOnceWith(clinicId, {
+      expect(readOnly.slots).toHaveBeenCalledTimes(2);
+      expect(readOnly.slots).toHaveBeenLastCalledWith(clinicId, {
         meetingTypeId: typeId,
         date,
       });
       expect(client.$transaction).not.toHaveBeenCalled();
-      expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+      expect(meetings.requestInTransaction).toHaveBeenCalledTimes(1);
+      readOnly.slots.mockResolvedValueOnce([]);
+      const changed = await bookingPreview.preview(clinicId, 'OWNER', {
+        question: 'Discuss a new project',
+        draft,
+        booking: {
+          stage: 'MEETING_PURPOSE',
+          meetingTypeId: typeId,
+          date,
+          slot,
+        },
+      });
+      expect(changed).toMatchObject({
+        reply:
+          'That slot is no longer available. Please choose another date (YYYY-MM-DD).',
+        booking: { stage: 'DATE', meetingTypeId: typeId },
+      });
+      expect(changed.bookingCompleted).toBeUndefined();
+      expect(client.$transaction).not.toHaveBeenCalled();
     },
   );
 

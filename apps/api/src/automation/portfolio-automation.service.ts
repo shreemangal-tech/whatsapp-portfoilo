@@ -33,10 +33,23 @@ import {
   ambiguousBookingDatePrompt,
   ambiguousBookingSlotPrompt,
   bookingDatePrompt,
+  bookingIntakeInterruption,
+  bookingIntakeReminder,
+  bookingIntakeUnavailable,
   bookingSideQuestionFallback,
+  bookingSlotUnavailable,
+  invalidMeetingEmail,
+  invalidMeetingName,
+  invalidMeetingPurpose,
+  isBookingIntakeStage,
   meetingLocalTime,
+  meetingEmailSchema,
+  meetingNameSchema,
+  meetingPurposeSchema,
   onlineBookingUnavailable,
   portfolioSlotList,
+  requestMeetingEmail,
+  requestMeetingPurpose,
   selectedMeetingSlotPrompt,
   selectedMeetingTypePrompt,
 } from '../portfolio/portfolio-booking-conversation.js';
@@ -93,13 +106,6 @@ interface Conversation {
   mode: 'BOT' | 'HUMAN';
   patientId: string;
 }
-
-const intakePrompts: Partial<Record<State['stage'], string>> = {
-  NAME: 'Please reply with your name, for example Priya Sharma, or reply MENU.',
-  MEETING_EMAIL:
-    'Please reply with your email, for example name@example.com, or reply MENU.',
-  MEETING_PURPOSE: 'Please reply with a short meeting reason, or reply MENU.',
-};
 
 const SESSION_MS = 30 * 60_000;
 
@@ -228,7 +234,12 @@ export class PortfolioAutomationService {
     const inquiryStage = isPortfolioInquiryStage(next.stage)
       ? next.stage
       : undefined;
-    const intakePrompt = intakePrompts[next.stage];
+    const bookingIntakeStage = isBookingIntakeStage(next.stage)
+      ? next.stage
+      : undefined;
+    const intakePrompt = bookingIntakeStage
+      ? bookingIntakeReminder(bookingIntakeStage)
+      : undefined;
     const menu = routePortfolioInput(
       incoming,
       publicProfile,
@@ -242,6 +253,9 @@ export class PortfolioAutomationService {
       },
     );
     const { intent, naturalBooking } = menu;
+    const intakeInterruption = bookingIntakeStage
+      ? bookingIntakeInterruption(bookingIntakeStage, incoming, intent)
+      : undefined;
     const customerPhone = async () =>
       (
         await tx.patient.findFirstOrThrow({
@@ -368,27 +382,8 @@ export class PortfolioAutomationService {
       intent === 'CUSTOM'
     ) {
       reply = intakePrompt ? menu.text + '\n\n' + intakePrompt : menu.text;
-    } else if (
-      intakePrompt &&
-      (looksLikeQuestion(incoming) ||
-        [
-          'help',
-          'skip',
-          'back',
-          'yes',
-          'no',
-          'inquiry',
-          'book',
-          'change',
-          'my bookings',
-        ].includes(normalized) ||
-        intent !== 'UNKNOWN' ||
-        /^portfolio:/i.test(incoming))
-    ) {
-      reply = looksLikeQuestion(incoming)
-        ? "I don't have a published answer to that question. Reply OWNER to ask the business.\n\n" +
-          intakePrompt
-        : intakePrompt;
+    } else if (intakeInterruption) {
+      reply = intakeInterruption;
     } else if (next.stage === 'BOOKINGS') {
       const bookingId = next.bookingChoices?.[Number(numberReply) - 1];
       if (!bookingId) {
@@ -482,47 +477,42 @@ export class PortfolioAutomationService {
     } else if (
       ['NAME', 'MEETING_EMAIL', 'MEETING_PURPOSE'].includes(next.stage)
     ) {
-      const email = z.email().max(254).safeParse(incoming);
-      const purpose = z.string().min(3).max(500).safeParse(incoming);
+      const email = meetingEmailSchema.safeParse(incoming);
+      const purpose = meetingPurposeSchema.safeParse(incoming);
       const type = types.find((item) => item.id === next.meetingTypeId);
       if (!policy || policy.mode === 'REQUEST_ONLY' || !type || !next.slot) {
         next = initial;
-        reply = 'Availability changed. Reply 1 to start again.';
+        reply = bookingIntakeUnavailable;
       } else if (next.stage === 'NAME') {
         if (
           content.type !== 'TEXT' ||
-          !/\p{L}/u.test(incoming) ||
-          incoming.length > 120
+          !meetingNameSchema.safeParse(incoming).success
         ) {
-          reply =
-            'Please reply with your name (up to 120 characters), or reply MENU.';
+          reply = invalidMeetingName;
         } else {
           next = {
             ...next,
             stage: 'MEETING_EMAIL',
             meetingCustomerName: incoming,
           };
-          reply =
-            'What email address should the owner use for this meeting? Reply MENU to exit.';
+          reply = requestMeetingEmail;
         }
       } else if (next.stage === 'MEETING_EMAIL') {
         if (content.type !== 'TEXT' || !email.success) {
-          reply = 'Please enter a valid email address, or reply MENU to exit.';
+          reply = invalidMeetingEmail;
         } else {
           next = {
             ...next,
             stage: 'MEETING_PURPOSE',
             meetingCustomerEmail: email.data,
           };
-          reply =
-            'What would you like to discuss in the meeting? Reply MENU to exit.';
+          reply = requestMeetingPurpose;
         }
       } else if (!next.meetingCustomerName || !next.meetingCustomerEmail) {
         next = initial;
         reply = 'Please start a new meeting request from the menu.';
       } else if (content.type !== 'TEXT' || !purpose.success) {
-        reply =
-          'Enter a short meeting reason (3–500 characters), or reply MENU.';
+        reply = invalidMeetingPurpose;
       } else if (!sourceMessageId) {
         // The webhook provider message ID is mandatory for idempotent writes.
         throw new Error(
@@ -563,8 +553,7 @@ export class PortfolioAutomationService {
             throw error;
           }
           next = { ...initial, stage: 'DATE', meetingTypeId: type.id };
-          reply =
-            'That slot is no longer available. Please choose another date (YYYY-MM-DD).';
+          reply = bookingSlotUnavailable;
         }
       }
     } else if (

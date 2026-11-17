@@ -172,8 +172,8 @@ export function SettingsBusinessAssistant({
 
   const { saved, draft } = state;
   const previewContext = inquiryStage !== undefined || booking !== undefined;
-  const bookingSlotSelected =
-    previewState.status === 'ready' && previewState.result.bookingSlotSelected;
+  const bookingCompleted =
+    previewState.status === 'ready' && previewState.result.bookingCompleted;
   const resetPreview = () => {
     previewAbort.current?.abort();
     setPreviewState({ status: 'idle' });
@@ -490,7 +490,7 @@ export function SettingsBusinessAssistant({
                   type="text"
                   value={previewQuestion}
                   maxLength={600}
-                  disabled={bookingSlotSelected}
+                  disabled={bookingCompleted}
                   placeholder="Type a real customer question"
                   onChange={(event) => {
                     setPreviewQuestion(event.target.value);
@@ -503,7 +503,7 @@ export function SettingsBusinessAssistant({
                 variant="outlined"
                 disabled={
                   !parsed.success ||
-                  bookingSlotSelected === true ||
+                  bookingCompleted === true ||
                   !previewQuestion.trim() ||
                   previewState.status === 'loading'
                 }
@@ -557,7 +557,7 @@ export function SettingsBusinessAssistant({
                 )}
                 {previewState.status === 'loading' ? 'Checking…' : 'Test reply'}
               </MaterialButton>
-              {(previewContext || bookingSlotSelected) && (
+              {(previewContext || bookingCompleted) && (
                 <MaterialButton
                   type="button"
                   variant="outlined"
@@ -595,8 +595,8 @@ export function SettingsBusinessAssistant({
                   <small>Simulated customer with no upcoming meetings</small>
                 )}
                 <p>{previewState.result.reply}</p>
-                {previewState.result.bookingSlotSelected && (
-                  <small>Simulated selection only.</small>
+                {previewState.result.bookingCompleted && (
+                  <small>Simulated outcome. No meeting was booked.</small>
                 )}
                 {previewState.result.evidence &&
                   previewState.result.evidence.length > 0 && (

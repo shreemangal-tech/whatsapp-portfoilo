@@ -1,4 +1,76 @@
-import type { BookingPreference } from '@clinic/contracts';
+import type {
+  BookingIntakeStage,
+  BookingPreference,
+  BusinessAssistantIntent,
+} from '@clinic/contracts';
+import { z } from 'zod';
+import { looksLikeQuestion } from './portfolio-inquiry-flow.js';
+
+const bookingIntakePrompts = {
+  NAME: 'Please reply with your name, for example Priya Sharma, or reply MENU.',
+  MEETING_EMAIL:
+    'Please reply with your email, for example name@example.com, or reply MENU.',
+  MEETING_PURPOSE: 'Please reply with a short meeting reason, or reply MENU.',
+} satisfies Record<BookingIntakeStage, string>;
+
+export function isBookingIntakeStage(
+  stage: string,
+): stage is BookingIntakeStage {
+  return Object.hasOwn(bookingIntakePrompts, stage);
+}
+
+export function bookingIntakeInterruption(
+  stage: BookingIntakeStage,
+  input: string,
+  intent: BusinessAssistantIntent,
+): string | undefined {
+  const reminder = bookingIntakePrompts[stage];
+  const question = looksLikeQuestion(input);
+  if (question) {
+    return (
+      "I don't have a published answer to that question. Reply OWNER to ask the business.\n\n" +
+      reminder
+    );
+  }
+  if (
+    [
+      'help',
+      'skip',
+      'back',
+      'yes',
+      'no',
+      'inquiry',
+      'book',
+      'change',
+      'my bookings',
+    ].includes(input.toLowerCase()) ||
+    intent !== 'UNKNOWN' ||
+    /^portfolio:/i.test(input)
+  )
+    return reminder;
+}
+
+export function bookingIntakeReminder(stage: BookingIntakeStage): string {
+  return bookingIntakePrompts[stage];
+}
+
+export const meetingNameSchema = z.string().max(120).regex(/\p{L}/u);
+export const meetingEmailSchema = z.email().max(254);
+export const meetingPurposeSchema = z.string().min(3).max(500);
+export const invalidMeetingName =
+  'Please reply with your name (up to 120 characters), or reply MENU.';
+export const invalidMeetingEmail =
+  'Please enter a valid email address, or reply MENU to exit.';
+export const invalidMeetingPurpose =
+  'Enter a short meeting reason (3–500 characters), or reply MENU.';
+export const requestMeetingEmail =
+  'What email address should the owner use for this meeting? Reply MENU to exit.';
+export const requestMeetingPurpose =
+  'What would you like to discuss in the meeting? Reply MENU to exit.';
+export const bookingSlotUnavailable =
+  'That slot is no longer available. Please choose another date (YYYY-MM-DD).';
+export const bookingIntakeUnavailable =
+  'Availability changed. Reply 1 to start again.';
 
 export const bookingDatePrompt =
   'Send a date in YYYY-MM-DD format or try “tomorrow evening”. Reply MENU to exit.';

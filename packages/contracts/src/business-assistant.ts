@@ -134,6 +134,13 @@ export const bookingPreferenceSchema = z.strictObject({
 });
 export type BookingPreference = z.infer<typeof bookingPreferenceSchema>;
 
+export const bookingIntakeStageSchema = z.enum([
+  'NAME',
+  'MEETING_EMAIL',
+  'MEETING_PURPOSE',
+]);
+export type BookingIntakeStage = z.infer<typeof bookingIntakeStageSchema>;
+
 const bookingPreviewSchema = z.discriminatedUnion('stage', [
   z.strictObject({
     stage: z.literal('TYPE'),
@@ -151,6 +158,12 @@ const bookingPreviewSchema = z.discriminatedUnion('stage', [
     preference: bookingPreferenceSchema,
     slotChoices: z.array(z.iso.datetime()).max(10),
     page: z.number().int().min(0).max(100),
+  }),
+  z.strictObject({
+    stage: bookingIntakeStageSchema,
+    meetingTypeId: z.uuid(),
+    slot: z.iso.datetime(),
+    date: z.iso.date(),
   }),
 ]);
 export type BookingPreview = z.infer<typeof bookingPreviewSchema>;
@@ -188,7 +201,7 @@ export const businessAssistantPreviewResponseSchema = z.strictObject({
   scenario: z.literal('CUSTOMER_WITHOUT_BOOKINGS').optional(),
   inquiryStage: businessInquiryPreviewStageSchema.optional(),
   booking: bookingPreviewSchema.optional(),
-  bookingSlotSelected: z.literal(true).optional(),
+  bookingCompleted: z.literal(true).optional(),
   evidence: z
     .array(z.object({ question: z.string(), answer: z.string() }))
     .max(5)

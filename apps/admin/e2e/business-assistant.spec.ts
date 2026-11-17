@@ -55,14 +55,21 @@ for (const width of [1440, 375]) {
           booking?: BookingPreview;
         };
         const meetingTypeId = 'd5f266a0-9fcc-4cf6-9e08-5123764682ee';
+        const selection = {
+          meetingTypeId,
+          date: '2026-12-01',
+          slot: '2026-12-01T10:00:00.000Z',
+        };
         if (request.question === 'BOOK' || request.booking) {
           const stage = request.booking?.stage;
           const scenarios = {
             TYPE: {
+              question: '1',
               reply: 'You selected Consultation. Send a date.',
               booking: { stage: 'DATE', meetingTypeId },
             },
             DATE: {
+              question: selection.date,
               reply: 'Available times',
               booking: {
                 stage: 'SLOT',
@@ -73,22 +80,39 @@ for (const width of [1440, 375]) {
               },
             },
             SLOT: {
+              question: '1',
               reply: 'Selected 3:30 PM. Please reply with your name.',
-              bookingSlotSelected: true,
+              booking: { stage: 'NAME', ...selection },
+            },
+            NAME: {
+              question: 'Sample Name',
+              reply: 'What email address should the owner use?',
+              booking: { stage: 'MEETING_EMAIL', ...selection },
+            },
+            MEETING_EMAIL: {
+              question: 'sample@example.test',
+              reply: 'What would you like to discuss?',
+              booking: { stage: 'MEETING_PURPOSE', ...selection },
+            },
+            MEETING_PURPOSE: {
+              question: 'Discuss a new project',
+              reply: 'Your meeting is confirmed.',
+              bookingCompleted: true,
             },
           };
-          expect(request.question).toBe(
-            stage === 'DATE' ? '2026-12-01' : stage ? '1' : 'BOOK',
-          );
+          const scenario = stage
+            ? scenarios[stage]
+            : {
+                question: 'BOOK',
+                reply: 'Choose a meeting type',
+                booking: { stage: 'TYPE', typeChoices: [meetingTypeId] },
+              };
+          const { question, ...result } = scenario;
+          expect(request.question).toBe(question);
           await route.fulfill({
             json: {
               source: 'BUILT_IN',
-              ...(stage
-                ? scenarios[stage]
-                : {
-                    reply: 'Choose a meeting type',
-                    booking: { stage: 'TYPE', typeChoices: [meetingTypeId] },
-                  }),
+              ...result,
             },
           });
           return;
@@ -219,14 +243,23 @@ for (const width of [1440, 375]) {
     await page.getByLabel('Customer question', { exact: true }).fill('BOOK');
     await page.getByRole('button', { name: 'Test reply' }).click();
     await expect(page.getByText('Choose a meeting type')).toBeVisible();
-    for (const question of ['1', '2026-12-01', '1']) {
+    for (const question of [
+      '1',
+      '2026-12-01',
+      '1',
+      'Sample Name',
+      'sample@example.test',
+      'Discuss a new project',
+    ]) {
       await followUp.fill(question);
       await page.getByRole('button', { name: 'Test reply' }).click();
       await expect(page.getByRole('button', { name: 'Checking…' })).toHaveCount(
         0,
       );
     }
-    await expect(page.getByText('Simulated selection only.')).toBeVisible();
+    await expect(
+      page.getByText('Simulated outcome. No meeting was booked.'),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Restart preview' }).click();
     await page.getByRole('checkbox', { name: 'Enable AI replies' }).check();
     await page

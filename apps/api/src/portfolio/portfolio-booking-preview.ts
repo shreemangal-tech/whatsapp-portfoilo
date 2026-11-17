@@ -1,14 +1,26 @@
-import type {
-  BookingPreference,
-  BookingPreview,
-  BusinessAssistantPreviewResponse,
+import {
+  formatBusinessMeetingNotice,
+  type BookingPreference,
+  type BookingPreview,
+  type BusinessAssistantPreviewResponse,
+  type BusinessBookingPolicy,
 } from '@clinic/contracts';
 import {
   ambiguousBookingDatePrompt,
   ambiguousBookingSlotPrompt,
   bookingDatePrompt,
+  bookingIntakeUnavailable,
+  bookingSlotUnavailable,
+  invalidMeetingEmail,
+  invalidMeetingName,
+  invalidMeetingPurpose,
+  meetingEmailSchema,
+  meetingNameSchema,
+  meetingPurposeSchema,
   onlineBookingUnavailable,
   portfolioSlotList,
+  requestMeetingEmail,
+  requestMeetingPurpose,
   selectedMeetingSlotPrompt,
   selectedMeetingTypePrompt,
 } from './portfolio-booking-conversation.js';
@@ -24,7 +36,7 @@ export async function previewBookingTurn({
   now,
   timezone,
   meetingTypes,
-  bookable,
+  bookingMode,
   preference,
   bookingMenu,
   slots,
@@ -34,18 +46,20 @@ export async function previewBookingTurn({
   now: Date;
   timezone: string;
   meetingTypes: readonly PortfolioMenuMeetingType[];
-  bookable: boolean;
+  bookingMode: BusinessBookingPolicy['mode'] | undefined;
   preference: BookingPreference | 'AMBIGUOUS' | null;
   bookingMenu: string;
   slots: (meetingTypeId: string, date: string) => Promise<string[]>;
 }): Promise<
   Pick<
     BusinessAssistantPreviewResponse,
-    'reply' | 'booking' | 'bookingSlotSelected'
+    'reply' | 'booking' | 'bookingCompleted'
   >
 > {
   const choice = /^([0-9]+)[.)]?$/.exec(question)?.[1];
   const normalized = question.toLowerCase();
+  const bookable =
+    bookingMode === 'INSTANT' || bookingMode === 'OWNER_APPROVAL';
   if (booking.stage === 'TYPE') {
     const selected = bookable
       ? meetingTypes.find(
@@ -78,15 +92,57 @@ export async function previewBookingTurn({
       },
     };
   }
-  if (
-    !bookable ||
-    !meetingTypes.some(({ id }) => id === booking.meetingTypeId)
-  ) {
+  const meetingType = meetingTypes.find(
+    ({ id }) => id === booking.meetingTypeId,
+  );
+  if (!bookable || !meetingType) {
     return {
       reply:
         booking.stage === 'DATE'
           ? onlineBookingUnavailable
-          : 'Availability changed. Reply 1 to start a new meeting request.',
+          : 'slot' in booking
+            ? bookingIntakeUnavailable
+            : 'Availability changed. Reply 1 to start a new meeting request.',
+    };
+  }
+  if ('slot' in booking) {
+    if (booking.stage === 'NAME') {
+      return meetingNameSchema.safeParse(question).success
+        ? {
+            reply: requestMeetingEmail,
+            booking: { ...booking, stage: 'MEETING_EMAIL' },
+          }
+        : { reply: invalidMeetingName, booking };
+    }
+    if (booking.stage === 'MEETING_EMAIL') {
+      return meetingEmailSchema.safeParse(question).success
+        ? {
+            reply: requestMeetingPurpose,
+            booking: { ...booking, stage: 'MEETING_PURPOSE' },
+          }
+        : { reply: invalidMeetingEmail, booking };
+    }
+    if (!meetingPurposeSchema.safeParse(question).success)
+      return { reply: invalidMeetingPurpose, booking };
+    const available = await slots(booking.meetingTypeId, booking.date);
+    if (!available.includes(booking.slot)) {
+      return {
+        reply: bookingSlotUnavailable,
+        booking: { stage: 'DATE', meetingTypeId: booking.meetingTypeId },
+      };
+    }
+    return {
+      reply: formatBusinessMeetingNotice(
+        {
+          startsAt: booking.slot,
+          endsAt: new Date(
+            Date.parse(booking.slot) + meetingType.durationMinutes * 60_000,
+          ).toISOString(),
+          status: bookingMode === 'INSTANT' ? 'CONFIRMED' : 'PENDING',
+        },
+        timezone,
+      ),
+      bookingCompleted: true,
     };
   }
   let requested: BookingPreference;
@@ -102,7 +158,12 @@ export async function previewBookingTurn({
     if (selected) {
       return {
         reply: selectedMeetingSlotPrompt(selected, timezone),
-        bookingSlotSelected: true,
+        booking: {
+          stage: 'NAME',
+          meetingTypeId: booking.meetingTypeId,
+          date: booking.preference.date,
+          slot: selected,
+        },
       };
     }
     const slotRequest =

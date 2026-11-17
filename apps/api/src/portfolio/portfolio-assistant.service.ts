@@ -20,7 +20,12 @@ import {
   selectBusinessAnswer,
 } from './portfolio-openrouter.service.js';
 import { parseBookingPreference } from './portfolio-booking-preference.js';
-import { bookingSideQuestionFallback } from './portfolio-booking-conversation.js';
+import {
+  bookingIntakeInterruption,
+  bookingIntakeReminder,
+  bookingSideQuestionFallback,
+  isBookingIntakeStage,
+} from './portfolio-booking-conversation.js';
 import { previewBookingTurn } from './portfolio-booking-preview.js';
 import { PortfolioMeetingsService } from './portfolio-meetings.service.js';
 import {
@@ -100,11 +105,16 @@ export class PortfolioAssistantService {
     const preference = parseBookingPreference(question, now, timezone);
     const aiEnabled = draft.aiEnabled === true && isOpenRouterConfigured();
     const inMenu = inquiryStage === undefined && booking === undefined;
+    const bookingIntakeStage =
+      booking && isBookingIntakeStage(booking.stage)
+        ? booking.stage
+        : undefined;
     const bookable =
       !!policy && policy.mode !== 'REQUEST_ONLY' && meetingTypes.length > 0;
     const route = routePortfolioInput(question, profile, meetingTypes, draft, {
       inMenu,
-      exactFaqOnly: inquiryStage !== undefined,
+      exactFaqOnly:
+        inquiryStage !== undefined || bookingIntakeStage !== undefined,
       aiEnabled,
       preference,
     });
@@ -178,14 +188,28 @@ export class PortfolioAssistantService {
       if (['SERVICES', 'BUSINESS_INFO', 'CUSTOM'].includes(intent)) {
         return {
           source: intent === 'CUSTOM' ? 'SAVED_ANSWER' : 'BUILT_IN',
-          reply: route.text,
+          reply: bookingIntakeStage
+            ? route.text + '\n\n' + bookingIntakeReminder(bookingIntakeStage)
+            : route.text,
           intent,
           handoff: false,
           booking,
           ...(route.evidence ? { evidence: [route.evidence] } : {}),
         };
       }
+      const interruption = bookingIntakeStage
+        ? bookingIntakeInterruption(bookingIntakeStage, question, intent)
+        : undefined;
+      if (interruption)
+        return {
+          source: 'BUILT_IN',
+          reply: interruption,
+          intent,
+          handoff: false,
+          booking,
+        };
       if (
+        !bookingIntakeStage &&
         aiEnabled &&
         intent === 'UNKNOWN' &&
         (booking.stage === 'TYPE' || preference === null) &&
@@ -215,7 +239,7 @@ export class PortfolioAssistantService {
           now,
           timezone,
           meetingTypes,
-          bookable,
+          bookingMode: policy?.mode,
           preference,
           bookingMenu: buildPortfolioMenuReply(
             'book',
