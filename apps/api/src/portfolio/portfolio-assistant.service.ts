@@ -19,14 +19,10 @@ import {
   isOpenRouterConfigured,
   selectBusinessAnswer,
 } from './portfolio-openrouter.service.js';
+import { parseBookingPreference } from './portfolio-booking-preference.js';
 import {
-  isNaturalBookingRequest,
-  parseBookingPreference,
-} from './portfolio-booking-preference.js';
-import {
-  buildPortfolioMenuReply,
-  isPortfolioAiQuestion,
-  ownerReplyExpectation,
+  routePortfolioInput,
+  portfolioAiFallback,
   publicBusinessSelect,
   publicBusinessView,
 } from './portfolio-whatsapp-menu.js';
@@ -87,39 +83,46 @@ export class PortfolioAssistantService {
     if (!business) throw new NotFoundException('Business not found.');
     const { profile, meetingTypes, timezone } = publicBusinessView(business);
     const aiEnabled = draft.aiEnabled === true && isOpenRouterConfigured();
-    const naturalBooking =
-      isNaturalBookingRequest(question) &&
-      parseBookingPreference(question, new Date(), timezone) !== null;
-    const route = buildPortfolioMenuReply(
-      naturalBooking ? 'portfolio:book' : question,
-      profile,
-      meetingTypes,
-      draft,
+    const route = routePortfolioInput(question, profile, meetingTypes, draft, {
+      inMenu: true,
       aiEnabled,
-    );
-    if (route.intent === 'CUSTOM')
-      return { source: 'SAVED_ANSWER', reply: route.text };
-    if (route.intent === 'MY_BOOKINGS') {
+      preference: parseBookingPreference(question, new Date(), timezone),
+    });
+    const { intent, handoff } = route;
+    if (intent === 'CUSTOM')
+      return {
+        source: 'SAVED_ANSWER',
+        reply: route.text,
+        intent,
+        handoff,
+        ...(route.evidence ? { evidence: [route.evidence] } : {}),
+      };
+    if (intent === 'MY_BOOKINGS') {
       return {
         source: 'BUILT_IN',
         reply:
           'WhatsApp verifies the customer and lists their upcoming meetings.',
+        intent,
+        handoff,
       };
     }
-    if (route.intent !== 'UNKNOWN')
-      return { source: 'BUILT_IN', reply: route.text };
-    if (aiEnabled && isPortfolioAiQuestion(question)) {
+    if (intent !== 'UNKNOWN')
+      return { source: 'BUILT_IN', reply: route.text, intent, handoff };
+    if (route.useMenuAi) {
       const answer = await selectBusinessAnswer(
         question,
         buildBusinessFacts(draft.items, profile, meetingTypes),
       );
-      if (answer) return { source: 'AI_MATCH', reply: answer };
+      if (answer)
+        return { source: 'AI_MATCH', ...answer, intent, handoff: false };
       return {
         source: 'FALLBACK',
-        reply: draft.fallbackText + '\n\n' + ownerReplyExpectation,
+        reply: portfolioAiFallback(draft),
+        intent,
+        handoff: true,
       };
     }
-    return { source: 'FALLBACK', reply: route.text };
+    return { source: 'FALLBACK', reply: route.text, intent, handoff };
   }
 
   async put(

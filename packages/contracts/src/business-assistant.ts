@@ -112,13 +112,34 @@ export const businessAssistantConfigSchema = editableFields
 
 /** Owner-only preview of unsaved business responses. */
 export const businessAssistantPreviewRequestSchema = z.strictObject({
-  question: z.string().trim().min(3).max(400),
+  question: z.string().trim().min(1).max(600),
   draft: updateBusinessAssistantConfigSchema,
 });
+
+export const businessAssistantIntentSchema = z.enum([
+  'WELCOME',
+  'BOOK',
+  'MY_BOOKINGS',
+  'INQUIRY',
+  'SERVICES',
+  'BUSINESS_INFO',
+  'TALK_TO_OWNER',
+  'CUSTOM',
+  'UNKNOWN',
+]);
+export type BusinessAssistantIntent = z.infer<
+  typeof businessAssistantIntentSchema
+>;
 
 export const businessAssistantPreviewResponseSchema = z.strictObject({
   source: z.enum(['SAVED_ANSWER', 'AI_MATCH', 'FALLBACK', 'BUILT_IN']),
   reply: z.string().trim().min(1).max(4096),
+  intent: businessAssistantIntentSchema.optional(),
+  handoff: z.boolean().optional(),
+  evidence: z
+    .array(z.object({ question: z.string(), answer: z.string() }))
+    .max(5)
+    .optional(),
 });
 
 export type BusinessAssistantPreviewResponse = z.infer<

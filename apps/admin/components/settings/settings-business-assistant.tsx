@@ -31,6 +31,21 @@ type Draft = Omit<UpdateBusinessAssistantConfig, 'items' | 'aiEnabled'> & {
   aiEnabled: boolean;
   items: DraftItem[];
 };
+const previewIntentLabels: Record<
+  NonNullable<BusinessAssistantPreviewResponse['intent']>,
+  string
+> = {
+  WELCOME: 'Welcome menu',
+  BOOK: 'Booking',
+  MY_BOOKINGS: 'Manage an existing booking',
+  INQUIRY: 'Start an inquiry',
+  SERVICES: 'Services',
+  BUSINESS_INFO: 'Business information',
+  TALK_TO_OWNER: 'Talk to the owner',
+  CUSTOM: 'Saved question',
+  UNKNOWN: 'Open question',
+};
+
 type PreviewState =
   | { status: 'idle' }
   | { status: 'loading' }
@@ -450,7 +465,7 @@ export function SettingsBusinessAssistant({
                 <input
                   type="text"
                   value={previewQuestion}
-                  maxLength={400}
+                  maxLength={600}
                   placeholder="Type a real customer question"
                   onChange={(event) => {
                     setPreviewQuestion(event.target.value);
@@ -463,7 +478,7 @@ export function SettingsBusinessAssistant({
                 variant="outlined"
                 disabled={
                   !parsed.success ||
-                  previewQuestion.trim().length < 3 ||
+                  !previewQuestion.trim() ||
                   previewState.status === 'loading'
                 }
                 onClick={() => {
@@ -516,9 +531,32 @@ export function SettingsBusinessAssistant({
                       ? 'AI matched your business facts'
                       : previewState.result.source === 'BUILT_IN'
                         ? 'Built-in WhatsApp action'
-                        : 'No answer found — owner follow-up'}
+                        : previewState.result.handoff
+                          ? 'No answer found. Routes to the owner.'
+                          : 'Fallback reply'}
                 </strong>
+                {previewState.result.intent && (
+                  <small>
+                    {previewIntentLabels[previewState.result.intent]}
+                  </small>
+                )}
                 <p>{previewState.result.reply}</p>
+                {previewState.result.evidence &&
+                  previewState.result.evidence.length > 0 && (
+                    <>
+                      <strong>Evidence used</strong>
+                      <ul>
+                        {previewState.result.evidence.map(
+                          ({ question, answer }, index) => (
+                            <li key={String(index)}>
+                              <strong>{question}</strong>
+                              <span>{answer}</span>
+                            </li>
+                          ),
+                        )}
+                      </ul>
+                    </>
+                  )}
               </div>
             )}
             {previewState.status === 'error' && (

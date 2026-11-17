@@ -44,8 +44,20 @@ for (const width of [1440, 375]) {
     await page.route(
       '**/api/v1/business/current/assistant/preview',
       async (route) => {
+        expect(route.request().postDataJSON()).toMatchObject({ question: '5' });
         await route.fulfill({
-          json: { source: 'SAVED_ANSWER', reply: 'We open on weekdays.' },
+          json: {
+            source: 'SAVED_ANSWER',
+            reply: 'We open on weekdays.',
+            intent: 'CUSTOM',
+            handoff: false,
+            evidence: [
+              {
+                question: 'When are you open?',
+                answer: 'We open on weekdays.',
+              },
+            ],
+          },
         });
       },
     );
@@ -92,12 +104,12 @@ for (const width of [1440, 375]) {
       .last()
       .fill('We open on weekdays.');
 
+    await page.getByLabel('Show in menu').last().check();
     await page.getByRole('link', { name: 'Jump to reply tester' }).click();
-    await page
-      .getByLabel('Customer question', { exact: true })
-      .fill('Opening hours');
+    await page.getByLabel('Customer question', { exact: true }).fill('5');
     await page.getByRole('button', { name: 'Test reply' }).click();
     await expect(page.getByText('Matched a saved answer')).toBeVisible();
+    await expect(page.getByText('Evidence used')).toBeVisible();
     await page.getByRole('checkbox', { name: 'Enable AI replies' }).check();
     await page.getByRole('button', { name: 'Publish answers' }).click();
     await expect.poll(() => assistant.items.length).toBe(26);

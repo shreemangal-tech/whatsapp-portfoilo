@@ -3,23 +3,20 @@ import {
   businessBookingPolicySchema,
   defaultBusinessAssistantText,
   type BusinessAssistantItem,
+  type BusinessAssistantIntent,
 } from '@clinic/contracts';
+
+import {
+  isNaturalBookingRequest,
+  type BookingPreference,
+} from './portfolio-booking-preference.js';
 
 /**
  * Phase 4 deterministic business WhatsApp menu.
  * Pure message-to-intent adapter: no AI, database writes or second webhook.
  * The existing signed Meta webhook worker must call this only after tenant resolution.
  */
-export type PortfolioMenuIntent =
-  | 'WELCOME'
-  | 'BOOK'
-  | 'MY_BOOKINGS'
-  | 'INQUIRY'
-  | 'SERVICES'
-  | 'BUSINESS_INFO'
-  | 'TALK_TO_OWNER'
-  | 'CUSTOM'
-  | 'UNKNOWN';
+export type PortfolioMenuIntent = BusinessAssistantIntent;
 
 export interface PortfolioMenuProfile {
   name: string;
@@ -70,6 +67,7 @@ export function publicBusinessView(
   };
   return {
     profile,
+    policy: policy.success ? policy.data : null,
     timezone: policy.success ? policy.data.timezone : business.timezone,
     meetingTypes: policy.success
       ? policy.data.meetingTypes.filter(({ active }) => active)
@@ -96,6 +94,7 @@ export interface PortfolioMenuReply {
   text: string;
   choices: readonly { id: string; title: string }[];
   handoff: boolean;
+  evidence?: { question: string; answer: string };
 }
 
 const CHOICES = [
@@ -308,6 +307,7 @@ export function buildPortfolioMenuReply(
   if (answer) {
     return {
       intent: 'CUSTOM',
+      evidence: { question: answer.question, answer: answer.answer },
       handoff: false,
       choices: [{ id: 'portfolio:menu', title: 'Main Menu' }],
       text:
@@ -430,4 +430,45 @@ export function buildPortfolioMenuReply(
             defaultBusinessAssistantText.welcomeText) +
           footer,
   };
+}
+
+export function routePortfolioInput(
+  input: string,
+  profile: PortfolioMenuProfile,
+  meetingTypes: readonly PortfolioMenuMeetingType[],
+  assistant: PortfolioAssistantContent,
+  options: {
+    inMenu: boolean;
+    aiEnabled: boolean;
+    exactFaqOnly?: boolean;
+    preference: BookingPreference | 'AMBIGUOUS' | null;
+  },
+) {
+  const naturalBooking =
+    options.inMenu &&
+    options.preference !== null &&
+    isNaturalBookingRequest(input);
+  const menu = buildPortfolioMenuReply(
+    naturalBooking ? 'portfolio:book' : input,
+    profile,
+    meetingTypes,
+    assistant,
+    options.aiEnabled || options.exactFaqOnly,
+    options.inMenu,
+  );
+  return {
+    ...menu,
+    naturalBooking,
+    useMenuAi:
+      options.inMenu &&
+      options.aiEnabled &&
+      menu.intent === 'UNKNOWN' &&
+      isPortfolioAiQuestion(input),
+  };
+}
+
+export function portfolioAiFallback(
+  assistant: PortfolioAssistantContent,
+): string {
+  return assistant.fallbackText + '\n\n' + ownerReplyExpectation;
 }

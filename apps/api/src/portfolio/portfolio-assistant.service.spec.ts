@@ -111,6 +111,14 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     expect(result).toEqual({
       source: 'SAVED_ANSWER',
       reply: 'Delivery is free over ₹500.',
+      intent: 'CUSTOM',
+      handoff: false,
+      evidence: [
+        {
+          question: config.items[0]?.question,
+          answer: config.items[0]?.answer,
+        },
+      ],
     });
     expect(client.$transaction).not.toHaveBeenCalled();
   });
@@ -140,6 +148,8 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     });
     expect(result).toEqual({
       source: 'FALLBACK',
+      intent: 'UNKNOWN',
+      handoff: false,
       reply: config.fallbackText + '\nReply MENU to see the options.',
     });
     expect(client.$transaction).not.toHaveBeenCalled();
@@ -188,9 +198,12 @@ describe('Business assistant owner isolation (code-only tests)', () => {
       question: 'Is there a shipping charge for big orders?',
       draft: { ...config, aiEnabled: true },
     });
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       source: 'AI_MATCH',
       reply: 'Delivery is free over ₹500.',
+      intent: 'UNKNOWN',
+      handoff: false,
+      evidence: [{ answer: 'Delivery is free over ₹500.' }],
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(client.$transaction).not.toHaveBeenCalled();
@@ -207,6 +220,8 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     });
     expect(result).toEqual({
       source: 'FALLBACK',
+      intent: 'UNKNOWN',
+      handoff: true,
       reply: expect.stringContaining(config.fallbackText) as unknown,
     });
   });

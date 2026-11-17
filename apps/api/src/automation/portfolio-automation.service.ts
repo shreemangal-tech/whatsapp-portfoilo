@@ -8,7 +8,6 @@ import {
 import {
   businessAssistantConfigSchema,
   defaultBusinessAssistantText,
-  businessBookingPolicySchema,
   formatBusinessMeetingNotice,
 } from '@clinic/contracts';
 import type { Prisma } from '@clinic/database';
@@ -20,14 +19,15 @@ import { currentRequestId } from '../common/request-context.js';
 import {
   bookingPreferenceSchema,
   filterPreferredSlots,
-  isNaturalBookingRequest,
   parseBookingPreference,
 } from '../portfolio/portfolio-booking-preference.js';
 import { PortfolioInquiryService } from '../portfolio/portfolio-inquiry.service.js';
 import { PortfolioMeetingsService } from '../portfolio/portfolio-meetings.service.js';
 import {
   buildPortfolioMenuReply,
-  isPortfolioAiQuestion,
+  portfolioAiFallback,
+  publicBusinessView,
+  routePortfolioInput,
   ownerReplyExpectation,
 } from '../portfolio/portfolio-whatsapp-menu.js';
 import type { ProviderInboundContent } from '../whatsapp/provider/messaging-provider.js';
@@ -168,21 +168,16 @@ export class PortfolioAutomationService {
         where: { clinicId: conversation.clinicId },
       }),
     ]);
-    const policy = calendar
-      ? businessBookingPolicySchema.parse(calendar.policyJson)
-      : null;
-    const types = policy?.meetingTypes.filter((type) => type.active) ?? [];
-    const timezone = policy?.timezone ?? clinic.timezone;
-    const publicProfile = {
-      name: clinic.name,
-      ownerName: profile?.ownerName ?? null,
-      description: profile?.description ?? null,
-      website: profile?.website ?? null,
-      address: profile?.address ?? null,
-      phone: clinic.phone,
-      email: clinic.email,
-      bookingMode: policy?.mode ?? ('REQUEST_ONLY' as const),
-    };
+    const {
+      profile: publicProfile,
+      meetingTypes: types,
+      policy,
+      timezone,
+    } = publicBusinessView({
+      ...clinic,
+      portfolioProfile: profile,
+      portfolioCalendar: calendar,
+    });
 
     // Corrupt saved configuration cannot block the verified inbound queue.
     const parsedAssistant = businessAssistantConfigSchema.safeParse({
@@ -237,17 +232,19 @@ export class PortfolioAutomationService {
       assistantRow?.aiEnabled === true &&
       isOpenRouterConfigured();
     const isMenu = next.stage === 'MENU';
-    const naturalBooking =
-      isMenu && preference !== null && isNaturalBookingRequest(incoming);
-    const menu = buildPortfolioMenuReply(
-      naturalBooking ? 'portfolio:book' : incoming,
+    const menu = routePortfolioInput(
+      incoming,
       publicProfile,
       types,
       assistant,
-      aiForQuestion || Boolean(intakePrompts[next.stage]),
-      isMenu,
+      {
+        inMenu: isMenu,
+        aiEnabled: aiForQuestion,
+        exactFaqOnly: Boolean(intakePrompts[next.stage]),
+        preference,
+      },
     );
-    const { intent } = menu;
+    const { intent, naturalBooking } = menu;
     const intakePrompt = intakePrompts[next.stage];
     const customerPhone = async () =>
       (
@@ -277,7 +274,9 @@ export class PortfolioAutomationService {
               ...initial,
               stage: 'TYPE',
               typeChoices: types.slice(0, 20).map((type) => type.id),
-              ...(naturalBooking && preference !== 'AMBIGUOUS'
+              ...(naturalBooking &&
+              preference !== null &&
+              preference !== 'AMBIGUOUS'
                 ? { preference }
                 : {}),
             };
@@ -580,7 +579,7 @@ export class PortfolioAutomationService {
       aiForQuestion &&
       intent === 'UNKNOWN' &&
       (isMenu
-        ? isPortfolioAiQuestion(incoming)
+        ? menu.useMenuAi
         : (!['DATE', 'SLOT'].includes(next.stage) || preference === null) &&
           looksLikeQuestion(incoming))
     ) {
@@ -588,7 +587,7 @@ export class PortfolioAutomationService {
       portfolioAiSource = sourceMessageId;
       portfolioAiSideQuestion = !isMenu;
       reply = isMenu
-        ? assistant.fallbackText + '\n\n' + ownerReplyExpectation
+        ? portfolioAiFallback(assistant)
         : 'I could not answer that from the published business information. Reply OWNER to ask the business, or continue with your selection.';
     } else if (next.stage === 'TYPE') {
       const choice = next.typeChoices?.[Number(numberReply) - 1];

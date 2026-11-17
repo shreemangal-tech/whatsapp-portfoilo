@@ -59,7 +59,10 @@ describe('Grounded FAQ reply generation', () => {
         'Website kitne ki hogi aur kitne din lagenge?',
         facts,
       ),
-    ).resolves.toBe('Website ₹15000 se start hoti hai aur 10 days lagte hain.');
+    ).resolves.toEqual({
+      reply: 'Website ₹15000 se start hoti hai aur 10 days lagte hain.',
+      evidence: facts.slice(0, 2),
+    });
     const request = JSON.parse(
       (fetchMock.mock.calls[0]?.[1] as { body: string }).body,
     ) as {
@@ -147,7 +150,7 @@ describe('Grounded FAQ reply generation', () => {
         'Website price, kitne din aur payment kaise?',
         knowledge,
       ),
-    ).resolves.toBe(reply);
+    ).resolves.toEqual({ reply, evidence: knowledge.slice(0, 3) });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

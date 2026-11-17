@@ -386,7 +386,7 @@ function prepareBusinessQuestion(question: string, facts: BusinessFact[]) {
 export async function selectBusinessAnswer(
   question: string,
   facts: BusinessFact[],
-): Promise<string | null> {
+): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
   const prepared = prepareBusinessQuestion(question, facts);
   return prepared ? generateBusinessAnswer(prepared) : null;
 }
@@ -404,7 +404,7 @@ async function generateBusinessAnswer(
     candidates,
   }: NonNullable<ReturnType<typeof prepareBusinessQuestion>>,
   reportUsage?: ReportUsage,
-): Promise<string | null> {
+): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
   try {
     const signal = AbortSignal.timeout(8_000);
     const output = await requestStructuredAnswer(
@@ -447,7 +447,15 @@ async function generateBusinessAnswer(
       40,
       reportUsage,
     );
-    return verificationSchema.safeParse(verdict).success ? reply : null;
+    return verificationSchema.safeParse(verdict).success
+      ? {
+          reply,
+          evidence: evidence.map(({ question, answer }) => ({
+            question,
+            answer,
+          })),
+        }
+      : null;
   } catch {
     // Unavailable models, timeouts and malformed JSON fail closed.
     return null;
@@ -565,17 +573,21 @@ export class PortfolioOpenRouterService {
           providerCostCredits: 0,
         };
         try {
-          answer = await generateBusinessAnswer(prepared, (reported) => {
-            usage.providerCalls += 1;
-            if (reported === null) return;
-            usage.meteredCalls += 1;
-            usage.promptTokens += reported.prompt_tokens;
-            usage.completionTokens += reported.completion_tokens;
-            if (reported.cost != null) {
-              usage.costReportedCalls += 1;
-              usage.providerCostCredits += reported.cost;
-            }
-          });
+          const generated = await generateBusinessAnswer(
+            prepared,
+            (reported) => {
+              usage.providerCalls += 1;
+              if (reported === null) return;
+              usage.meteredCalls += 1;
+              usage.promptTokens += reported.prompt_tokens;
+              usage.completionTokens += reported.completion_tokens;
+              if (reported.cost != null) {
+                usage.costReportedCalls += 1;
+                usage.providerCostCredits += reported.cost;
+              }
+            },
+          );
+          answer = generated?.reply ?? null;
         } finally {
           await finishPortfolioAiAttempt(
             this.database.client,

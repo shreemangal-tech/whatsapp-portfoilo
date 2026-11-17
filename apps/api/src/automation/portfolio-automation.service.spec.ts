@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultBusinessAssistantText } from '@clinic/contracts';
+import { PortfolioAssistantService } from '../portfolio/portfolio-assistant.service.js';
 import { PortfolioAutomationService } from './portfolio-automation.service.js';
 
 const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
@@ -96,6 +97,106 @@ const setup = () => {
 
 describe('Verified business WhatsApp flow (tests written only)', () => {
   afterEach(() => vi.unstubAllEnvs());
+
+  it.each([false, true])(
+    'matches the first live reply in the owner preview with AI set to %s',
+    async (aiEnabled) => {
+      vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
+      vi.stubEnv('OPENROUTER_MODEL', 'test-model');
+      const { service, tx, audit, meetings } = setup();
+      const portfolioProfile = {
+        ownerName: 'Solo Owner',
+        description: 'Independent consulting',
+      };
+      const client = {
+        clinic: {
+          findUnique: vi.fn().mockResolvedValue({
+            name: 'Solo Studio',
+            phone: null,
+            email: null,
+            timezone: 'Asia/Kolkata',
+            portfolioProfile,
+            portfolioCalendar: { policyJson: policy },
+          }),
+        },
+        $transaction: vi.fn(),
+      };
+      const preview = new PortfolioAssistantService({ client } as never, audit);
+      const draft = {
+        aiEnabled,
+        welcomeText: defaultBusinessAssistantText.welcomeText,
+        fallbackText: defaultBusinessAssistantText.fallbackText,
+        items: [
+          {
+            id: typeId,
+            enabled: true,
+            showInMenu: true,
+            question: 'Is delivery free?',
+            answer: 'Delivery is free.',
+            keywords: ['delivery charge'],
+          },
+        ],
+      };
+      tx.portfolioAssistant.findUnique.mockResolvedValue({
+        ...draft,
+        itemsJson: draft.items,
+        updatedAt: now,
+      });
+      tx.portfolioProfile.findUnique.mockResolvedValue(portfolioProfile);
+      for (const [question, intent] of [
+        ['Hi', 'WELCOME'],
+        ['services', 'SERVICES'],
+        ['3', 'BUSINESS_INFO'],
+        ['5', 'CUSTOM'],
+        ['Is delivery free?', 'CUSTOM'],
+        ['4', 'TALK_TO_OWNER'],
+        ['book', 'BOOK'],
+        ['inquiry', 'INQUIRY'],
+        ['Can you rent jets?', 'UNKNOWN'],
+      ]) {
+        if (!question) throw new Error('Missing parity question.');
+        const live = await service.process(
+          tx as never,
+          conversation,
+          { type: 'TEXT', text: question },
+          now,
+          'wamid.parity',
+        );
+        const result = await preview.preview(clinicId, 'OWNER', {
+          question,
+          draft,
+        });
+        expect(result).toMatchObject({
+          intent,
+          reply: live?.response.type === 'TEXT' ? live.response.text : null,
+        });
+        expect(result.handoff).toBe(
+          intent === 'TALK_TO_OWNER' || (aiEnabled && intent === 'UNKNOWN'),
+        );
+      }
+      expect(client.$transaction).not.toHaveBeenCalled();
+      expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps booking disabled when a saved calendar is invalid', async () => {
+    const { service, tx, meetings } = setup();
+    tx.portfolioCalendar.findUnique.mockResolvedValue({
+      policyJson: { mode: 'INSTANT' },
+    });
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: '1' },
+      now,
+      'wamid.invalid-calendar',
+    );
+    expect(result?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('accepts inquiries only'),
+    );
+    expect(meetings.slots).not.toHaveBeenCalled();
+  });
 
   it.each([
     ['NAME', 'What is the price?'],

@@ -213,6 +213,18 @@
   border-radius: 0.9rem;
   background: #f6faf7;
   color: #244b37;
+  overflow-wrap: anywhere;
+}
+.testResult small,
+.testResult li span {
+  display: block;
+}
+.testResult ul {
+  margin: 0.4rem 0 0;
+  padding-inline-start: 1.25rem;
+}
+.testResult li + li {
+  margin-top: 0.4rem;
 }
 .testResult p {
   margin: 0.4rem 0 0;
