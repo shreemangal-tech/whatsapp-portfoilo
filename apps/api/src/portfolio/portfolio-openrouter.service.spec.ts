@@ -46,6 +46,7 @@ describe('Grounded FAQ reply generation', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('combines two owner facts into one natural WhatsApp answer', async () => {
@@ -114,6 +115,50 @@ describe('Grounded FAQ reply generation', () => {
       selectBusinessAnswer('Website price?', facts),
     ).resolves.toBeNull();
   });
+
+  it.each(['generation', 'verification'] as const)(
+    'discards a late %s response under the shared deadline',
+    async (stage) => {
+      const deadline = new AbortController();
+      const timeout = vi
+        .spyOn(AbortSignal, 'timeout')
+        .mockReturnValue(deadline.signal);
+      const result = {
+        factIds: [1],
+        reply: 'Starting at ₹15000.',
+        complete: true,
+      };
+      const fetchMock = provider(result).mockReset();
+      if (stage === 'verification')
+        fetchMock.mockResolvedValueOnce(response(result));
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn(() => {
+          deadline.abort();
+          return Promise.resolve({
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: {
+                  content: JSON.stringify(
+                    stage === 'generation' ? result : { supported: true },
+                  ),
+                },
+              },
+            ],
+          });
+        }),
+      });
+      await expect(
+        selectBusinessAnswer('Website price?', facts),
+      ).resolves.toBeNull();
+      expect(timeout).toHaveBeenCalledExactlyOnceWith(8000);
+      expect(fetchMock).toHaveBeenCalledTimes(stage === 'generation' ? 1 : 2);
+      for (const [, options] of fetchMock.mock.calls) {
+        expect(options).toMatchObject({ signal: deadline.signal });
+      }
+    },
+  );
 
   it('keeps facts intact even when a key condition is at the end', () => {
     const answer = 'a'.repeat(1430) + ' Only on weekdays.';
@@ -187,6 +232,14 @@ describe('Grounded FAQ reply generation', () => {
     await expect(
       selectBusinessAnswer('Do you offer catering?', facts),
     ).resolves.toBeNull();
+  });
+
+  it('skips verification when generation reports insufficient evidence', async () => {
+    const fetchMock = provider({ factIds: [], reply: '', complete: false });
+    await expect(
+      selectBusinessAnswer('Website and catering bundle?', facts),
+    ).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('rejects an invented price even with a valid source ID', async () => {

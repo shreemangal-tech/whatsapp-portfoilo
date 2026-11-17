@@ -1,6 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@clinic/database';
 
+export type PortfolioAiCallOutcome =
+  | 'transport_error'
+  | 'timeout'
+  | 'rate_limited'
+  | 'provider_rejected'
+  | 'invalid_response'
+  | 'response_received';
+
+export type PortfolioAiReplyOutcome =
+  | 'verified'
+  | 'insufficient_evidence'
+  | 'generation_unusable'
+  | 'invalid_evidence'
+  | 'verification_unusable'
+  | 'verification_rejected'
+  | 'deadline'
+  | 'provider_error';
+
 export interface PortfolioAiUsage {
   providerCalls: number;
   meteredCalls: number;
@@ -8,6 +26,11 @@ export interface PortfolioAiUsage {
   completionTokens: number;
   costReportedCalls: number;
   providerCostCredits: number;
+  generationDurationMs?: number;
+  verificationDurationMs?: number;
+  generationOutcome?: PortfolioAiCallOutcome;
+  verificationOutcome?: PortfolioAiCallOutcome;
+  replyOutcome?: PortfolioAiReplyOutcome;
 }
 
 function positiveLimit(raw: string | undefined, fallback: number): number {

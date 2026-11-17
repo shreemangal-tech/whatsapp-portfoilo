@@ -1215,6 +1215,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       expect(metering).toMatchObject({
         providerCalls: 2,
         meteredCalls: 2,
+        generationOutcome: 'response_received',
+        verificationOutcome: 'response_received',
+        replyOutcome: 'verified',
         promptTokens: 60,
         completionTokens: 10,
         costReportedCalls: 2,
@@ -1527,6 +1530,52 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       expect(http.requests).toHaveLength(requestCount + 1);
 
       await owner.resumeBot(clinicId, conversationId, platformOwnerId);
+      const slowVerification = await receive('Is UPI supported?');
+      const timeout = new AbortController();
+      const deadline = vi
+        .spyOn(AbortSignal, 'timeout')
+        .mockImplementationOnce(() => timeout.signal);
+      openRouter
+        .mockResolvedValueOnce(
+          modelResult({
+            factIds: [1],
+            reply: 'We accept UPI.',
+            complete: true,
+          }),
+        )
+        .mockImplementationOnce(() => {
+          timeout.abort();
+          return Promise.resolve(modelResult({ supported: true }));
+        });
+      try {
+        await processor.process(slowVerification.job);
+        await processor.process(slowVerification.job);
+      } finally {
+        deadline.mockRestore();
+      }
+      expect(http.requests).toHaveLength(requestCount + 2);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: slowVerification.job.messageId },
+          select: { status: true, textBody: true },
+        }),
+      ).resolves.toMatchObject({
+        status: 'SENT',
+        textBody: expect.stringContaining('The owner can help') as unknown,
+      });
+      const timedOut =
+        await database.client.portfolioAiReplyAttempt.findFirstOrThrow({
+          where: { clinicId, conversationId, replyOutcome: 'deadline' },
+        });
+      expect(timedOut).toMatchObject({
+        providerCalls: 2,
+        generationOutcome: 'response_received',
+        verificationOutcome: 'timeout',
+      });
+      expect(timedOut.generationDurationMs).not.toBeNull();
+      expect(timedOut.verificationDurationMs).not.toBeNull();
+
+      await owner.resumeBot(clinicId, conversationId, platformOwnerId);
       const changedFacts = await receive('Is UPI supported?');
       const { updatedAt } =
         await database.client.portfolioAssistant.findUniqueOrThrow({
@@ -1548,7 +1597,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         .mockResolvedValueOnce(modelResult({ supported: true }));
 
       await processor.process(changedFacts.job);
-      expect(http.requests).toHaveLength(requestCount + 1);
+      expect(http.requests).toHaveLength(requestCount + 2);
       await expect(
         database.client.message.findUniqueOrThrow({
           where: { id: changedFacts.job.messageId },

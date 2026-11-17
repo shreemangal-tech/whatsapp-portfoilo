@@ -1428,6 +1428,11 @@ model PortfolioAiReplyAttempt {
   completionTokens Int @default(0) @map("completion_tokens")
   costReportedCalls Int @default(0) @map("cost_reported_calls")
   providerCostCredits Decimal @default(0) @map("provider_cost_credits") @db.Decimal(18, 9)
+  generationDurationMs   Int?     @map("generation_duration_ms")
+  verificationDurationMs Int?     @map("verification_duration_ms")
+  generationOutcome      String?  @map("generation_outcome")
+  verificationOutcome    String?  @map("verification_outcome")
+  replyOutcome           String?  @map("reply_outcome")
   clinic         Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([clinicId, createdAt], map: "portfolio_ai_reply_attempts_clinic_created_idx")

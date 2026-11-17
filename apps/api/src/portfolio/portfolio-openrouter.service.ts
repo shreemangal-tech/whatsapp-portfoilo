@@ -23,6 +23,8 @@ import { DatabaseService } from '../database/database.service.js';
 import {
   finishPortfolioAiAttempt,
   reservePortfolioAiAttempt,
+  type PortfolioAiCallOutcome,
+  type PortfolioAiReplyOutcome,
   type PortfolioAiUsage,
 } from './portfolio-ai-budget.js';
 
@@ -33,9 +35,23 @@ const usageEnvelopeSchema = z.object({
     cost: z.number().min(0).max(1_000_000).nullish(),
   }),
 });
-type ReportUsage = (
-  usage: z.infer<typeof usageEnvelopeSchema>['usage'] | null,
-) => void;
+type ProviderUsage = z.infer<typeof usageEnvelopeSchema>['usage'];
+interface ProviderCall {
+  stage: string;
+  outcome: PortfolioAiCallOutcome;
+  durationMs: number;
+  usage: ProviderUsage | null;
+}
+type ReportCall = (call: ProviderCall) => void;
+
+interface VerifiedBusinessAnswer {
+  reply: string;
+  evidence: BusinessFact[];
+}
+interface BusinessAnswerResult {
+  answer: VerifiedBusinessAnswer | null;
+  outcome: PortfolioAiReplyOutcome;
+}
 
 const responseSchema = z.object({
   choices: z
@@ -57,6 +73,11 @@ const generatedReplySchema = z.strictObject({
   factIds: z.array(z.number().int().positive()).min(1).max(5),
   reply: z.string().trim().min(1).max(1200),
   complete: z.literal(true),
+});
+const incompleteReplySchema = z.strictObject({
+  factIds: z.tuple([]),
+  reply: z.literal(''),
+  complete: z.literal(false),
 });
 
 const sourceSchema = z.object({
@@ -367,7 +388,7 @@ const verificationFormat = {
   },
 } as const;
 
-const verificationSchema = z.strictObject({ supported: z.literal(true) });
+const verificationSchema = z.strictObject({ supported: z.boolean() });
 
 const verificationInstructions = [
   'Judge whether the proposed reply fully answers the question and whether every',
@@ -389,12 +410,13 @@ export async function requestStructuredAnswer(
   instructions: string,
   data: object,
   maxTokens: number,
-  reportUsage?: ReportUsage,
+  reportCall?: ReportCall,
 ): Promise<unknown> {
+  signal.throwIfAborted();
   const started = performance.now();
   const stage = format.json_schema.name;
-  let outcome = 'transport_error';
-  let usage: Parameters<ReportUsage>[0] = null;
+  let outcome: PortfolioAiCallOutcome = 'transport_error';
+  let usage: ProviderUsage | null = null;
   try {
     const response = await fetch(
       'https://openrouter.ai/api/v1/chat/completions',
@@ -410,7 +432,7 @@ export async function requestStructuredAnswer(
           model,
           max_tokens: maxTokens,
           temperature: 0,
-          ...(reportUsage ? { usage: { include: true } } : {}),
+          ...(reportCall ? { usage: { include: true } } : {}),
           provider: {
             data_collection: 'deny',
             require_parameters: true,
@@ -427,6 +449,7 @@ export async function requestStructuredAnswer(
         }),
       },
     );
+    signal.throwIfAborted();
     if (!response.ok) {
       outcome = response.status === 429 ? 'rate_limited' : 'provider_rejected';
       return null;
@@ -435,6 +458,7 @@ export async function requestStructuredAnswer(
     const payload: unknown = await response.json();
     const reported = usageEnvelopeSchema.safeParse(payload);
     if (reported.success) usage = reported.data.usage;
+    signal.throwIfAborted();
     const output = responseSchema.safeParse(payload);
     if (!output.success) return null;
     const result: unknown = JSON.parse(
@@ -443,12 +467,13 @@ export async function requestStructuredAnswer(
     outcome = 'response_received';
     return result;
   } finally {
-    reportUsage?.(usage);
-    logger.debug({
+    const metrics = {
       stage,
-      outcome: signal.aborted ? 'timeout' : outcome,
+      outcome: signal.aborted ? ('timeout' as const) : outcome,
       durationMs: Math.round(performance.now() - started),
-    });
+    };
+    reportCall?.({ ...metrics, usage });
+    logger.debug(metrics);
   }
 }
 
@@ -474,7 +499,7 @@ export async function selectBusinessAnswer(
   facts: BusinessFact[],
 ): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
   const prepared = prepareBusinessQuestion(question, facts);
-  return prepared ? generateBusinessAnswer(prepared) : null;
+  return prepared ? (await generateBusinessAnswer(prepared)).answer : null;
 }
 
 /**
@@ -489,10 +514,10 @@ async function generateBusinessAnswer(
     sanitized,
     candidates,
   }: NonNullable<ReturnType<typeof prepareBusinessQuestion>>,
-  reportUsage?: ReportUsage,
-): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
+  reportCall?: ReportCall,
+): Promise<BusinessAnswerResult> {
+  const signal = AbortSignal.timeout(8_000);
   try {
-    const signal = AbortSignal.timeout(8_000);
     const output = await requestStructuredAnswer(
       key,
       model,
@@ -501,10 +526,16 @@ async function generateBusinessAnswer(
       GROUNDING_INSTRUCTIONS,
       { question: sanitized, facts: candidates },
       420,
-      reportUsage,
+      reportCall,
     );
     const generated = generatedReplySchema.safeParse(output);
-    if (!generated.success) return null;
+    if (!generated.success)
+      return {
+        answer: null,
+        outcome: incompleteReplySchema.safeParse(output).success
+          ? 'insufficient_evidence'
+          : 'generation_unusable',
+      };
     const byId = new Map(
       candidates.map((candidate) => [candidate.id, candidate]),
     );
@@ -514,14 +545,14 @@ async function generateBusinessAnswer(
       evidence.length !== factIds.length ||
       new Set(factIds).size !== factIds.length
     )
-      return null;
+      return { answer: null, outcome: 'invalid_evidence' };
     if (
       !supportedNumbersAndLinks(
         reply,
         evidence.map(({ answer }) => answer).join('\n'),
       )
     )
-      return null;
+      return { answer: null, outcome: 'invalid_evidence' };
 
     const verdict = await requestStructuredAnswer(
       key,
@@ -531,20 +562,28 @@ async function generateBusinessAnswer(
       verificationInstructions,
       { question: sanitized, reply, citedFactIds: factIds, facts: candidates },
       40,
-      reportUsage,
+      reportCall,
     );
-    return verificationSchema.safeParse(verdict).success
-      ? {
-          reply,
-          evidence: evidence.map(({ question, answer }) => ({
-            question,
-            answer,
-          })),
-        }
-      : null;
+    const verified = verificationSchema.safeParse(verdict);
+    if (!verified.success)
+      return { answer: null, outcome: 'verification_unusable' };
+    if (!verified.data.supported)
+      return { answer: null, outcome: 'verification_rejected' };
+    return {
+      answer: {
+        reply,
+        evidence: evidence.map(({ question, answer }) => ({
+          question,
+          answer,
+        })),
+      },
+      outcome: 'verified',
+    };
   } catch {
-    // Unavailable models, timeouts and malformed JSON fail closed.
-    return null;
+    return {
+      answer: null,
+      outcome: signal.aborted ? 'deadline' : 'provider_error',
+    };
   }
 }
 
@@ -661,8 +700,15 @@ export class PortfolioOpenRouterService {
         try {
           const generated = await generateBusinessAnswer(
             prepared,
-            (reported) => {
+            ({ stage, outcome, durationMs, usage: reported }) => {
               usage.providerCalls += 1;
+              if (stage === groundingResponseFormat.json_schema.name) {
+                usage.generationOutcome = outcome;
+                usage.generationDurationMs = durationMs;
+              } else {
+                usage.verificationOutcome = outcome;
+                usage.verificationDurationMs = durationMs;
+              }
               if (reported === null) return;
               usage.meteredCalls += 1;
               usage.promptTokens += reported.prompt_tokens;
@@ -673,7 +719,8 @@ export class PortfolioOpenRouterService {
               }
             },
           );
-          answer = generated?.reply ?? null;
+          answer = generated.answer?.reply ?? null;
+          usage.replyOutcome = generated.outcome;
         } finally {
           await finishPortfolioAiAttempt(
             this.database.client,
