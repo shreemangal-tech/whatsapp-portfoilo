@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   meetingRequestsEmptyMessage,
+  pendingRequestsCaption,
   PortfolioDashboard,
 } from './portfolio-dashboard';
 
@@ -64,9 +65,20 @@ describe('Portfolio business dashboard (code-only tests)', () => {
     expect(meetingRequestsEmptyMessage('OWNER_APPROVAL')).toContain(
       'No meeting requests need approval',
     );
-    expect(meetingRequestsEmptyMessage(null)).not.toContain(
-      'confirm automatically',
+    expect(meetingRequestsEmptyMessage(null)).toContain(
+      'Booking mode is not available yet',
     );
+  });
+
+  it('describes pending requests without inventing an approval workflow', () => {
+    expect(pendingRequestsCaption('OWNER_APPROVAL')).toBe('Need your approval');
+    expect(pendingRequestsCaption('AUTO_CONFIRM')).toBe(
+      'Review unexpected pending requests',
+    );
+    expect(pendingRequestsCaption('REQUEST_ONLY')).toBe(
+      'Review any existing requests',
+    );
+    expect(pendingRequestsCaption(null)).toBe('Booking mode unavailable');
   });
 
   it('does not render clinic, doctor, patient or meeting-link UI', () => {
