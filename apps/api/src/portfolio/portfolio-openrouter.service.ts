@@ -109,6 +109,15 @@ export interface BusinessFact {
   answer: string;
 }
 
+/** Include a short history only when a follow-up likely needs a referent. */
+export function needsCustomerContext(question: string): boolean {
+  const text = question.normalize('NFKC').toLowerCase().trim();
+  if (text.length > 140) return false;
+  return /\\b(?:it|its|this|that|these|those|same|also|again|more|about|pricing|price|cost|rate|iska|iski|iske|uska|uski|uske|kitna|kitni|aur)\\b|इसका|इसकी|उसका|उसकी|कितना|कितनी|और/iu.test(
+    text,
+  );
+}
+
 /** Only fields also published by the business menu and booking configuration. */
 export function buildBusinessFacts(
   items: readonly BusinessAssistantItem[],
@@ -904,7 +913,8 @@ export class PortfolioOpenRouterService {
     let answer = saved ?? null;
     let aiOutcome: PortfolioAiReplyOutcome | null = null;
     const earlier =
-      !answer && assistant?.aiEnabled && !input.workflow
+      !answer && assistant?.aiEnabled && !input.workflow &&
+      needsCustomerContext(customerQuestion)
         ? await this.database.client.message.findMany({
             where: {
               clinicId,
