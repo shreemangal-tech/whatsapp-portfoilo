@@ -4,6 +4,7 @@ import { defaultBusinessAssistantText } from '@clinic/contracts';
 import { canSendDirectPortfolioBotText } from './portfolio-direct-reply-policy.js';
 
 const context = {
+  verifiedGreeting: false,
   latestInboundText: 'What is your price?',
   ownerFallbackText: null,
   publishedAnswers: [
@@ -20,6 +21,7 @@ describe('Portfolio customer replies are never canned outside greetings', () => 
         canSendDirectPortfolioBotText({
           ...context,
           latestInboundText,
+          verifiedGreeting: true,
           text: 'Welcome to this business',
         }),
       ).toBe(true);
@@ -75,11 +77,23 @@ describe('Portfolio customer replies are never canned outside greetings', () => 
     }
   });
 
+  it('blocks arbitrary text even when latest customer message was a greeting', () => {
+    expect(
+      canSendDirectPortfolioBotText({
+        ...context,
+        latestInboundText: 'Hi',
+        verifiedGreeting: false,
+        text: 'Your booking has been confirmed.',
+      }),
+    ).toBe(false);
+  });
+
   it('never treats a greeting from a different conversation as permission', () => {
     expect(
       canSendDirectPortfolioBotText({
         ...context,
         latestInboundText: 'Book a meeting',
+        verifiedGreeting: true,
         text: 'Welcome to this business',
       }),
     ).toBe(false);
