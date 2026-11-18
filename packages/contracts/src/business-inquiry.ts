@@ -31,7 +31,7 @@ export const listBusinessInquiriesQuerySchema = z
     status: businessInquiryStatusSchema.optional(),
     group: z.enum(['OPEN', 'CLOSED']).optional(),
     search: z.string().trim().min(1).max(120).optional(),
-    dueOnly: z.coerce.boolean().optional(),
+    dueOnly: z.enum(['true', 'false']).transform((value) => value === 'true').optional(),
     beforeUpdatedAt: z.iso.datetime().optional(),
     beforeId: z.uuid().optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
