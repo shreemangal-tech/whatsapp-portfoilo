@@ -43,6 +43,11 @@ const detailSchema = leadSchema.extend({
     content: z.string(),
     receivedAt: z.iso.datetime(),
   })),
+  evidence: z.array(z.object({
+    id: z.uuid(),
+    text: z.string(),
+    receivedAt: z.iso.datetime(),
+  })),
 });
 const statsSchema = z.object({
   active: z.number().int().nonnegative(),
@@ -372,6 +377,20 @@ export function PortfolioLeadsWorkspace({
                   {feedback && <p role="status" className={styles.feedback}>{feedback}</p>}
                 </div>
               )}
+              {detail?.evidence.length ? (
+                <div className={styles.section}>
+                  <h3>Customer evidence used</h3>
+                  <p>These source messages support the AI summary. The model
+                    does not decide booking status or customer priority.</p>
+                  <ol className={styles.events}>
+                    {detail.evidence.map((source) =>
+                      <li key={source.id}>
+                        <small>{displayDate(source.receivedAt, timezone)}</small>
+                        <p>{source.text}</p>
+                      </li>)}
+                  </ol>
+                </div>
+              ) : null}
               <div className={styles.section}>
                 <h3>Inquiry history</h3>
                 {detail?.events.length ? (
