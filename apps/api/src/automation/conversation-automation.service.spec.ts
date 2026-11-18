@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { defaultBusinessAssistantText } from '@clinic/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConversationAutomationService } from './conversation-automation.service.js';
@@ -47,10 +48,15 @@ describe('ConversationAutomationService', () => {
       {} as never,
     );
     const findFirst = vi.fn().mockResolvedValue(null);
+    const findUnique = vi.fn().mockResolvedValue({ welcomeText: 'Namaste from the owner.' });
     const updateMany = vi.fn();
     const handoffAt = new Date('2026-11-17T19:00:00.000Z');
     const result = await service.processInbound(
-      { message: { findFirst }, conversation: { updateMany } } as never,
+      {
+        message: { findFirst },
+        conversation: { updateMany },
+        portfolioAssistant: { findUnique },
+      } as never,
       {
         botContextJson: {},
         botState: 'PORTFOLIO_MENU',
@@ -69,7 +75,7 @@ describe('ConversationAutomationService', () => {
     );
     expect(result).toMatchObject({
       status: 'PROCESSED',
-      response: { type: 'TEXT', text: expect.stringContaining('owner') },
+      response: { type: 'TEXT', text: 'Namaste from the owner.' },
     });
     expect(findFirst).toHaveBeenCalledWith({
       select: { id: true },
@@ -91,6 +97,46 @@ describe('ConversationAutomationService', () => {
     });
     expect(updateMany).not.toHaveBeenCalled();
     expect(transition).not.toHaveBeenCalled();
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { clinicId: '11111111-1111-4111-8111-111111111111' },
+      select: { welcomeText: true },
+    });
+  });
+
+  it('uses only the permitted greeting default when the owner has no custom welcome text', async () => {
+    const service = new ConversationAutomationService(
+      new ConfigService({ CONVERSATION_INACTIVITY_MINUTES: '30' }),
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as unknown as ConversationStateMachine,
+      {} as never,
+      {} as never,
+    );
+    const result = await service.processInbound(
+      {
+        message: { findFirst: vi.fn().mockResolvedValue(null) },
+        portfolioAssistant: { findUnique: vi.fn().mockResolvedValue(null) },
+      } as never,
+      {
+        botContextJson: {},
+        botState: 'PORTFOLIO_MENU',
+        clinicId: '11111111-1111-4111-8111-111111111111',
+        id: '22222222-2222-4222-8222-222222222222',
+        lastInboundAt: null,
+        handoffReason: 'AI_FALLBACK',
+        handoffRequestedAt: new Date('2026-11-17T19:00:00.000Z'),
+        takenOverAt: null,
+        mode: 'HUMAN',
+        patientId: '33333333-3333-4333-8333-333333333333',
+      },
+      { text: 'Hello', type: 'TEXT' },
+      new Date('2026-11-17T19:25:00.000Z'),
+    );
+    expect(result.response).toEqual({
+      type: 'TEXT',
+      text: defaultBusinessAssistantText.welcomeText,
+    });
   });
 
   it('does not acknowledge repeated greetings or bypass an owner response', async () => {
