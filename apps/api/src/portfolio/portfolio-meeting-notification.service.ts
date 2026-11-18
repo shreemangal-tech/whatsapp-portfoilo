@@ -5,16 +5,12 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  businessMeetingTemplateMappings,
-  formatBusinessMeetingNotice,
-} from '@clinic/contracts';
+import { businessMeetingTemplateMappings } from '@clinic/contracts';
 import type { Prisma } from '@clinic/database';
 import type { OutboundMessageContent } from '../whatsapp/outbound/outbound-message.types.js';
 import type { OutboundMessageJobData } from '../whatsapp/outbound/outbound-message-queue.js';
 
 import { DatabaseService } from '../database/database.service.js';
-import { MessagingWindowClosedError } from '../whatsapp/outbound/messaging-policy.service.js';
 import { OutboundMessageService } from '../whatsapp/outbound/outbound-message.service.js';
 import {
   isPortfolioNoticeCurrent,
@@ -542,19 +538,61 @@ export class PortfolioMeetingNotificationService
     const timezone = calendar?.timezone ?? clinic.timezone;
     const meetingStatus = current.status as
       'CONFIRMED' | 'REJECTED' | 'CANCELLED';
-    const confirmation = formatBusinessMeetingNotice(
-      {
-        startsAt: current.startsAt,
-        endsAt: current.endsAt,
-        status: meetingStatus,
+    // No canned customer-facing status/reminder text is ever dispatched.
+    // Only business-configured Meta-approved utility templates may be used,
+    // including inside the 24-hour service window. Missing configuration
+    // must request an owner follow-up instead of silently sending a script.
+    const purpose = isReminder
+      ? 'BUSINESS_MEETING_REMINDER'
+      : 'BUSINESS_MEETING_STATUS';
+    const template = await tx.messageTemplate.findFirst({
+      where: {
+        clinicId,
+        provider: 'META',
+        approvalStatus: 'APPROVED',
+        category: 'UTILITY',
+        isActive: true,
+        purpose,
       },
-      timezone,
+      orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+    });
+    if (!template)
+      return this.issue(
+        tx,
+        id,
+        'MANUAL_REQUIRED',
+        'The business must approve and configure a Meta utility template for meeting updates.',
+      );
+    const mappings = businessMeetingTemplateMappings(
+      template.componentsJson,
+      template.parameterMappingJson,
+      purpose,
     );
-    const content: OutboundMessageContent = {
-      type: 'TEXT',
-      text: isReminder ? `Reminder: ${confirmation}` : confirmation,
+    if (!mappings)
+      return this.issue(
+        tx,
+        id,
+        'MANUAL_REQUIRED',
+        'Business utility template parameters must be configured correctly.',
+      );
+    const values = {
+      MEETING_DATETIME: this.localDateTime(current.startsAt, timezone),
+      MEETING_STATUS: meetingStatus,
     };
-
+    const content: OutboundMessageContent = {
+      type: 'TEMPLATE',
+      templateName: template.providerTemplateName,
+      languageCode: template.languageCode,
+      components: [
+        {
+          type: 'BODY',
+          parameters: mappings.map((key) => ({
+            type: 'TEXT',
+            text: values[key],
+          })),
+        },
+      ],
+    };
     let job: OutboundMessageJobData;
     try {
       job = await this.outbound.stageMessage(tx, {
@@ -563,11 +601,15 @@ export class PortfolioMeetingNotificationService
         senderType: 'SYSTEM',
         content,
       });
-    } catch (error) {
-      if (!(error instanceof MessagingWindowClosedError)) {
-        if (notice.attempts >= 4)
-          return this.issue(tx, id, 'FAILED', 'WHATSAPP_STAGING_FAILED');
-        await tx.portfolioMeetingNotice.update({
+    } catch {
+      return this.issue(
+        tx,
+        id,
+        'FAILED',
+        'APPROVED_TEMPLATE_SEND_UNAVAILABLE',
+      );
+    }
+    await tx.portfolioMeetingNotice.update({
           where: { id },
           data: {
             attempts: { increment: 1 },
