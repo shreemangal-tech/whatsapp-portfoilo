@@ -72,6 +72,7 @@ export class PortfolioAssistantService {
     return businessAssistantConfigSchema.parse({
       businessId,
       aiEnabled: saved?.aiEnabled ?? false,
+      leadAnalysisEnabled: saved?.leadAnalysisEnabled ?? false,
       aiAvailable: isOpenRouterConfigured(),
       welcomeText:
         saved?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
@@ -404,11 +405,19 @@ export class PortfolioAssistantService {
           'AI replies are unavailable until OpenRouter is configured.',
         );
       }
+      const effectiveAi = parsed.data.aiEnabled ?? previous?.aiEnabled ?? false;
+      const effectiveLeads =
+        parsed.data.leadAnalysisEnabled ?? previous?.leadAnalysisEnabled ?? false;
+      if (effectiveLeads && !effectiveAi)
+        throw new BadRequestException(
+          'Turn on AI replies before enabling automatic lead analysis.',
+        );
       const saved = await tx.portfolioAssistant.upsert({
         where: { clinicId: businessId },
         create: {
           clinicId: businessId,
           aiEnabled: parsed.data.aiEnabled ?? false,
+          leadAnalysisEnabled: parsed.data.leadAnalysisEnabled ?? false,
           welcomeText: parsed.data.welcomeText,
           fallbackText: parsed.data.fallbackText,
           responseTargetMinutes: parsed.data.responseTargetMinutes ?? null,
@@ -419,6 +428,9 @@ export class PortfolioAssistantService {
           ...(parsed.data.aiEnabled === undefined
             ? {}
             : { aiEnabled: parsed.data.aiEnabled }),
+          ...(parsed.data.leadAnalysisEnabled === undefined
+            ? {}
+            : { leadAnalysisEnabled: parsed.data.leadAnalysisEnabled }),
           welcomeText: parsed.data.welcomeText,
           fallbackText: parsed.data.fallbackText,
           ...(parsed.data.responseTargetMinutes === undefined
@@ -433,6 +445,7 @@ export class PortfolioAssistantService {
       const after = businessAssistantConfigSchema.parse({
         businessId,
         aiEnabled: saved.aiEnabled,
+        leadAnalysisEnabled: saved.leadAnalysisEnabled,
         aiAvailable: isOpenRouterConfigured(),
         welcomeText: saved.welcomeText,
         fallbackText: saved.fallbackText,
@@ -449,6 +462,7 @@ export class PortfolioAssistantService {
             ? { configured: false }
             : {
                 aiEnabled: previous.aiEnabled,
+                leadAnalysisEnabled: previous.leadAnalysisEnabled,
                 welcomeText: previous.welcomeText,
                 fallbackText: previous.fallbackText,
                 responseTargetMinutes: previous.responseTargetMinutes,
@@ -458,6 +472,7 @@ export class PortfolioAssistantService {
         after: {
           ...parsed.data,
           aiEnabled: saved.aiEnabled,
+          leadAnalysisEnabled: saved.leadAnalysisEnabled,
           responseTargetMinutes: saved.responseTargetMinutes ?? null,
           handoffEmailEnabled: saved.handoffEmailEnabled,
         },
