@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { ConfigService } from '@nestjs/config';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  PortfolioLeadIntelligenceService,
   validateLeadExtraction,
 } from './portfolio-lead-intelligence.service.js';
 
@@ -78,5 +80,77 @@ describe('AI lead evidence and no-invention policy', () => {
         messages,
       ),
     ).toMatchObject({ isLead: false, evidenceMessageIds: [] });
+  });
+});
+
+describe('Background lead processing safety', () => {
+  it('skips greetings without sending data to AI or creating any lead', async () => {
+    const now = new Date('2026-11-18T12:00:00.000Z');
+    const lastInboundAt = new Date('2026-11-18T11:57:00.000Z');
+    const conversationId = second;
+    const clinicId = first;
+    const raw = vi.fn()
+      .mockResolvedValueOnce([{ clinicId, conversationId, lastInboundAt }])
+      .mockResolvedValueOnce([{ conversationId }]);
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const client = {
+      $queryRaw: raw,
+      conversation: {
+        findFirst: vi.fn().mockResolvedValue({
+          lastInboundAt,
+          patient: { whatsappE164: '+919000000000', name: null },
+        }),
+      },
+      portfolioAssistant: {
+        findUnique: vi.fn().mockResolvedValue({
+          aiEnabled: true, leadAnalysisEnabled: true,
+        }),
+      },
+      message: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: first, textBody: 'Hi' },
+        ]),
+      },
+      portfolioLeadAnalysisCursor: { updateMany },
+      portfolioInquiry: { create: vi.fn(), updateMany: vi.fn() },
+    };
+    const provider = vi.fn();
+    vi.stubGlobal('fetch', provider);
+    try {
+      const service = new PortfolioLeadIntelligenceService(
+        { client } as never,
+        new ConfigService(),
+      );
+      await service.reconcile(now);
+      expect(raw).toHaveBeenCalledTimes(2);
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { clinicId, conversationId, claimedAt: now },
+        data: { analyzedThrough: lastInboundAt, claimedAt: null },
+      });
+      expect(provider).not.toHaveBeenCalled();
+      expect(client.portfolioInquiry.create).not.toHaveBeenCalled();
+      expect(client.portfolioInquiry.updateMany).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not process the same leased conversation twice', async () => {
+    const now = new Date('2026-11-18T12:00:00.000Z');
+    const client = {
+      $queryRaw: vi.fn()
+        .mockResolvedValueOnce([{
+          clinicId: first, conversationId: second,
+          lastInboundAt: new Date('2026-11-18T11:57:00.000Z'),
+        }])
+        .mockResolvedValueOnce([]),
+      message: { findMany: vi.fn() },
+    };
+    const service = new PortfolioLeadIntelligenceService(
+      { client } as never,
+      new ConfigService(),
+    );
+    await service.reconcile(now);
+    expect(client.message.findMany).not.toHaveBeenCalled();
   });
 });
