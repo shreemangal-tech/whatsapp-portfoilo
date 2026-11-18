@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { describe, expect, it, vi } from 'vitest';
 import {
   PortfolioLeadIntelligenceService,
+  mayCreateNewLeadAfterClosedCase,
   validateLeadExtraction,
 } from './portfolio-lead-intelligence.service.js';
 
@@ -80,6 +81,51 @@ describe('AI lead evidence and no-invention policy', () => {
         messages,
       ),
     ).toMatchObject({ isLead: false, evidenceMessageIds: [] });
+  });
+});
+
+describe('Lead ownership and stale AI classification', () => {
+  const prior = new Date('2026-11-18T08:00:00.000Z');
+  const incoming = new Date('2026-11-18T09:00:00.000Z');
+  const closedByOwner = new Date('2026-11-18T09:01:00.000Z');
+
+  it('allows a genuinely new customer opportunity after a previously closed lead', () => {
+    expect(
+      mayCreateNewLeadAfterClosedCase(
+        { status: 'WON', updatedAt: prior, lastMessageAt: prior },
+        incoming,
+      ),
+    ).toBe(true);
+  });
+
+  it('never reopens a case the owner closed during the AI model request', () => {
+    expect(
+      mayCreateNewLeadAfterClosedCase(
+        { status: 'LOST', updatedAt: closedByOwner, lastMessageAt: prior },
+        incoming,
+      ),
+    ).toBe(false);
+    expect(
+      mayCreateNewLeadAfterClosedCase(
+        { status: 'WON', updatedAt: incoming, lastMessageAt: prior },
+        incoming,
+      ),
+    ).toBe(false);
+  });
+
+  it('does not manufacture duplicate leads while an open case exists', () => {
+    for (const status of ['NEW', 'FOLLOW_UP']) {
+      expect(
+        mayCreateNewLeadAfterClosedCase(
+          { status, updatedAt: prior, lastMessageAt: prior },
+          incoming,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it('allows the first documented lead when the customer has no previous case', () => {
+    expect(mayCreateNewLeadAfterClosedCase(null, incoming)).toBe(true);
   });
 });
 
