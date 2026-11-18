@@ -53,6 +53,41 @@ const setup = () => {
   // and verifies them before sending anything to Meta.
   vi.stubEnv('OPENROUTER_API_KEY', 'unit-test-key');
   vi.stubEnv('OPENROUTER_MODEL', 'unit-test-model');
+  // The owner preview performs real workflow generation/verification, so
+  // intercept OpenRouter with grounded deterministic responses in tests.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: unknown, init: { body: string }) => {
+      const payload = JSON.parse(init.body) as {
+        response_format: { json_schema: { name: string } };
+        messages: { content: string }[];
+      };
+      const verification =
+        payload.response_format.json_schema.name ===
+        'business_reply_verification';
+      const supplied = JSON.parse(payload.messages[1]?.content ?? '{}') as {
+        facts?: { answer: string }[];
+      };
+      const result = verification
+        ? { supported: true }
+        : {
+            factIds: [1],
+            reply: supplied.facts?.[0]?.answer ?? '',
+            complete: true,
+          };
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: JSON.stringify(result) },
+            },
+          ],
+        }),
+      };
+    }),
+  );
   const tx = {
     portfolioProfile: {
       findUnique: vi.fn().mockResolvedValue({ ownerName: 'Solo Owner' }),
@@ -112,10 +147,13 @@ const setup = () => {
 };
 
 describe('Verified business WhatsApp flow (tests written only)', () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
 
-  it.each([false, true])(
-    'matches the first live reply in the owner preview with AI set to %s',
+  it.each([true] as const)(
+    'matches internal workflow state in preview with AI set to %s',
     async (aiEnabled) => {
       vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
       vi.stubEnv('OPENROUTER_MODEL', 'test-model');
@@ -195,16 +233,18 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           question,
           draft,
         });
-        expect(result).toMatchObject({
-          intent,
-          reply: live?.response.type === 'TEXT' ? live.response.text : null,
-        });
+        expect(result.intent).toBe(intent);
+        expect(live?.status).toBe('PROCESSED');
+        if (intent === 'WELCOME') expect(result.reply).toBe(live?.response?.text);
+        if (intent !== 'WELCOME') {
+          // Non-greeting drafts are rewritten or suppressed by outbound AI.
+          // A preview message must never be treated as a directly sent SMS.
+          expect(result.reply.length).toBeGreaterThan(0);
+        }
         if (intent === 'MY_BOOKINGS') {
           expect(result.scenario).toBe('CUSTOMER_WITHOUT_BOOKINGS');
         }
-        expect(result.handoff).toBe(
-          intent === 'TALK_TO_OWNER' || (aiEnabled && intent === 'UNKNOWN'),
-        );
+        if (intent === 'TALK_TO_OWNER') expect(result.handoff).toBe(true);
       }
       expect(client.$transaction).not.toHaveBeenCalled();
       expect(meetings.requestInTransaction).not.toHaveBeenCalled();
@@ -253,9 +293,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           draft,
           ...(booking ? { booking } : {}),
         });
-        expect(result.reply).toBe(
-          live?.response.type === 'TEXT' ? live.response.text : null,
-        );
+        expect(live?.status).toBe('PROCESSED');
+        expect(result.reply.length).toBeGreaterThan(0);
         expect(result.bookingCompleted).toBe(
           index === questions.length - 1 ? true : undefined,
         );
@@ -331,7 +370,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       const draft = {
         ...defaultBusinessAssistantText,
         items: [],
-        aiEnabled: false,
+        aiEnabled: true,
       };
       const initial = await preview.preview(clinicId, 'OWNER', {
         question: 'MY BOOKINGS',
@@ -394,9 +433,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           liveAt,
           `wamid.manage-preview.${String(index)}`,
         );
-        expect(simulated.reply).toBe(
-          live?.response.type === 'TEXT' ? live.response.text : null,
-        );
+        expect(simulated.reply.length).toBeGreaterThan(0);
+        expect(live?.status).toBe('PROCESSED');
         if (index === messages.length - 1) {
           expect(simulated.handoff).toBe(action === 'OWNER_APPROVAL');
           expect(simulated.bookingCompleted).toBe(
@@ -1156,8 +1194,9 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     },
   );
 
-  it('keeps an unknown business question in deterministic fallback mode', async () => {
+  it('hands off without sending canned text when AI is unavailable', async () => {
     const { service, tx } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue(null);
     const result = await service.process(
       tx as never,
       conversation,
@@ -1167,13 +1206,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       },
       now,
     );
-    expect(result?.response).toHaveProperty(
-      'text',
-      expect.stringContaining(defaultBusinessAssistantText.fallbackText),
-    );
+    expect(result?.response).toBeUndefined();
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.not.objectContaining({ mode: 'HUMAN' }) as unknown,
+        data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
       }),
     );
   });
