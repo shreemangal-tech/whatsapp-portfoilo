@@ -114,7 +114,13 @@ export class PortfolioAssistantService {
     }
     if (result.source === 'AI_MATCH') return result;
     if (!draft.aiEnabled || !isOpenRouterConfigured()) {
-      if (result.source === 'SAVED_ANSWER') return result;
+      if (
+        result.source === 'SAVED_ANSWER' &&
+        result.intent === 'CUSTOM' &&
+        result.booking === undefined &&
+        result.inquiryStage === undefined
+      )
+        return result;
       return {
         ...result,
         source: 'FALLBACK',
@@ -135,7 +141,7 @@ export class PortfolioAssistantService {
           ...result,
           source: 'FALLBACK',
           reply: ownerAuthoredFallback ?? nothingSent,
-          handoff: !ownerAuthoredFallback,
+          handoff: true,
         };
   }
 
