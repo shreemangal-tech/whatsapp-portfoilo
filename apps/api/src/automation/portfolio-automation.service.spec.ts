@@ -868,7 +868,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         };
       };
       expect(simulated.reply).toBe(
-        live?.response.type === 'TEXT' ? live.response.text : null,
+        live?.response?.type === 'TEXT' ? live.response?.text : null,
       );
       expect(simulated.inquiryStage ?? 'MENU').toBe(
         update.data.botContextJson.stage,
