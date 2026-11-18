@@ -798,6 +798,7 @@ export class PortfolioAutomationService {
     return {
       ...(replyToSend ? { response: { type: 'TEXT' as const, text: replyToSend } } : {}),
       status: 'PROCESSED',
+      ...(isGreeting ? { portfolioGreeting: true } : {}),
       ...(portfolioAiSource
         ? { portfolioAiSource, portfolioAiSideQuestion, portfolioAiWorkflow }
         : {}),
