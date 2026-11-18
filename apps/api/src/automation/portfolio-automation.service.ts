@@ -237,6 +237,7 @@ export class PortfolioAutomationService {
     let portfolioAiSource: string | undefined;
     let portfolioAiSideQuestion = false;
     let portfolioAiWorkflow = false;
+    let bookingConfirmationNoticeOnly = false;
     const aiForQuestion =
       !!sourceMessageId &&
       parsedAssistant.success &&
@@ -548,8 +549,11 @@ export class PortfolioAutomationService {
               startsAt: next.slot,
               idempotencyKey,
             },
-            { customerAlreadyNotified: true },
+            { customerAlreadyNotified: false },
           );
+          // A confirmed booking has a durable, owner-approved Meta utility
+          // notice. Never enqueue a second AI confirmation for the same action.
+          bookingConfirmationNoticeOnly = meeting.status === 'CONFIRMED';
           next = initial;
           reply = formatBusinessMeetingNotice(
             {
@@ -737,7 +741,11 @@ export class PortfolioAutomationService {
         ? assistantRow.fallbackText
         : undefined;
     let replyToSend: string | undefined = reply;
-    if (!isGreeting) {
+    if (bookingConfirmationNoticeOnly) {
+      replyToSend = undefined;
+      portfolioAiSource = undefined;
+      portfolioAiWorkflow = false;
+    } else if (!isGreeting) {
       if (handoff) {
         replyToSend = ownerFallback;
       } else if (aiForQuestion && sourceMessageId && !portfolioAiSource) {
