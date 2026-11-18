@@ -52,14 +52,14 @@ The lead scanner only runs when `QUEUE_WORKERS_ENABLED=true`, `OPENROUTER_API_KE
 | `PORTFOLIO_LEADS_REANALYZE_COOLDOWN_MS` | 300000 | Avoid one AI extraction per message |
 | `PORTFOLIO_LEADS_LEASE_MS` | 300000 | Crash recovery and competing worker lease |
 
-These are *technical timeouts*, not hardcoded customer messages or business facts. Existing `PORTFOLIO_AI_*` budgets also apply to lead extraction + verification. Customers are never auto-contacted by the Leads feature, so it does not introduce a new Meta template/message charge.
+These are *technical timeouts*, not hardcoded customer messages or business facts. Existing `PORTFOLIO_AI_*` budgets also apply to lead extraction + verification. The lead worker now requests its AI reservation as `LEAD_ANALYSIS`, while interactive answers use the unchanged `CUSTOMER_REPLY` default. The shared budget guard reserves at least one daily attempt and one concurrent slot for customer replies; it also protects a configurable fraction of the business's plan-aware daily AI attempts before admitting background lead work. The `PORTFOLIO_LEADS_REPLY_CAPACITY_PERCENT` environment variable defaults to 25 (a technical capacity percentage, not business content). If the plan budget is very small, lead analysis may pause while live customer replies retain priority. Customers are never auto-contacted by the Leads feature, so it does not introduce a new Meta template/message charge.
 
 ## Rollout verification — mandatory before merging
 
 1. Regenerate the Prisma client and apply the migration to a staging PostgreSQL database.
 2. Run format, lint, strict TypeScript, unit tests, API integration tests, browser/mobile tests and a production build on the **exact** branch head.
 3. Verify the tenant security matrix: owner, read-only platform support, another business, missing permissions, deleted customer.
-4. Verify that 50 messages sent in short bursts do not produce 50 lead analyses; a greeting produces none; all background calls are reflected in the existing AI budget and plan thresholds.
+4. Verify that 50 messages sent in short bursts do not produce 50 lead analyses; a greeting produces none; all background calls are reflected in the existing AI budget and plan thresholds. Test a business on a small plan: automated lead extraction must defer once the protected customer reply headroom is reached; live customer replies must retain their usual admission rules.
 5. Test model prompt injection, false price/urgency, invented evidence ID, malformed JSON, provider 429/5xx/timeouts, queue-worker restart, two concurrent workers, repeated signed webhooks and out-of-order messages.
 6. Test active guided case enrichment, closed-case preservation, separate new case after a later customer request, follow-up time zones, search, pagination and no accidentally overwritten private notes.
 7. Test responsive layouts and keyboard navigation with many real tenants/contacts, without any production fixture rows.
