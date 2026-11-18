@@ -17,14 +17,10 @@ import { ConversationStateMachine } from './conversation-state-machine.js';
 import { InformationFlowService } from './information-flow.service.js';
 import { PortfolioAutomationService } from './portfolio-automation.service.js';
 import { classifyPortfolioMenuInput } from '../portfolio/portfolio-whatsapp-menu.js';
+import { defaultBusinessAssistantText } from '@clinic/contracts';
 
 // A single status acknowledgement must never become a reply loop during owner takeover.
 const PENDING_HANDOFF_ACK_COOLDOWN_MS = 15 * 60_000;
-const pendingHandoffAcknowledgement =
-  'Your earlier question still needs the business owner. ' +
-  'Automatic answers are paused for this chat, but you can send more details here. ' +
-  'The owner can read your messages in the business inbox.';
-
 interface ConversationSnapshot {
   botContextJson: Prisma.JsonValue;
   botState: string;
@@ -72,6 +68,7 @@ export class ConversationAutomationService {
     response?: OutboundMessageContent;
     portfolioAiSource?: string;
     portfolioAiSideQuestion?: boolean;
+    portfolioAiWorkflow?: boolean;
     status: 'BYPASSED_HUMAN' | 'PROCESSED';
   }> {
     if (conversation.mode === 'HUMAN') {
@@ -114,10 +111,18 @@ export class ConversationAutomationService {
         },
       });
       if (alreadyAddressed) return { status: 'BYPASSED_HUMAN' };
-      // The verified inbound queue owns idempotency and staging. Keep HUMAN
-      // mode and its audit trail intact while acknowledging this greeting once.
+      // Only greeting messages may have a static response. Reuse the
+      // business's persisted greeting, never a hardcoded fallback/handoff text.
+      // The owner takeover and the HUMAN state remain untouched.
+      const settings = await transaction.portfolioAssistant.findUnique({
+        where: { clinicId: conversation.clinicId },
+        select: { welcomeText: true },
+      });
       return {
-        response: { type: 'TEXT', text: pendingHandoffAcknowledgement },
+        response: {
+          type: 'TEXT',
+          text: settings?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
+        },
         status: 'PROCESSED',
       };
     }
