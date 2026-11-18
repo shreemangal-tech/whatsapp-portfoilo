@@ -151,8 +151,8 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     expect(result).toEqual({
       source: 'FALLBACK',
       intent: 'UNKNOWN',
-      handoff: false,
-      reply: config.fallbackText + '\nReply MENU to see the options.',
+      handoff: true,
+      reply: config.fallbackText,
     });
     expect(client.$transaction).not.toHaveBeenCalled();
   });
@@ -163,7 +163,9 @@ describe('Business assistant owner isolation (code-only tests)', () => {
       question: 'book a meeting',
       draft: config,
     });
-    expect(result.source).toBe('BUILT_IN');
+    expect(result.source).toBe('FALLBACK');
+    expect(result.handoff).toBe(true);
+    expect(result.reply).toBe(config.fallbackText);
   });
 
   it('uses configured OpenRouter to compose a grounded answer for an unmatched preview', async () => {
@@ -247,8 +249,9 @@ describe('Business assistant owner isolation (code-only tests)', () => {
         ],
       },
     });
-    expect(result.source).toBe('BUILT_IN');
-    expect(result.reply).toContain('Owner-approved business information.');
+    expect(result.source).toBe('FALLBACK');
+    expect(result.handoff).toBe(true);
+    expect(result.reply).toBe(config.fallbackText);
   });
 
   it('saves and audits only the owner’s business configuration', async () => {
