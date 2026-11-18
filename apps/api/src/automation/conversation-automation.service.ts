@@ -125,6 +125,7 @@ export class ConversationAutomationService {
           text: settings?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
         },
         status: 'PROCESSED',
+        portfolioGreeting: true,
       };
     }
     const portfolioResponse = await this.portfolio?.process(
