@@ -827,11 +827,9 @@ export class PortfolioAutomationService {
       reply = menu.text;
     }
 
-    // No hardcoded customer-facing output is permitted outside greetings.
-    // The workflow is deterministic, but AI must compose its user-visible
-    // explanation from the verified outcome and published business facts.
-    // On AI outage/disabled, only an explicitly owner-authored answer or
-    // fallback may be sent. Otherwise escalate without fabricating a reply.
+    // Prefer AI wording of the deterministic workflow outcome. The worker can
+    // recover with this validated step if generation fails; it must never send
+    // an unverified model answer or invent business facts to fill a gap.
     const isGreeting = introductionOnly || intent === 'WELCOME';
     const savedAnswer = menu.evidence?.answer;
     const ownerFallback =

@@ -45,6 +45,29 @@ function provider(result: unknown, verdict: unknown = { supported: true }) {
 }
 
 describe('Grounded FAQ reply generation', () => {
+  it('verifies a requirements question for interest in a published service', async () => {
+    const reply = 'We build websites. What would you like your website to do?';
+    const fetchMock = provider({ factIds: [1], reply, complete: true });
+    await expect(
+      selectBusinessAnswer('I want to make website', [
+        { question: 'Services', answer: 'We build websites.' },
+      ]),
+    ).resolves.toMatchObject({ reply });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const requests = fetchMock.mock.calls.map(
+      (call) =>
+        JSON.parse((call[1] as { body: string }).body) as {
+          messages: { content: string }[];
+        },
+    );
+    expect(requests[0]?.messages[0]?.content).toContain(
+      'ask one relevant question',
+    );
+    expect(requests[1]?.messages[0]?.content).toContain(
+      'requirements question',
+    );
+  });
+
   it.each([
     'Ap kya kam karte ho',
     'Aap kya kaam karte hain',
@@ -163,11 +186,15 @@ describe('Grounded FAQ reply generation', () => {
     expect(call.messages[0]?.content).toContain(
       'server-validated workflow outcome',
     );
+    expect(call.messages[0]?.content).not.toContain(
+      'Never claim a meeting was created',
+    );
+    expect(call.messages[0]?.content).toContain('Return JSON');
     expect(call.messages[1]?.content).toContain(canonical);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects a generated workflow message that invents prices or options', async () => {
+  it('replaces invented workflow prices or options with the validated step', async () => {
     const canonical = '1. Consultation (30 min). Choose 1 to continue.';
     const fetchMock = provider({
       factIds: [1],
@@ -176,7 +203,7 @@ describe('Grounded FAQ reply generation', () => {
     });
     await expect(
       selectWorkflowAnswer('Book a meeting', canonical),
-    ).resolves.toBeNull();
+    ).resolves.toMatchObject({ reply: canonical });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

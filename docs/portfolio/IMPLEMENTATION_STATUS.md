@@ -2,6 +2,15 @@
 
 Updated 2026-11-18 for Mishti conversation/booking routing and owner Inbox access, following the verified Leads merge.
 
+## Booking workflow recovery after verification rejection — 2026-11-18
+
+- The latest screenshot shows `I need appointment`, an AI verification rejection and `AI_FALLBACK` handoff. Code inspection found that even deterministic calendar intake depended on successful AI wording; workflow generation also inherited Q&A instructions forbidding booking-state statements. This repair separates the workflow instructions from those conflicting rules.
+- The worker still attempts generated, independently verified wording. If that fails or its budget is exhausted, it delivers the already-persisted server-validated workflow step, using the tenant's configured meeting choices and actual calendar result. It never sends the rejected model text. This is an explicit recovery policy change: operational calendar/form prompts may be rendered directly, while business Q&A remains evidence-verified and cannot invent business facts. Preview uses the same recovery policy. AI-disabled/misconfigured handling is unchanged.
+- Recovery retains the transaction lock, tenant/configuration checks, latest inbound source, automation revision, owner takeover, connection and messaging-window checks. It records `PORTFOLIO_WORKFLOW_REPLY_RECOVERED` without logging model text. No additional model retries, schema changes, registration changes or automatic reset of existing owner takeovers.
+- Service-interest generation and verification now permit a relevant requirements question when the requested service is supported by published facts. The fixture covers `I want to make website`; real-model language quality still requires live acceptance.
+- Regression fixtures exercise `I need appointment` with accepted/rejected verification, unavailable generation and invented prices/confirmation. Each must deliver the validated choices once, preserve `BOT`/`TYPE`, and create no appointment before selection. Local verification: 471 API unit tests, the full 267-test PostgreSQL suite, six API E2E tests and four Chromium desktop/mobile journeys passed. Two additional provider-failure recovery cases were added after the full database run; all 33 tests in the final outbound suite passed separately. API lint, typecheck and build passed; repository formatting passed. No admin implementation changed.
+- Deployment and live Meta acceptance are pending. An already-paused chat must be explicitly resumed by its owner; old inbound messages are not replayed by deployment or by resuming automation.
+
 ## AI reply reliability after production diagnostics — 2026-11-18
 
 - Supplied production rows show WhatsApp `CONNECTED`, successful verified AI replies, one generation success followed by a verification timeout (`deadline`), and later manual-required failures without matching attempt records. Missing attempt records alone cannot distinguish pre-model retrieval rejection from usage/configuration limits.

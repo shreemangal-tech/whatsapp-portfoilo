@@ -1975,195 +1975,226 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     }
   });
 
-  it('delivers the screenshot booking request through webhook routing and the verified worker once', async () => {
-    const typeId = randomUUID();
-    const business = await database.client.clinic.findUniqueOrThrow({
-      where: { id: clinicId },
-    });
-    const previousConversation =
-      await database.client.conversation.findUniqueOrThrow({
-        where: { id: conversationId },
-      });
-    const calendar = await database.client.portfolioCalendar.create({
-      data: {
-        clinicId,
-        timezone: 'UTC',
-        mode: 'INSTANT',
-        policyJson: {
-          businessId: clinicId,
-          mode: 'INSTANT',
-          timezone: 'UTC',
-          bufferBeforeMinutes: 0,
-          bufferAfterMinutes: 0,
-          minimumNoticeMinutes: 60,
-          maximumAdvanceDays: 60,
-          meetingTypes: [
-            {
-              id: typeId,
-              name: 'Published consultation',
-              durationMinutes: 30,
-              active: true,
-            },
-          ],
-          weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
-            weekday,
-            windows: [{ startMinute: 540, endMinute: 1020 }],
-            breaks: [],
-          })),
-          closedDates: [],
-          updatedAt: new Date().toISOString(),
-        },
-      },
-    });
-    vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
-    vi.stubEnv('OPENROUTER_MODEL', 'test/model');
-    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
-    const model = vi.fn((_url: unknown, init?: RequestInit) => {
-      if (typeof init?.body !== 'string')
-        throw new Error('Expected a JSON model request.');
-      const payload = JSON.parse(init.body) as {
-        response_format: { json_schema: { name: string } };
-        messages: { content: string }[];
-      };
-      const supplied = JSON.parse(payload.messages[1]?.content ?? '{}') as {
-        facts?: { answer: string }[];
-      };
-      const content =
-        payload.response_format.json_schema.name ===
-        'business_reply_verification'
-          ? { supported: true }
-          : {
-              factIds: [1],
-              reply: supplied.facts?.[0]?.answer ?? '',
-              complete: true,
-            };
-      return Promise.resolve(
-        Response.json({
-          usage: { prompt_tokens: 30, completion_tokens: 5, cost: 0.001 },
-          choices: [
-            {
-              finish_reason: 'stop',
-              message: { content: JSON.stringify(content) },
-            },
-          ],
-        }),
-      );
-    });
-    vi.stubGlobal('fetch', model);
-    try {
-      await database.client.clinic.update({
+  it.each(['accepted', 'rejected', 'unavailable', 'invented'])(
+    'delivers appointment intake once and stays automatic when AI verification is %s',
+    async (verdict) => {
+      const typeId = randomUUID();
+      const business = await database.client.clinic.findUniqueOrThrow({
         where: { id: clinicId },
-        data: { businessWorkspace: true, portfolioActivatedAt: new Date() },
       });
-      await database.client.portfolioAssistant.upsert({
-        where: { clinicId },
-        update: { aiEnabled: true },
-        create: {
-          clinicId,
-          aiEnabled: true,
-          welcomeText: 'Welcome!',
-          fallbackText: 'The owner can reply.',
-          itemsJson: [],
-        },
-      });
-      await database.client.conversation.update({
-        where: { id: conversationId },
-        data: { mode: 'BOT', botState: 'PORTFOLIO_MENU', botContextJson: {} },
-      });
-      const occurredAt = new Date(
-        Math.max(
-          Date.now(),
-          previousConversation.lastInboundAt?.getTime() ?? 0,
-        ) + 1,
-      );
-      const source = `wamid.booking-routing.${randomUUID()}`;
-      const webhook = await database.client.webhookEvent.create({
-        data: {
-          clinicId,
-          eventKey: source,
-          payloadHash: randomUUID().replaceAll('-', ''),
-          payloadJson: {
-            content: {
-              type: 'TEXT',
-              text: 'I need a booking with shreemangal',
-            },
-            fromE164: '+14155550100',
-            occurredAt: occurredAt.toISOString(),
-            phoneNumberId: '800000000001',
-            providerEventId: source,
-            type: 'INBOUND_MESSAGE',
-          },
-          provider: META_PROVIDER_NAME,
-          receivedAt: occurredAt,
-          whatsappConnectionId: connectionId,
-        },
-      });
-      const jobKeys = new Set(queue.jobs.keys());
-      const beforeMeetings = await database.client.portfolioMeeting.count({
-        where: { clinicId },
-      });
-      const requestCount = http.requests.length;
-      const data = {
-        clinicId,
-        webhookEventId: webhook.id,
-        whatsappConnectionId: connectionId,
-      };
-      await webhookProcessor.process(data);
-      await webhookProcessor.process(data);
-      const jobs = [...queue.jobs.values()].filter(
-        (job) => !jobKeys.has(job.messageId),
-      );
-      expect(jobs).toHaveLength(1);
-      const job = jobs[0];
-      if (!job) throw new Error('Expected a queued booking workflow reply.');
-      await expect(
-        database.client.conversation.findUniqueOrThrow({
+      const previousConversation =
+        await database.client.conversation.findUniqueOrThrow({
           where: { id: conversationId },
-        }),
-      ).resolves.toMatchObject({
-        mode: 'BOT',
-        botContextJson: { stage: 'TYPE', typeChoices: [typeId] },
-      });
-      await expect(
-        database.client.message.findUniqueOrThrow({
-          where: { id: job.messageId },
-        }),
-      ).resolves.toMatchObject({
-        structuredPayloadJson: {
-          portfolioAiWorkflow: true,
-          portfolioAiSource: source,
-        },
-      });
-      await processor.process(job);
-      await processor.process(job);
-      expect(model).toHaveBeenCalledTimes(2);
-      expect(http.requests).toHaveLength(requestCount + 1);
-      await expect(
-        database.client.message.findUniqueOrThrow({
-          where: { id: job.messageId },
-        }),
-      ).resolves.toMatchObject({
-        status: 'SENT',
-        textBody: expect.stringContaining('Published consultation') as unknown,
-      });
-      expect(
-        await database.client.portfolioMeeting.count({ where: { clinicId } }),
-      ).toBe(beforeMeetings);
-    } finally {
-      vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
-      await database.client.portfolioCalendar.delete({
-        where: { id: calendar.id },
-      });
-      await database.client.clinic.update({
-        where: { id: clinicId },
+        });
+      const calendar = await database.client.portfolioCalendar.create({
         data: {
-          businessWorkspace: business.businessWorkspace,
-          portfolioActivatedAt: business.portfolioActivatedAt,
+          clinicId,
+          timezone: 'UTC',
+          mode: 'INSTANT',
+          policyJson: {
+            businessId: clinicId,
+            mode: 'INSTANT',
+            timezone: 'UTC',
+            bufferBeforeMinutes: 0,
+            bufferAfterMinutes: 0,
+            minimumNoticeMinutes: 60,
+            maximumAdvanceDays: 60,
+            meetingTypes: [
+              {
+                id: typeId,
+                name: 'Published consultation',
+                durationMinutes: 30,
+                active: true,
+              },
+            ],
+            weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+              weekday,
+              windows: [{ startMinute: 540, endMinute: 1020 }],
+              breaks: [],
+            })),
+            closedDates: [],
+            updatedAt: new Date().toISOString(),
+          },
         },
       });
-    }
-  });
+      vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
+      vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+      vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
+      const model = vi.fn((_url: unknown, init?: RequestInit) => {
+        if (verdict === 'unavailable')
+          return Promise.reject(new Error('Provider unavailable'));
+        if (typeof init?.body !== 'string')
+          throw new Error('Expected a JSON model request.');
+        const payload = JSON.parse(init.body) as {
+          response_format: { json_schema: { name: string } };
+          messages: { content: string }[];
+        };
+        const supplied = JSON.parse(payload.messages[1]?.content ?? '{}') as {
+          facts?: { answer: string }[];
+        };
+        const content =
+          payload.response_format.json_schema.name ===
+          'business_reply_verification'
+            ? { supported: verdict === 'accepted' }
+            : {
+                factIds: [1],
+                reply:
+                  verdict === 'invented'
+                    ? 'Your appointment is confirmed for 999 rupees.'
+                    : (supplied.facts?.[0]?.answer ?? ''),
+                complete: true,
+              };
+        return Promise.resolve(
+          Response.json({
+            usage: { prompt_tokens: 30, completion_tokens: 5, cost: 0.001 },
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: { content: JSON.stringify(content) },
+              },
+            ],
+          }),
+        );
+      });
+      vi.stubGlobal('fetch', model);
+      try {
+        await database.client.clinic.update({
+          where: { id: clinicId },
+          data: { businessWorkspace: true, portfolioActivatedAt: new Date() },
+        });
+        await database.client.portfolioAssistant.upsert({
+          where: { clinicId },
+          update: { aiEnabled: true },
+          create: {
+            clinicId,
+            aiEnabled: true,
+            welcomeText: 'Welcome!',
+            fallbackText: 'The owner can reply.',
+            itemsJson: [],
+          },
+        });
+        await database.client.conversation.update({
+          where: { id: conversationId },
+          data: { mode: 'BOT', botState: 'PORTFOLIO_MENU', botContextJson: {} },
+        });
+        const occurredAt = new Date(
+          Math.max(
+            Date.now(),
+            previousConversation.lastInboundAt?.getTime() ?? 0,
+          ) + 1,
+        );
+        const source = `wamid.booking-routing.${randomUUID()}`;
+        const webhook = await database.client.webhookEvent.create({
+          data: {
+            clinicId,
+            eventKey: source,
+            payloadHash: randomUUID().replaceAll('-', ''),
+            payloadJson: {
+              content: {
+                type: 'TEXT',
+                text: 'I need appointment',
+              },
+              fromE164: '+14155550100',
+              occurredAt: occurredAt.toISOString(),
+              phoneNumberId: '800000000001',
+              providerEventId: source,
+              type: 'INBOUND_MESSAGE',
+            },
+            provider: META_PROVIDER_NAME,
+            receivedAt: occurredAt,
+            whatsappConnectionId: connectionId,
+          },
+        });
+        const jobKeys = new Set(queue.jobs.keys());
+        const beforeMeetings = await database.client.portfolioMeeting.count({
+          where: { clinicId },
+        });
+        const requestCount = http.requests.length;
+        const data = {
+          clinicId,
+          webhookEventId: webhook.id,
+          whatsappConnectionId: connectionId,
+        };
+        await webhookProcessor.process(data);
+        await webhookProcessor.process(data);
+        const jobs = [...queue.jobs.values()].filter(
+          (job) => !jobKeys.has(job.messageId),
+        );
+        expect(jobs).toHaveLength(1);
+        const job = jobs[0];
+        if (!job) throw new Error('Expected a queued booking workflow reply.');
+        await expect(
+          database.client.conversation.findUniqueOrThrow({
+            where: { id: conversationId },
+          }),
+        ).resolves.toMatchObject({
+          mode: 'BOT',
+          botContextJson: { stage: 'TYPE', typeChoices: [typeId] },
+        });
+        await expect(
+          database.client.message.findUniqueOrThrow({
+            where: { id: job.messageId },
+          }),
+        ).resolves.toMatchObject({
+          structuredPayloadJson: {
+            portfolioAiWorkflow: true,
+            portfolioAiSource: source,
+          },
+        });
+        await processor.process(job);
+        await processor.process(job);
+        expect(model).toHaveBeenCalledTimes(
+          ['accepted', 'rejected'].includes(verdict) ? 2 : 1,
+        );
+        await expect(
+          database.client.conversation.findUniqueOrThrow({
+            where: { id: conversationId },
+          }),
+        ).resolves.toMatchObject({
+          mode: 'BOT',
+          botContextJson: { stage: 'TYPE' },
+        });
+        if (verdict !== 'accepted') {
+          expect(
+            await database.client.auditLog.count({
+              where: {
+                clinicId,
+                entityId: conversationId,
+                action: 'PORTFOLIO_WORKFLOW_REPLY_RECOVERED',
+              },
+            }),
+          ).toBeGreaterThan(0);
+        }
+        expect(http.requests).toHaveLength(requestCount + 1);
+        await expect(
+          database.client.message.findUniqueOrThrow({
+            where: { id: job.messageId },
+          }),
+        ).resolves.toMatchObject({
+          status: 'SENT',
+          textBody: expect.stringContaining(
+            'Published consultation',
+          ) as unknown,
+        });
+        expect(
+          await database.client.portfolioMeeting.count({ where: { clinicId } }),
+        ).toBe(beforeMeetings);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+        await database.client.portfolioCalendar.delete({
+          where: { id: calendar.id },
+        });
+        await database.client.clinic.update({
+          where: { id: clinicId },
+          data: {
+            businessWorkspace: business.businessWorkspace,
+            portfolioActivatedAt: business.portfolioActivatedAt,
+          },
+        });
+      }
+    },
+  );
   it('answers transliterated questions and records AI timeouts and limits without disabling automation', async () => {
     const published = 'We build business websites and customer-support tools.';
     vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
