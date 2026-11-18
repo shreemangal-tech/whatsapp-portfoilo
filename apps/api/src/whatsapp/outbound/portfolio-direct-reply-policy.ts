@@ -6,6 +6,7 @@ import { classifyPortfolioMenuInput } from '../../portfolio/portfolio-whatsapp-m
 
 interface DirectReplyContext {
   latestInboundText: string | null | undefined;
+  verifiedGreeting: boolean;
   text: string;
   publishedAnswers: readonly Pick<BusinessAssistantItem, 'answer' | 'enabled'>[];
   ownerFallbackText: string | null | undefined;
@@ -18,11 +19,13 @@ interface DirectReplyContext {
  */
 export function canSendDirectPortfolioBotText({
   latestInboundText,
+  verifiedGreeting,
   text,
   publishedAnswers,
   ownerFallbackText,
 }: DirectReplyContext): boolean {
   if (
+    verifiedGreeting &&
     latestInboundText &&
     classifyPortfolioMenuInput(latestInboundText) === 'WELCOME'
   )
