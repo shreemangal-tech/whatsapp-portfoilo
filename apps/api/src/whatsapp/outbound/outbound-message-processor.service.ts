@@ -445,7 +445,6 @@ export class OutboundMessageProcessor {
         await this.fail(message.id, 'BUSINESS_AI_REPLY_SUPERSEDED');
         return;
       }
-      content = prepared.content;
       handedOff = prepared.handedOff;
       if (handedOff) {
         this.liveEvents.publish(
@@ -454,6 +453,14 @@ export class OutboundMessageProcessor {
           message.conversationId,
         );
       }
+      if (prepared.content === null) {
+        // Never deliver a built-in fallback or draft workflow prompt when
+        // OpenRouter has no grounded answer and the owner has not authored
+        // a custom fallback. The pending handoff remains visible in Inbox.
+        await this.fail(message.id, businessReplyManualRequired);
+        return;
+      }
+      content = prepared.content;
       try {
         this.messagingPolicy.assertCanSend(content, recipient.lastInboundAt);
       } catch {
