@@ -292,10 +292,11 @@ export class PortfolioLeadIntelligenceService
         ? [{ id: message.id, text: redactCustomerDetails(message.textBody) }]
         : [],
     );
-    const latestText = inbound.at(-1)?.textBody;
+    // If any message in the bounded set contains a real question,
+    // a later greeting must not cause the whole conversation to be ignored.
     if (
       messages.length === 0 ||
-      (latestText && classifyPortfolioMenuInput(latestText) === 'WELCOME')
+      messages.every(({ text }) => classifyPortfolioMenuInput(text) === 'WELCOME')
     ) {
       await this.markComplete(clinicId, conversationId, lastInboundAt, now);
       return;
@@ -398,16 +399,23 @@ export class PortfolioLeadIntelligenceService
         return;
       }
       if (lead.isLead && lead.purpose && lead.summary && lead.nextAction) {
-        const latest = await tx.portfolioInquiry.findFirst({
+        const openCase = await tx.portfolioInquiry.findFirst({
+          where: {
+            clinicId,
+            customerPhone: patient.whatsappE164,
+            status: { in: ['NEW', 'FOLLOW_UP'] },
+          },
+          orderBy: [{ lastMessageAt: 'desc' }, { updatedAt: 'desc' }],
+        });
+        const latest = openCase ?? await tx.portfolioInquiry.findFirst({
           where: { clinicId, customerPhone: patient.whatsappE164 },
           orderBy: [{ lastMessageAt: 'desc' }, { updatedAt: 'desc' }],
         });
-        const open = latest && ['NEW', 'FOLLOW_UP'].includes(latest.status);
-        if (latest && open) {
+        if (openCase) {
           await tx.portfolioInquiry.updateMany({
-            where: { id: latest.id, clinicId, status: { in: ['NEW', 'FOLLOW_UP'] } },
+            where: { id: openCase.id, clinicId, status: { in: ['NEW', 'FOLLOW_UP'] } },
             data: {
-              ...(latest.sourceKind === 'AI' ? { subject: lead.purpose } : {}),
+              ...(openCase.sourceKind === 'AI' ? { subject: lead.purpose } : {}),
               conversationId,
               aiPurpose: lead.purpose,
               aiSummary: lead.summary,
@@ -417,8 +425,8 @@ export class PortfolioLeadIntelligenceService
               aiEvidenceMessageIds: lead.evidenceMessageIds,
               aiAnalyzedAt: now,
               lastMessageAt:
-                latest.lastMessageAt && latest.lastMessageAt > lastInboundAt
-                  ? latest.lastMessageAt
+                openCase.lastMessageAt && openCase.lastMessageAt > lastInboundAt
+                  ? openCase.lastMessageAt
                   : lastInboundAt,
             },
           });
