@@ -587,7 +587,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
   });
 
-  it('books through the same PostgreSQL calendar and returns time-only confirmation', async () => {
+  it('books via PostgreSQL and queues a single durable Meta template confirmation', async () => {
     const { service, tx, meetings } = setup();
     let snapshot = { ...conversation };
     const inputs = [
@@ -635,16 +635,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         meetingTypeId: typeId,
         idempotencyKey: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
       }),
-      { customerAlreadyNotified: true },
+      { customerAlreadyNotified: false },
     );
-    expect(last?.response).toHaveProperty(
-      'text',
-      expect.stringContaining('3:30 PM'),
-    );
-    expect(last?.response).toHaveProperty(
-      'text',
-      expect.not.stringContaining('http'),
-    );
+    expect(last?.response).toBeUndefined();
+    expect(last?.portfolioAiSource).toBeUndefined();
   });
 
   it('uses the second displayed slot instead of interpreting 2 as Services or selecting a refreshed time', async () => {
