@@ -1975,7 +1975,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     }
   });
 
-  it.each(['accepted', 'rejected', 'unavailable', 'invented'])(
+  it.each(['accepted', 'rejected', 'unavailable', 'invented', 'disabled', 'misconfigured'])(
     'delivers appointment intake once and stays automatic when AI verification is %s',
     async (verdict) => {
       const typeId = randomUUID();
@@ -2020,6 +2020,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
       vi.stubEnv('OPENROUTER_MODEL', 'test/model');
       vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
+      if (verdict === 'misconfigured') vi.stubEnv('OPENROUTER_API_KEY', '');
       const model = vi.fn((_url: unknown, init?: RequestInit) => {
         if (verdict === 'unavailable')
           return Promise.reject(new Error('Provider unavailable'));
@@ -2064,10 +2065,10 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         });
         await database.client.portfolioAssistant.upsert({
           where: { clinicId },
-          update: { aiEnabled: true },
+          update: { aiEnabled: verdict !== 'disabled' },
           create: {
             clinicId,
-            aiEnabled: true,
+            aiEnabled: verdict !== 'disabled',
             welcomeText: 'Welcome!',
             fallbackText: 'The owner can reply.',
             itemsJson: [],
@@ -2144,7 +2145,11 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         await processor.process(job);
         await processor.process(job);
         expect(model).toHaveBeenCalledTimes(
-          ['accepted', 'rejected'].includes(verdict) ? 2 : 1,
+          ['accepted', 'rejected'].includes(verdict)
+            ? 2
+            : ['disabled', 'misconfigured'].includes(verdict)
+              ? 0
+              : 1,
         );
         await expect(
           database.client.conversation.findUniqueOrThrow({
