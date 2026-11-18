@@ -488,6 +488,8 @@ export class PortfolioAutomationService {
         );
         next = initial;
         reply = result.text;
+        if (result.notificationViaTemplate)
+          bookingConfirmationNoticeOnly = true;
       }
     } else if (
       ['NAME', 'MEETING_EMAIL', 'MEETING_PURPOSE'].includes(next.stage)
@@ -829,7 +831,7 @@ export class PortfolioAutomationService {
     phone: string,
     sourceMessageId: string,
     timezone: string,
-  ): Promise<{ text: string }> {
+  ): Promise<{ text: string; notificationViaTemplate?: boolean }> {
     const { clinicId } = conversation;
     const { bookingId, slot } = state;
     if (!bookingId || (state.stage === 'CHANGE_CONFIRM' && !slot)) {
@@ -885,6 +887,9 @@ export class PortfolioAutomationService {
         },
         timezone,
       ),
+      notificationViaTemplate:
+        result.changed &&
+        (cancelling || result.meeting.status === 'CONFIRMED'),
     };
   }
 }
