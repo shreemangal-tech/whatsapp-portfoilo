@@ -315,6 +315,19 @@ export class PortfolioAutomationService {
       },
     );
     const { intent, naturalBooking } = menu;
+    // Calendar and guided-form actions are validated by PostgreSQL workflows,
+    // not by OpenRouter. Keep them available when AI wording is disabled or
+    // its credentials are missing. The outbound worker will deliver only the
+    // exact step produced by this signed, transactionally persisted workflow.
+    const workflowWithoutAi =
+      !aiForQuestion &&
+      !!sourceMessageId &&
+      (intent === 'BOOK' ||
+        intent === 'MY_BOOKINGS' ||
+        intent === 'INQUIRY' ||
+        (activeState !== null &&
+          activeState.stage !== 'MENU' &&
+          activeState.stage !== 'CONTACT_NAME'));
     const intakeInterruption = bookingIntakeStage
       ? bookingIntakeInterruption(bookingIntakeStage, incoming, intent)
       : undefined;
@@ -374,6 +387,7 @@ export class PortfolioAutomationService {
       introductionOnly = true;
     } else if (
       !aiForQuestion &&
+      !workflowWithoutAi &&
       intent !== 'WELCOME' &&
       !(
         intent === 'CUSTOM' &&
@@ -845,7 +859,13 @@ export class PortfolioAutomationService {
     } else if (!isGreeting) {
       if (handoff) {
         replyToSend = ownerFallback;
-      } else if (aiForQuestion && sourceMessageId && !portfolioAiSource) {
+      } else if (
+        sourceMessageId &&
+        !portfolioAiSource &&
+        (aiForQuestion || workflowWithoutAi)
+      ) {
+        // Verified AI wording is preferred; a server-validated step must
+        // survive an AI outage without converting the chat to HUMAN.
         portfolioAiSource = sourceMessageId;
         portfolioAiWorkflow = true;
       } else if (!portfolioAiSource) {
