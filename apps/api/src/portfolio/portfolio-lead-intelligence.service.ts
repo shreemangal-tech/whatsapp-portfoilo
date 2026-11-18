@@ -270,7 +270,7 @@ export class PortfolioLeadIntelligenceService
     });
     const assistant = await this.database.client.portfolioAssistant.findUnique({
       where: { clinicId },
-      select: { leadAnalysisEnabled: true, aiEnabled: true },
+      select: { leadAnalysisEnabled: true, aiEnabled: true, updatedAt: true },
     });
     if (
       !conversation ||
@@ -281,7 +281,11 @@ export class PortfolioLeadIntelligenceService
     const inbound = await this.database.client.message.findMany({
       where: {
         clinicId, conversationId, direction: 'INBOUND',
-        messageType: 'TEXT', textBody: { not: null },
+        messageType: 'TEXT',
+        textBody: { not: null },
+        // Opt-in applies only to messages received after this business's
+        // latest assistant publication; no older contact data is extracted.
+        createdAt: { gte: assistant?.updatedAt ?? lastInboundAt },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 12,
@@ -432,8 +436,12 @@ export class PortfolioLeadIntelligenceService
           });
         } else if (
           !latest ||
-          !latest.lastMessageAt ||
-          latest.lastMessageAt < lastInboundAt
+          (
+            // Owner closed the prior case before this new message arrived,
+            // rather than during an in-flight AI analysis.
+            latest.updatedAt < lastInboundAt &&
+            (!latest.lastMessageAt || latest.lastMessageAt < lastInboundAt)
+          )
         ) {
           // A new opportunity after a closed case is allowed; a queued old
           // analysis never re-opens a case the owner already closed.
