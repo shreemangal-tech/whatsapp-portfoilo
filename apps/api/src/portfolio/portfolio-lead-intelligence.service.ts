@@ -204,6 +204,10 @@ export class PortfolioLeadIntelligenceService
           AND p.deleted_at IS NULL
           AND assistant.ai_enabled = true
           AND assistant.lead_analysis_enabled = true
+          -- Do not unexpectedly backfill old conversations when a business
+          -- owner enables AI lead summaries. Only new inbound activity
+          -- following the latest published assistant configuration is scanned.
+          AND c.last_inbound_at >= assistant.updated_at
           AND c.last_inbound_at IS NOT NULL
           AND c.last_inbound_at <= ${cutoff}
           AND (cursor.analyzed_through IS NULL OR cursor.analyzed_through < c.last_inbound_at)
