@@ -385,6 +385,7 @@ export function PortfolioDashboard({
   timezone,
   onOpenCalendar,
   onOpenInbox,
+  onOpenLeads,
   onOpenSettings,
   canManageWhatsApp,
   readOnly = false,
@@ -396,6 +397,7 @@ export function PortfolioDashboard({
   timezone: string;
   onOpenCalendar?: (() => void) | undefined;
   onOpenInbox?: ((conversationId?: string) => void) | undefined;
+  onOpenLeads?: (() => void) | undefined;
   onOpenSettings?: ((section?: PortfolioSetupTarget) => void) | undefined;
   canManageWhatsApp: boolean;
   readOnly?: boolean;
@@ -702,7 +704,7 @@ export function PortfolioDashboard({
           />
           <Metric
             title="New inquiries"
-            actionLabel="Jump to recent inquiries"
+            actionLabel={onOpenLeads ? 'Open Leads' : 'Jump to recent inquiries'}
             value={
               summary.state.status === 'ready'
                 ? summary.state.data.newInquiries
@@ -712,6 +714,7 @@ export function PortfolioDashboard({
             icon={Inbox}
             tone="blue"
             onClick={() => {
+              if (onOpenLeads) return onOpenLeads();
               const heading = document.getElementById(
                 'portfolio-dash-inquiries-title',
               );
