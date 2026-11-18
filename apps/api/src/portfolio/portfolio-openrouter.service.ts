@@ -113,7 +113,7 @@ export interface BusinessFact {
 export function needsCustomerContext(question: string): boolean {
   const text = question.normalize('NFKC').toLowerCase().trim();
   if (text.length > 140) return false;
-  return /\\b(?:it|its|this|that|these|those|same|also|again|more|about|pricing|price|cost|rate|iska|iski|iske|uska|uski|uske|kitna|kitni|aur)\\b|इसका|इसकी|उसका|उसकी|कितना|कितनी|और/iu.test(
+  return /\b(?:it|its|this|that|these|those|same|also|again|more|about|pricing|price|cost|rate|iska|iski|iske|uska|uski|uske|kitna|kitni|aur)\b|इसका|इसकी|उसका|उसकी|कितना|कितनी|और/iu.test(
     text,
   );
 }
@@ -559,8 +559,8 @@ function prepareBusinessQuestion(
     .slice(-3)
     .map((message) =>
       message
-        .replace(/[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}/gi, '[email]')
-        .replace(/\\+?\\p{Nd}(?:[\\p{Zs}().-]*\\p{Nd}){6,}/gu, '[number]')
+        .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
+        .replace(/\+?\p{Nd}(?:[\p{Zs}().-]*\p{Nd}){6,}/gu, '[number]')
         .trim()
         .slice(0, 240),
     )
