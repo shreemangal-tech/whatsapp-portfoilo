@@ -31,3 +31,7 @@ CREATE TABLE "portfolio_lead_analysis_cursors" (
 );
 CREATE INDEX "portfolio_lead_analysis_claimed_idx"
   ON "portfolio_lead_analysis_cursors"("claimed_at");
+
+-- Lead intelligence is an independent owner opt-in, never implicit on AI replies.
+ALTER TABLE "portfolio_assistants"
+  ADD COLUMN "lead_analysis_enabled" BOOLEAN NOT NULL DEFAULT false;
