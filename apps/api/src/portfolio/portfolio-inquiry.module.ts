@@ -4,6 +4,7 @@ import { AuditModule } from '../audit/audit.module.js';
 import { TenancyModule } from '../tenancy/tenancy.module.js';
 import { PortfolioInquiryController } from './portfolio-inquiry.controller.js';
 import { PortfolioInquiryService } from './portfolio-inquiry.service.js';
+import { PortfolioLeadIntelligenceService } from './portfolio-lead-intelligence.service.js';
 import { PortfolioOwnerSummaryController } from './portfolio-owner-summary.controller.js';
 import { PortfolioOwnerSummaryService } from './portfolio-owner-summary.service.js';
 
@@ -19,6 +20,7 @@ import { PortfolioTasksService } from './portfolio-tasks.service.js';
   ],
   providers: [
     PortfolioInquiryService,
+    PortfolioLeadIntelligenceService,
     PortfolioOwnerSummaryService,
     PortfolioTasksService,
   ],
