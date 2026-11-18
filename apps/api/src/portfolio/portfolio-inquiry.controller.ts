@@ -28,6 +28,12 @@ export class PortfolioInquiryController {
     return this.inquiries.list(clinic.clinicId, query);
   }
 
+  @Get('stats')
+  @RequireClinicPermissions('CLINIC_READ')
+  stats(@CurrentClinic() clinic: ClinicContext) {
+    return this.inquiries.stats(clinic.clinicId);
+  }
+
   @Get(':id')
   @RequireClinicPermissions('CLINIC_READ')
   get(

@@ -49,28 +49,71 @@ export class PortfolioInquiryService {
     if (!parsed.success) {
       throw new BadRequestException(z.treeifyError(parsed.error));
     }
-    const { status, group, beforeUpdatedAt, beforeId, limit } = parsed.data;
+    const {
+      status,
+      group,
+      search,
+      dueOnly,
+      beforeUpdatedAt,
+      beforeId,
+      limit,
+    } = parsed.data;
     const statuses = group === 'OPEN' ? ['NEW', 'FOLLOW_UP'] : ['WON', 'LOST'];
     const before =
       beforeUpdatedAt && beforeId
         ? { updatedAt: new Date(beforeUpdatedAt), id: beforeId }
         : null;
-    return this.database.client.portfolioInquiry.findMany({
-      where: {
-        clinicId,
-        ...(status ? { status } : group ? { status: { in: statuses } } : {}),
+    const where: Prisma.PortfolioInquiryWhereInput = {
+      clinicId,
+      ...(status ? { status } : group ? { status: { in: statuses } } : {}),
+      ...(dueOnly
+        ? { followUpAt: { lte: new Date() }, status: { in: ['NEW', 'FOLLOW_UP'] } }
+        : {}),
+      AND: [
+        ...(search
+          ? [{
+              OR: [
+                { customerName: { contains: search, mode: 'insensitive' as const } },
+                { customerPhone: { contains: search } },
+                { subject: { contains: search, mode: 'insensitive' as const } },
+                { aiPurpose: { contains: search, mode: 'insensitive' as const } },
+                { aiSummary: { contains: search, mode: 'insensitive' as const } },
+              ],
+            }]
+          : []),
         ...(before
-          ? {
+          ? [{
               OR: [
                 { updatedAt: { lt: before.updatedAt } },
                 { updatedAt: before.updatedAt, id: { lt: before.id } },
               ],
-            }
-          : {}),
-      },
+            }]
+          : []),
+      ],
+    };
+    return this.database.client.portfolioInquiry.findMany({
+      where,
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       take: limit,
     });
+  }
+
+  async stats(clinicId: string) {
+    const now = new Date();
+    const [newCount, followUp, won, lost, due] = await Promise.all([
+      this.database.client.portfolioInquiry.count({ where: { clinicId, status: 'NEW' } }),
+      this.database.client.portfolioInquiry.count({ where: { clinicId, status: 'FOLLOW_UP' } }),
+      this.database.client.portfolioInquiry.count({ where: { clinicId, status: 'WON' } }),
+      this.database.client.portfolioInquiry.count({ where: { clinicId, status: 'LOST' } }),
+      this.database.client.portfolioInquiry.count({
+        where: {
+          clinicId,
+          status: { in: ['NEW', 'FOLLOW_UP'] },
+          followUpAt: { lte: now },
+        },
+      }),
+    ]);
+    return { active: newCount + followUp, new: newCount, followUp, won, lost, due };
   }
 
   async get(clinicId: string, id: string) {
@@ -94,7 +137,10 @@ export class PortfolioInquiryService {
           select: { conversationId: true },
         })
       : null;
-    return { ...inquiry, conversationId: message?.conversationId ?? null };
+    return {
+      ...inquiry,
+      conversationId: inquiry.conversationId ?? message?.conversationId ?? null,
+    };
   }
 
   async update(
@@ -116,7 +162,7 @@ export class PortfolioInquiryService {
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
       const before = await tx.portfolioInquiry.findFirst({
         where: { clinicId, id },
-        select: { status: true, notes: true },
+        select: { status: true, notes: true, followUpAt: true },
       });
       if (!before) throw new NotFoundException('Inquiry not found.');
       const updated = await tx.portfolioInquiry.updateMany({
@@ -127,6 +173,9 @@ export class PortfolioInquiryService {
             : {}),
           ...(parsed.data.notes !== undefined
             ? { notes: parsed.data.notes }
+            : {}),
+          ...(parsed.data.followUpAt !== undefined
+            ? { followUpAt: parsed.data.followUpAt === null ? null : new Date(parsed.data.followUpAt) }
             : {}),
         },
       });
@@ -139,6 +188,10 @@ export class PortfolioInquiryService {
         after: {
           status: parsed.data.status ?? before.status,
           notes: parsed.data.notes ?? before.notes,
+          followUpAt:
+            parsed.data.followUpAt === undefined
+              ? before.followUpAt
+              : parsed.data.followUpAt,
         },
         clinicId,
         entityId: id,

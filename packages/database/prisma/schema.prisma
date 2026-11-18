@@ -1081,6 +1081,7 @@ model Conversation {
   assignedUser          User?              @relation("ConversationAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
   takenOverBy           User?              @relation("ConversationTakenOverBy", fields: [takenOverByUserId], references: [id], onDelete: SetNull)
   messages              Message[]
+  leadAnalysisCursor    PortfolioLeadAnalysisCursor?
 
   @@unique([clinicId, patientId, whatsappPhoneNumberId])
   @@unique([clinicId, id])
@@ -1402,6 +1403,16 @@ model PortfolioInquiry {
   notes             String   @default("")
   lastMessageAt     DateTime? @map("last_message_at") @db.Timestamptz(3)
   sourceMessageId   String?  @map("source_message_id")
+  conversationId    String?  @map("conversation_id") @db.Uuid
+  sourceKind        String   @default("GUIDED") @map("source_kind")
+  aiPurpose         String?  @map("ai_purpose") @db.VarChar(500)
+  aiSummary         String?  @map("ai_summary") @db.Text
+  aiNextAction      String?  @map("ai_next_action") @db.VarChar(1000)
+  aiUrgency         String?  @map("ai_urgency") @db.VarChar(32)
+  aiConfidence      Float?   @map("ai_confidence")
+  aiEvidenceMessageIds Json? @map("ai_evidence_message_ids") @db.JsonB
+  aiAnalyzedAt      DateTime? @map("ai_analyzed_at") @db.Timestamptz(3)
+  followUpAt        DateTime? @map("follow_up_at") @db.Timestamptz(3)
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   clinic            Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -1411,8 +1422,25 @@ model PortfolioInquiry {
   @@unique([clinicId, sourceMessageId], map: "portfolio_inquiries_source_unique")
   @@index([clinicId, customerPhone, status], map: "portfolio_inquiries_customer_status_idx")
   @@index([clinicId, status, updatedAt(sort: Desc)], map: "portfolio_inquiries_clinic_status_updated_idx")
+  @@index([clinicId, followUpAt], map: "portfolio_inquiries_follow_up_idx")
+  @@index([clinicId, conversationId], map: "portfolio_inquiries_conversation_idx")
   @@index([clinicId, updatedAt(sort: Desc), id(sort: Desc)], map: "portfolio_inquiries_clinic_page_idx")
   @@map("portfolio_inquiries")
+}
+
+/** Durable, per-conversation AI analysis cursor; separate from customer reply delivery. */
+model PortfolioLeadAnalysisCursor {
+  clinicId       String    @map("clinic_id") @db.Uuid
+  conversationId String    @map("conversation_id") @db.Uuid
+  analyzedThrough DateTime? @map("analyzed_through") @db.Timestamptz(3)
+  claimedAt       DateTime? @map("claimed_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  conversation    Conversation @relation(fields: [clinicId, conversationId], references: [clinicId, id], onDelete: Cascade)
+
+  @@id([clinicId, conversationId])
+  @@index([claimedAt], map: "portfolio_lead_analysis_claimed_idx")
+  @@map("portfolio_lead_analysis_cursors")
 }
 
 /** Every inbound provider event is recorded once; one customer may open multiple cases. */
