@@ -130,6 +130,26 @@ export function validateLeadExtraction(
   return candidate;
 }
 
+export function mayCreateNewLeadAfterClosedCase(
+  previous: {
+    status: string;
+    updatedAt: Date;
+    lastMessageAt: Date | null;
+  } | null,
+  latestInboundAt: Date,
+): boolean {
+  if (!previous) return true;
+  if (previous.status === 'NEW' || previous.status === 'FOLLOW_UP')
+    return false;
+  // If an owner closed the previous case during this model request, do not
+  // create an unrequested new case for the exact same customer message.
+  return (
+    previous.updatedAt.getTime() < latestInboundAt.getTime() &&
+    (previous.lastMessageAt === null ||
+      previous.lastMessageAt.getTime() < latestInboundAt.getTime())
+  );
+}
+
 function positiveInt(value: string | undefined, fallback: number): number {
   const parsed = Number(value ?? String(fallback));
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
@@ -435,13 +455,7 @@ export class PortfolioLeadIntelligenceService
             },
           });
         } else if (
-          !latest ||
-          (
-            // Owner closed the prior case before this new message arrived,
-            // rather than during an in-flight AI analysis.
-            latest.updatedAt < lastInboundAt &&
-            (!latest.lastMessageAt || latest.lastMessageAt < lastInboundAt)
-          )
+          mayCreateNewLeadAfterClosedCase(latest, lastInboundAt)
         ) {
           // A new opportunity after a closed case is allowed; a queued old
           // analysis never re-opens a case the owner already closed.
