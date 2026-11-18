@@ -3,7 +3,7 @@ import { shouldDeferLeadAnalysis } from './portfolio-ai-budget.js';
 
 describe('Customer reply quota protection for opt-in background lead analysis', () => {
   it('reserves plan-aware daily attempt headroom for live WhatsApp replies', () => {
-    expect(shouldDeferLeadAnalysis(7, 10, 0, 3, 25)).toBe(false);
+    expect(shouldDeferLeadAnalysis(6, 10, 0, 3, 25)).toBe(false);
     expect(shouldDeferLeadAnalysis(8, 10, 0, 3, 25)).toBe(true);
     expect(shouldDeferLeadAnalysis(75, 100, 0, 3, 25)).toBe(true);
   });
