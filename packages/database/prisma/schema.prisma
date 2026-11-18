@@ -1087,6 +1087,7 @@ model Conversation {
   @@unique([clinicId, id])
   @@index([clinicId, mode, status, lastMessageAt])
   @@index([clinicId, takenOverByUserId])
+  @@index([lastInboundAt], map: "conversations_last_inbound_leads_idx")
   @@map("conversations")
 }
 
