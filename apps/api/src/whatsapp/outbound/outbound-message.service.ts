@@ -34,6 +34,7 @@ export interface QueueOutboundMessageInput {
   portfolioAiSource?: string;
   portfolioAiSideQuestion?: boolean;
   portfolioAiWorkflow?: boolean;
+  portfolioGreeting?: boolean;
 }
 
 export const businessReplyManualRequired = 'BUSINESS_REPLY_MANUAL_REQUIRED';
