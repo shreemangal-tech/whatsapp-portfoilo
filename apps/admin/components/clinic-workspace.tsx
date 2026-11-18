@@ -31,6 +31,7 @@ import {
   Settings,
   Stethoscope,
   UsersRound,
+  ContactRound,
 } from 'lucide-react';
 
 import {
@@ -92,6 +93,13 @@ const DoctorSelfWorkspace = dynamic(
     import('./doctor-self-workspace').then((mod) => mod.DoctorSelfWorkspace),
   { loading: () => <WorkspaceSectionLoading /> },
 );
+const PortfolioLeadsWorkspace = dynamic(
+  () =>
+    import('./portfolio/portfolio-leads-workspace').then(
+      (mod) => mod.PortfolioLeadsWorkspace,
+    ),
+  { loading: () => <WorkspaceSectionLoading /> },
+);
 const InboxWorkspace = dynamic(
   () => import('./inbox-workspace').then((mod) => mod.InboxWorkspace),
   { loading: () => <WorkspaceSectionLoading /> },
@@ -143,6 +151,7 @@ type MainView =
   | 'Dashboard'
   | 'Appointments'
   | 'Inbox'
+  | 'Leads'
   | 'Patients'
   | 'Doctors'
   | 'Services'
@@ -188,6 +197,7 @@ const appointmentsItem: NavItem = {
   label: 'Appointments',
 };
 const inboxItem: NavItem = { icon: Inbox, label: 'Inbox' };
+const leadsItem: NavItem = { icon: ContactRound, label: 'Leads' };
 const patientsItem: NavItem = { icon: UsersRound, label: 'Patients' };
 const doctorSelfItem: NavItem = { icon: Stethoscope, label: 'My work' };
 const doctorsItem: NavItem = { icon: Stethoscope, label: 'Doctors' };
@@ -206,6 +216,7 @@ const ALL_VIEWS: readonly MainView[] = [
   'Dashboard',
   'Appointments',
   'Inbox',
+  'Leads',
   'Patients',
   'Doctors',
   'Services',
@@ -1123,15 +1134,15 @@ export function ClinicWorkspace({
             />
           )}
         {portfolioOwner &&
-          activeView !== 'Dashboard' &&
-          operationItems.includes(dashboardItem) && (
+          activeView !== 'Leads' &&
+          operationItems.includes(leadsItem) && (
             <PortfolioInquiryAlert
               key={`inquiry-alert-${clinicId}`}
               clinicId={clinicId}
               readOnly={portfolioSupport}
               token={session.session.accessToken}
               onReview={() => {
-                requestViewChange('Dashboard');
+                requestViewChange('Leads');
               }}
               onUnauthorized={handleUnauthorized}
             />
@@ -1275,6 +1286,11 @@ export function ClinicWorkspace({
                 ? openInboxConversation
                 : undefined
             }
+            onOpenLeads={
+              operationItems.includes(leadsItem)
+                ? () => requestViewChange('Leads')
+                : undefined
+            }
             onOpenSettings={
               administrationItems.includes(settingsItem)
                 ? openPortfolioSettings
@@ -1335,6 +1351,24 @@ export function ClinicWorkspace({
             onUnauthorized={handleUnauthorized}
             tokenQueueEnabled={
               clinicAccess(permissions, effectivePlanFeatures).queueRead
+            }
+          />
+        ) : activeView === 'Leads' && portfolioOwner ? (
+          <PortfolioLeadsWorkspace
+            key={clinicId}
+            clinicId={clinicId}
+            timezone={clinic.clinic.timezone}
+            token={session.session.accessToken}
+            readOnly={
+              portfolioSupport ||
+              clinic.role !== 'OWNER' ||
+              !permissions.includes('CLINIC_UPDATE')
+            }
+            onUnauthorized={handleUnauthorized}
+            onOpenInbox={
+              operationItems.includes(inboxItem)
+                ? openInboxConversation
+                : undefined
             }
           />
         ) : activeView === 'Inbox' ? (
@@ -2346,7 +2380,7 @@ function operationItemsForAccess(
       (support || hasFeature(entitlement, 'whatsapp'))
     )
       items.push(inboxItem);
-    if (permissions.includes('CLINIC_READ')) items.push(calendarItem);
+    if (permissions.includes('CLINIC_READ')) items.push(leadsItem, calendarItem);
     return items;
   }
   if (
