@@ -235,6 +235,12 @@ test('portfolio platform navigation and billing work at desktop and mobile width
   newInquiries = 2;
   await page.getByRole('button', { name: 'Open workspace' }).click();
   await expect(page.getByText(/read-only platform support/i)).toBeVisible();
+  await expect(
+    page.getByText(/You are signed in as the platform administrator/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Sign in as business owner' }),
+  ).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
   const businessNav = page.getByRole('navigation', { name: 'Main navigation' });
   await businessNav.getByRole('button', { name: 'Inbox' }).click();
@@ -279,6 +285,11 @@ test('portfolio platform navigation and billing work at desktop and mobile width
   await page.getByRole('button', { name: 'All businesses' }).click();
   await expect(
     page.getByRole('heading', { name: 'Businesses', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Open workspace' }).click();
+  await page.getByRole('button', { name: 'Sign in as business owner' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Sign in securely' }),
   ).toBeVisible();
 });
 
@@ -357,6 +368,28 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
   await expect(
     page.getByRole('button', { name: 'Switch to automatic mode' }),
   ).toBeVisible();
+  await page.route('**/conversations/*/messages', async (route, request) => {
+    if (request.method() !== 'POST') return route.fallback();
+    fixture.mutationRequests.push({
+      path: new URL(request.url()).pathname.replace('/api/v1', ''),
+      method: request.method(),
+      body: request.postDataJSON(),
+    });
+    await route.fulfill({
+      json: {
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        status: 'QUEUED',
+      },
+    });
+  });
+  const reply = thread.getByRole('textbox', { name: 'Message to Asha Mehta' });
+  await reply.fill('I can help with your question.');
+  await thread.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(reply).toHaveValue('');
+  await expect(thread.getByRole('alert')).toHaveCount(0);
+  expect(fixture.mutationRequests.at(-1)?.body).toEqual({
+    text: 'I can help with your question.',
+  });
   expect(assigneeRequests).toEqual([]);
   const conversationActions = fixture.mutationRequests
     .map(({ path }) => path)
@@ -364,6 +397,7 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
   expect(conversationActions).toEqual([
     expect.stringMatching(/\/resume-bot$/),
     expect.stringMatching(/\/handoff$/),
+    expect.stringMatching(/\/messages$/),
   ]);
   const unusedWidth = await thread.evaluate(
     (element) =>

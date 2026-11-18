@@ -1104,8 +1104,19 @@ export function ClinicWorkspace({
               <strong>
                 {platformClinic.name} · Read-only platform support
               </strong>
-              <p>Customer messages and booking decisions are view-only.</p>
+              <p>
+                You are signed in as the platform administrator. To reply to
+                customers or manage bookings, sign in with this business owner’s
+                account.
+              </p>
             </div>
+            <MaterialButton
+              type="button"
+              variant="outlined"
+              onClick={requestLogout}
+            >
+              Sign in as business owner
+            </MaterialButton>
             <MaterialButton
               type="button"
               variant="outlined"

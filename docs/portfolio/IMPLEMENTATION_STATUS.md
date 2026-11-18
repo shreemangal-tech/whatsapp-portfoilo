@@ -4,6 +4,12 @@ Updated 2026-11-18 during review of
 `feat/portfolio-ai-leads-workspace-20261118` at the owner's request to merge
 the latest lead work into `main`.
 
+## Owner Inbox access guidance — 2026-11-18
+
+- The reported read-only Inbox is platform support access. The API intentionally rejects platform-support mutations for business tenants; business owners already have the reply composer through their own authenticated membership.
+- Clarified the support banner and added **Sign in as business owner**, which signs out of the platform session and returns to login. It does not impersonate an owner or grant additional permissions.
+- Verified owner takeover, reply submission and automatic-mode controls, plus the support sign-out action, in two Chromium browser journeys covering desktop/mobile layouts. All 234 admin unit tests, admin lint, typecheck, production build and changed-file formatting passed. No backend/schema changes; database integration tests were not rerun for this UI-only change. Production deployment and live WhatsApp delivery remain unverified.
+
 ## Leads and handoff merge verification — 2026-11-18
 
 The reviewed source is `5e0cfae520deec75ca770533b7663888dd223cfd`, including
