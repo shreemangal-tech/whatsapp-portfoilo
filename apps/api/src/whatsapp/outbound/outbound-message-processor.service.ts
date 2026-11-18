@@ -149,7 +149,10 @@ export class OutboundMessageProcessor {
               ))
             ) {
               failureCode = 'PLAN_FEATURE_NOT_AVAILABLE';
-            } else if (parsed.success && parsed.data.type === 'TEMPLATE') {
+            } else if (!parsed.success || parsed.data.type !== 'TEMPLATE') {
+              // Legacy queued SYSTEM/TEXT notices are no longer permitted.
+              failureCode = 'BUSINESS_TEMPLATE_UNAVAILABLE';
+            } else {
               const purpose = isPortfolioReminder(notice.kind)
                 ? 'BUSINESS_MEETING_REMINDER'
                 : 'BUSINESS_MEETING_STATUS';
@@ -373,6 +376,20 @@ export class OutboundMessageProcessor {
     if (!parsed.success) {
       await this.fail(message.id, 'MESSAGE_CONTENT_INVALID');
       throw new UnrecoverableError('MESSAGE_CONTENT_INVALID');
+    }
+    if (businessBot && parsed.data.type === 'TEXT') {
+      const rawPayload = message.structuredPayloadJson;
+      const directAuthorized =
+        rawPayload !== null &&
+        typeof rawPayload === 'object' &&
+        !Array.isArray(rawPayload) &&
+        rawPayload.portfolioDirectReplyAuthorized === true;
+      if (!getPortfolioAiRequest(rawPayload) && !directAuthorized) {
+        // A queued message from an older version must not bypass the
+        // present dynamic-reply policy after a new release is deployed.
+        await this.fail(message.id, 'BUSINESS_DYNAMIC_REPLY_REQUIRED');
+        throw new UnrecoverableError('BUSINESS_DYNAMIC_REPLY_REQUIRED');
+      }
     }
     let accessToken: string;
     try {
