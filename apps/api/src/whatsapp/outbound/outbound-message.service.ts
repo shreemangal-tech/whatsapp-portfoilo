@@ -30,6 +30,7 @@ export interface QueueOutboundMessageInput {
   sentByUserId?: string;
   portfolioAiSource?: string;
   portfolioAiSideQuestion?: boolean;
+  portfolioAiWorkflow?: boolean;
 }
 
 export const businessReplyManualRequired = 'BUSINESS_REPLY_MANUAL_REQUIRED';
@@ -191,6 +192,9 @@ export class OutboundMessageService {
                 portfolioAiRevision: conversation.automationRevision,
                 ...(rawInput.portfolioAiSideQuestion
                   ? { portfolioAiSideQuestion: true }
+                  : {}),
+                ...(rawInput.portfolioAiWorkflow
+                  ? { portfolioAiWorkflow: true }
                   : {}),
               }
             : parsed.data,
