@@ -916,6 +916,14 @@ export class PortfolioAutomationService {
           mode: 'HUMAN',
           reason,
           handoffDueAt: handoffDueAt?.toISOString() ?? null,
+          ...(reason === 'AI_FALLBACK'
+            ? {
+                aiEnabled: assistantRow?.aiEnabled === true,
+                providerConfigured: isOpenRouterConfigured(),
+                assistantConfigurationValid: parsedAssistant.success,
+                hasVerifiedSource: Boolean(sourceMessageId),
+              }
+            : {}),
         },
         before: { botState: conversation.botState, mode: conversation.mode },
         clinicId: conversation.clinicId,
