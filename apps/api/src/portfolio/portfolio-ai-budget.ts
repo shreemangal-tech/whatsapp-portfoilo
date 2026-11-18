@@ -44,11 +44,34 @@ function positiveLimit(raw: string | undefined, fallback: number): number {
   return Number.isSafeInteger(limit) && limit >= 0 ? limit : 0;
 }
 
+/**
+ * Keep interactive WhatsApp replies ahead of optional background lead analysis.
+ * The headroom percentage is an operational default, not business content.
+ */
+export function shouldDeferLeadAnalysis(
+  dailyCount: number,
+  dailyLimit: number,
+  activeCount: number,
+  concurrentLimit: number,
+  reservedReplyPercent = 25,
+): boolean {
+  const percent = Math.max(0, Math.min(100, reservedReplyPercent));
+  const reservedDaily = Math.min(
+    dailyLimit,
+    Math.max(1, Math.ceil((dailyLimit * percent) / 100)),
+  );
+  return (
+    dailyCount >= dailyLimit - reservedDaily ||
+    activeCount >= Math.max(0, concurrentLimit - 1)
+  );
+}
+
 /** Count attempts before calling the provider, including failed and retried calls. */
 export async function reservePortfolioAiAttempt(
   client: PrismaClient,
   clinicId: string,
   conversationId: string,
+  purpose: 'CUSTOMER_REPLY' | 'LEAD_ANALYSIS' = 'CUSTOMER_REPLY',
 ): Promise<string | null> {
   const daily = positiveLimit(process.env.PORTFOLIO_AI_DAILY_ATTEMPTS, 100);
   const burst = positiveLimit(
@@ -146,8 +169,20 @@ export async function reservePortfolioAiAttempt(
       WHERE clinic_id = ${clinicId}::uuid
         AND created_at >= clock_timestamp() - interval '1 day'
     `;
+    const reservePercent = positiveLimit(
+      process.env.PORTFOLIO_LEADS_REPLY_CAPACITY_PERCENT,
+      25,
+    );
     if (
       !counts ||
+      (purpose === 'LEAD_ANALYSIS' &&
+        shouldDeferLeadAnalysis(
+          counts.daily,
+          limit,
+          counts.active,
+          concurrent,
+          reservePercent,
+        )) ||
       counts.daily >= limit ||
       counts.burst >= burst ||
       counts.active >= concurrent ||
