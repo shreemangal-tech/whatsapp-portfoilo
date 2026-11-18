@@ -42,8 +42,8 @@ export const listBusinessInquiriesQuerySchema = z
     { message: 'Provide both fields for an inquiry cursor.' },
   )
   .refine(
-    (value) => !(value.dueOnly && value.status),
-    { message: 'Due follow-ups cannot be combined with a specific status.' },
+    (value) => !(value.dueOnly && (value.status || value.group === 'CLOSED')),
+    { message: 'Due follow-ups must use the open leads group.' },
   )
   .refine((value) => !(value.status && value.group), {
     message: 'Filter by one status or one group.',
