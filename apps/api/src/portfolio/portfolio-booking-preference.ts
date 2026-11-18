@@ -16,21 +16,25 @@ export {
   type BookingPreference,
 } from '@clinic/contracts';
 
-// Treat a preference as a booking request only when the customer asks to book.
+// Action intent is independent of date extraction and tenant names. Asking
+// about an existing booking, prices or cancellation must not start a new one.
 export function isNaturalBookingRequest(text: string): boolean {
-  const input = text.normalize('NFKC').toLowerCase().trim();
+  if (text.length > 600) return false;
+  const input = text
+    .normalize('NFKC')
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[.!?,]+$/gu, '');
   if (
-    /\b(?:not|never|don['’]t|cancel|change|move|reschedule|and|or|but|nahi|nahin|aur)\b/u.test(
+    /\b(?:not|never|don['’]t|dont|cancel(?:lation|led|ing)?|change|move|reschedul(?:e|ing)|and|or|but|nahi|nahin|aur|already|status|refund|confirmation|price|cost)\b/u.test(
       input,
     ) ||
     /नहीं|मत|और/u.test(input)
   )
     return false;
   return (
-    /\b(?:i|we) (?:need|want|would like) (?:an? )?(?:appointment|meeting|consultation)\b/u.test(
-      input,
-    ) ||
-    /\b(?:book|schedule|arrange) (?:me |us )?(?:an? )?(?:meeting|appointment)\b/u.test(
+    /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:(?:i|we) (?:really )?(?:need|want|would like)(?: to (?:book|schedule|arrange|reserve|make|get|have))? |(?:(?:can|could|would|will) (?:i|we|you) )?(?:please )?(?:book|schedule|arrange|reserve|make|get|have)(?: me| us)? )(?:a |an |some )?(?:booking|appointment|meeting|consultation|reservation|slot)\b(?:\s+.*)?$/u.test(
       input,
     ) ||
     /(?:meeting|appointment|booking|मीटिंग|अपॉइंटमेंट)\s+(?:chahiye|karni hai|book karni hai|चाहिए|करनी है)(?:[.!?]|$)/iu.test(

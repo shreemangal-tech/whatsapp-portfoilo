@@ -170,13 +170,6 @@ const intents: Readonly<Record<string, PortfolioMenuIntent>> = {
   'portfolio:owner': 'TALK_TO_OWNER',
 };
 
-// Only standalone booking requests start the flow. Mixed questions and
-// requests to cancel or change an existing booking use their own paths.
-const bookingRequest =
-  /^(?:(?:can|could|would|will) (?:i|we|you) |(?:i|we) (?:want|need|would like) to )?(?:please )?(?:book|schedule|arrange)(?: me| us)? (?:a |an )?(?:meeting|appointment)(?: (?:for )?(?:today|tomorrow|this week|next week))?(?: please)?$/u;
-
-const bookingNeed =
-  /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:i|we)(?: really)? (?:need|want|would like)(?: to (?:book|schedule|arrange))? (?:an? |some )?(?:appointment|meeting|consultation)(?: (?:for |on )?(?:today|tomorrow|this week|next week))?(?: please)?$/u;
 const assistantIdentity =
   /^(?:(?:hi|hello|hey)[, ]+)?(?:who are you|what is your name|what's your name|are you (?:a bot|an ai|human))$/u;
 
@@ -195,7 +188,7 @@ export function classifyPortfolioMenuInput(
   if (assistantIdentity.test(command)) return 'WELCOME';
   return Object.hasOwn(intents, command)
     ? (intents[command] ?? 'UNKNOWN')
-    : bookingRequest.test(command) || bookingNeed.test(command)
+    : isNaturalBookingRequest(input)
       ? 'BOOK'
       : 'UNKNOWN';
 }
@@ -467,10 +460,7 @@ export function routePortfolioInput(
     preference: BookingPreference | 'AMBIGUOUS' | null;
   },
 ) {
-  const naturalBooking =
-    options.inMenu &&
-    options.preference !== null &&
-    isNaturalBookingRequest(input);
+  const naturalBooking = options.inMenu && isNaturalBookingRequest(input);
   const menu = buildPortfolioMenuReply(
     naturalBooking ? 'portfolio:book' : input,
     profile,

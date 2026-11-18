@@ -4,11 +4,22 @@ Updated 2026-11-18 for Mishti conversation/booking routing and owner Inbox acces
 
 ## Mishti conversation and booking routing — 2026-11-18
 
+### Follow-up: booking wording and delivery regression
+
+- The production screenshot's **I need a booking with shreemangal** was not covered by the first repair. The narrow matcher omitted the noun **booking** and tenant-name suffixes; the natural-language routing path also unnecessarily required a date. Unknown text could reach Q&A and request a human handoff instead of starting calendar intake.
+- `codex/booking-request-routing` uses one date-independent booking-request classifier for menu and natural booking routing. It accepts generic booking/appointment/consultation/slot requests with business or owner suffixes. No production business name or business reply is embedded. Price, cancellation, negation and mixed informational requests retain their separate handling.
+- New PostgreSQL delivery coverage starts from that exact message, processes the persisted webhook twice and processes the outbound job twice. It verifies `TYPE` calendar state, source-marked AI workflow generation, one Meta-adapter send, and no meeting creation before customer selection. The same case passes in isolation; preview/live parity and multiple tenant-name variants are covered by unit tests.
+- Verified locally: all 465 API unit tests, all 265 PostgreSQL integration tests, six API E2E tests, repository formatting, API lint, typecheck and production build. No admin UI changes; browser journeys were not rerun for this routing-only correction. No schema migration or new dependency.
+- A prior Q&A failure may already have changed the affected conversation to `HUMAN`. Deployment deliberately preserves that state. The owner must select **Switch to automatic mode** for an affected chat before testing automation again. No customer record deletion or database state reset is required.
+- Local fixture verification does not diagnose the production worker's actual error. Server logs were requested; live Meta/OpenRouter acceptance remains pending.
+
+### Initial repair verification
+
 - Branch: `codex/mishti-conversation-booking`, including the preceding owner Inbox sign-in guidance. Standalone appointment requests now enter the existing calendar flow instead of unrelated business Q&A. Negated requests and cancellation questions do not automatically book appointments.
 - First contact introduces Mishti as this business's AI assistant, asks the customer's name and preserves the original request. Names are tenant-scoped, fill unnamed contacts only and are audited. Combined name/request messages, optional initial name skipping, owner handoff and assistant identity questions during booking are covered. Existing booking name/email/purpose intake and overlap checks remain in place.
 - Business replies remain sourced from tenant-published facts and the existing structured generation/verification worker. Exact tenant-specific product introductions are the only new direct greeting exception. No new dependency, webhook or database migration; no live phone registrations changed.
 - Verified locally: repository formatting; API lint, typecheck and production build; 450 API unit tests; all 264 PostgreSQL integration tests; six API E2E tests; three Chromium journeys for AI settings, platform support and owner reply controls across desktop/mobile layouts. A final 28-test outbound integration rerun also passed after the final name-storage changes. Database tests used the isolated `codex_leads_20261118_test` database.
-- Production deployment, hosted CI and real Meta/OpenRouter acceptance remain unverified. The branch is not merged. Online booking still requires a valid published calendar whose mode permits booking; inquiry-only policy is respected. See [behavior, design references and prerequisites](./MISHTI_CONVERSATION_2026-11-18.md).
+- Production deployment, hosted CI and real Meta/OpenRouter acceptance remain unverified. The initial repair was subsequently pushed to `main` at `e42bf71` at the owner's request. Online booking still requires a valid published calendar whose mode permits booking; inquiry-only policy is respected. See [behavior, design references and prerequisites](./MISHTI_CONVERSATION_2026-11-18.md).
 
 ## Owner Inbox access guidance — 2026-11-18
 

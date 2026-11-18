@@ -36,6 +36,14 @@ describe('Deterministic WhatsApp menu', () => {
     'I want a consultation',
     'Hello, I would like an appointment tomorrow',
     'We need a meeting please',
+    'I need a booking with shreemangal',
+    'I need a booking with a different business name',
+    'Can I make a booking with the owner?',
+    'Please reserve a slot tomorrow afternoon',
+    'I want to schedule a consultation next Monday',
+    'I need a booking for a website consultation',
+    'I really need an appointment',
+    '  I   need a booking with the owner!! ',
   ])('routes %s to booking', (input) => {
     expect(classifyPortfolioMenuInput(input)).toBe('BOOK');
   });
@@ -46,6 +54,10 @@ describe('Deterministic WhatsApp menu', () => {
     'I do not need an appointment',
     'I need an appointment cancelled',
     'What is an appointment?',
+    'I need a booking cancellation',
+    'I need a booking confirmation',
+    'How much does it cost to book an appointment?',
+    'I need a booking with the owner and tell me the price',
   ])('does not start booking for %s', (input) => {
     expect(classifyPortfolioMenuInput(input)).toBe('UNKNOWN');
   });

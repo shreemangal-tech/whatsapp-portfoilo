@@ -413,6 +413,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         ['Is delivery free?', 'CUSTOM'],
         ['4', 'TALK_TO_OWNER'],
         ['book', 'BOOK'],
+        ['I need a booking with shreemangal', 'BOOK'],
+        ['I need a booking with another business name', 'BOOK'],
         ['my bookings', 'MY_BOOKINGS'],
         ['inquiry', 'INQUIRY'],
         ['Can you rent jets?', 'UNKNOWN'],
@@ -1315,7 +1317,12 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(welcome?.portfolioAiSource).toBeUndefined();
   });
 
-  it('keeps explicit booking commands in the verified calendar flow', async () => {
+  it.each([
+    'book a meeting',
+    'I need a booking with shreemangal',
+    'I need a booking with another business name',
+    'Can I make a booking with the owner?',
+  ])('keeps %s in the verified calendar flow', async (text) => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
     vi.stubEnv('OPENROUTER_MODEL', 'test-only-model');
     const { service, tx } = setup();
@@ -1329,7 +1336,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     const result = await service.process(
       tx as never,
       conversation,
-      { type: 'TEXT', text: 'book a meeting' },
+      { type: 'TEXT', text },
       now,
       'wamid.book',
     );
