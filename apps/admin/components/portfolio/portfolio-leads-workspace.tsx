@@ -322,7 +322,7 @@ export function PortfolioLeadsWorkspace({
                   <p>{selected.customerPhone}</p></div>
                 {onOpenInbox && detail?.conversationId && (
                   <button className={styles.secondary} type="button"
-                    onClick={() => onOpenInbox(detail.conversationId ?? undefined)}>
+                    onClick={() => onOpenInbox(detail?.conversationId ?? undefined)}>
                     <MessageCircle size={15}/> Inbox <ArrowRight size={14}/>
                   </button>
                 )}
