@@ -144,6 +144,7 @@ export class OutboundMessageService {
     });
     const isBusiness =
       clinic.businessWorkspace || clinic.portfolioActivatedAt != null;
+    let authorizedDirectPortfolioReply = false;
     if (
       isBusiness &&
       rawInput.senderType === 'BOT' &&
@@ -174,7 +175,6 @@ export class OutboundMessageService {
       if (
         !canSendDirectPortfolioBotText({
           latestInboundText: latestInbound?.textBody,
-
           verifiedGreeting: rawInput.portfolioGreeting === true,
           text: parsed.data.text,
           publishedAnswers: enabledAnswers.success ? enabledAnswers.data : [],
@@ -183,6 +183,7 @@ export class OutboundMessageService {
       ) {
         throw new OutboundMessageError('BUSINESS_DYNAMIC_REPLY_REQUIRED');
       }
+      authorizedDirectPortfolioReply = true;
     }
     const manualReplyRequired =
       isBusiness &&
@@ -229,11 +230,18 @@ export class OutboundMessageService {
         structuredPayloadJson:
           rawInput.senderType === 'BOT' &&
           parsed.data.type === 'TEXT' &&
-          rawInput.portfolioAiSource
+          (rawInput.portfolioAiSource || authorizedDirectPortfolioReply)
             ? {
                 ...parsed.data,
-                portfolioAiSource: rawInput.portfolioAiSource,
-                portfolioAiRevision: conversation.automationRevision,
+                ...(rawInput.portfolioAiSource
+                  ? {
+                      portfolioAiSource: rawInput.portfolioAiSource,
+                      portfolioAiRevision: conversation.automationRevision,
+                    }
+                  : {}),
+                ...(authorizedDirectPortfolioReply
+                  ? { portfolioDirectReplyAuthorized: true }
+                  : {}),
                 ...(rawInput.portfolioAiSideQuestion
                   ? { portfolioAiSideQuestion: true }
                   : {}),
