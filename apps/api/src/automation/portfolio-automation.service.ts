@@ -151,6 +151,7 @@ export class PortfolioAutomationService {
     portfolioAiSource?: string;
     portfolioAiSideQuestion?: boolean;
     portfolioAiWorkflow?: boolean;
+    portfolioGreeting?: boolean;
   } | null> {
     const clinic = await tx.clinic.findUniqueOrThrow({
       where: { id: conversation.clinicId },
