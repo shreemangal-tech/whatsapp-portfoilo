@@ -423,6 +423,7 @@ export class OutboundMessageProcessor {
           revision: aiRequest.portfolioAiRevision,
           fallback: content,
           ...(aiRequest.portfolioAiSideQuestion ? { sideQuestion: true } : {}),
+          ...(aiRequest.portfolioAiWorkflow ? { workflow: true } : {}),
         });
       } catch (error) {
         // The Meta send has not started. A database failure here can safely retry.
