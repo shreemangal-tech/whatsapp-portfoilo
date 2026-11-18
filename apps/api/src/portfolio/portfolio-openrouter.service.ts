@@ -537,7 +537,8 @@ function prepareBusinessQuestion(
   if (!key || !model || facts.length === 0 || question.length > 600)
     return null;
 
-  // No phone number, e-mail or earlier conversation history is sent.
+  // Contact details are redacted; only the last few same-tenant customer
+  // messages are supplied as context, never as evidence of business claims.
   const sanitized = question
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
     .replace(/\+?\p{Nd}(?:[\p{Zs}().-]*\p{Nd}){6,}/gu, '[number]')
