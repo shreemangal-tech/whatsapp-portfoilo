@@ -43,6 +43,7 @@ interface InboundPersistenceResult {
   portfolioAiSource?: string;
   portfolioAiSideQuestion?: boolean;
   portfolioAiWorkflow?: boolean;
+  portfolioGreeting?: boolean;
 }
 
 @Injectable()
