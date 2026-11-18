@@ -714,10 +714,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       '+919999999999',
       bookingId,
     );
-    expect(result?.response).toHaveProperty(
-      'text',
-      expect.stringContaining('cancelled'),
-    );
+    expect(result?.response).toBeUndefined();
+    expect(result?.portfolioAiSource).toBeUndefined();
     expect(audit.record).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({
@@ -773,10 +771,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       },
       { kind: 'CUSTOMER', phone: '+919999999999' },
     );
-    expect(result?.response).toHaveProperty(
-      'text',
-      expect.stringContaining('4:30 PM'),
-    );
+    expect(result?.response).toBeUndefined();
+    expect(result?.portfolioAiSource).toBeUndefined();
   });
 
   it('hands an owner-approved change to the owner without cancelling the booking', async () => {
@@ -799,10 +795,9 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.change',
     );
-    expect(result?.response).toHaveProperty(
-      'text',
-      expect.stringContaining('current booking is unchanged'),
-    );
+    expect(result?.response).toBeUndefined();
+    // The owner can provide a custom reply; no canned booking-change note
+    // is sent when the owner has not published a custom fallback.
     expect(meetings.cancelForCustomer).not.toHaveBeenCalled();
     expect(meetings.rescheduleInTransaction).not.toHaveBeenCalled();
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
