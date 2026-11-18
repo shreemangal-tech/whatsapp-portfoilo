@@ -18,6 +18,7 @@ import {
   buildBusinessFacts,
   isOpenRouterConfigured,
   selectBusinessAnswer,
+  selectWorkflowAnswer,
 } from './portfolio-openrouter.service.js';
 import { parseBookingPreference } from './portfolio-booking-preference.js';
 import {
@@ -83,8 +84,63 @@ export class PortfolioAssistantService {
     });
   }
 
-  /** Preview draft replies with no WhatsApp sends, bookings or database writes. */
+  /**
+   * Preview the same customer-facing policy as the outbound worker.
+   * The built-in preview is only a transaction-free state simulator: it is
+   * never returned as a customer reply except for greetings.
+   */
   async preview(
+    businessId: string,
+    role: string,
+    raw: unknown,
+  ): Promise<BusinessAssistantPreviewResponse> {
+    const result = await this.previewDeterministic(businessId, role, raw);
+    const { question, draft } = businessAssistantPreviewRequestSchema.parse(raw);
+    if (result.intent === 'WELCOME') return result;
+
+    const ownerAuthoredFallback =
+      draft.fallbackText !== defaultBusinessAssistantText.fallbackText
+        ? draft.fallbackText
+        : null;
+    const nothingSent =
+      'No automatic customer message is sent. The business owner needs to reply in Inbox.';
+    if (result.handoff === true) {
+      return {
+        ...result,
+        source: 'FALLBACK',
+        reply: ownerAuthoredFallback ?? nothingSent,
+        handoff: true,
+      };
+    }
+    if (result.source === 'AI_MATCH') return result;
+    if (!draft.aiEnabled || !isOpenRouterConfigured()) {
+      if (result.source === 'SAVED_ANSWER') return result;
+      return {
+        ...result,
+        source: 'FALLBACK',
+        reply: ownerAuthoredFallback ?? nothingSent,
+        handoff: true,
+      };
+    }
+    const generated = await selectWorkflowAnswer(question, result.reply);
+    return generated
+      ? {
+          ...result,
+          source: 'AI_MATCH',
+          reply: generated.reply,
+          evidence: generated.evidence,
+          handoff: false,
+        }
+      : {
+          ...result,
+          source: 'FALLBACK',
+          reply: ownerAuthoredFallback ?? nothingSent,
+          handoff: !ownerAuthoredFallback,
+        };
+  }
+
+  /** Read-only business workflow simulation; its canned draft is never sent. */
+  private async previewDeterministic(
     businessId: string,
     role: string,
     raw: unknown,
