@@ -19,8 +19,9 @@ export async function recordPortfolioMeetingTransition(
   } = {},
 ): Promise<void> {
   if (meeting.status === 'CONFIRMED') {
-    // The WhatsApp bot already answers the user's instant booking in its
-    // verified inbound transaction; avoid sending a duplicate confirmation.
+    // A customer confirmation is durable unless the verified caller has
+    // explicitly established an equivalent delivery. Portfolio WhatsApp now
+    // uses approved Meta utility templates rather than a canned bot notice.
     if (!options.customerAlreadyNotified) {
       await tx.portfolioMeetingNotice.create({
         data: {
