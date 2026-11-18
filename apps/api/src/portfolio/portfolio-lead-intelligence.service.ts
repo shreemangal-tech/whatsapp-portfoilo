@@ -197,8 +197,8 @@ export class PortfolioLeadIntelligenceService
         JOIN clinics business ON business.id = c.clinic_id
         JOIN portfolio_assistants assistant ON assistant.clinic_id = c.clinic_id
         JOIN patients p ON p.id = c.patient_id AND p.clinic_id = c.clinic_id
-        LEFT JOIN portfolio_lead_analysis_cursors cursor
-          ON cursor.clinic_id = c.clinic_id AND cursor.conversation_id = c.id
+        LEFT JOIN portfolio_lead_analysis_cursors lead_cursor
+          ON lead_cursor.clinic_id = c.clinic_id AND lead_cursor.conversation_id = c.id
         WHERE business.portfolio_activated_at IS NOT NULL
           AND business.deleted_at IS NULL
           AND p.deleted_at IS NULL
@@ -210,12 +210,12 @@ export class PortfolioLeadIntelligenceService
           AND c.last_inbound_at >= assistant.updated_at
           AND c.last_inbound_at IS NOT NULL
           AND c.last_inbound_at <= ${cutoff}
-          AND (cursor.analyzed_through IS NULL OR cursor.analyzed_through < c.last_inbound_at)
+          AND (lead_cursor.analyzed_through IS NULL OR lead_cursor.analyzed_through < c.last_inbound_at)
           AND (
-            cursor.analyzed_through IS NULL
-            OR cursor.updated_at <= ${cooldownBefore}
+            lead_cursor.analyzed_through IS NULL
+            OR lead_cursor.updated_at <= ${cooldownBefore}
           )
-          AND (cursor.claimed_at IS NULL OR cursor.claimed_at < ${leaseBefore})
+          AND (lead_cursor.claimed_at IS NULL OR lead_cursor.claimed_at < ${leaseBefore})
         ORDER BY c.last_inbound_at ASC, c.id ASC
         LIMIT 12
       `;
