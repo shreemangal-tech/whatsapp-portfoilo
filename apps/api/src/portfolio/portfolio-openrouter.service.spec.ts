@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildBusinessFacts,
   isTransientBusinessAiFailure,
+  needsCustomerContext,
   retrieveBusinessFacts,
   selectBusinessAnswer,
   selectWorkflowAnswer,
@@ -45,6 +46,18 @@ function provider(result: unknown, verdict: unknown = { supported: true }) {
 }
 
 describe('Grounded FAQ reply generation', () => {
+  it.each([
+    ['Iski pricing kitni hai?', true],
+    ['And what about that?', true],
+    ['इसकी कीमत कितनी है?', true],
+    ['Tell me more', true],
+    ['Do you build e-commerce websites?', false],
+    ['I need appointment', false],
+    ['A new long message with lots of information '.repeat(10), false],
+  ])('limits prior customer context for %s', (question, expected) => {
+    expect(needsCustomerContext(question)).toBe(expected);
+  });
+
   it('uses earlier customer context for follow-up references without treating it as business evidence', async () => {
     const fetchMock = provider({
       factIds: [1],
