@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { defaultBusinessAssistantText } from '@clinic/contracts';
 
 import { canSendDirectPortfolioBotText } from './portfolio-direct-reply-policy.js';
+import {
+  assistantIntroduction,
+  assistantWelcome,
+} from '../../portfolio/portfolio-contact-introduction.js';
 
 const context = {
   verifiedGreeting: false,
@@ -14,6 +18,30 @@ const context = {
 };
 
 describe('Portfolio customer replies are never canned outside greetings', () => {
+  it('allows only exact tenant-specific introduction and welcome text for a verified first-contact turn', () => {
+    for (const text of [
+      assistantIntroduction('Studio One'),
+      assistantWelcome('Studio One'),
+    ]) {
+      const input = {
+        ...context,
+        text,
+        introductionText: assistantIntroduction('Studio One'),
+        welcomeText: assistantWelcome('Studio One'),
+      };
+      expect(
+        canSendDirectPortfolioBotText({ ...input, verifiedGreeting: true }),
+      ).toBe(true);
+      expect(canSendDirectPortfolioBotText(input)).toBe(false);
+      expect(
+        canSendDirectPortfolioBotText({
+          ...input,
+          verifiedGreeting: true,
+          text: assistantIntroduction('Other tenant'),
+        }),
+      ).toBe(false);
+    }
+  });
   it.each(['Hi', 'hello', 'MENU', 'portfolio:menu'])(
     'allows greeting text only when the customer greeted with %s',
     (latestInboundText) => {

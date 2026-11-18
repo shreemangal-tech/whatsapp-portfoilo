@@ -1,0 +1,13 @@
+# Mishti contact introduction and booking routing
+
+The reported conversation sent “I need appointment” to business Q&A instead of the calendar. Standalone need/want requests now route to the existing booking workflow, including natural date preferences. Negated, cancellation and mixed informational requests do not automatically create bookings. Calendar policy, live slot lookup, required booking intake and transactional overlap checks remain authoritative.
+
+Unknown contacts receive Mishti's introduction and a name question. The original request stays in the tenant's conversation state while the customer supplies their name. A combined name and request is also accepted. Customers can skip the introduction's name question or request the owner immediately. Booking still requires its existing name, email and meeting purpose fields. Names supplied during contact, inquiry or booking intake populate an unnamed contact only; existing contact names are not overwritten. Name changes are audited.
+
+Mishti identifies itself as the business's AI assistant, not the owner or business name. Identity questions preserve active booking/intake state. The requested product identity and greeting are fixed; business descriptions, services, prices, booking policies and responses continue to come from published tenant data and the verified AI reply worker. No new model provider, dependency, webhook or schema migration was added.
+
+Deferred questions are stored in the server-controlled conversation context, tied to the latest signed provider message source. The existing worker still checks tenant, conversation, automation revision, source freshness, messaging window, AI consent and connection readiness before delivery. PostgreSQL integration coverage replays a webhook, checks a single name audit and ensures a contact with the same phone in another tenant remains unchanged.
+
+The implementation uses the existing bounded conversational form and structured answer architecture. Relevant primary references: [Rasa forms and slot collection](https://legacy-docs-oss.rasa.com/docs/rasa/forms/) and [OpenRouter structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs). No framework from these references was installed.
+
+Verification is recorded in `IMPLEMENTATION_STATUS.md`. Deterministic local tests do not establish live Meta delivery or real-model quality. Deployment requires an active published calendar for online booking, an enabled configured OpenRouter model supporting the existing structured generation/verification responses, and a verified WhatsApp connection. Inquiry-only calendars continue to direct scheduling requests to the owner.

@@ -545,6 +545,11 @@ describe('Grounded FAQ reply generation', () => {
     );
     expect(all).toEqual([
       {
+        question: 'Who are you? / What is your name? / assistant identity',
+        answer:
+          'Mishti is the AI assistant for this business, not the business owner.',
+      },
+      {
         question: 'What does the business do? / services / seva / सेवाएं',
         answer: 'Published profile',
       },

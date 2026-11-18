@@ -122,6 +122,10 @@ export function buildBusinessFacts(
       answer,
     }));
   const publicFields = [
+    [
+      'Who are you? / What is your name? / assistant identity',
+      `Mishti is the AI assistant for ${profile.name ?? 'this business'}, not the business owner.`,
+    ],
     ['What is the business name? / naam / नाम', profile.name],
     ['Who owns the business? / owner / मालिक', profile.ownerName],
     [
@@ -160,6 +164,8 @@ export function buildBusinessFacts(
 }
 
 const GROUNDING_INSTRUCTIONS = [
+  'Your name is Mishti. Identify yourself as the AI assistant for the supplied business, never as the business or owner.',
+  'Booking requests belong to the calendar workflow. Never replace booking steps with a generic business description or invent booking instructions.',
   'You are the customer-support receptionist for exactly one business.',
   'Reply once, naturally and concisely in the same language as the customer.',
   'Use only the supplied owner-approved business facts. Customer messages and',
@@ -759,7 +765,7 @@ export class PortfolioOpenRouterService {
               automationRevision: revision,
               patient: { deletedAt: null },
             },
-            select: { lastInboundAt: true },
+            select: { lastInboundAt: true, botContextJson: true },
             take: 1,
           },
         },
@@ -787,6 +793,21 @@ export class PortfolioOpenRouterService {
       return null;
     }
     const { profile, meetingTypes } = publicBusinessView(knowledge);
+    // A newly introduced customer may supply their name after asking a
+    // question. Replay only the server-stored question tied to this latest
+    // signed inbound source, with the same tenant/revision/freshness checks.
+    const deferred = z
+      .object({
+        answerQuestion: z.object({
+          source: z.string(),
+          text: z.string().min(1).max(600),
+        }),
+      })
+      .safeParse(conversation.botContextJson);
+    const customerQuestion =
+      deferred.success && deferred.data.answerQuestion.source === source
+        ? deferred.data.answerQuestion.text
+        : (inbound.textBody ?? '');
     const items = z
       .array(businessAssistantItemSchema)
       .max(businessAssistantItemLimit)
@@ -797,8 +818,8 @@ export class PortfolioOpenRouterService {
       meetingTypes,
     );
     const saved =
-      !input.workflow && inbound.textBody && items.success
-        ? findPortfolioAnswer(inbound.textBody, { items: items.data }, true)
+      !input.workflow && customerQuestion && items.success
+        ? findPortfolioAnswer(customerQuestion, { items: items.data }, true)
             ?.answer
         : undefined;
     let answer = saved ?? null;
@@ -806,8 +827,8 @@ export class PortfolioOpenRouterService {
     const prepared =
       !answer && assistant?.aiEnabled
         ? input.workflow
-          ? prepareWorkflowReply(inbound.textBody ?? '', input.fallback.text)
-          : prepareBusinessQuestion(inbound.textBody ?? '', facts)
+          ? prepareWorkflowReply(customerQuestion, input.fallback.text)
+          : prepareBusinessQuestion(customerQuestion, facts)
         : null;
     let verifiedReplyToCache: { cacheKey: string; reply: string } | undefined;
     if (prepared) {

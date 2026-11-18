@@ -1,8 +1,14 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated 2026-11-18 during review of
-`feat/portfolio-ai-leads-workspace-20261118` at the owner's request to merge
-the latest lead work into `main`.
+Updated 2026-11-18 for Mishti conversation/booking routing and owner Inbox access, following the verified Leads merge.
+
+## Mishti conversation and booking routing — 2026-11-18
+
+- Branch: `codex/mishti-conversation-booking`, including the preceding owner Inbox sign-in guidance. Standalone appointment requests now enter the existing calendar flow instead of unrelated business Q&A. Negated requests and cancellation questions do not automatically book appointments.
+- First contact introduces Mishti as this business's AI assistant, asks the customer's name and preserves the original request. Names are tenant-scoped, fill unnamed contacts only and are audited. Combined name/request messages, optional initial name skipping, owner handoff and assistant identity questions during booking are covered. Existing booking name/email/purpose intake and overlap checks remain in place.
+- Business replies remain sourced from tenant-published facts and the existing structured generation/verification worker. Exact tenant-specific product introductions are the only new direct greeting exception. No new dependency, webhook or database migration; no live phone registrations changed.
+- Verified locally: repository formatting; API lint, typecheck and production build; 450 API unit tests; all 264 PostgreSQL integration tests; six API E2E tests; three Chromium journeys for AI settings, platform support and owner reply controls across desktop/mobile layouts. A final 28-test outbound integration rerun also passed after the final name-storage changes. Database tests used the isolated `codex_leads_20261118_test` database.
+- Production deployment, hosted CI and real Meta/OpenRouter acceptance remain unverified. The branch is not merged. Online booking still requires a valid published calendar whose mode permits booking; inquiry-only policy is respected. See [behavior, design references and prerequisites](./MISHTI_CONVERSATION_2026-11-18.md).
 
 ## Owner Inbox access guidance — 2026-11-18
 

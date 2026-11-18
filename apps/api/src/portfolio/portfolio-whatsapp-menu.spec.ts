@@ -32,6 +32,10 @@ describe('Deterministic WhatsApp menu', () => {
     'Can you schedule meeting today',
     'Could I book an appointment for tomorrow?',
     'I would like to arrange a meeting next week.',
+    'I need appointment',
+    'I want a consultation',
+    'Hello, I would like an appointment tomorrow',
+    'We need a meeting please',
   ])('routes %s to booking', (input) => {
     expect(classifyPortfolioMenuInput(input)).toBe('BOOK');
   });
@@ -39,6 +43,9 @@ describe('Deterministic WhatsApp menu', () => {
     'Can you cancel my meeting today?',
     'Can you schedule a meeting today and tell me the price?',
     'Can you not schedule a meeting today?',
+    'I do not need an appointment',
+    'I need an appointment cancelled',
+    'What is an appointment?',
   ])('does not start booking for %s', (input) => {
     expect(classifyPortfolioMenuInput(input)).toBe('UNKNOWN');
   });
@@ -46,6 +53,20 @@ describe('Deterministic WhatsApp menu', () => {
     expect(classifyPortfolioMenuInput('portfolio:services')).toBe('SERVICES');
     expect(classifyPortfolioMenuInput('portfolio:info')).toBe('BUSINESS_INFO');
   });
+  it.each([
+    'hi who are you',
+    'Who are you?',
+    'What is your name?',
+    'Are you an AI?',
+  ])(
+    'identifies the assistant for %s without impersonating the business',
+    (input) => {
+      const result = buildPortfolioMenuReply(input, profile, types);
+      expect(result.intent).toBe('WELCOME');
+      expect(result.text).toContain('Mishti');
+      expect(result.text).toContain('AI assistant for Solo Studio');
+    },
+  );
   it('does not interpret arbitrary customer text as a command', () => {
     expect(classifyPortfolioMenuInput('please book me now')).toBe('UNKNOWN');
     expect(classifyPortfolioMenuInput({ text: 'hi' })).toBe('UNKNOWN');

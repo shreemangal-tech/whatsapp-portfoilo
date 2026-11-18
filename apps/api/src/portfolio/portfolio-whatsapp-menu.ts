@@ -1,4 +1,5 @@
 import type { Prisma } from '@clinic/database';
+import { assistantGreeting } from './portfolio-contact-introduction.js';
 import {
   businessBookingPolicySchema,
   defaultBusinessAssistantText,
@@ -174,15 +175,27 @@ const intents: Readonly<Record<string, PortfolioMenuIntent>> = {
 const bookingRequest =
   /^(?:(?:can|could|would|will) (?:i|we|you) |(?:i|we) (?:want|need|would like) to )?(?:please )?(?:book|schedule|arrange)(?: me| us)? (?:a |an )?(?:meeting|appointment)(?: (?:for )?(?:today|tomorrow|this week|next week))?(?: please)?$/u;
 
+const bookingNeed =
+  /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:i|we)(?: really)? (?:need|want|would like)(?: to (?:book|schedule|arrange))? (?:an? |some )?(?:appointment|meeting|consultation)(?: (?:for |on )?(?:today|tomorrow|this week|next week))?(?: please)?$/u;
+const assistantIdentity =
+  /^(?:(?:hi|hello|hey)[, ]+)?(?:who are you|what is your name|what's your name|are you (?:a bot|an ai|human))$/u;
+
+export function isAssistantIdentityQuestion(input: string): boolean {
+  return (
+    input.length <= 256 && assistantIdentity.test(normalizedQuestion(input))
+  );
+}
+
 export function classifyPortfolioMenuInput(
   input: unknown,
 ): PortfolioMenuIntent {
   if (typeof input !== 'string' || input.length > 256) return 'UNKNOWN';
   const key = input.trim().toLowerCase();
   const command = Object.hasOwn(intents, key) ? key : normalizedQuestion(key);
+  if (assistantIdentity.test(command)) return 'WELCOME';
   return Object.hasOwn(intents, command)
     ? (intents[command] ?? 'UNKNOWN')
-    : bookingRequest.test(command)
+    : bookingRequest.test(command) || bookingNeed.test(command)
       ? 'BOOK'
       : 'UNKNOWN';
 }
@@ -432,7 +445,8 @@ export function buildPortfolioMenuReply(
         ? (cleanMessage(assistant?.fallbackText, 500) ??
             defaultBusinessAssistantText.fallbackText) +
           '\nReply MENU to see the options.'
-        : 'Welcome to ' +
+        : assistantGreeting(name) +
+          '\n\nWelcome to ' +
           name +
           '!\n' +
           (cleanMessage(assistant?.welcomeText, 500) ??

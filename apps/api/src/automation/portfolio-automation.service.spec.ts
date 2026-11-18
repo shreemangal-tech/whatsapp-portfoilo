@@ -116,6 +116,7 @@ const setup = () => {
     },
     conversation: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     patient: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       findFirstOrThrow: vi
         .fn()
         .mockResolvedValue({ whatsappE164: '+919999999999' }),
@@ -149,9 +150,202 @@ const setup = () => {
 };
 
 describe('Verified business WhatsApp flow (tests written only)', () => {
+  it('introduces a new contact, stores their name in this tenant and resumes the original booking request', async () => {
+    const { service, tx, meetings, audit } = setup();
+    tx.patient.findFirstOrThrow.mockResolvedValue({
+      name: null,
+      whatsappE164: '+919999999999',
+    });
+    const greeting = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'I need appointment' },
+      now,
+      'first-contact',
+    );
+    expect(greeting?.response).toMatchObject({
+      type: 'TEXT',
+      text: expect.stringContaining(
+        'Mishti, the AI assistant for Solo Studio',
+      ) as unknown,
+    });
+    expect(greeting?.portfolioGreeting).toBe(true);
+    const firstState = tx.conversation.updateMany.mock.calls.at(
+      -1,
+    )?.[0] as unknown as { data: { botContextJson: object } };
+    expect(firstState.data.botContextJson).toMatchObject({
+      stage: 'CONTACT_NAME',
+      pendingQuestion: 'I need appointment',
+    });
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: firstState.data.botContextJson,
+      },
+      { type: 'TEXT', text: 'My name is Priya Sharma' },
+      new Date(now.getTime() + 1000),
+      'name-contact',
+    );
+    expect(tx.patient.updateMany).toHaveBeenCalledWith({
+      where: {
+        clinicId,
+        id: conversation.patientId,
+        deletedAt: null,
+        name: null,
+      },
+      data: { name: 'Priya Sharma' },
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ action: 'CUSTOMER_NAME_COLLECTED', clinicId }),
+    );
+    expect(result?.portfolioAiWorkflow).toBe(true);
+    expect(result?.response).toMatchObject({
+      text: expect.stringContaining('Consultation') as unknown,
+    });
+    expect(tx.conversation.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          botContextJson: expect.objectContaining({ stage: 'TYPE' }) as unknown,
+        }) as unknown,
+      }),
+    );
+  });
+
+  it('accepts a name and booking request together and never saves the request as the customer name', async () => {
+    const { service, tx } = setup();
+    tx.patient.findFirstOrThrow.mockResolvedValue({ name: null });
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'CONTACT_NAME',
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'My name is Rahul and I need appointment' },
+      now,
+      'combined-contact',
+    );
+    expect(tx.patient.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { name: 'Rahul' } }),
+    );
+    expect(result?.response).toMatchObject({
+      text: expect.stringContaining('Consultation') as unknown,
+    });
+  });
+
+  it('keeps owner handoff available to new contacts without requiring their name', async () => {
+    const { service, tx } = setup();
+    tx.patient.findFirstOrThrow.mockResolvedValue({ name: null });
+    await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'owner' },
+      now,
+      'owner-contact',
+    );
+    expect(tx.patient.updateMany).not.toHaveBeenCalled();
+    expect(tx.conversation.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          mode: 'HUMAN',
+          handoffReason: 'OWNER_REQUESTED',
+        }) as unknown,
+      }),
+    );
+  });
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+  });
+  it.each(['Priya Sharma', 'SKIP'])(
+    'continues after the introduction with %s without looping on the name question',
+    async (text) => {
+      const { service, tx } = setup();
+      tx.patient.findFirstOrThrow.mockResolvedValue({ name: null });
+      const response = await service.process(
+        tx as never,
+        {
+          ...conversation,
+          botState: 'PORTFOLIO_MENU',
+          botContextJson: {
+            flow: 'BUSINESS_WHATSAPP_V1',
+            stage: 'CONTACT_NAME',
+            updatedAt: now.toISOString(),
+          },
+        },
+        { type: 'TEXT', text },
+        now,
+        'welcome-contact',
+      );
+      expect(response?.portfolioGreeting).toBe(true);
+      expect(response?.response).toMatchObject({
+        text: 'Hi! I’m Mishti, the AI assistant for Solo Studio. How can I assist you?',
+      });
+      expect(tx.patient.updateMany).toHaveBeenCalledTimes(
+        text === 'SKIP' ? 0 : 1,
+      );
+    },
+  );
+
+  it('retains the pending booking when a customer skips name collection', async () => {
+    const { service, tx } = setup();
+    tx.patient.findFirstOrThrow.mockResolvedValue({ name: null });
+    const response = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'CONTACT_NAME',
+          pendingQuestion: 'I need appointment',
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'SKIP' },
+      now,
+      'skip-contact',
+    );
+    expect(response?.portfolioAiWorkflow).toBe(true);
+    expect(response?.response).toMatchObject({
+      text: expect.stringContaining('Consultation') as unknown,
+    });
+    expect(tx.patient.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('answers assistant identity questions without resetting the booking stage', async () => {
+    const { service, tx } = setup();
+    await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'DATE',
+          meetingTypeId: typeId,
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'Hi who are you' },
+      now,
+      'identity-contact',
+    );
+    const saved = tx.conversation.updateMany.mock.calls.at(
+      -1,
+    )?.[0] as unknown as { data: { botContextJson: object } };
+    expect(saved.data.botContextJson).toMatchObject({
+      stage: 'DATE',
+      meetingTypeId: typeId,
+    });
   });
 
   it.each([true] as const)(

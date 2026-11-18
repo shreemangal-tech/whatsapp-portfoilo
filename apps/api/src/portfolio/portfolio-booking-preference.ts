@@ -27,6 +27,9 @@ export function isNaturalBookingRequest(text: string): boolean {
   )
     return false;
   return (
+    /\b(?:i|we) (?:need|want|would like) (?:an? )?(?:appointment|meeting|consultation)\b/u.test(
+      input,
+    ) ||
     /\b(?:book|schedule|arrange) (?:me |us )?(?:an? )?(?:meeting|appointment)\b/u.test(
       input,
     ) ||

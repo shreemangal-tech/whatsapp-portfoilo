@@ -13,6 +13,8 @@ interface DirectReplyContext {
     'answer' | 'enabled'
   >[];
   ownerFallbackText: string | null | undefined;
+  introductionText?: string;
+  welcomeText?: string;
 }
 
 /**
@@ -26,7 +28,12 @@ export function canSendDirectPortfolioBotText({
   text,
   publishedAnswers,
   ownerFallbackText,
+  introductionText,
+  welcomeText,
 }: DirectReplyContext): boolean {
+  if (verifiedGreeting && welcomeText && text === welcomeText) return true;
+  if (verifiedGreeting && introductionText && text === introductionText)
+    return true;
   if (
     verifiedGreeting &&
     latestInboundText &&

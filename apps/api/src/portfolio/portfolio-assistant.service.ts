@@ -13,6 +13,7 @@ import {
   type BusinessAssistantConfig,
 } from '@clinic/contracts';
 import { z } from 'zod';
+import { assistantWelcome } from './portfolio-contact-introduction.js';
 
 import {
   buildBusinessFacts,
@@ -37,6 +38,7 @@ import {
 } from './portfolio-inquiry-flow.js';
 import {
   buildPortfolioMenuReply,
+  isAssistantIdentityQuestion,
   noUpcomingPortfolioMeetingsReply,
   routePortfolioInput,
   portfolioAiFallback,
@@ -185,6 +187,16 @@ export class PortfolioAssistantService {
       preference,
     });
     const { intent, handoff } = route;
+    if (isAssistantIdentityQuestion(question)) {
+      return {
+        source: 'BUILT_IN',
+        intent: 'WELCOME',
+        handoff: false,
+        reply: assistantWelcome(profile.name),
+        ...(booking ? { booking } : {}),
+        ...(inquiryStage ? { inquiryStage } : {}),
+      };
+    }
     const explicitBook = ['book', 'portfolio:book'].includes(
       question.toLowerCase(),
     );

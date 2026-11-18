@@ -1400,7 +1400,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           (candidate) => !oldJobs.has(candidate.messageId),
         );
         if (!job) throw new Error('Expected a queued business reply.');
-        return { job, source };
+        return { job, source, webhookEventId: webhook.id };
       }
 
       function modelResult(content: object) {
@@ -1425,7 +1425,50 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         .mockResolvedValueOnce(modelResult({ supported: true }));
       const paymentQuestion =
         'Can I pay via Unified Payments Interface? My email is customer@example.test';
-      const unknown = await receive(paymentQuestion);
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: { botState: 'IDLE', botContextJson: {} },
+      });
+      const otherContact = await database.client.patient.create({
+        data: { clinicId: otherClinicId, whatsappE164: '+14155550100' },
+      });
+      const introduction = await receive(paymentQuestion);
+      await processor.process(introduction.job);
+      expect(openRouter).not.toHaveBeenCalled();
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: introduction.job.messageId },
+        }),
+      ).resolves.toMatchObject({
+        status: 'SENT',
+        textBody: expect.stringContaining(
+          'Mishti, the AI assistant for',
+        ) as unknown,
+      });
+      const unknown = await receive('My name is Priya Sharma');
+      const jobCount = queue.jobs.size;
+      await webhookProcessor.process({
+        clinicId,
+        webhookEventId: unknown.webhookEventId,
+        whatsappConnectionId: connectionId,
+      });
+      expect(queue.jobs.size).toBe(jobCount);
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+          include: { patient: true },
+        }),
+      ).resolves.toMatchObject({ patient: { name: 'Priya Sharma', clinicId } });
+      await expect(
+        database.client.patient.findUniqueOrThrow({
+          where: { id: otherContact.id },
+        }),
+      ).resolves.toMatchObject({ name: null, clinicId: otherClinicId });
+      expect(
+        await database.client.auditLog.count({
+          where: { clinicId, action: 'CUSTOMER_NAME_COLLECTED' },
+        }),
+      ).toBe(1);
       expect(openRouter).not.toHaveBeenCalled();
       await expect(
         database.client.message.findUniqueOrThrow({

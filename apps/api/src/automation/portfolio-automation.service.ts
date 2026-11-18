@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
 import {
+  assistantIntroduction,
+  assistantWelcome,
+  parseContactName,
+} from '../portfolio/portfolio-contact-introduction.js';
+import {
   BadRequestException,
   ConflictException,
   Injectable,
@@ -65,6 +70,7 @@ import {
 } from '../portfolio/portfolio-booking-conversation.js';
 import {
   buildPortfolioMenuReply,
+  isAssistantIdentityQuestion,
   portfolioAiFallback,
   portfolioHandoffDueAt,
   publicBusinessView,
@@ -77,6 +83,7 @@ const stateSchema = z.strictObject({
   flow: z.literal('BUSINESS_WHATSAPP_V1'),
   stage: z.enum([
     'MENU',
+    'CONTACT_NAME',
     'TYPE',
     'DATE',
     'SLOT',
@@ -94,6 +101,13 @@ const stateSchema = z.strictObject({
   bookingChoices: z.array(z.uuid()).max(10).optional(),
   bookingId: z.uuid().optional(),
   inquiryName: z.string().trim().min(1).max(120).optional(),
+  pendingQuestion: z.string().min(1).max(600).optional(),
+  answerQuestion: z
+    .object({
+      text: z.string().min(1).max(600),
+      source: z.string().min(1).max(1000),
+    })
+    .optional(),
   inquirySubject: z.string().trim().min(1).max(200).optional(),
   meetingTypeId: z.uuid().optional(),
   meetingCustomerName: z.string().min(1).max(120).optional(),
@@ -206,14 +220,42 @@ export class PortfolioAutomationService {
           items: [],
         };
 
-    const incoming = inputText(content);
+    let incoming = inputText(content);
+    const patient = await tx.patient.findFirstOrThrow({
+      where: {
+        clinicId: conversation.clinicId,
+        id: conversation.patientId,
+        deletedAt: null,
+      },
+      select: { name: true },
+    });
+    const previous = stateSchema.safeParse(conversation.botContextJson);
+    const awaitingName =
+      previous.success &&
+      previous.data.stage === 'CONTACT_NAME' &&
+      occurredAt.getTime() >= Date.parse(previous.data.updatedAt) &&
+      occurredAt.getTime() - Date.parse(previous.data.updatedAt) < SESSION_MS;
+    const contact =
+      patient.name === null &&
+      (awaitingName ||
+        ((!previous.success || previous.data.stage === 'MENU') &&
+          /^(?:my name is|i am|i’m|i'm|this is)\s/iu.test(incoming))) &&
+      content.type === 'TEXT'
+        ? parseContactName(incoming)
+        : null;
+    if (contact && patient.name === null) {
+      await this.saveCustomerName(tx, conversation, contact.name);
+      incoming =
+        contact.request ??
+        (previous.success ? previous.data.pendingQuestion : undefined) ??
+        'menu';
+    }
     const preference =
       content.type === 'TEXT'
         ? parseBookingPreference(incoming, occurredAt, timezone)
         : null;
     const normalized = incoming.toLowerCase();
     const numberReply = /^(\d+)[.)]?$/.exec(incoming)?.[1];
-    const previous = stateSchema.safeParse(conversation.botContextJson);
     const activeState =
       previous.success &&
       occurredAt.getTime() - Date.parse(previous.data.updatedAt) < SESSION_MS &&
@@ -225,7 +267,14 @@ export class PortfolioAutomationService {
       stage: 'MENU',
       updatedAt: occurredAt.toISOString(),
     };
-    let next = activeState ?? initial;
+    const skipName =
+      awaitingName && /^(?:skip|no thanks|prefer not to say)$/iu.test(incoming);
+    if (skipName) incoming = previous.data.pendingQuestion ?? 'menu';
+    let next = contact || skipName ? initial : (activeState ?? initial);
+    const deferredQuestion =
+      (contact || skipName) && incoming !== 'menu' && sourceMessageId
+        ? { text: incoming, source: sourceMessageId }
+        : undefined;
     let reply: string;
     let handoff = false;
     let handoffReason:
@@ -243,7 +292,7 @@ export class PortfolioAutomationService {
       parsedAssistant.success &&
       assistantRow?.aiEnabled === true &&
       isOpenRouterConfigured();
-    const isMenu = next.stage === 'MENU';
+    const isMenu = next.stage === 'MENU' || next.stage === 'CONTACT_NAME';
     const inquiryStage = isPortfolioInquiryStage(next.stage)
       ? next.stage
       : undefined;
@@ -281,10 +330,49 @@ export class PortfolioAutomationService {
         })
       ).whatsappE164;
 
+    let introductionOnly = false;
+    const firstContact =
+      patient.name === null && conversation.botState === 'IDLE';
     // If no AI is available, prevent workflow side effects that cannot be
     // explained to the customer without a canned message. Owner-authored
     // exact FAQ answers are the only exception besides greetings.
     if (
+      firstContact &&
+      !contact &&
+      !['TALK_TO_OWNER', 'MY_BOOKINGS'].includes(intent) &&
+      content.type === 'TEXT' &&
+      incoming.length <= 600
+    ) {
+      next = {
+        ...initial,
+        stage: 'CONTACT_NAME',
+        ...(intent !== 'WELCOME' && incoming.length > 0
+          ? { pendingQuestion: incoming }
+          : {}),
+      };
+      reply = assistantIntroduction(publicProfile.name);
+      introductionOnly = true;
+    } else if ((contact || skipName) && incoming === 'menu') {
+      next = initial;
+      reply = assistantWelcome(publicProfile.name);
+      introductionOnly = true;
+    } else if (awaitingName && intent === 'WELCOME') {
+      next = activeState ?? initial;
+      reply = assistantIntroduction(publicProfile.name);
+      introductionOnly = true;
+    } else if (isAssistantIdentityQuestion(incoming)) {
+      reply = assistantWelcome(publicProfile.name);
+      introductionOnly = true;
+    } else if (
+      awaitingName &&
+      !contact &&
+      intent === 'UNKNOWN' &&
+      !looksLikeQuestion(incoming)
+    ) {
+      next = activeState ?? initial;
+      reply = assistantIntroduction(publicProfile.name);
+      introductionOnly = true;
+    } else if (
       !aiForQuestion &&
       intent !== 'WELCOME' &&
       !(
@@ -354,6 +442,8 @@ export class PortfolioAutomationService {
       );
       reply = turn.reply;
       if (turn.stage === 'INQUIRY_TOPIC' && inquiryStage === 'INQUIRY_NAME') {
+        if (patient.name === null)
+          await this.saveCustomerName(tx, conversation, incoming);
         next = { ...initial, stage: turn.stage, inquiryName: incoming };
       } else if (
         turn.stage === 'INQUIRY_DETAILS' &&
@@ -517,6 +607,8 @@ export class PortfolioAutomationService {
             stage: 'MEETING_EMAIL',
             meetingCustomerName: incoming,
           };
+          if (patient.name === null)
+            await this.saveCustomerName(tx, conversation, incoming);
           reply = requestMeetingEmail;
         }
       } else if (next.stage === 'MEETING_EMAIL') {
@@ -740,7 +832,7 @@ export class PortfolioAutomationService {
     // explanation from the verified outcome and published business facts.
     // On AI outage/disabled, only an explicitly owner-authored answer or
     // fallback may be sent. Otherwise escalate without fabricating a reply.
-    const isGreeting = intent === 'WELCOME';
+    const isGreeting = introductionOnly || intent === 'WELCOME';
     const savedAnswer = menu.evidence?.answer;
     const ownerFallback =
       assistantRow?.fallbackText &&
@@ -775,7 +867,11 @@ export class PortfolioAutomationService {
       parsedAssistant.data?.responseTargetMinutes,
     );
     const reason = handoffReason ?? 'OWNER_REQUESTED';
-    const savedState: State = { ...next, updatedAt: occurredAt.toISOString() };
+    const savedState: State = {
+      ...next,
+      ...(deferredQuestion ? { answerQuestion: deferredQuestion } : {}),
+      updatedAt: occurredAt.toISOString(),
+    };
     const updated = await tx.conversation.updateMany({
       where: { clinicId: conversation.clinicId, id: conversation.id },
       data: {
@@ -820,6 +916,33 @@ export class PortfolioAutomationService {
         ? { portfolioAiSource, portfolioAiSideQuestion, portfolioAiWorkflow }
         : {}),
     };
+  }
+
+  private async saveCustomerName(
+    tx: Prisma.TransactionClient,
+    conversation: Conversation,
+    name: string,
+  ): Promise<void> {
+    const changed = await tx.patient.updateMany({
+      where: {
+        clinicId: conversation.clinicId,
+        id: conversation.patientId,
+        deletedAt: null,
+        name: null,
+      },
+      data: { name },
+    });
+    if (changed.count === 1)
+      await this.audit.record(tx, {
+        action: 'CUSTOMER_NAME_COLLECTED',
+        actorType: 'PATIENT',
+        clinicId: conversation.clinicId,
+        entityType: 'PATIENT',
+        entityId: conversation.patientId,
+        before: { name: null },
+        after: { name },
+        requestId: currentRequestId(),
+      });
   }
 
   private eventKey(

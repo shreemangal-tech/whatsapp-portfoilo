@@ -1,4 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
+import {
+  assistantIntroduction,
+  assistantWelcome,
+} from '../../portfolio/portfolio-contact-introduction.js';
 
 import type { Prisma } from '@clinic/database';
 import { businessAssistantItemSchema } from '@clinic/contracts';
@@ -96,7 +100,12 @@ export class OutboundMessageService {
     await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${rawInput.clinicId}::uuid FOR SHARE`;
     const clinic = await transaction.clinic.findFirst({
       where: { id: rawInput.clinicId, deletedAt: null },
-      select: { id: true, businessWorkspace: true, portfolioActivatedAt: true },
+      select: {
+        id: true,
+        name: true,
+        businessWorkspace: true,
+        portfolioActivatedAt: true,
+      },
     });
     if (clinic === null) throw new OutboundMessageError('CLINIC_DELETED');
     await transaction.$queryRaw`SELECT id FROM patients WHERE clinic_id = ${rawInput.clinicId}::uuid AND id = (SELECT patient_id FROM conversations WHERE clinic_id = ${rawInput.clinicId}::uuid AND id = ${rawInput.conversationId}::uuid) FOR UPDATE`;
@@ -176,6 +185,8 @@ export class OutboundMessageService {
         !canSendDirectPortfolioBotText({
           latestInboundText: latestInbound?.textBody,
           verifiedGreeting: rawInput.portfolioGreeting === true,
+          introductionText: assistantIntroduction(clinic.name),
+          welcomeText: assistantWelcome(clinic.name),
           text: parsed.data.text,
           publishedAnswers: enabledAnswers.success ? enabledAnswers.data : [],
           ownerFallbackText: assistant?.fallbackText,
