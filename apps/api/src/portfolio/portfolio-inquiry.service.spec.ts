@@ -52,7 +52,10 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
     const { service, client } = setup();
     await service.list(clinicId, { limit: '20' });
     expect(client.portfolioInquiry.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { clinicId }, take: 20 }),
+      expect.objectContaining({
+        where: expect.objectContaining({ clinicId }),
+        take: 20,
+      }),
     );
   });
 
@@ -69,9 +72,13 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
       where: {
         clinicId,
         status: { in: ['WON', 'LOST'] },
-        OR: [
-          { updatedAt: { lt: new Date(beforeUpdatedAt) } },
-          { updatedAt: new Date(beforeUpdatedAt), id: { lt: id } },
+        AND: [
+          {
+            OR: [
+              { updatedAt: { lt: new Date(beforeUpdatedAt) } },
+              { updatedAt: new Date(beforeUpdatedAt), id: { lt: id } },
+            ],
+          },
         ],
       },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
