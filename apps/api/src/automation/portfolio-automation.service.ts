@@ -146,10 +146,12 @@ export class PortfolioAutomationService {
     occurredAt: Date,
     sourceMessageId?: string,
   ): Promise<{
-    response: OutboundMessageContent;
+    response?: OutboundMessageContent;
     status: 'PROCESSED';
     portfolioAiSource?: string;
     portfolioAiSideQuestion?: boolean;
+    portfolioAiWorkflow?: boolean;
+    portfolioGreeting?: boolean;
   } | null> {
     const clinic = await tx.clinic.findUniqueOrThrow({
       where: { id: conversation.clinicId },
@@ -230,11 +232,13 @@ export class PortfolioAutomationService {
       | 'OWNER_REQUESTED'
       | 'INQUIRY_SUBMITTED'
       | 'BOOKING_CHANGE_HELP'
+      | 'AI_FALLBACK'
       | undefined;
     let portfolioAiSource: string | undefined;
     let portfolioAiSideQuestion = false;
+    let portfolioAiWorkflow = false;
+    let bookingConfirmationNoticeOnly = false;
     const aiForQuestion =
-      content.type === 'TEXT' &&
       !!sourceMessageId &&
       parsedAssistant.success &&
       assistantRow?.aiEnabled === true &&
@@ -277,7 +281,25 @@ export class PortfolioAutomationService {
         })
       ).whatsappE164;
 
-    if (intent === 'TALK_TO_OWNER' || intent === 'WELCOME') {
+    // If no AI is available, prevent workflow side effects that cannot be
+    // explained to the customer without a canned message. Owner-authored
+    // exact FAQ answers are the only exception besides greetings.
+    if (
+      !aiForQuestion &&
+      intent !== 'WELCOME' &&
+      !(
+        intent === 'CUSTOM' &&
+        !!menu.evidence &&
+        !inquiryStage &&
+        !bookingIntakeStage
+      )
+    ) {
+      next = initial;
+      reply = '';
+      handoff = true;
+      handoffReason =
+        intent === 'TALK_TO_OWNER' ? 'OWNER_REQUESTED' : 'AI_FALLBACK';
+    } else if (intent === 'TALK_TO_OWNER' || intent === 'WELCOME') {
       next = initial;
       reply = menu.text;
       handoff = menu.handoff;
@@ -471,6 +493,8 @@ export class PortfolioAutomationService {
         );
         next = initial;
         reply = result.text;
+        if (result.notificationViaTemplate)
+          bookingConfirmationNoticeOnly = true;
       }
     } else if (
       ['NAME', 'MEETING_EMAIL', 'MEETING_PURPOSE'].includes(next.stage)
@@ -532,8 +556,11 @@ export class PortfolioAutomationService {
               startsAt: next.slot,
               idempotencyKey,
             },
-            { customerAlreadyNotified: true },
+            { customerAlreadyNotified: false },
           );
+          // A confirmed booking has a durable, owner-approved Meta utility
+          // notice. Never enqueue a second AI confirmation for the same action.
+          bookingConfirmationNoticeOnly = meeting.status === 'CONFIRMED';
           next = initial;
           reply = formatBusinessMeetingNotice(
             {
@@ -708,6 +735,41 @@ export class PortfolioAutomationService {
       reply = menu.text;
     }
 
+    // No hardcoded customer-facing output is permitted outside greetings.
+    // The workflow is deterministic, but AI must compose its user-visible
+    // explanation from the verified outcome and published business facts.
+    // On AI outage/disabled, only an explicitly owner-authored answer or
+    // fallback may be sent. Otherwise escalate without fabricating a reply.
+    const isGreeting = intent === 'WELCOME';
+    const savedAnswer = menu.evidence?.answer;
+    const ownerFallback =
+      assistantRow?.fallbackText &&
+      assistantRow.fallbackText !== defaultBusinessAssistantText.fallbackText
+        ? assistantRow.fallbackText
+        : undefined;
+    let replyToSend: string | undefined = reply;
+    if (bookingConfirmationNoticeOnly) {
+      replyToSend = undefined;
+      portfolioAiSource = undefined;
+      portfolioAiWorkflow = false;
+    } else if (!isGreeting) {
+      if (handoff) {
+        replyToSend = ownerFallback;
+      } else if (aiForQuestion && sourceMessageId && !portfolioAiSource) {
+        portfolioAiSource = sourceMessageId;
+        portfolioAiWorkflow = true;
+      } else if (!portfolioAiSource) {
+        if (intent === 'CUSTOM' && savedAnswer && reply === savedAnswer) {
+          replyToSend = savedAnswer;
+        } else {
+          handoff = true;
+          handoffReason = 'AI_FALLBACK';
+          next = initial;
+          replyToSend = ownerFallback;
+        }
+      }
+    }
+
     const handoffDueAt = portfolioHandoffDueAt(
       occurredAt,
       parsedAssistant.data?.responseTargetMinutes,
@@ -749,10 +811,13 @@ export class PortfolioAutomationService {
       });
     }
     return {
-      response: { type: 'TEXT', text: reply },
+      ...(replyToSend
+        ? { response: { type: 'TEXT' as const, text: replyToSend } }
+        : {}),
       status: 'PROCESSED',
+      ...(isGreeting ? { portfolioGreeting: true } : {}),
       ...(portfolioAiSource
-        ? { portfolioAiSource, portfolioAiSideQuestion }
+        ? { portfolioAiSource, portfolioAiSideQuestion, portfolioAiWorkflow }
         : {}),
     };
   }
@@ -773,7 +838,7 @@ export class PortfolioAutomationService {
     phone: string,
     sourceMessageId: string,
     timezone: string,
-  ): Promise<{ text: string }> {
+  ): Promise<{ text: string; notificationViaTemplate?: boolean }> {
     const { clinicId } = conversation;
     const { bookingId, slot } = state;
     if (!bookingId || (state.stage === 'CHANGE_CONFIRM' && !slot)) {
@@ -829,6 +894,8 @@ export class PortfolioAutomationService {
         },
         timezone,
       ),
+      notificationViaTemplate:
+        result.changed && (cancelling || result.meeting.status === 'CONFIRMED'),
     };
   }
 }

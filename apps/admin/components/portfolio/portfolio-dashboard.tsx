@@ -187,8 +187,13 @@ function useBusinessData<T>(
 export function PortfolioInquiryAlert({
   onReview,
   onUnauthorized,
+  readOnly = false,
   ...access
-}: Access & { onReview: () => void; onUnauthorized: () => void }) {
+}: Access & {
+  onReview: () => void;
+  onUnauthorized: () => void;
+  readOnly?: boolean;
+}) {
   const { state, reload } = useBusinessData(
     '/business/current/summary',
     summarySchema,
@@ -216,7 +221,7 @@ export function PortfolioInquiryAlert({
               <strong>
                 {count} new {count === 1 ? 'inquiry' : 'inquiries'}
               </strong>{' '}
-              waiting for review
+              {readOnly ? 'recorded in this business' : 'awaiting owner review'}
             </span>
           </div>
           <MaterialButton
@@ -225,7 +230,7 @@ export function PortfolioInquiryAlert({
             color="primary"
             onClick={onReview}
           >
-            Review inquiries
+            {readOnly ? 'View inquiries' : 'Review inquiries'}
           </MaterialButton>
         </div>
       )}
@@ -380,6 +385,7 @@ export function PortfolioDashboard({
   timezone,
   onOpenCalendar,
   onOpenInbox,
+  onOpenLeads,
   onOpenSettings,
   canManageWhatsApp,
   readOnly = false,
@@ -391,6 +397,7 @@ export function PortfolioDashboard({
   timezone: string;
   onOpenCalendar?: (() => void) | undefined;
   onOpenInbox?: ((conversationId?: string) => void) | undefined;
+  onOpenLeads?: (() => void) | undefined;
   onOpenSettings?: ((section?: PortfolioSetupTarget) => void) | undefined;
   canManageWhatsApp: boolean;
   readOnly?: boolean;
@@ -697,7 +704,9 @@ export function PortfolioDashboard({
           />
           <Metric
             title="New inquiries"
-            actionLabel="Jump to recent inquiries"
+            actionLabel={
+              onOpenLeads ? 'Open Leads' : 'Jump to recent inquiries'
+            }
             value={
               summary.state.status === 'ready'
                 ? summary.state.data.newInquiries
@@ -707,6 +716,10 @@ export function PortfolioDashboard({
             icon={Inbox}
             tone="blue"
             onClick={() => {
+              if (onOpenLeads) {
+                onOpenLeads();
+                return;
+              }
               const heading = document.getElementById(
                 'portfolio-dash-inquiries-title',
               );

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildBusinessFacts,
+  isTransientBusinessAiFailure,
   retrieveBusinessFacts,
   selectBusinessAnswer,
+  selectWorkflowAnswer,
 } from './portfolio-openrouter.service.js';
 
 const facts = [
@@ -47,6 +49,76 @@ describe('Grounded FAQ reply generation', () => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it('does not permanently hand off an owner conversation for temporary AI outages', () => {
+    expect(isTransientBusinessAiFailure('deadline')).toBe(true);
+    expect(isTransientBusinessAiFailure('provider_error')).toBe(true);
+    for (const outcome of [
+      null,
+      'insufficient_evidence',
+      'invalid_evidence',
+      'verification_rejected',
+      'generation_unusable',
+      'verification_unusable',
+    ] as const) {
+      expect(isTransientBusinessAiFailure(outcome)).toBe(false);
+    }
+  });
+
+  it.each([429, 503])(
+    'keeps a rejected OpenRouter %i response from becoming a fabricated fact',
+    async (status) => {
+      vi.stubEnv('OPENROUTER_API_KEY', 'unit-test-key');
+      vi.stubEnv('OPENROUTER_MODEL', 'unit-test-model');
+      const fetchMock = vi.fn().mockResolvedValue({ ok: false, status });
+      vi.stubGlobal('fetch', fetchMock);
+      await expect(
+        selectBusinessAnswer('Website price?', facts),
+      ).resolves.toBeNull();
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('generates and verifies a workflow message from the validated booking result', async () => {
+    const canonical =
+      'Available meeting types: 1. Consultation (30 min). Choose 1 to continue.';
+    const reply =
+      'Aap Consultation ke liye 1 choose kar sakte hain. Duration 30 min hai.';
+    const fetchMock = provider({ factIds: [1], reply, complete: true });
+    await expect(
+      selectWorkflowAnswer('Book a meeting', canonical),
+    ).resolves.toEqual({
+      reply,
+      evidence: [
+        {
+          question:
+            'The verified result of the current workflow and permitted next step',
+          answer: canonical,
+        },
+      ],
+    });
+    const call = JSON.parse(
+      (fetchMock.mock.calls[0]?.[1] as { body: string }).body,
+    ) as { messages: { role: string; content: string }[] };
+    expect(call.messages[0]?.content).toContain(
+      'server-validated workflow outcome',
+    );
+    expect(call.messages[1]?.content).toContain(canonical);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a generated workflow message that invents prices or options', async () => {
+    const canonical = '1. Consultation (30 min). Choose 1 to continue.';
+    const fetchMock = provider({
+      factIds: [1],
+      reply: 'Choose 2 for a ₹500 service.',
+      complete: true,
+    });
+    await expect(
+      selectWorkflowAnswer('Book a meeting', canonical),
+    ).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('combines two owner facts into one natural WhatsApp answer', async () => {

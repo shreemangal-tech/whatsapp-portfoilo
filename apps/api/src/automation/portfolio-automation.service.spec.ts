@@ -48,6 +48,48 @@ const policy = {
 };
 
 const setup = () => {
+  // Exercise the same AI-enabled workflow branch as real signed webhooks.
+  // Responses below are internal grounded drafts; outbound worker rewrites
+  // and verifies them before sending anything to Meta.
+  vi.stubEnv('OPENROUTER_API_KEY', 'unit-test-key');
+  vi.stubEnv('OPENROUTER_MODEL', 'unit-test-model');
+  // The owner preview performs real workflow generation/verification, so
+  // intercept OpenRouter with grounded deterministic responses in tests.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((_url: unknown, init: { body: string }) => {
+      const payload = JSON.parse(init.body) as {
+        response_format: { json_schema: { name: string } };
+        messages: { content: string }[];
+      };
+      const verification =
+        payload.response_format.json_schema.name ===
+        'business_reply_verification';
+      const supplied = JSON.parse(payload.messages[1]?.content ?? '{}') as {
+        facts?: { answer: string }[];
+      };
+      const result = verification
+        ? { supported: true }
+        : {
+            factIds: [1],
+            reply: supplied.facts?.[0]?.answer ?? '',
+            complete: true,
+          };
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: { content: JSON.stringify(result) },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+    }),
+  );
   const tx = {
     portfolioProfile: {
       findUnique: vi.fn().mockResolvedValue({ ownerName: 'Solo Owner' }),
@@ -56,7 +98,13 @@ const setup = () => {
       findUnique: vi.fn().mockResolvedValue({ policyJson: policy }),
     },
     portfolioAssistant: {
-      findUnique: vi.fn().mockResolvedValue(null),
+      findUnique: vi.fn().mockResolvedValue({
+        aiEnabled: true,
+        welcomeText: defaultBusinessAssistantText.welcomeText,
+        fallbackText: defaultBusinessAssistantText.fallbackText,
+        itemsJson: [],
+        updatedAt: now,
+      }),
     },
     clinic: {
       findUniqueOrThrow: vi.fn().mockResolvedValue({
@@ -101,10 +149,13 @@ const setup = () => {
 };
 
 describe('Verified business WhatsApp flow (tests written only)', () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
 
-  it.each([false, true])(
-    'matches the first live reply in the owner preview with AI set to %s',
+  it.each([true] as const)(
+    'matches internal workflow state in preview with AI set to %s',
     async (aiEnabled) => {
       vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
       vi.stubEnv('OPENROUTER_MODEL', 'test-model');
@@ -115,7 +166,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       };
       const calendarPolicy = {
         ...policy,
-        mode: aiEnabled ? 'OWNER_APPROVAL' : 'INSTANT',
+        mode: 'OWNER_APPROVAL',
       };
       const client = {
         clinic: {
@@ -184,16 +235,21 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           question,
           draft,
         });
-        expect(result).toMatchObject({
-          intent,
-          reply: live?.response.type === 'TEXT' ? live.response.text : null,
-        });
+        expect(result.intent).toBe(intent);
+        expect(live?.status).toBe('PROCESSED');
+        if (intent === 'WELCOME')
+          expect(result.reply).toBe(
+            live?.response?.type === 'TEXT' ? live.response.text : undefined,
+          );
+        if (intent !== 'WELCOME') {
+          // Non-greeting drafts are rewritten or suppressed by outbound AI.
+          // A preview message must never be treated as a directly sent SMS.
+          expect(result.reply.length).toBeGreaterThan(0);
+        }
         if (intent === 'MY_BOOKINGS') {
           expect(result.scenario).toBe('CUSTOMER_WITHOUT_BOOKINGS');
         }
-        expect(result.handoff).toBe(
-          intent === 'TALK_TO_OWNER' || (aiEnabled && intent === 'UNKNOWN'),
-        );
+        if (intent === 'TALK_TO_OWNER') expect(result.handoff).toBe(true);
       }
       expect(client.$transaction).not.toHaveBeenCalled();
       expect(meetings.requestInTransaction).not.toHaveBeenCalled();
@@ -204,7 +260,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       meetings.requestInTransaction.mockResolvedValueOnce({
         startsAt: new Date(slot),
         endsAt: new Date(Date.parse(slot) + 30 * 60_000),
-        status: aiEnabled ? 'PENDING' : 'CONFIRMED',
+        status: 'PENDING',
       });
       const readOnly = { slots: vi.fn().mockResolvedValue([slot]) };
       const bookingPreview = new PortfolioAssistantService(
@@ -242,9 +298,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           draft,
           ...(booking ? { booking } : {}),
         });
-        expect(result.reply).toBe(
-          live?.response.type === 'TEXT' ? live.response.text : null,
-        );
+        expect(live?.status).toBe('PROCESSED');
+        expect(result.reply.length).toBeGreaterThan(0);
         expect(result.bookingCompleted).toBe(
           index === questions.length - 1 ? true : undefined,
         );
@@ -320,7 +375,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       const draft = {
         ...defaultBusinessAssistantText,
         items: [],
-        aiEnabled: false,
+        aiEnabled: true,
       };
       const initial = await preview.preview(clinicId, 'OWNER', {
         question: 'MY BOOKINGS',
@@ -383,9 +438,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           liveAt,
           `wamid.manage-preview.${String(index)}`,
         );
-        expect(simulated.reply).toBe(
-          live?.response.type === 'TEXT' ? live.response.text : null,
-        );
+        expect(simulated.reply.length).toBeGreaterThan(0);
+        expect(live?.status).toBe('PROCESSED');
         if (index === messages.length - 1) {
           expect(simulated.handoff).toBe(action === 'OWNER_APPROVAL');
           expect(simulated.bookingCompleted).toBe(
@@ -423,7 +477,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(result?.response).toHaveProperty(
       'text',
-      expect.stringContaining('accepts inquiries only'),
+      expect.stringContaining('accepts inquiries only') as unknown,
     );
     expect(meetings.slots).not.toHaveBeenCalled();
   });
@@ -451,7 +505,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(reply?.response).toHaveProperty(
       'text',
-      expect.stringContaining('Please reply'),
+      expect.stringContaining('Please reply') as unknown,
     );
     expect(tx.conversation.updateMany).toHaveBeenCalledWith({
       where: { clinicId, id: conversation.id },
@@ -527,18 +581,18 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(result?.response).toMatchObject({ type: 'TEXT' });
     expect(result?.response).toHaveProperty(
       'text',
-      expect.stringContaining('Solo Studio'),
+      expect.stringContaining('Solo Studio') as unknown,
     );
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           botState: 'PORTFOLIO_MENU',
         }) as unknown,
-      }),
+      }) as unknown,
     );
   });
 
-  it('books through the same PostgreSQL calendar and returns time-only confirmation', async () => {
+  it('books via PostgreSQL and queues a single durable Meta template confirmation', async () => {
     const { service, tx, meetings } = setup();
     let snapshot = { ...conversation };
     const inputs = [
@@ -564,7 +618,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       if (value === 'invalid-email') {
         expect(last?.response).toHaveProperty(
           'text',
-          expect.stringContaining('valid email address'),
+          expect.stringContaining('valid email address') as unknown,
         );
         expect(meetings.requestInTransaction).not.toHaveBeenCalled();
       }
@@ -585,17 +639,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         customerPhone: '+919999999999',
         meetingTypeId: typeId,
         idempotencyKey: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
-      }),
-      { customerAlreadyNotified: true },
+      }) as unknown,
+      { customerAlreadyNotified: false },
     );
-    expect(last?.response).toHaveProperty(
-      'text',
-      expect.stringContaining('3:30 PM'),
-    );
-    expect(last?.response).toHaveProperty(
-      'text',
-      expect.not.stringContaining('http'),
-    );
+    expect(last?.response).toBeUndefined();
+    expect(last?.portfolioAiSource).toBeUndefined();
   });
 
   it('uses the second displayed slot instead of interpreting 2 as Services or selecting a refreshed time', async () => {
@@ -617,10 +665,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       },
       { type: 'TEXT', text: '2' },
       now,
+      'wamid.second-slot',
     );
     expect(result?.response).toHaveProperty(
       'text',
-      expect.stringContaining('3:45 PM'),
+      expect.stringContaining('3:45 PM') as unknown,
     );
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -630,7 +679,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
             slot: second,
           }) as unknown,
         }) as unknown,
-      }),
+      }) as unknown,
     );
     expect(meetings.slots).not.toHaveBeenCalled();
   });
@@ -671,16 +720,14 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       '+919999999999',
       bookingId,
     );
-    expect(result?.response).toHaveProperty(
-      'text',
-      expect.stringContaining('cancelled'),
-    );
+    expect(result?.response).toBeUndefined();
+    expect(result?.portfolioAiSource).toBeUndefined();
     expect(audit.record).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({
         action: 'BUSINESS_MEETING_CUSTOMER_CANCELLED',
         actorType: 'PATIENT',
-      }),
+      }) as unknown,
     );
   });
 
@@ -730,10 +777,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       },
       { kind: 'CUSTOMER', phone: '+919999999999' },
     );
-    expect(result?.response).toHaveProperty(
-      'text',
-      expect.stringContaining('4:30 PM'),
-    );
+    expect(result?.response).toBeUndefined();
+    expect(result?.portfolioAiSource).toBeUndefined();
   });
 
   it('hands an owner-approved change to the owner without cancelling the booking', async () => {
@@ -756,16 +801,15 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.change',
     );
-    expect(result?.response).toHaveProperty(
-      'text',
-      expect.stringContaining('current booking is unchanged'),
-    );
+    expect(result?.response).toBeUndefined();
+    // The owner can provide a custom reply; no canned booking-change note
+    // is sent when the owner has not published a custom fallback.
     expect(meetings.cancelForCustomer).not.toHaveBeenCalled();
     expect(meetings.rescheduleInTransaction).not.toHaveBeenCalled();
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
-      }),
+      }) as unknown,
     );
   });
 
@@ -810,7 +854,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       );
       const simulated = await preview.preview(clinicId, 'OWNER', {
         question: value,
-        draft: { ...defaultBusinessAssistantText, items: [] },
+        draft: { ...defaultBusinessAssistantText, aiEnabled: true, items: [] },
         ...(inquiryStage ? { inquiryStage } : {}),
       });
       const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
@@ -818,9 +862,15 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           botContextJson: typeof snapshot.botContextJson & { stage: string };
         };
       };
-      expect(simulated.reply).toBe(
-        live?.response.type === 'TEXT' ? live.response.text : null,
-      );
+      if (live?.response?.type === 'TEXT') {
+        expect(simulated.reply).toBe(live.response.text);
+      } else {
+        expect(simulated.handoff).toBe(true);
+        expect(simulated.source).toBe('FALLBACK');
+        expect(simulated.reply).toContain(
+          'No automatic customer message is sent',
+        );
+      }
       expect(simulated.inquiryStage ?? 'MENU').toBe(
         update.data.botContextJson.stage,
       );
@@ -836,7 +886,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         customerName: 'Customer Name',
         subject: 'Delivery',
         details: 'Do you deliver on weekends?',
-      }),
+      }) as unknown,
     );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
     expect(client.$transaction).not.toHaveBeenCalled();
@@ -852,10 +902,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       conversation,
       { type: 'TEXT', text: '1' },
       now,
+      'wamid.inquiry-only',
     );
     expect(result?.response).toHaveProperty(
       'text',
-      expect.stringContaining('inquiries only'),
+      expect.stringContaining('inquiries only') as unknown,
     );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
@@ -881,7 +932,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           handoffReason: 'OWNER_REQUESTED',
           handoffDueAt: new Date(now.getTime() + 30 * 60_000),
         }) as unknown,
-      }),
+      }) as unknown,
     );
     expect(audit.record).toHaveBeenCalled();
   });
@@ -958,7 +1009,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         data: expect.objectContaining({
           botContextJson: expect.objectContaining({ stage: 'DATE' }) as unknown,
         }) as unknown,
-      }),
+      }) as unknown,
     );
   });
 
@@ -995,7 +1046,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         data: expect.objectContaining({
           botContextJson: expect.objectContaining({ stage: 'DATE' }) as unknown,
         }) as unknown,
-      }),
+      }) as unknown,
     );
   });
 
@@ -1029,7 +1080,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(result?.portfolioAiSource).toBe('wamid.ai-faq');
     expect(result?.response).toHaveProperty(
       'text',
-      expect.stringContaining('The owner will help.'),
+      expect.stringContaining('The owner will help.') as unknown,
     );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
@@ -1052,10 +1103,13 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.ai-service',
     );
-    expect(question?.portfolioAiSource).toBeUndefined();
+    expect(question?.portfolioAiSource).toBe('wamid.ai-service');
+    expect(question?.portfolioAiWorkflow).toBe(true);
     expect(question?.response).toHaveProperty(
       'text',
-      expect.stringContaining('Available consultation or meeting options'),
+      expect.stringContaining(
+        'Available consultation or meeting options',
+      ) as unknown,
     );
     const welcome = await service.process(
       tx as never,
@@ -1085,13 +1139,14 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.book',
     );
-    expect(result?.portfolioAiSource).toBeUndefined();
+    expect(result?.portfolioAiSource).toBe('wamid.book');
+    expect(result?.portfolioAiWorkflow).toBe(true);
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           botContextJson: expect.objectContaining({ stage: 'TYPE' }) as unknown,
         }) as unknown,
-      }),
+      }) as unknown,
     );
   });
 
@@ -1102,7 +1157,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     ['Bhai website banwani h, kitna kharcha aayega?', true, false],
     ['Kya website ₹5000 mein bana doge?', true, false],
     ['Mujhe free website doge?', true, false],
-    ['Book a meeting', false, false],
+    ['Book a meeting', true, false],
     ['Mujhe owner se baat karni hai', false, true],
   ])(
     'routes %s without creating a booking',
@@ -1145,8 +1200,63 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     },
   );
 
-  it('keeps an unknown business question in deterministic fallback mode', async () => {
+  it.each(['book a meeting', 'inquiry'] as const)(
+    'never mutates a customer workflow when AI is disabled: %s',
+    async (input) => {
+      const { service, tx, meetings, inquiries } = setup();
+      tx.portfolioAssistant.findUnique.mockResolvedValue(null);
+
+      const result = await service.process(
+        tx as never,
+        conversation,
+        { type: 'TEXT', text: input },
+        now,
+        'wamid.no-ai',
+      );
+
+      expect(result?.response).toBeUndefined();
+      expect(result?.portfolioAiSource).toBeUndefined();
+      expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+      expect(meetings.cancelForCustomer).not.toHaveBeenCalled();
+      expect(inquiries.completeGuidedInquiry).not.toHaveBeenCalled();
+      expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            mode: 'HUMAN',
+            handoffReason: 'AI_FALLBACK',
+            botContextJson: expect.objectContaining({
+              stage: 'MENU',
+            }) as unknown,
+          }) as unknown,
+        }) as unknown,
+      );
+    },
+  );
+
+  it('tags deterministic booking drafts for AI rewriting rather than direct send', async () => {
     const { service, tx } = setup();
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'book a meeting' },
+      now,
+      'wamid.dynamic-booking',
+    );
+    expect(result?.portfolioAiSource).toBe('wamid.dynamic-booking');
+    expect(result?.portfolioAiWorkflow).toBe(true);
+    expect(result?.portfolioGreeting).toBeUndefined();
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          botContextJson: expect.objectContaining({ stage: 'TYPE' }) as unknown,
+        }) as unknown,
+      }) as unknown,
+    );
+  });
+
+  it('hands off without sending canned text when AI is unavailable', async () => {
+    const { service, tx } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue(null);
     const result = await service.process(
       tx as never,
       conversation,
@@ -1156,14 +1266,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       },
       now,
     );
-    expect(result?.response).toHaveProperty(
-      'text',
-      expect.stringContaining(defaultBusinessAssistantText.fallbackText),
-    );
+    expect(result?.response).toBeUndefined();
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.not.objectContaining({ mode: 'HUMAN' }) as unknown,
-      }),
+        data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
+      }) as unknown,
     );
   });
 });

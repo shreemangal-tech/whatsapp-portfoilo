@@ -1,6 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { Prisma } from '@clinic/database';
+import { businessAssistantItemSchema } from '@clinic/contracts';
+import { z } from 'zod';
+import { canSendDirectPortfolioBotText } from './portfolio-direct-reply-policy.js';
 
 import { DatabaseService } from '../../database/database.service.js';
 import { META_PROVIDER_NAME } from '../meta/meta.constants.js';
@@ -30,6 +33,8 @@ export interface QueueOutboundMessageInput {
   sentByUserId?: string;
   portfolioAiSource?: string;
   portfolioAiSideQuestion?: boolean;
+  portfolioAiWorkflow?: boolean;
+  portfolioGreeting?: boolean;
 }
 
 export const businessReplyManualRequired = 'BUSINESS_REPLY_MANUAL_REQUIRED';
@@ -139,6 +144,47 @@ export class OutboundMessageService {
     });
     const isBusiness =
       clinic.businessWorkspace || clinic.portfolioActivatedAt != null;
+    let authorizedDirectPortfolioReply = false;
+    if (
+      isBusiness &&
+      rawInput.senderType === 'BOT' &&
+      parsed.data.type === 'TEXT' &&
+      !rawInput.portfolioAiSource
+    ) {
+      // Fail closed: future automation code must not bypass the grounded AI
+      // reply worker and send canned wording. The only direct text paths are
+      // greetings and text written/published by this business owner.
+      const [latestInbound, assistant] = await Promise.all([
+        transaction.message.findFirst({
+          where: {
+            clinicId: rawInput.clinicId,
+            conversationId: rawInput.conversationId,
+            direction: 'INBOUND',
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { textBody: true },
+        }),
+        transaction.portfolioAssistant.findUnique({
+          where: { clinicId: rawInput.clinicId },
+          select: { itemsJson: true, fallbackText: true },
+        }),
+      ]);
+      const enabledAnswers = z
+        .array(businessAssistantItemSchema)
+        .safeParse(assistant?.itemsJson);
+      if (
+        !canSendDirectPortfolioBotText({
+          latestInboundText: latestInbound?.textBody,
+          verifiedGreeting: rawInput.portfolioGreeting === true,
+          text: parsed.data.text,
+          publishedAnswers: enabledAnswers.success ? enabledAnswers.data : [],
+          ownerFallbackText: assistant?.fallbackText,
+        })
+      ) {
+        throw new OutboundMessageError('BUSINESS_DYNAMIC_REPLY_REQUIRED');
+      }
+      authorizedDirectPortfolioReply = true;
+    }
     const manualReplyRequired =
       isBusiness &&
       persistWhenConnectionUnavailable &&
@@ -184,13 +230,23 @@ export class OutboundMessageService {
         structuredPayloadJson:
           rawInput.senderType === 'BOT' &&
           parsed.data.type === 'TEXT' &&
-          rawInput.portfolioAiSource
+          (rawInput.portfolioAiSource || authorizedDirectPortfolioReply)
             ? {
                 ...parsed.data,
-                portfolioAiSource: rawInput.portfolioAiSource,
-                portfolioAiRevision: conversation.automationRevision,
+                ...(rawInput.portfolioAiSource
+                  ? {
+                      portfolioAiSource: rawInput.portfolioAiSource,
+                      portfolioAiRevision: conversation.automationRevision,
+                    }
+                  : {}),
+                ...(authorizedDirectPortfolioReply
+                  ? { portfolioDirectReplyAuthorized: true }
+                  : {}),
                 ...(rawInput.portfolioAiSideQuestion
                   ? { portfolioAiSideQuestion: true }
+                  : {}),
+                ...(rawInput.portfolioAiWorkflow
+                  ? { portfolioAiWorkflow: true }
                   : {}),
               }
             : parsed.data,

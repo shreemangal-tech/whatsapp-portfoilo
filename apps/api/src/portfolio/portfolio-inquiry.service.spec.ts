@@ -28,8 +28,12 @@ const setup = () => {
     },
   };
   const client = {
-    message: { findFirst: vi.fn().mockResolvedValue(null) },
+    message: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     portfolioInquiry: {
+      count: vi.fn().mockResolvedValue(0),
       findMany: vi.fn().mockResolvedValue([]),
       findFirst: vi.fn().mockResolvedValue(null),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -52,7 +56,10 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
     const { service, client } = setup();
     await service.list(clinicId, { limit: '20' });
     expect(client.portfolioInquiry.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { clinicId }, take: 20 }),
+      expect.objectContaining({
+        where: expect.objectContaining({ clinicId }) as unknown,
+        take: 20,
+      }) as unknown,
     );
   });
 
@@ -69,14 +76,90 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
       where: {
         clinicId,
         status: { in: ['WON', 'LOST'] },
-        OR: [
-          { updatedAt: { lt: new Date(beforeUpdatedAt) } },
-          { updatedAt: new Date(beforeUpdatedAt), id: { lt: id } },
+        AND: [
+          {
+            OR: [
+              { updatedAt: { lt: new Date(beforeUpdatedAt) } },
+              { updatedAt: new Date(beforeUpdatedAt), id: { lt: id } },
+            ],
+          },
         ],
       },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       take: 6,
     });
+  });
+
+  it('searches purpose, summary and WhatsApp number only within this tenant', async () => {
+    const { service, client } = setup();
+    await service.list(clinicId, {
+      search: 'website design',
+      group: 'OPEN',
+      limit: '26',
+    });
+    expect(client.portfolioInquiry.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 26,
+        where: expect.objectContaining({
+          clinicId,
+          status: { in: ['NEW', 'FOLLOW_UP'] },
+          AND: expect.arrayContaining([
+            expect.objectContaining({
+              OR: expect.arrayContaining([
+                {
+                  aiPurpose: {
+                    contains: 'website design',
+                    mode: 'insensitive',
+                  },
+                },
+              ]) as unknown,
+            }) as unknown,
+          ]) as unknown,
+        }) as unknown,
+      }) as unknown,
+    );
+  });
+
+  it('filters due follow-ups and never confuses false with true', async () => {
+    const { service, client } = setup();
+    await service.list(clinicId, { group: 'OPEN', dueOnly: 'true' });
+    expect(client.portfolioInquiry.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          clinicId,
+          followUpAt: { lte: expect.any(Date) as unknown },
+          status: { in: ['NEW', 'FOLLOW_UP'] },
+        }) as unknown,
+      }) as unknown,
+    );
+    await service.list(clinicId, { group: 'OPEN', dueOnly: 'false' });
+    const second = client.portfolioInquiry.findMany.mock.lastCall?.[0] as {
+      where: { followUpAt?: unknown };
+    };
+    expect(second.where.followUpAt).toBeUndefined();
+  });
+
+  it('returns tenant-scoped lead counts without exposing contacts', async () => {
+    const { service, client } = setup();
+    client.portfolioInquiry.count
+      .mockResolvedValueOnce(8)
+      .mockResolvedValueOnce(3)
+      .mockResolvedValueOnce(4)
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(1);
+    expect(await service.stats(clinicId)).toEqual({
+      active: 11,
+      new: 8,
+      followUp: 3,
+      won: 4,
+      lost: 2,
+      due: 1,
+    });
+    expect(client.portfolioInquiry.count).toHaveBeenCalledTimes(5);
+    for (const [input] of client.portfolioInquiry.count.mock.calls)
+      expect((input as { where: { clinicId: string } }).where.clinicId).toBe(
+        clinicId,
+      );
   });
 
   it('creates a scoped inquiry only when the customer submits the guided form', async () => {
@@ -146,6 +229,75 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
     });
   });
 
+  it('only exposes lead evidence that belongs to the authorized conversation', async () => {
+    const { service, client } = setup();
+    const conversationId = '22222222-2222-4222-8222-222222222222';
+    const sourceId = '33333333-3333-4333-8333-333333333333';
+    client.portfolioInquiry.findFirst.mockResolvedValueOnce({
+      ...base,
+      sourceMessageId: null,
+      conversationId,
+      aiEvidenceMessageIds: [sourceId],
+    });
+    client.message.findMany.mockResolvedValueOnce([
+      {
+        id: sourceId,
+        textBody: 'Can you share pricing?',
+        createdAt: new Date('2026-11-18T09:00:00Z'),
+      },
+    ]);
+    const result = await service.get(clinicId, id);
+    expect(result.evidence).toEqual([
+      {
+        id: sourceId,
+        text: 'Can you share pricing?',
+        receivedAt: new Date('2026-11-18T09:00:00Z'),
+      },
+    ]);
+    expect(client.message.findMany).toHaveBeenCalledWith({
+      where: {
+        clinicId,
+        conversationId,
+        id: { in: [sourceId] },
+        direction: 'INBOUND',
+        messageType: 'TEXT',
+      },
+      select: { id: true, textBody: true, createdAt: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 10,
+    });
+  });
+
+  it('saves owner follow-up without replacing verified AI lead content', async () => {
+    const { service, tx, client } = setup();
+    tx.portfolioInquiry.findFirst.mockResolvedValueOnce({
+      status: 'NEW',
+      notes: 'Owner decision',
+      followUpAt: null,
+    });
+    client.portfolioInquiry.findFirst.mockResolvedValueOnce({
+      ...base,
+      sourceMessageId: null,
+      conversationId: null,
+    });
+    const due = '2026-11-19T10:30:00.000Z';
+    await service.update(
+      clinicId,
+      'OWNER',
+      id,
+      { status: 'FOLLOW_UP', followUpAt: due, notes: 'Call after lunch' },
+      'owner-user-id',
+    );
+    expect(tx.portfolioInquiry.updateMany).toHaveBeenCalledWith({
+      where: { clinicId, id },
+      data: {
+        status: 'FOLLOW_UP',
+        followUpAt: new Date(due),
+        notes: 'Call after lunch',
+      },
+    });
+  });
+
   it('forbids a non-owner update', async () => {
     const { service, client } = setup();
     await expect(
@@ -173,6 +325,7 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
     tx.portfolioInquiry.findFirst.mockResolvedValueOnce({
       status: 'NEW',
       notes: '',
+      followUpAt: null,
     });
     client.portfolioInquiry.findFirst.mockResolvedValueOnce(base);
     await service.update(
@@ -192,9 +345,9 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
         action: 'BUSINESS_INQUIRY_UPDATED',
         actorUserId: 'actor-id',
         clinicId,
-        before: { status: 'NEW', notes: '' },
-        after: { status: 'FOLLOW_UP', notes: 'Called back' },
-      }),
+        before: { status: 'NEW', notes: '', followUpAt: null },
+        after: { status: 'FOLLOW_UP', notes: 'Called back', followUpAt: null },
+      }) as unknown,
     );
   });
 

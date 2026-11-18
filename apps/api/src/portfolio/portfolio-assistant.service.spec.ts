@@ -92,6 +92,60 @@ describe('Business assistant owner isolation (code-only tests)', () => {
       where: { clinicId },
     });
   });
+  it('never enables background lead extraction without an explicit owner opt-in and working AI', async () => {
+    const { service, tx } = setup();
+    await expect(
+      service.put(
+        clinicId,
+        'OWNER',
+        {
+          ...config,
+          aiEnabled: false,
+          leadAnalysisEnabled: true,
+        },
+        'owner-id',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.portfolioAssistant.upsert).not.toHaveBeenCalled();
+  });
+
+  it('saves the per-business lead-analysis choice independently of AI replies', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-openrouter-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-model');
+    const { service, tx } = setup();
+    tx.portfolioAssistant.upsert.mockResolvedValueOnce({
+      clinicId,
+      ...config,
+      aiEnabled: true,
+      leadAnalysisEnabled: true,
+      responseTargetMinutes: null,
+      handoffEmailEnabled: false,
+      itemsJson: config.items,
+      updatedAt: new Date('2026-11-18T00:00:00.000Z'),
+    });
+    const result = await service.put(
+      clinicId,
+      'OWNER',
+      {
+        ...config,
+        aiEnabled: true,
+        leadAnalysisEnabled: true,
+      },
+      'owner-id',
+    );
+    expect(result.leadAnalysisEnabled).toBe(true);
+    expect(tx.portfolioAssistant.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { clinicId },
+        create: expect.objectContaining({
+          clinicId,
+          aiEnabled: true,
+          leadAnalysisEnabled: true,
+        }) as unknown,
+      }) as unknown,
+    );
+  });
+
   it('rejects invalid or tenant-injected updates before a transaction', async () => {
     const { service, client } = setup();
     await expect(
@@ -151,8 +205,8 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     expect(result).toEqual({
       source: 'FALLBACK',
       intent: 'UNKNOWN',
-      handoff: false,
-      reply: config.fallbackText + '\nReply MENU to see the options.',
+      handoff: true,
+      reply: config.fallbackText,
     });
     expect(client.$transaction).not.toHaveBeenCalled();
   });
@@ -163,7 +217,9 @@ describe('Business assistant owner isolation (code-only tests)', () => {
       question: 'book a meeting',
       draft: config,
     });
-    expect(result.source).toBe('BUILT_IN');
+    expect(result.source).toBe('FALLBACK');
+    expect(result.handoff).toBe(true);
+    expect(result.reply).toBe(config.fallbackText);
   });
 
   it('uses configured OpenRouter to compose a grounded answer for an unmatched preview', async () => {
@@ -247,8 +303,9 @@ describe('Business assistant owner isolation (code-only tests)', () => {
         ],
       },
     });
-    expect(result.source).toBe('BUILT_IN');
-    expect(result.reply).toContain('Owner-approved business information.');
+    expect(result.source).toBe('FALLBACK');
+    expect(result.handoff).toBe(true);
+    expect(result.reply).toBe(config.fallbackText);
   });
 
   it('saves and audits only the owner’s business configuration', async () => {
@@ -280,7 +337,7 @@ describe('Business assistant owner isolation (code-only tests)', () => {
           responseTargetMinutes: 30,
           handoffEmailEnabled: true,
         }) as unknown,
-      }),
+      }) as unknown,
     );
     expect(tx.portfolioProfile.upsert).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(
@@ -289,7 +346,7 @@ describe('Business assistant owner isolation (code-only tests)', () => {
         clinicId,
         actorUserId: 'user-1',
         action: 'BUSINESS_ASSISTANT_UPDATED',
-      }),
+      }) as unknown,
     );
   });
 });

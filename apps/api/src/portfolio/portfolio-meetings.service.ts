@@ -453,9 +453,9 @@ export class PortfolioMeetingsService {
       where: { id: meeting.id },
       data: { status: 'CANCELLED' },
     });
-    await recordPortfolioMeetingTransition(tx, cancelled, {
-      suppressCancellationNotice: true,
-    });
+    // The customer receives the status through a durable, approved
+    // business utility template. No canned BOT confirmation is sent.
+    await recordPortfolioMeetingTransition(tx, cancelled);
     return { meeting: cancelled, changed: true };
   }
 
@@ -555,7 +555,9 @@ export class PortfolioMeetingsService {
       {
         replaces: previous,
         ownerConfirmed: actor.kind === 'OWNER',
-        customerAlreadyNotified: actor.kind === 'CUSTOMER',
+        // A customer-initiated instant reschedule also needs a durable
+        // approved-template status notification; never assume bot delivery.
+        customerAlreadyNotified: false,
       },
     );
     return { meeting, changed: true };

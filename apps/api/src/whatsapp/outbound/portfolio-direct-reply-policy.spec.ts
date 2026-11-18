@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { defaultBusinessAssistantText } from '@clinic/contracts';
+
+import { canSendDirectPortfolioBotText } from './portfolio-direct-reply-policy.js';
+
+const context = {
+  verifiedGreeting: false,
+  latestInboundText: 'What is your price?',
+  ownerFallbackText: null,
+  publishedAnswers: [
+    { enabled: true, answer: 'Pricing starts at ₹2500.' },
+    { enabled: false, answer: 'Old price ₹100.' },
+  ],
+};
+
+describe('Portfolio customer replies are never canned outside greetings', () => {
+  it.each(['Hi', 'hello', 'MENU', 'portfolio:menu'])(
+    'allows greeting text only when the customer greeted with %s',
+    (latestInboundText) => {
+      expect(
+        canSendDirectPortfolioBotText({
+          ...context,
+          latestInboundText,
+          verifiedGreeting: true,
+          text: 'Welcome to this business',
+        }),
+      ).toBe(true);
+    },
+  );
+
+  it('allows only published answers belonging to the current business', () => {
+    expect(
+      canSendDirectPortfolioBotText({
+        ...context,
+        text: 'Pricing starts at ₹2500.',
+      }),
+    ).toBe(true);
+    expect(
+      canSendDirectPortfolioBotText({
+        ...context,
+        text: 'Old price ₹100.',
+      }),
+    ).toBe(false);
+    expect(
+      canSendDirectPortfolioBotText({
+        ...context,
+        text: 'Pricing starts at ₹9999.',
+      }),
+    ).toBe(false);
+  });
+
+  it('allows an owner-authored fallback but not the shipped fallback', () => {
+    expect(
+      canSendDirectPortfolioBotText({
+        ...context,
+        text: 'Our owner will respond when available.',
+        ownerFallbackText: 'Our owner will respond when available.',
+      }),
+    ).toBe(true);
+    expect(
+      canSendDirectPortfolioBotText({
+        ...context,
+        text: defaultBusinessAssistantText.fallbackText,
+        ownerFallbackText: defaultBusinessAssistantText.fallbackText,
+      }),
+    ).toBe(false);
+  });
+
+  it('rejects fixed booking prompts and invented confirmations', () => {
+    for (const text of [
+      'Reply MENU to see options.',
+      'Please enter a valid email address.',
+      'Your booking has been confirmed.',
+      'The business owner can reply here.',
+    ]) {
+      expect(canSendDirectPortfolioBotText({ ...context, text })).toBe(false);
+    }
+  });
+
+  it('blocks arbitrary text even when latest customer message was a greeting', () => {
+    expect(
+      canSendDirectPortfolioBotText({
+        ...context,
+        latestInboundText: 'Hi',
+        verifiedGreeting: false,
+        text: 'Your booking has been confirmed.',
+      }),
+    ).toBe(false);
+  });
+
+  it('never treats a greeting from a different conversation as permission', () => {
+    expect(
+      canSendDirectPortfolioBotText({
+        ...context,
+        latestInboundText: 'Book a meeting',
+        verifiedGreeting: true,
+        text: 'Welcome to this business',
+      }),
+    ).toBe(false);
+  });
+});

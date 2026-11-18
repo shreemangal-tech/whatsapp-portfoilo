@@ -42,6 +42,8 @@ interface InboundPersistenceResult {
   response?: OutboundMessageContent;
   portfolioAiSource?: string;
   portfolioAiSideQuestion?: boolean;
+  portfolioAiWorkflow?: boolean;
+  portfolioGreeting?: boolean;
 }
 
 @Injectable()
@@ -160,11 +162,17 @@ export class WebhookEventProcessor {
                   content: inbound.response,
                   conversationId: conversation.id,
                   senderType: 'BOT',
+                  ...(inbound.portfolioGreeting
+                    ? { portfolioGreeting: true }
+                    : {}),
                   ...(inbound.portfolioAiSource
                     ? {
                         portfolioAiSource: inbound.portfolioAiSource,
                         ...(inbound.portfolioAiSideQuestion
                           ? { portfolioAiSideQuestion: true }
+                          : {}),
+                        ...(inbound.portfolioAiWorkflow
+                          ? { portfolioAiWorkflow: true }
                           : {}),
                       }
                     : {}),
@@ -438,8 +446,12 @@ export class WebhookEventProcessor {
             ...(automation.portfolioAiSideQuestion
               ? { portfolioAiSideQuestion: true }
               : {}),
+            ...(automation.portfolioAiWorkflow
+              ? { portfolioAiWorkflow: true }
+              : {}),
           }
         : {}),
+      ...(automation.portfolioGreeting ? { portfolioGreeting: true } : {}),
       ...(automation.response === undefined
         ? {}
         : { response: automation.response }),

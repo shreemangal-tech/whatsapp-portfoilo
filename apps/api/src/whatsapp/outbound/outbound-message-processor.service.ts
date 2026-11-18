@@ -149,7 +149,10 @@ export class OutboundMessageProcessor {
               ))
             ) {
               failureCode = 'PLAN_FEATURE_NOT_AVAILABLE';
-            } else if (parsed.success && parsed.data.type === 'TEMPLATE') {
+            } else if (!parsed.success || parsed.data.type !== 'TEMPLATE') {
+              // Legacy queued SYSTEM/TEXT notices are no longer permitted.
+              failureCode = 'BUSINESS_TEMPLATE_UNAVAILABLE';
+            } else {
               const purpose = isPortfolioReminder(notice.kind)
                 ? 'BUSINESS_MEETING_REMINDER'
                 : 'BUSINESS_MEETING_STATUS';
@@ -374,6 +377,20 @@ export class OutboundMessageProcessor {
       await this.fail(message.id, 'MESSAGE_CONTENT_INVALID');
       throw new UnrecoverableError('MESSAGE_CONTENT_INVALID');
     }
+    if (businessBot && parsed.data.type === 'TEXT') {
+      const rawPayload = message.structuredPayloadJson;
+      const directAuthorized =
+        rawPayload !== null &&
+        typeof rawPayload === 'object' &&
+        !Array.isArray(rawPayload) &&
+        rawPayload.portfolioDirectReplyAuthorized === true;
+      if (!getPortfolioAiRequest(rawPayload) && !directAuthorized) {
+        // A queued message from an older version must not bypass the
+        // present dynamic-reply policy after a new release is deployed.
+        await this.fail(message.id, 'BUSINESS_DYNAMIC_REPLY_REQUIRED');
+        throw new UnrecoverableError('BUSINESS_DYNAMIC_REPLY_REQUIRED');
+      }
+    }
     let accessToken: string;
     try {
       accessToken = this.credentialCipher.decrypt(
@@ -423,6 +440,7 @@ export class OutboundMessageProcessor {
           revision: aiRequest.portfolioAiRevision,
           fallback: content,
           ...(aiRequest.portfolioAiSideQuestion ? { sideQuestion: true } : {}),
+          ...(aiRequest.portfolioAiWorkflow ? { workflow: true } : {}),
         });
       } catch (error) {
         // The Meta send has not started. A database failure here can safely retry.
@@ -444,7 +462,6 @@ export class OutboundMessageProcessor {
         await this.fail(message.id, 'BUSINESS_AI_REPLY_SUPERSEDED');
         return;
       }
-      content = prepared.content;
       handedOff = prepared.handedOff;
       if (handedOff) {
         this.liveEvents.publish(
@@ -453,6 +470,14 @@ export class OutboundMessageProcessor {
           message.conversationId,
         );
       }
+      if (prepared.content === null) {
+        // Never deliver a built-in fallback or draft workflow prompt when
+        // OpenRouter has no grounded answer and the owner has not authored
+        // a custom fallback. The pending handoff remains visible in Inbox.
+        await this.fail(message.id, businessReplyManualRequired);
+        return;
+      }
+      content = prepared.content;
       try {
         this.messagingPolicy.assertCanSend(content, recipient.lastInboundAt);
       } catch {

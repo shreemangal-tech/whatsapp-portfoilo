@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { MessagingWindowClosedError } from '../whatsapp/outbound/messaging-policy.service.js';
 import { PortfolioMeetingNotificationService } from './portfolio-meeting-notification.service.js';
 
 const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
@@ -92,8 +91,14 @@ function setup() {
 }
 
 describe('Durable business WhatsApp notices (code-only tests)', () => {
-  it('stages the original WhatsApp pipeline with time only; never a meeting link', async () => {
+  it('only stages an owner-configured approved template, never a canned status message', async () => {
     const { service, outbound, tx } = setup();
+    tx.messageTemplate.findFirst.mockResolvedValueOnce({
+      providerTemplateName: 'business_meeting_update',
+      languageCode: 'en',
+      componentsJson: [{ type: 'BODY', text: 'Meeting {{1}} at {{2}}' }],
+      parameterMappingJson: ['MEETING_STATUS', 'MEETING_DATETIME'],
+    });
     await expect(service.notify(meeting)).resolves.toEqual({
       state: 'QUEUED',
       messageId: 'message-id',
@@ -105,13 +110,18 @@ describe('Durable business WhatsApp notices (code-only tests)', () => {
         conversationId: 'conversation-id',
         senderType: 'SYSTEM',
         content: expect.objectContaining({
-          type: 'TEXT',
-          text: expect.stringContaining('3:30 PM') as unknown,
+          type: 'TEMPLATE',
+          templateName: 'business_meeting_update',
         }) as unknown,
       }),
     );
-    const text = outbound.stageMessage.mock.calls[0]?.[1].content.text;
-    expect(text).not.toMatch(/https?:\/\/|zoom|meet\.google|teams\.microsoft/i);
+    const payload = JSON.stringify(
+      outbound.stageMessage.mock.calls[0]?.[1].content,
+    );
+    expect(payload).not.toMatch(
+      /https?:\/\/|zoom|meet\.google|teams\.microsoft/i,
+    );
+    expect(payload).not.toContain('Reminder:');
     expect(tx.portfolioMeetingNotice.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -127,11 +137,8 @@ describe('Durable business WhatsApp notices (code-only tests)', () => {
     });
   });
 
-  it('does not send outside the 24h session without an approved Meta utility template', async () => {
+  it('does not send any hardcoded text without an approved Meta utility template', async () => {
     const { service, outbound, tx } = setup();
-    outbound.stageMessage.mockRejectedValueOnce(
-      new MessagingWindowClosedError(),
-    );
     await expect(service.notify(meeting)).resolves.toMatchObject({
       state: 'MANUAL_REQUIRED',
     });
@@ -145,13 +152,11 @@ describe('Durable business WhatsApp notices (code-only tests)', () => {
       }),
     );
     expect(outbound.enqueueStaged).not.toHaveBeenCalled();
+    expect(outbound.stageMessage).not.toHaveBeenCalled();
   });
 
   it('uses the approved template and maps date/time without any link', async () => {
     const { service, outbound, tx } = setup();
-    outbound.stageMessage.mockRejectedValueOnce(
-      new MessagingWindowClosedError(),
-    );
     tx.messageTemplate.findFirst.mockResolvedValueOnce({
       providerTemplateName: 'business_meeting_update',
       languageCode: 'en',
