@@ -41,6 +41,11 @@ export const listBusinessInquiriesQuerySchema = z
       (value.beforeUpdatedAt === undefined) === (value.beforeId === undefined),
     { message: 'Provide both fields for an inquiry cursor.' },
   )
+  .refine(
+    (value) =>
+      !(value.dueOnly && value.status && !['NEW', 'FOLLOW_UP'].includes(value.status)),
+    { message: 'Due follow-ups require an open lead status.' },
+  )
   .refine((value) => !(value.status && value.group), {
     message: 'Filter by one status or one group.',
   });
