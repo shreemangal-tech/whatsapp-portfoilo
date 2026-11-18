@@ -45,6 +45,39 @@ function provider(result: unknown, verdict: unknown = { supported: true }) {
 }
 
 describe('Grounded FAQ reply generation', () => {
+  it('uses earlier customer context for follow-up references without treating it as business evidence', async () => {
+    const fetchMock = provider({
+      factIds: [1],
+      reply: 'Starting at ₹15000.',
+      complete: true,
+    });
+    await expect(
+      selectBusinessAnswer('Iski price kitni hai?', facts, [
+        'I want an e-commerce website. Contact buyer@example.test or +919876543210.',
+      ]),
+    ).resolves.toMatchObject({ reply: 'Starting at ₹15000.' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const first = JSON.parse(
+      (fetchMock.mock.calls[0]?.[1] as { body: string }).body,
+    ) as { messages: { content: string }[] };
+    const input = JSON.parse(first.messages[1]?.content ?? '{}') as {
+      question: string;
+      priorCustomerMessages: string[];
+      facts: { answer: string }[];
+    };
+    expect(input.question).toBe('Iski price kitni hai?');
+    expect(input.priorCustomerMessages).toHaveLength(1);
+    expect(input.priorCustomerMessages[0]).toContain('[email]');
+    expect(input.priorCustomerMessages[0]).toContain('[number]');
+    expect(input.facts[0]?.answer).toBe('Starting at ₹15000.');
+    expect(first.messages[1]?.content).not.toContain('buyer@example.test');
+    expect(first.messages[1]?.content).not.toContain('+919876543210');
+    const second = JSON.parse(
+      (fetchMock.mock.calls[1]?.[1] as { body: string }).body,
+    ) as { messages: { content: string }[] };
+    expect(second.messages[1]?.content).toContain('priorCustomerMessages');
+  });
+
   it('verifies a requirements question for interest in a published service', async () => {
     const reply = 'We build websites. What would you like your website to do?';
     const fetchMock = provider({ factIds: [1], reply, complete: true });
