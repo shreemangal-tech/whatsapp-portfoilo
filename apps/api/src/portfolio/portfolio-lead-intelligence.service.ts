@@ -333,6 +333,7 @@ export class PortfolioLeadIntelligenceService
       this.database.client,
       clinicId,
       conversationId,
+      'LEAD_ANALYSIS',
     );
     if (!attempt) return;
     const usage: PortfolioAiUsage = {
