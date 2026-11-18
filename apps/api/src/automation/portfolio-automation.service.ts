@@ -150,6 +150,7 @@ export class PortfolioAutomationService {
     status: 'PROCESSED';
     portfolioAiSource?: string;
     portfolioAiSideQuestion?: boolean;
+    portfolioAiWorkflow?: boolean;
   } | null> {
     const clinic = await tx.clinic.findUniqueOrThrow({
       where: { id: conversation.clinicId },
@@ -230,9 +231,11 @@ export class PortfolioAutomationService {
       | 'OWNER_REQUESTED'
       | 'INQUIRY_SUBMITTED'
       | 'BOOKING_CHANGE_HELP'
+      | 'AI_FALLBACK'
       | undefined;
     let portfolioAiSource: string | undefined;
     let portfolioAiSideQuestion = false;
+    let portfolioAiWorkflow = false;
     const aiForQuestion =
       content.type === 'TEXT' &&
       !!sourceMessageId &&
@@ -708,6 +711,37 @@ export class PortfolioAutomationService {
       reply = menu.text;
     }
 
+    // No hardcoded customer-facing output is permitted outside greetings.
+    // The workflow is deterministic, but AI must compose its user-visible
+    // explanation from the verified outcome and published business facts.
+    // On AI outage/disabled, only an explicitly owner-authored answer or
+    // fallback may be sent. Otherwise escalate without fabricating a reply.
+    const isGreeting = intent === 'WELCOME';
+    const savedAnswer = menu.evidence?.answer;
+    const ownerFallback =
+      assistantRow?.fallbackText &&
+      assistantRow.fallbackText !== defaultBusinessAssistantText.fallbackText
+        ? assistantRow.fallbackText
+        : undefined;
+    let replyToSend: string | undefined = reply;
+    if (!isGreeting) {
+      if (handoff) {
+        replyToSend = ownerFallback;
+      } else if (aiForQuestion && sourceMessageId && !portfolioAiSource) {
+        portfolioAiSource = sourceMessageId;
+        portfolioAiWorkflow = true;
+      } else if (!portfolioAiSource) {
+        if (intent === 'CUSTOM' && savedAnswer && reply === savedAnswer) {
+          replyToSend = savedAnswer;
+        } else {
+          handoff = true;
+          handoffReason = 'AI_FALLBACK';
+          next = initial;
+          replyToSend = ownerFallback;
+        }
+      }
+    }
+
     const handoffDueAt = portfolioHandoffDueAt(
       occurredAt,
       parsedAssistant.data?.responseTargetMinutes,
@@ -749,10 +783,10 @@ export class PortfolioAutomationService {
       });
     }
     return {
-      response: { type: 'TEXT', text: reply },
+      ...(replyToSend ? { response: { type: 'TEXT' as const, text: replyToSend } } : {}),
       status: 'PROCESSED',
       ...(portfolioAiSource
-        ? { portfolioAiSource, portfolioAiSideQuestion }
+        ? { portfolioAiSource, portfolioAiSideQuestion, portfolioAiWorkflow }
         : {}),
     };
   }
