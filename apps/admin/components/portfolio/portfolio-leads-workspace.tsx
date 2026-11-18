@@ -163,6 +163,9 @@ export function PortfolioLeadsWorkspace({
       return;
     }
     const controller = new AbortController();
+    setDetail(null);
+    setNotes('');
+    setFollowUpAt('');
     setDetailLoading(true);
     setDetailError(null);
     void apiRequest(
