@@ -279,7 +279,20 @@ export class PortfolioAutomationService {
         })
       ).whatsappE164;
 
-    if (intent === 'TALK_TO_OWNER' || intent === 'WELCOME') {
+    // If no AI is available, prevent workflow side effects that cannot be
+    // explained to the customer without a canned message. Owner-authored
+    // exact FAQ answers are the only exception besides greetings.
+    if (
+      !aiForQuestion &&
+      intent !== 'WELCOME' &&
+      !(intent === 'CUSTOM' && !!menu.evidence && !inquiryStage && !bookingIntakeStage)
+    ) {
+      next = initial;
+      reply = '';
+      handoff = true;
+      handoffReason =
+        intent === 'TALK_TO_OWNER' ? 'OWNER_REQUESTED' : 'AI_FALLBACK';
+    } else if (intent === 'TALK_TO_OWNER' || intent === 'WELCOME') {
       next = initial;
       reply = menu.text;
       handoff = menu.handoff;
