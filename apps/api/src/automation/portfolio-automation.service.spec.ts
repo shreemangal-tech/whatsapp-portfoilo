@@ -1401,11 +1401,18 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     },
   );
 
-  it.each(['book a meeting', 'inquiry'] as const)(
-    'never mutates a customer workflow when AI is disabled: %s',
-    async (input) => {
+  it.each([
+    ['book a meeting', 'TYPE'],
+    ['I need appointment', 'TYPE'],
+    ['inquiry', 'INQUIRY_NAME'],
+    ['my bookings', 'BOOKINGS'],
+  ] as const)(
+    'keeps validated %s workflow in BOT mode without AI: %s',
+    async (input, stage) => {
       const { service, tx, meetings, inquiries } = setup();
       tx.portfolioAssistant.findUnique.mockResolvedValue(null);
+      vi.stubEnv('OPENROUTER_API_KEY', '');
+      vi.stubEnv('OPENROUTER_MODEL', '');
 
       const result = await service.process(
         tx as never,
@@ -1415,24 +1422,42 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         'wamid.no-ai',
       );
 
-      expect(result?.response).toBeUndefined();
-      expect(result?.portfolioAiSource).toBeUndefined();
+      expect(result?.response).toMatchObject({ type: 'TEXT' });
+      expect(result?.portfolioAiSource).toBe('wamid.no-ai');
+      expect(result?.portfolioAiWorkflow).toBe(true);
       expect(meetings.requestInTransaction).not.toHaveBeenCalled();
       expect(meetings.cancelForCustomer).not.toHaveBeenCalled();
       expect(inquiries.completeGuidedInquiry).not.toHaveBeenCalled();
       expect(tx.conversation.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
-            mode: 'HUMAN',
-            handoffReason: 'AI_FALLBACK',
-            botContextJson: expect.objectContaining({
-              stage: 'MENU',
-            }) as unknown,
+            botContextJson: expect.objectContaining({ stage }) as unknown,
           }) as unknown,
         }) as unknown,
       );
+      for (const [update] of tx.conversation.updateMany.mock.calls) {
+        expect(update.data.mode).not.toBe('HUMAN');
+      }
     },
   );
+
+  it('keeps booking intake active when AI is enabled but credentials are absent', async () => {
+    const { service, tx } = setup();
+    vi.stubEnv('OPENROUTER_API_KEY', '');
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'I need appointment' },
+      now,
+      'wamid.booking-no-key',
+    );
+    expect(result?.portfolioAiSource).toBe('wamid.booking-no-key');
+    expect(result?.portfolioAiWorkflow).toBe(true);
+    expect(result?.response?.type).toBe('TEXT');
+    for (const [update] of tx.conversation.updateMany.mock.calls) {
+      expect(update.data.mode).not.toBe('HUMAN');
+    }
+  });
 
   it('tags deterministic booking drafts for AI rewriting rather than direct send', async () => {
     const { service, tx } = setup();
