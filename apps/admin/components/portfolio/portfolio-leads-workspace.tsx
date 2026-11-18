@@ -120,6 +120,15 @@ export function PortfolioLeadsWorkspace({
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
 
   useEffect(() => {
+    // New leads may arrive while the owner works elsewhere in this tab.
+    // Keep refresh bounded and avoid polling hidden/background browser tabs.
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refresh();
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [refresh]);
+
+  useEffect(() => {
     const id = window.setTimeout(() => setSearch(query.trim()), 300);
     return () => window.clearTimeout(id);
   }, [query]);
@@ -189,7 +198,10 @@ export function PortfolioLeadsWorkspace({
 
   const visible = rows.slice(0, PAGE_SIZE);
   const nextCursor = rows.length > PAGE_SIZE ? visible.at(-1) : null;
-  const selected = detail ?? visible.find((lead) => lead.id === selectedId) ?? null;
+  const selected =
+    (detail?.id === selectedId ? detail : null) ??
+    visible.find((lead) => lead.id === selectedId) ??
+    null;
 
   async function save(patch: {
     status?: Lead['status'];
@@ -371,10 +383,17 @@ export function PortfolioLeadsWorkspace({
                       placeholder="AI never overwrites your notes."/>
                   </label>
                   <button type="button" className={styles.save} disabled={saving}
-                    onClick={() => void save({
-                      notes: notes.trim(),
-                      followUpAt: followUpAt ? new Date(followUpAt).toISOString() : null,
-                    })}>
+                    onClick={() => {
+                      const date = followUpAt ? new Date(followUpAt) : null;
+                      if (date && !Number.isFinite(date.getTime())) {
+                        setFeedback('Please enter a valid follow-up date.');
+                        return;
+                      }
+                      void save({
+                        notes: notes.trim(),
+                        followUpAt: date?.toISOString() ?? null,
+                      });
+                    }}>
                     <Check size={16}/> {saving ? 'Saving…' : 'Save notes & follow-up'}
                   </button>
                   {feedback && <p role="status" className={styles.feedback}>{feedback}</p>}
