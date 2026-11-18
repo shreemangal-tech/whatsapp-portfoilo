@@ -1,6 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { Prisma } from '@clinic/database';
+import {
+  businessAssistantItemSchema,
+  defaultBusinessAssistantText,
+} from '@clinic/contracts';
+import { z } from 'zod';
+import { classifyPortfolioMenuInput } from '../../portfolio/portfolio-whatsapp-menu.js';
 
 import { DatabaseService } from '../../database/database.service.js';
 import { META_PROVIDER_NAME } from '../meta/meta.constants.js';
@@ -140,6 +146,49 @@ export class OutboundMessageService {
     });
     const isBusiness =
       clinic.businessWorkspace || clinic.portfolioActivatedAt != null;
+    if (
+      isBusiness &&
+      rawInput.senderType === 'BOT' &&
+      parsed.data.type === 'TEXT' &&
+      !rawInput.portfolioAiSource
+    ) {
+      // Fail closed: future automation code must not bypass the grounded AI
+      // reply worker and send canned wording. The only direct text paths are
+      // greetings and text written/published by this business owner.
+      const [latestInbound, assistant] = await Promise.all([
+        transaction.message.findFirst({
+          where: {
+            clinicId: rawInput.clinicId,
+            conversationId: rawInput.conversationId,
+            direction: 'INBOUND',
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { textBody: true },
+        }),
+        transaction.portfolioAssistant.findUnique({
+          where: { clinicId: rawInput.clinicId },
+          select: { itemsJson: true, fallbackText: true },
+        }),
+      ]);
+      const greeting =
+        latestInbound?.textBody &&
+        classifyPortfolioMenuInput(latestInbound.textBody) === 'WELCOME';
+      const enabledAnswers = z
+        .array(businessAssistantItemSchema)
+        .safeParse(assistant?.itemsJson);
+      const ownerPublished =
+        enabledAnswers.success &&
+        enabledAnswers.data.some(
+          (item) => item.enabled && item.answer === parsed.data.text,
+        );
+      const ownerFallback =
+        assistant?.fallbackText &&
+        assistant.fallbackText !== defaultBusinessAssistantText.fallbackText &&
+        assistant.fallbackText === parsed.data.text;
+      if (!greeting && !ownerPublished && !ownerFallback) {
+        throw new OutboundMessageError('BUSINESS_DYNAMIC_REPLY_REQUIRED');
+      }
+    }
     const manualReplyRequired =
       isBusiness &&
       persistWhenConnectionUnavailable &&
