@@ -1,12 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { Prisma } from '@clinic/database';
-import {
-  businessAssistantItemSchema,
-  defaultBusinessAssistantText,
-} from '@clinic/contracts';
+import { businessAssistantItemSchema } from '@clinic/contracts';
 import { z } from 'zod';
-import { classifyPortfolioMenuInput } from '../../portfolio/portfolio-whatsapp-menu.js';
+import { canSendDirectPortfolioBotText } from './portfolio-direct-reply-policy.js';
 
 import { DatabaseService } from '../../database/database.service.js';
 import { META_PROVIDER_NAME } from '../meta/meta.constants.js';
@@ -170,22 +167,17 @@ export class OutboundMessageService {
           select: { itemsJson: true, fallbackText: true },
         }),
       ]);
-      const greeting =
-        latestInbound?.textBody &&
-        classifyPortfolioMenuInput(latestInbound.textBody) === 'WELCOME';
       const enabledAnswers = z
         .array(businessAssistantItemSchema)
         .safeParse(assistant?.itemsJson);
-      const ownerPublished =
-        enabledAnswers.success &&
-        enabledAnswers.data.some(
-          (item) => item.enabled && item.answer === parsed.data.text,
-        );
-      const ownerFallback =
-        assistant?.fallbackText &&
-        assistant.fallbackText !== defaultBusinessAssistantText.fallbackText &&
-        assistant.fallbackText === parsed.data.text;
-      if (!greeting && !ownerPublished && !ownerFallback) {
+      if (
+        !canSendDirectPortfolioBotText({
+          latestInboundText: latestInbound?.textBody,
+          text: parsed.data.text,
+          publishedAnswers: enabledAnswers.success ? enabledAnswers.data : [],
+          ownerFallbackText: assistant?.fallbackText,
+        })
+      ) {
         throw new OutboundMessageError('BUSINESS_DYNAMIC_REPLY_REQUIRED');
       }
     }
