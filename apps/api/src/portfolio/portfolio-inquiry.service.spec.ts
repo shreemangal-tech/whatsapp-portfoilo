@@ -217,6 +217,59 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
     });
   });
 
+  it('only exposes lead evidence that belongs to the authorized conversation', async () => {
+    const { service, client } = setup();
+    const conversationId = '22222222-2222-4222-8222-222222222222';
+    const sourceId = '33333333-3333-4333-8333-333333333333';
+    client.portfolioInquiry.findFirst.mockResolvedValueOnce({
+      ...base,
+      sourceMessageId: null,
+      conversationId,
+      aiEvidenceMessageIds: [sourceId],
+    });
+    client.message.findMany.mockResolvedValueOnce([
+      { id: sourceId, textBody: 'Can you share pricing?', createdAt: new Date('2026-11-18T09:00:00Z') },
+    ]);
+    const result = await service.get(clinicId, id);
+    expect(result.evidence).toEqual([
+      { id: sourceId, text: 'Can you share pricing?', receivedAt: new Date('2026-11-18T09:00:00Z') },
+    ]);
+    expect(client.message.findMany).toHaveBeenCalledWith({
+      where: {
+        clinicId,
+        conversationId,
+        id: { in: [sourceId] },
+        direction: 'INBOUND',
+        messageType: 'TEXT',
+      },
+      select: { id: true, textBody: true, createdAt: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 10,
+    });
+  });
+
+  it('saves owner follow-up without replacing verified AI lead content', async () => {
+    const { service, tx, client } = setup();
+    tx.portfolioInquiry.findFirst.mockResolvedValueOnce({
+      status: 'NEW', notes: 'Owner decision', followUpAt: null,
+    });
+    client.portfolioInquiry.findFirst.mockResolvedValueOnce({
+      ...base, sourceMessageId: null, conversationId: null,
+    });
+    const due = '2026-11-19T10:30:00.000Z';
+    await service.update(clinicId, 'OWNER', id,
+      { status: 'FOLLOW_UP', followUpAt: due, notes: 'Call after lunch' },
+      'owner-user-id');
+    expect(tx.portfolioInquiry.updateMany).toHaveBeenCalledWith({
+      where: { clinicId, id },
+      data: {
+        status: 'FOLLOW_UP',
+        followUpAt: new Date(due),
+        notes: 'Call after lunch',
+      },
+    });
+  });
+
   it('forbids a non-owner update', async () => {
     const { service, client } = setup();
     await expect(
