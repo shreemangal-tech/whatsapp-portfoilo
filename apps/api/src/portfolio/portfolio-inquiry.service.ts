@@ -137,9 +137,32 @@ export class PortfolioInquiryService {
           select: { conversationId: true },
         })
       : null;
+    const conversationId = inquiry.conversationId ?? message?.conversationId ?? null;
+    const evidenceIds = z.array(z.uuid()).max(10).safeParse(
+      inquiry.aiEvidenceMessageIds,
+    );
+    const evidence = evidenceIds.success && conversationId
+      ? await this.database.client.message.findMany({
+          where: {
+            clinicId,
+            conversationId,
+            id: { in: evidenceIds.data },
+            direction: 'INBOUND',
+            messageType: 'TEXT',
+          },
+          select: { id: true, textBody: true, createdAt: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: 10,
+        })
+      : [];
     return {
       ...inquiry,
-      conversationId: inquiry.conversationId ?? message?.conversationId ?? null,
+      conversationId,
+      evidence: evidence.map(({ id, textBody, createdAt }) => ({
+        id,
+        text: textBody ?? '',
+        receivedAt: createdAt,
+      })),
     };
   }
 
