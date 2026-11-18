@@ -11,6 +11,7 @@ import {
 import {
   businessAssistantConfigSchema,
   businessAssistantItemLimit,
+  defaultBusinessAssistantText,
   updateBusinessAssistantConfigSchema,
   businessAssistantPreviewResponseSchema,
   type BusinessAssistantPreviewResponse,
@@ -457,8 +458,8 @@ export function SettingsBusinessAssistant({
           title="AI replies"
           description={
             saved.aiAvailable
-              ? 'Our secure AI service matches customer questions to your published business information using saved facts. Unanswered questions are routed directly to the business owner.'
-              : 'AI replies are currently not enabled. Contact platform support to activate AI question answering.'
+              ? 'Non-greeting replies are generated from your published answers and verified booking state. AI is required for automatic booking conversations; without it, only greetings and exact saved answers can reply automatically.'
+              : 'AI is unavailable. Only greetings and exact published answers can reply automatically. Other questions require the business owner to respond from Inbox.'
           }
         >
           <label>
@@ -472,6 +473,11 @@ export function SettingsBusinessAssistant({
             />
             Enable AI replies
           </label>
+          <small>
+            Booking updates and reminders require business-configured,
+            Meta-approved utility message templates. Without an approved
+            template, the owner must follow up manually.
+          </small>
         </SettingsCard>
         <div
           id="business-reply-test"
@@ -678,22 +684,17 @@ export function SettingsBusinessAssistant({
                     }}
                   />
                   <small>
-                    Never pretend to know an answer. Customer messages stay
-                    visible in Inbox for personal replies.
+                    Write your own business-specific fallback. The example
+                    fallback supplied by the application is never sent
+                    automatically; unanswered questions remain in the owner's
+                    Inbox for a personal reply.
                   </small>
-                  {/our team can reply here/i.test(draft.fallbackText) && (
-                    <MaterialButton
-                      type="button"
-                      variant="outlined"
-                      onClick={() => {
-                        updateDraft({
-                          fallbackText:
-                            'Thanks for your question. Your message has been received. The business owner can reply here.',
-                        });
-                      }}
-                    >
-                      Use single-owner wording
-                    </MaterialButton>
+                  {draft.fallbackText ===
+                    defaultBusinessAssistantText.fallbackText && (
+                    <small role="status">
+                      The current fallback is still the built-in example.
+                      Customize it before enabling automatic customer replies.
+                    </small>
                   )}
                 </label>
                 <label className="settings-v2-field">
