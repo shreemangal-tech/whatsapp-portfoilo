@@ -174,6 +174,8 @@ export class OutboundMessageService {
       if (
         !canSendDirectPortfolioBotText({
           latestInboundText: latestInbound?.textBody,
+
+          verifiedGreeting: rawInput.portfolioGreeting === true,
           text: parsed.data.text,
           publishedAnswers: enabledAnswers.success ? enabledAnswers.data : [],
           ownerFallbackText: assistant?.fallbackText,
