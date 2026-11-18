@@ -35,3 +35,7 @@ CREATE INDEX "portfolio_lead_analysis_claimed_idx"
 -- Lead intelligence is an independent owner opt-in, never implicit on AI replies.
 ALTER TABLE "portfolio_assistants"
   ADD COLUMN "lead_analysis_enabled" BOOLEAN NOT NULL DEFAULT false;
+
+-- Make incremental lead scanning efficient as WhatsApp conversation volume grows.
+CREATE INDEX "conversations_last_inbound_leads_idx"
+  ON "conversations"("last_inbound_at");
