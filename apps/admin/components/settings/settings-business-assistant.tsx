@@ -65,6 +65,7 @@ type State =
 function asDraft(saved: BusinessAssistantConfig): Draft {
   return {
     aiEnabled: saved.aiEnabled ?? false,
+    leadAnalysisEnabled: saved.leadAnalysisEnabled ?? false,
     handoffEmailEnabled: saved.handoffEmailEnabled ?? false,
     welcomeText: saved.welcomeText,
     fallbackText: saved.fallbackText,
@@ -82,6 +83,7 @@ function asDraft(saved: BusinessAssistantConfig): Draft {
 function normalize(draft: Draft): UpdateBusinessAssistantConfig {
   return {
     aiEnabled: draft.aiEnabled,
+    leadAnalysisEnabled: draft.leadAnalysisEnabled ?? false,
     handoffEmailEnabled: draft.handoffEmailEnabled ?? false,
     welcomeText: draft.welcomeText.trim(),
     fallbackText: draft.fallbackText.trim(),
@@ -468,11 +470,33 @@ export function SettingsBusinessAssistant({
               checked={draft.aiEnabled}
               disabled={!saved.aiAvailable && !draft.aiEnabled}
               onChange={(event) => {
-                updateDraft({ aiEnabled: event.target.checked });
+                updateDraft({
+                  aiEnabled: event.target.checked,
+                  ...(!event.target.checked
+                    ? { leadAnalysisEnabled: false }
+                    : {}),
+                });
               }}
             />
             Enable AI replies
           </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={draft.leadAnalysisEnabled ?? false}
+              disabled={!draft.aiEnabled || !saved.aiAvailable}
+              onChange={(event) =>
+                updateDraft({ leadAnalysisEnabled: event.target.checked })
+              }
+            />
+            Automatically detect and summarize leads
+          </label>
+          <small>
+            Separate opt-in: adds bounded background AI calls for meaningful
+            WhatsApp conversations. Skips greetings, stores evidence, and
+            never sends WhatsApp messages or overwrites private owner notes.
+            Turn this off any time.
+          </small>
           <small>
             Booking updates and reminders require business-configured,
             Meta-approved utility message templates. Without an approved
