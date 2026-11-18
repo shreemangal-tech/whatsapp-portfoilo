@@ -81,8 +81,10 @@ describe('Grounded FAQ reply generation', () => {
   );
 
   it('generates and verifies a workflow message from the validated booking result', async () => {
-    const canonical = 'Available meeting types: 1. Consultation (30 min). Choose 1 to continue.';
-    const reply = 'Aap Consultation ke liye 1 choose kar sakte hain. Duration 30 min hai.';
+    const canonical =
+      'Available meeting types: 1. Consultation (30 min). Choose 1 to continue.';
+    const reply =
+      'Aap Consultation ke liye 1 choose kar sakte hain. Duration 30 min hai.';
     const fetchMock = provider({ factIds: [1], reply, complete: true });
     await expect(
       selectWorkflowAnswer('Book a meeting', canonical),
@@ -90,7 +92,8 @@ describe('Grounded FAQ reply generation', () => {
       reply,
       evidence: [
         {
-          question: 'The verified result of the current workflow and permitted next step',
+          question:
+            'The verified result of the current workflow and permitted next step',
           answer: canonical,
         },
       ],
@@ -98,7 +101,9 @@ describe('Grounded FAQ reply generation', () => {
     const call = JSON.parse(
       (fetchMock.mock.calls[0]?.[1] as { body: string }).body,
     ) as { messages: { role: string; content: string }[] };
-    expect(call.messages[0]?.content).toContain('server-validated workflow outcome');
+    expect(call.messages[0]?.content).toContain(
+      'server-validated workflow outcome',
+    );
     expect(call.messages[1]?.content).toContain(canonical);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

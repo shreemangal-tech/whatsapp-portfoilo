@@ -27,12 +27,15 @@ const extractionSchema = z.strictObject({
 });
 const verificationSchema = z.strictObject({ supported: z.boolean() });
 export type LeadExtraction = z.infer<typeof extractionSchema>;
-type LeadMessage = { id: string; text: string };
-type Candidate = {
+interface LeadMessage {
+  id: string;
+  text: string;
+}
+interface Candidate {
   clinicId: string;
   conversationId: string;
   lastInboundAt: Date;
-};
+}
 
 const outputFormat = {
   type: 'json_schema',
@@ -43,15 +46,23 @@ const outputFormat = {
       type: 'object',
       additionalProperties: false,
       required: [
-        'isLead', 'purpose', 'summary', 'nextAction', 'urgency',
-        'confidence', 'evidenceMessageIds',
+        'isLead',
+        'purpose',
+        'summary',
+        'nextAction',
+        'urgency',
+        'confidence',
+        'evidenceMessageIds',
       ],
       properties: {
         isLead: { type: 'boolean' },
         purpose: { type: ['string', 'null'] },
         summary: { type: ['string', 'null'] },
         nextAction: { type: ['string', 'null'] },
-        urgency: { type: 'string', enum: ['UNKNOWN', 'NORMAL', 'TIME_SENSITIVE'] },
+        urgency: {
+          type: 'string',
+          enum: ['UNKNOWN', 'NORMAL', 'TIME_SENSITIVE'],
+        },
         confidence: { type: 'number', minimum: 0, maximum: 1 },
         evidenceMessageIds: {
           type: 'array',
@@ -121,12 +132,15 @@ export function validateLeadExtraction(
     !candidate.summary ||
     !candidate.nextAction ||
     candidate.evidenceMessageIds.length === 0
-  ) return null;
+  )
+    return null;
   const available = new Set(messages.map((message) => message.id));
   if (
-    new Set(candidate.evidenceMessageIds).size !== candidate.evidenceMessageIds.length ||
+    new Set(candidate.evidenceMessageIds).size !==
+      candidate.evidenceMessageIds.length ||
     candidate.evidenceMessageIds.some((id) => !available.has(id))
-  ) return null;
+  )
+    return null;
   return candidate;
 }
 
@@ -162,7 +176,8 @@ function positiveInt(value: string | undefined, fallback: number): number {
  */
 @Injectable()
 export class PortfolioLeadIntelligenceService
-  implements OnApplicationBootstrap, OnApplicationShutdown {
+  implements OnApplicationBootstrap, OnApplicationShutdown
+{
   private readonly logger = new Logger(PortfolioLeadIntelligenceService.name);
   private timer?: NodeJS.Timeout;
   private running = false;
@@ -177,7 +192,8 @@ export class PortfolioLeadIntelligenceService
       this.config.get<string>('QUEUE_WORKERS_ENABLED') !== 'true' ||
       !this.config.get<string>('OPENROUTER_API_KEY')?.trim() ||
       !this.config.get<string>('OPENROUTER_MODEL')?.trim()
-    ) return;
+    )
+      return;
     const intervalMs = positiveInt(
       this.config.get<string>('PORTFOLIO_LEADS_SCAN_INTERVAL_MS'),
       60_000,
@@ -209,7 +225,7 @@ export class PortfolioLeadIntelligenceService
       const cutoff = new Date(now.getTime() - debounceMs);
       const leaseBefore = new Date(now.getTime() - leaseMs);
       const cooldownBefore = new Date(now.getTime() - cooldownMs);
-      const candidates = await this.database.client.$queryRaw<Candidate[]> `
+      const candidates = await this.database.client.$queryRaw<Candidate[]>`
         SELECT c.clinic_id AS "clinicId",
                c.id AS "conversationId",
                c.last_inbound_at AS "lastInboundAt"
@@ -221,6 +237,7 @@ export class PortfolioLeadIntelligenceService
           ON lead_cursor.clinic_id = c.clinic_id AND lead_cursor.conversation_id = c.id
         WHERE business.portfolio_activated_at IS NOT NULL
           AND business.deleted_at IS NULL
+          AND business.status = 'ACTIVE'::"ClinicStatus"
           AND p.deleted_at IS NULL
           AND assistant.ai_enabled = true
           AND assistant.lead_analysis_enabled = true
@@ -243,16 +260,22 @@ export class PortfolioLeadIntelligenceService
         try {
           await this.process(candidate, now, leaseBefore);
         } catch (error) {
-          this.logger.warn({
-            conversationId: candidate.conversationId,
-            reason: error instanceof Error ? error.name : 'UnknownFailure',
-          }, 'Lead extraction failed without affecting WhatsApp delivery');
+          this.logger.warn(
+            {
+              conversationId: candidate.conversationId,
+              reason: error instanceof Error ? error.name : 'UnknownFailure',
+            },
+            'Lead extraction failed without affecting WhatsApp delivery',
+          );
         }
       }
     } catch (error) {
-      this.logger.warn({
-        reason: error instanceof Error ? error.name : 'UnknownFailure',
-      }, 'Lead analysis scan failed');
+      this.logger.warn(
+        {
+          reason: error instanceof Error ? error.name : 'UnknownFailure',
+        },
+        'Lead analysis scan failed',
+      );
     } finally {
       this.running = false;
     }
@@ -264,7 +287,9 @@ export class PortfolioLeadIntelligenceService
     leaseBefore: Date,
   ): Promise<void> {
     const { clinicId, conversationId, lastInboundAt } = candidate;
-    const claim = await this.database.client.$queryRaw<{ conversationId: string }[]> `
+    const claim = await this.database.client.$queryRaw<
+      { conversationId: string }[]
+    >`
       INSERT INTO portfolio_lead_analysis_cursors
         (clinic_id, conversation_id, claimed_at, updated_at)
       VALUES (${clinicId}::uuid, ${conversationId}::uuid, ${now}, ${now})
@@ -282,7 +307,12 @@ export class PortfolioLeadIntelligenceService
     if (claim.length !== 1) return;
 
     const conversation = await this.database.client.conversation.findFirst({
-      where: { id: conversationId, clinicId, patient: { deletedAt: null } },
+      where: {
+        id: conversationId,
+        clinicId,
+        patient: { deletedAt: null },
+        clinic: { status: 'ACTIVE', deletedAt: null },
+      },
       select: {
         lastInboundAt: true,
         patient: { select: { whatsappE164: true, name: true } },
@@ -297,30 +327,37 @@ export class PortfolioLeadIntelligenceService
       !assistant?.aiEnabled ||
       !assistant.leadAnalysisEnabled ||
       !conversation.lastInboundAt
-    ) return;
+    )
+      return;
     const inbound = await this.database.client.message.findMany({
       where: {
-        clinicId, conversationId, direction: 'INBOUND',
+        clinicId,
+        conversationId,
+        direction: 'INBOUND',
         messageType: 'TEXT',
         textBody: { not: null },
         // Opt-in applies only to messages received after this business's
         // latest assistant publication; no older contact data is extracted.
-        createdAt: { gte: assistant?.updatedAt ?? lastInboundAt },
+        createdAt: { gte: assistant.updatedAt },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 12,
       select: { id: true, textBody: true },
     });
-    const messages: LeadMessage[] = inbound.reverse().flatMap((message) =>
-      message.textBody
-        ? [{ id: message.id, text: redactCustomerDetails(message.textBody) }]
-        : [],
-    );
+    const messages: LeadMessage[] = inbound
+      .reverse()
+      .flatMap((message) =>
+        message.textBody
+          ? [{ id: message.id, text: redactCustomerDetails(message.textBody) }]
+          : [],
+      );
     // If any message in the bounded set contains a real question,
     // a later greeting must not cause the whole conversation to be ignored.
     if (
       messages.length === 0 ||
-      messages.every(({ text }) => classifyPortfolioMenuInput(text) === 'WELCOME')
+      messages.every(
+        ({ text }) => classifyPortfolioMenuInput(text) === 'WELCOME',
+      )
     ) {
       await this.markComplete(clinicId, conversationId, lastInboundAt, now);
       return;
@@ -346,13 +383,9 @@ export class PortfolioLeadIntelligenceService
     };
     let valid = false;
     try {
-      const report = (call: {
-        stage: string;
-        outcome: 'transport_error' | 'timeout' | 'rate_limited' |
-          'provider_rejected' | 'invalid_response' | 'response_received';
-        durationMs: number;
-        usage: { prompt_tokens: number; completion_tokens: number; cost?: number | null } | null;
-      }) => {
+      const report: NonNullable<
+        Parameters<typeof requestStructuredAnswer>[7]
+      > = (call) => {
         usage.providerCalls += 1;
         if (call.stage === 'portfolio_lead_extraction') {
           usage.generationOutcome = call.outcome;
@@ -371,27 +404,51 @@ export class PortfolioLeadIntelligenceService
         }
       };
       const raw = await requestStructuredAnswer(
-        key, model, AbortSignal.timeout(12_000),
-        outputFormat, extractionInstructions,
-        { customerMessages: messages }, 330, report,
+        key,
+        model,
+        AbortSignal.timeout(12_000),
+        outputFormat,
+        extractionInstructions,
+        { customerMessages: messages },
+        330,
+        report,
       );
       const lead = validateLeadExtraction(raw, messages);
       if (!lead) return;
       if (lead.isLead) {
         const verified = await requestStructuredAnswer(
-          key, model, AbortSignal.timeout(8_000),
-          validationFormat, validationInstructions,
-          { customerMessages: messages, extractedLead: lead }, 55, report,
+          key,
+          model,
+          AbortSignal.timeout(8_000),
+          validationFormat,
+          validationInstructions,
+          { customerMessages: messages, extractedLead: lead },
+          55,
+          report,
         );
-        if (!verificationSchema.safeParse(verified).success ||
-            !verificationSchema.parse(verified).supported) return;
+        if (
+          !verificationSchema.safeParse(verified).success ||
+          !verificationSchema.parse(verified).supported
+        )
+          return;
       }
-      await this.persist(candidate, conversation.patient, lead, now);
+      await this.persist(
+        candidate,
+        conversation.patient,
+        lead,
+        now,
+        assistant.updatedAt,
+      );
       valid = true;
       usage.replyOutcome = 'verified';
     } finally {
       if (!valid) usage.replyOutcome = 'generation_unusable';
-      await finishPortfolioAiAttempt(this.database.client, clinicId, attempt, usage);
+      await finishPortfolioAiAttempt(
+        this.database.client,
+        clinicId,
+        attempt,
+        usage,
+      );
     }
   }
 
@@ -400,18 +457,36 @@ export class PortfolioLeadIntelligenceService
     patient: { whatsappE164: string; name: string | null },
     lead: LeadExtraction,
     now: Date,
+    assistantUpdatedAt: Date,
   ): Promise<void> {
     const { clinicId, conversationId, lastInboundAt } = candidate;
     await this.database.client.$transaction(async (tx) => {
       // Serialize case selection with guided-inquiry writes and owner status changes.
-      await tx.$queryRaw `SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+      const lease = await tx.$queryRaw<{ conversationId: string }[]>`
+        SELECT conversation_id AS "conversationId" FROM portfolio_lead_analysis_cursors
+        WHERE clinic_id = ${clinicId}::uuid AND conversation_id = ${conversationId}::uuid
+          AND claimed_at = ${now}
+        FOR UPDATE
+      `;
+      if (lease.length !== 1) return;
       const enabled = await tx.portfolioAssistant.findUnique({
         where: { clinicId },
-        select: { leadAnalysisEnabled: true, aiEnabled: true },
+        select: { leadAnalysisEnabled: true, aiEnabled: true, updatedAt: true },
       });
-      if (!enabled?.aiEnabled || !enabled.leadAnalysisEnabled) return;
+      if (
+        !enabled?.aiEnabled ||
+        !enabled.leadAnalysisEnabled ||
+        enabled.updatedAt.getTime() !== assistantUpdatedAt.getTime()
+      )
+        return;
       const current = await tx.conversation.findFirst({
-        where: { clinicId, id: conversationId },
+        where: {
+          clinicId,
+          id: conversationId,
+          patient: { deletedAt: null },
+          clinic: { status: 'ACTIVE', deletedAt: null },
+        },
         select: { lastInboundAt: true },
       });
       if (!current?.lastInboundAt) return;
@@ -432,15 +507,25 @@ export class PortfolioLeadIntelligenceService
           },
           orderBy: [{ lastMessageAt: 'desc' }, { updatedAt: 'desc' }],
         });
-        const latest = openCase ?? await tx.portfolioInquiry.findFirst({
-          where: { clinicId, customerPhone: patient.whatsappE164 },
-          orderBy: [{ lastMessageAt: 'desc' }, { updatedAt: 'desc' }],
-        });
+        const latest =
+          openCase ??
+          (await tx.portfolioInquiry.findFirst({
+            where: { clinicId, customerPhone: patient.whatsappE164 },
+            orderBy: [{ lastMessageAt: 'desc' }, { updatedAt: 'desc' }],
+          }));
+        let savedId: string | undefined;
         if (openCase) {
+          savedId = openCase.id;
           await tx.portfolioInquiry.updateMany({
-            where: { id: openCase.id, clinicId, status: { in: ['NEW', 'FOLLOW_UP'] } },
+            where: {
+              id: openCase.id,
+              clinicId,
+              status: { in: ['NEW', 'FOLLOW_UP'] },
+            },
             data: {
-              ...(openCase.sourceKind === 'AI' ? { subject: lead.purpose } : {}),
+              ...(openCase.sourceKind === 'AI'
+                ? { subject: lead.purpose }
+                : {}),
               conversationId,
               aiPurpose: lead.purpose,
               aiSummary: lead.summary,
@@ -455,12 +540,10 @@ export class PortfolioLeadIntelligenceService
                   : lastInboundAt,
             },
           });
-        } else if (
-          mayCreateNewLeadAfterClosedCase(latest, lastInboundAt)
-        ) {
+        } else if (mayCreateNewLeadAfterClosedCase(latest, lastInboundAt)) {
           // A new opportunity after a closed case is allowed; a queued old
           // analysis never re-opens a case the owner already closed.
-          await tx.portfolioInquiry.create({
+          const created = await tx.portfolioInquiry.create({
             data: {
               clinicId,
               conversationId,
@@ -479,7 +562,24 @@ export class PortfolioLeadIntelligenceService
               aiAnalyzedAt: now,
             },
           });
+          savedId = created.id;
         }
+        if (savedId)
+          await tx.auditLog.create({
+            data: {
+              clinicId,
+              actorType: 'SYSTEM',
+              action: 'BUSINESS_LEAD_ANALYZED',
+              entityId: savedId,
+              entityType: 'BusinessInquiry',
+              requestId: `lead-analysis/${conversationId}/${lastInboundAt.toISOString()}`,
+              beforeJson: {},
+              afterJson: {
+                conversationId,
+                evidenceMessageIds: lead.evidenceMessageIds,
+              },
+            },
+          });
       }
       await tx.portfolioLeadAnalysisCursor.updateMany({
         where: { clinicId, conversationId, claimedAt: now },

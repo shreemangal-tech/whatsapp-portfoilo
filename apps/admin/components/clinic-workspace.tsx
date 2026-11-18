@@ -1288,7 +1288,9 @@ export function ClinicWorkspace({
             }
             onOpenLeads={
               operationItems.includes(leadsItem)
-                ? () => requestViewChange('Leads')
+                ? () => {
+                    requestViewChange('Leads');
+                  }
                 : undefined
             }
             onOpenSettings={
@@ -2380,7 +2382,8 @@ function operationItemsForAccess(
       (support || hasFeature(entitlement, 'whatsapp'))
     )
       items.push(inboxItem);
-    if (permissions.includes('CLINIC_READ')) items.push(leadsItem, calendarItem);
+    if (permissions.includes('CLINIC_READ'))
+      items.push(leadsItem, calendarItem);
     return items;
   }
   if (

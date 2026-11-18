@@ -8,7 +8,10 @@ interface DirectReplyContext {
   latestInboundText: string | null | undefined;
   verifiedGreeting: boolean;
   text: string;
-  publishedAnswers: readonly Pick<BusinessAssistantItem, 'answer' | 'enabled'>[];
+  publishedAnswers: readonly Pick<
+    BusinessAssistantItem,
+    'answer' | 'enabled'
+  >[];
   ownerFallbackText: string | null | undefined;
 }
 
@@ -34,7 +37,7 @@ export function canSendDirectPortfolioBotText({
     return true;
   return Boolean(
     ownerFallbackText &&
-      ownerFallbackText !== defaultBusinessAssistantText.fallbackText &&
-      ownerFallbackText.trim() === text.trim(),
+    ownerFallbackText !== defaultBusinessAssistantText.fallbackText &&
+    ownerFallbackText.trim() === text.trim(),
   );
 }

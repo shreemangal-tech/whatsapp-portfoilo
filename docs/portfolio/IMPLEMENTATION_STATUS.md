@@ -1,7 +1,45 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated 2026-11-17 on `codex/portfolio-messaging-audit`, based on `main` at
-`80abedce0f84775a9d31f0c68194f3348ba9cc0e`.
+Updated 2026-11-18 during review of
+`feat/portfolio-ai-leads-workspace-20261118` at the owner's request to merge
+the latest lead work into `main`.
+
+## Leads and handoff merge verification — 2026-11-18
+
+The reviewed source is `5e0cfae520deec75ca770533b7663888dd223cfd`, including
+the handoff dependency from PR #5, plus the review fixes recorded in PR #6.
+The separate WhatsApp Business App coexistence branch is excluded.
+
+Review fixed the strict provider callback type and lint/format failures. Lead
+analysis now checks active business/customer state, locks and verifies its lease
+before committing results, rejects changed assistant consent/configuration,
+and audits generated lead mutations. Owner notes, follow-ups and closed cases
+remain protected. The detail view cannot display another customer's evidence or
+offer an empty notes editor after a failed detail fetch. Existing messaging
+tests were reconciled with the branch's verified AI/template delivery policy;
+transient provider errors retain BOT mode while unsupported facts hand off.
+
+Local verification used deterministic providers and a new isolated PostgreSQL
+database, never production records:
+
+- Workspace formatting, lint, strict typecheck and production build passed.
+  The Portfolio build was explicitly exercised.
+- Workspace unit tests passed, including 417 API and 234 admin tests.
+- All 13 database and 264 API integration tests passed across the full run and
+  targeted reruns after correcting the outdated outbound fixture. Eight new
+  PostgreSQL lead tests cover 50-message bursts, simultaneous workers, evidence,
+  audit, opt-in, consent changes, deleted customers, lease loss/restart,
+  provider errors, closed cases, private notes and HTTP tenant/support isolation.
+- Six API E2E tests passed.
+- Six Chromium journeys passed, including Leads at 390/1440 px, delayed and failed
+  details, notes and follow-up persistence, keyboard interaction, AI settings,
+  owner day/booking, platform/billing and read-only support Inbox.
+
+The owner requested the combined lead/handoff merge after local verification.
+Live Meta/OpenRouter acceptance and hosted CI are separately tracked in PR #6;
+fixture results do not establish a production pilot. Background lead analysis
+remains disabled for existing tenants until explicit owner opt-in. P-008 and
+complete V1 live acceptance remain incomplete.
 
 ## PostgreSQL-only workspace — 2026-11-17
 

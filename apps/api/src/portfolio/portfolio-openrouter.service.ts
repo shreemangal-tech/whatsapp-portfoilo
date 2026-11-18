@@ -525,7 +525,12 @@ function prepareBusinessQuestion(question: string, facts: BusinessFact[]) {
 function prepareWorkflowReply(question: string, canonicalOutcome: string) {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   const model = process.env.OPENROUTER_MODEL?.trim();
-  if (!key || !model || !canonicalOutcome.trim() || canonicalOutcome.length > 4000)
+  if (
+    !key ||
+    !model ||
+    !canonicalOutcome.trim() ||
+    canonicalOutcome.length > 4000
+  )
     return null;
   const sanitized = question
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
@@ -539,7 +544,8 @@ function prepareWorkflowReply(question: string, canonicalOutcome: string) {
     candidates: [
       {
         id: 1,
-        question: 'The verified result of the current workflow and permitted next step',
+        question:
+          'The verified result of the current workflow and permitted next step',
         answer: canonicalOutcome.trim(),
       },
     ],
@@ -603,14 +609,14 @@ async function generateBusinessAnswer(
   const signal = AbortSignal.timeout(8_000);
   // A transient provider outage should not permanently pause the conversation.
   // Insufficient facts and unsafe answers must still request owner assistance.
-  let retryableProviderFailure = false;
+  const providerState = { retryableFailure: false };
   const captureCall: ReportCall = (call) => {
     if (
       call.outcome === 'rate_limited' ||
       call.outcome === 'transport_error' ||
       call.outcome === 'timeout'
     ) {
-      retryableProviderFailure = true;
+      providerState.retryableFailure = true;
     }
     reportCall?.(call);
   };
@@ -629,7 +635,7 @@ async function generateBusinessAnswer(
     if (!generated.success)
       return {
         answer: null,
-        outcome: retryableProviderFailure
+        outcome: providerState.retryableFailure
           ? 'provider_error'
           : incompleteReplySchema.safeParse(output).success
             ? 'insufficient_evidence'
@@ -667,7 +673,7 @@ async function generateBusinessAnswer(
     if (!verified.success)
       return {
         answer: null,
-        outcome: retryableProviderFailure
+        outcome: providerState.retryableFailure
           ? 'provider_error'
           : 'verification_unusable',
       };
@@ -759,7 +765,8 @@ export class PortfolioOpenRouterService {
         },
       }),
     ]);
-    if (!inbound || !business || (!inbound.textBody && !input.workflow)) return null;
+    if (!inbound || !business || (!inbound.textBody && !input.workflow))
+      return null;
     const {
       portfolioAssistant: assistant,
       conversations: [conversation],
@@ -917,7 +924,7 @@ export class PortfolioOpenRouterService {
       // eligible for delivery. A missing fallback fails closed and alerts the
       // owner rather than leaking the internal hardcoded workflow draft.
       const ownerFallback =
-        assistant?.fallbackText &&
+        assistant.fallbackText &&
         assistant.fallbackText !== defaultBusinessAssistantText.fallbackText
           ? assistant.fallbackText.trim()
           : '';

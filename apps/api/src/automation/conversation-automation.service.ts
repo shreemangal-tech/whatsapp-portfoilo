@@ -122,7 +122,8 @@ export class ConversationAutomationService {
       return {
         response: {
           type: 'TEXT',
-          text: settings?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
+          text:
+            settings?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
         },
         status: 'PROCESSED',
         portfolioGreeting: true,

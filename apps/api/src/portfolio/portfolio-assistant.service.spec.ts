@@ -95,11 +95,16 @@ describe('Business assistant owner isolation (code-only tests)', () => {
   it('never enables background lead extraction without an explicit owner opt-in and working AI', async () => {
     const { service, tx } = setup();
     await expect(
-      service.put(clinicId, 'OWNER', {
-        ...config,
-        aiEnabled: false,
-        leadAnalysisEnabled: true,
-      }, 'owner-id'),
+      service.put(
+        clinicId,
+        'OWNER',
+        {
+          ...config,
+          aiEnabled: false,
+          leadAnalysisEnabled: true,
+        },
+        'owner-id',
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.portfolioAssistant.upsert).not.toHaveBeenCalled();
   });
@@ -118,19 +123,26 @@ describe('Business assistant owner isolation (code-only tests)', () => {
       itemsJson: config.items,
       updatedAt: new Date('2026-11-18T00:00:00.000Z'),
     });
-    const result = await service.put(clinicId, 'OWNER', {
-      ...config,
-      aiEnabled: true,
-      leadAnalysisEnabled: true,
-    }, 'owner-id');
+    const result = await service.put(
+      clinicId,
+      'OWNER',
+      {
+        ...config,
+        aiEnabled: true,
+        leadAnalysisEnabled: true,
+      },
+      'owner-id',
+    );
     expect(result.leadAnalysisEnabled).toBe(true);
     expect(tx.portfolioAssistant.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { clinicId },
         create: expect.objectContaining({
-          clinicId, aiEnabled: true, leadAnalysisEnabled: true,
-        }),
-      }),
+          clinicId,
+          aiEnabled: true,
+          leadAnalysisEnabled: true,
+        }) as unknown,
+      }) as unknown,
     );
   });
 
@@ -325,7 +337,7 @@ describe('Business assistant owner isolation (code-only tests)', () => {
           responseTargetMinutes: 30,
           handoffEmailEnabled: true,
         }) as unknown,
-      }),
+      }) as unknown,
     );
     expect(tx.portfolioProfile.upsert).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(
@@ -334,7 +346,7 @@ describe('Business assistant owner isolation (code-only tests)', () => {
         clinicId,
         actorUserId: 'user-1',
         action: 'BUSINESS_ASSISTANT_UPDATED',
-      }),
+      }) as unknown,
     );
   });
 });

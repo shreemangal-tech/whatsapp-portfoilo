@@ -704,7 +704,9 @@ export function PortfolioDashboard({
           />
           <Metric
             title="New inquiries"
-            actionLabel={onOpenLeads ? 'Open Leads' : 'Jump to recent inquiries'}
+            actionLabel={
+              onOpenLeads ? 'Open Leads' : 'Jump to recent inquiries'
+            }
             value={
               summary.state.status === 'ready'
                 ? summary.state.data.newInquiries
@@ -714,7 +716,10 @@ export function PortfolioDashboard({
             icon={Inbox}
             tone="blue"
             onClick={() => {
-              if (onOpenLeads) return onOpenLeads();
+              if (onOpenLeads) {
+                onOpenLeads();
+                return;
+              }
               const heading = document.getElementById(
                 'portfolio-dash-inquiries-title',
               );

@@ -49,15 +49,8 @@ export class PortfolioInquiryService {
     if (!parsed.success) {
       throw new BadRequestException(z.treeifyError(parsed.error));
     }
-    const {
-      status,
-      group,
-      search,
-      dueOnly,
-      beforeUpdatedAt,
-      beforeId,
-      limit,
-    } = parsed.data;
+    const { status, group, search, dueOnly, beforeUpdatedAt, beforeId, limit } =
+      parsed.data;
     const statuses = group === 'OPEN' ? ['NEW', 'FOLLOW_UP'] : ['WON', 'LOST'];
     const before =
       beforeUpdatedAt && beforeId
@@ -67,27 +60,51 @@ export class PortfolioInquiryService {
       clinicId,
       ...(status ? { status } : group ? { status: { in: statuses } } : {}),
       ...(dueOnly
-        ? { followUpAt: { lte: new Date() }, status: { in: ['NEW', 'FOLLOW_UP'] } }
+        ? {
+            followUpAt: { lte: new Date() },
+            status: { in: ['NEW', 'FOLLOW_UP'] },
+          }
         : {}),
       AND: [
         ...(search
-          ? [{
-              OR: [
-                { customerName: { contains: search, mode: 'insensitive' as const } },
-                { customerPhone: { contains: search } },
-                { subject: { contains: search, mode: 'insensitive' as const } },
-                { aiPurpose: { contains: search, mode: 'insensitive' as const } },
-                { aiSummary: { contains: search, mode: 'insensitive' as const } },
-              ],
-            }]
+          ? [
+              {
+                OR: [
+                  {
+                    customerName: {
+                      contains: search,
+                      mode: 'insensitive' as const,
+                    },
+                  },
+                  { customerPhone: { contains: search } },
+                  {
+                    subject: { contains: search, mode: 'insensitive' as const },
+                  },
+                  {
+                    aiPurpose: {
+                      contains: search,
+                      mode: 'insensitive' as const,
+                    },
+                  },
+                  {
+                    aiSummary: {
+                      contains: search,
+                      mode: 'insensitive' as const,
+                    },
+                  },
+                ],
+              },
+            ]
           : []),
         ...(before
-          ? [{
-              OR: [
-                { updatedAt: { lt: before.updatedAt } },
-                { updatedAt: before.updatedAt, id: { lt: before.id } },
-              ],
-            }]
+          ? [
+              {
+                OR: [
+                  { updatedAt: { lt: before.updatedAt } },
+                  { updatedAt: before.updatedAt, id: { lt: before.id } },
+                ],
+              },
+            ]
           : []),
       ],
     };
@@ -101,10 +118,18 @@ export class PortfolioInquiryService {
   async stats(clinicId: string) {
     const now = new Date();
     const [newCount, followUp, won, lost, due] = await Promise.all([
-      this.database.client.portfolioInquiry.count({ where: { clinicId, status: 'NEW' } }),
-      this.database.client.portfolioInquiry.count({ where: { clinicId, status: 'FOLLOW_UP' } }),
-      this.database.client.portfolioInquiry.count({ where: { clinicId, status: 'WON' } }),
-      this.database.client.portfolioInquiry.count({ where: { clinicId, status: 'LOST' } }),
+      this.database.client.portfolioInquiry.count({
+        where: { clinicId, status: 'NEW' },
+      }),
+      this.database.client.portfolioInquiry.count({
+        where: { clinicId, status: 'FOLLOW_UP' },
+      }),
+      this.database.client.portfolioInquiry.count({
+        where: { clinicId, status: 'WON' },
+      }),
+      this.database.client.portfolioInquiry.count({
+        where: { clinicId, status: 'LOST' },
+      }),
       this.database.client.portfolioInquiry.count({
         where: {
           clinicId,
@@ -113,7 +138,14 @@ export class PortfolioInquiryService {
         },
       }),
     ]);
-    return { active: newCount + followUp, new: newCount, followUp, won, lost, due };
+    return {
+      active: newCount + followUp,
+      new: newCount,
+      followUp,
+      won,
+      lost,
+      due,
+    };
   }
 
   async get(clinicId: string, id: string) {
@@ -137,24 +169,27 @@ export class PortfolioInquiryService {
           select: { conversationId: true },
         })
       : null;
-    const conversationId = inquiry.conversationId ?? message?.conversationId ?? null;
-    const evidenceIds = z.array(z.uuid()).max(10).safeParse(
-      inquiry.aiEvidenceMessageIds,
-    );
-    const evidence = evidenceIds.success && conversationId
-      ? await this.database.client.message.findMany({
-          where: {
-            clinicId,
-            conversationId,
-            id: { in: evidenceIds.data },
-            direction: 'INBOUND',
-            messageType: 'TEXT',
-          },
-          select: { id: true, textBody: true, createdAt: true },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          take: 10,
-        })
-      : [];
+    const conversationId =
+      inquiry.conversationId ?? message?.conversationId ?? null;
+    const evidenceIds = z
+      .array(z.uuid())
+      .max(10)
+      .safeParse(inquiry.aiEvidenceMessageIds);
+    const evidence =
+      evidenceIds.success && conversationId
+        ? await this.database.client.message.findMany({
+            where: {
+              clinicId,
+              conversationId,
+              id: { in: evidenceIds.data },
+              direction: 'INBOUND',
+              messageType: 'TEXT',
+            },
+            select: { id: true, textBody: true, createdAt: true },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            take: 10,
+          })
+        : [];
     return {
       ...inquiry,
       conversationId,
@@ -198,7 +233,12 @@ export class PortfolioInquiryService {
             ? { notes: parsed.data.notes }
             : {}),
           ...(parsed.data.followUpAt !== undefined
-            ? { followUpAt: parsed.data.followUpAt === null ? null : new Date(parsed.data.followUpAt) }
+            ? {
+                followUpAt:
+                  parsed.data.followUpAt === null
+                    ? null
+                    : new Date(parsed.data.followUpAt),
+              }
             : {}),
         },
       });

@@ -451,9 +451,7 @@ export class WebhookEventProcessor {
               : {}),
           }
         : {}),
-      ...(automation.portfolioGreeting
-        ? { portfolioGreeting: true }
-        : {}),
+      ...(automation.portfolioGreeting ? { portfolioGreeting: true } : {}),
       ...(automation.response === undefined
         ? {}
         : { response: automation.response }),

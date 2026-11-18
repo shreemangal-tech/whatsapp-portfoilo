@@ -57,9 +57,9 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
     await service.list(clinicId, { limit: '20' });
     expect(client.portfolioInquiry.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ clinicId }),
+        where: expect.objectContaining({ clinicId }) as unknown,
         take: 20,
-      }),
+      }) as unknown,
     );
   });
 
@@ -106,12 +106,17 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
           AND: expect.arrayContaining([
             expect.objectContaining({
               OR: expect.arrayContaining([
-                { aiPurpose: { contains: 'website design', mode: 'insensitive' } },
-              ]),
-            }),
-          ]),
-        }),
-      }),
+                {
+                  aiPurpose: {
+                    contains: 'website design',
+                    mode: 'insensitive',
+                  },
+                },
+              ]) as unknown,
+            }) as unknown,
+          ]) as unknown,
+        }) as unknown,
+      }) as unknown,
     );
   });
 
@@ -122,10 +127,10 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           clinicId,
-          followUpAt: { lte: expect.any(Date) },
+          followUpAt: { lte: expect.any(Date) as unknown },
           status: { in: ['NEW', 'FOLLOW_UP'] },
-        }),
-      }),
+        }) as unknown,
+      }) as unknown,
     );
     await service.list(clinicId, { group: 'OPEN', dueOnly: 'false' });
     const second = client.portfolioInquiry.findMany.mock.lastCall?.[0] as {
@@ -143,11 +148,18 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
       .mockResolvedValueOnce(2)
       .mockResolvedValueOnce(1);
     expect(await service.stats(clinicId)).toEqual({
-      active: 11, new: 8, followUp: 3, won: 4, lost: 2, due: 1,
+      active: 11,
+      new: 8,
+      followUp: 3,
+      won: 4,
+      lost: 2,
+      due: 1,
     });
     expect(client.portfolioInquiry.count).toHaveBeenCalledTimes(5);
     for (const [input] of client.portfolioInquiry.count.mock.calls)
-      expect(input.where.clinicId).toBe(clinicId);
+      expect((input as { where: { clinicId: string } }).where.clinicId).toBe(
+        clinicId,
+      );
   });
 
   it('creates a scoped inquiry only when the customer submits the guided form', async () => {
@@ -228,11 +240,19 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
       aiEvidenceMessageIds: [sourceId],
     });
     client.message.findMany.mockResolvedValueOnce([
-      { id: sourceId, textBody: 'Can you share pricing?', createdAt: new Date('2026-11-18T09:00:00Z') },
+      {
+        id: sourceId,
+        textBody: 'Can you share pricing?',
+        createdAt: new Date('2026-11-18T09:00:00Z'),
+      },
     ]);
     const result = await service.get(clinicId, id);
     expect(result.evidence).toEqual([
-      { id: sourceId, text: 'Can you share pricing?', receivedAt: new Date('2026-11-18T09:00:00Z') },
+      {
+        id: sourceId,
+        text: 'Can you share pricing?',
+        receivedAt: new Date('2026-11-18T09:00:00Z'),
+      },
     ]);
     expect(client.message.findMany).toHaveBeenCalledWith({
       where: {
@@ -251,15 +271,23 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
   it('saves owner follow-up without replacing verified AI lead content', async () => {
     const { service, tx, client } = setup();
     tx.portfolioInquiry.findFirst.mockResolvedValueOnce({
-      status: 'NEW', notes: 'Owner decision', followUpAt: null,
+      status: 'NEW',
+      notes: 'Owner decision',
+      followUpAt: null,
     });
     client.portfolioInquiry.findFirst.mockResolvedValueOnce({
-      ...base, sourceMessageId: null, conversationId: null,
+      ...base,
+      sourceMessageId: null,
+      conversationId: null,
     });
     const due = '2026-11-19T10:30:00.000Z';
-    await service.update(clinicId, 'OWNER', id,
+    await service.update(
+      clinicId,
+      'OWNER',
+      id,
       { status: 'FOLLOW_UP', followUpAt: due, notes: 'Call after lunch' },
-      'owner-user-id');
+      'owner-user-id',
+    );
     expect(tx.portfolioInquiry.updateMany).toHaveBeenCalledWith({
       where: { clinicId, id },
       data: {
@@ -319,7 +347,7 @@ describe('PostgreSQL portfolio inquiry persistence (code-only tests)', () => {
         clinicId,
         before: { status: 'NEW', notes: '', followUpAt: null },
         after: { status: 'FOLLOW_UP', notes: 'Called back', followUpAt: null },
-      }),
+      }) as unknown,
     );
   });
 

@@ -45,22 +45,22 @@ describe('Portfolio owner handoff email recovery', () => {
           },
           clinic: expect.objectContaining({
             portfolioAssistant: { handoffEmailEnabled: true },
-          }),
-        }),
-      }),
+          }) as unknown,
+        }) as unknown,
+      }) as unknown,
     );
     expect(sendHandoffAlert).toHaveBeenCalledWith(
       'owner@example.test',
       expect.stringContaining(
         'business-handoff/22222222-2222-4222-8222-222222222222/3/',
-      ),
+      ) as unknown,
     );
     expect(updateMany).toHaveBeenCalledTimes(2);
     expect(updateMany.mock.calls[0]?.[0]).toMatchObject({
       data: { handoffEmailAttemptAt: now },
     });
     expect(updateMany.mock.calls[1]?.[0]).toMatchObject({
-      data: { handoffNotifiedAt: expect.any(Date) },
+      data: { handoffNotifiedAt: expect.any(Date) as unknown },
     });
   });
 

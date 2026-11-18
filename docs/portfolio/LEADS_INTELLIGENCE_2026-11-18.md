@@ -2,7 +2,11 @@
 
 ## Scope and dependencies
 
-This feature branch is **stacked on** `fix/whatsapp-inbox-ai-handoff-reliability-20261118` (draft PR #5), not directly on `main`. Do not merge it independently until the messaging policy changes are verified and merged.
+This feature branch was originally stacked on
+`fix/whatsapp-inbox-ai-handoff-reliability-20261118` (PR #5). On 2026-11-18 the
+owner requested review and merge of the latest lead branch into `main`. The
+combined review includes the messaging dependency and the lead work together;
+the separate coexistence branch is excluded.
 
 Leads is a dedicated business-only owner workspace between Inbox and Calendar, with authenticated business-scoped list, counts, search, status workflow, private notes, follow-up date, customer evidence, and a conversation link. It reuses `PortfolioInquiry` and guided inquiry histories. No Firebase, production dummy leads, hardcoded service/price/company, automated promotional WhatsApp text, or business-specific rules were introduced.
 
@@ -25,6 +29,7 @@ To enable background AI detection, the owner must explicitly enable **AI replies
 The worker scans only conversations where the tenant has both toggles ON and the latest inbound is newer than the business's current assistant settings. This deliberately avoids silent bulk backfill of old conversations and avoids surprise AI costs. It waits for short message bursts to settle before processing and uses an incremental cooldown.
 
 The analysis:
+
 1. Selects recent, tenant-owned **incoming text** only, capped by count and length. Email and phone-like strings are redacted before sending to OpenRouter. The model never receives the complete customer profile or the entire Inbox.
 2. Ignores greetings without any provider call.
 3. Reserves against the existing plan-aware AI attempt budget, then performs structured extraction and a separate grounding verification. The prompt is language-neutral (English/Hindi/Hinglish), business-neutral and treats message content as untrusted data.
@@ -45,14 +50,14 @@ The analysis:
 
 The lead scanner only runs when `QUEUE_WORKERS_ENABLED=true`, `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` are configured. Its optional **operational settings** are:
 
-| Environment variable | Default | Purpose |
-|---|---:|---|
-| `PORTFOLIO_LEADS_SCAN_INTERVAL_MS` | 60000 | Background polling interval |
-| `PORTFOLIO_LEADS_DEBOUNCE_MS` | 45000 | Coalesce rapid inbound messages |
-| `PORTFOLIO_LEADS_REANALYZE_COOLDOWN_MS` | 300000 | Avoid one AI extraction per message |
-| `PORTFOLIO_LEADS_LEASE_MS` | 300000 | Crash recovery and competing worker lease |
+| Environment variable                    | Default | Purpose                                   |
+| --------------------------------------- | ------: | ----------------------------------------- |
+| `PORTFOLIO_LEADS_SCAN_INTERVAL_MS`      |   60000 | Background polling interval               |
+| `PORTFOLIO_LEADS_DEBOUNCE_MS`           |   45000 | Coalesce rapid inbound messages           |
+| `PORTFOLIO_LEADS_REANALYZE_COOLDOWN_MS` |  300000 | Avoid one AI extraction per message       |
+| `PORTFOLIO_LEADS_LEASE_MS`              |  300000 | Crash recovery and competing worker lease |
 
-These are *technical timeouts*, not hardcoded customer messages or business facts. Existing `PORTFOLIO_AI_*` budgets also apply to lead extraction + verification. The lead worker now requests its AI reservation as `LEAD_ANALYSIS`, while interactive answers use the unchanged `CUSTOMER_REPLY` default. The shared budget guard reserves at least one daily attempt and one concurrent slot for customer replies; it also protects a configurable fraction of the business's plan-aware daily AI attempts before admitting background lead work. The `PORTFOLIO_LEADS_REPLY_CAPACITY_PERCENT` environment variable defaults to 25 (a technical capacity percentage, not business content). If the plan budget is very small, lead analysis may pause while live customer replies retain priority. Customers are never auto-contacted by the Leads feature, so it does not introduce a new Meta template/message charge.
+These are _technical timeouts_, not hardcoded customer messages or business facts. Existing `PORTFOLIO_AI_*` budgets also apply to lead extraction + verification. The lead worker now requests its AI reservation as `LEAD_ANALYSIS`, while interactive answers use the unchanged `CUSTOMER_REPLY` default. The shared budget guard reserves at least one daily attempt and one concurrent slot for customer replies; it also protects a configurable fraction of the business's plan-aware daily AI attempts before admitting background lead work. The `PORTFOLIO_LEADS_REPLY_CAPACITY_PERCENT` environment variable defaults to 25 (a technical capacity percentage, not business content). If the plan budget is very small, lead analysis may pause while live customer replies retain priority. Customers are never auto-contacted by the Leads feature, so it does not introduce a new Meta template/message charge.
 
 ## Rollout verification — mandatory before merging
 
@@ -65,7 +70,15 @@ These are *technical timeouts*, not hardcoded customer messages or business fact
 7. Test responsive layouts and keyboard navigation with many real tenants/contacts, without any production fixture rows.
 8. Verify no non-greeting hardcoded WhatsApp response bypasses PR #5's final outbound guard.
 
-**Current verification:** source code and tests authored in GitHub; live PostgreSQL/Meta/OpenRouter and local CLI checks have not been executed in this chat. Historical GitHub Actions jobs failed before executing test steps. Keep the Leads PR in DRAFT until CI and staging acceptance genuinely pass.
+**Verification update, 2026-11-18:** local formatting, lint, strict typecheck,
+Portfolio production build, workspace units, 277 PostgreSQL/Redis integration
+tests, six API E2E tests and six Chromium journeys passed across the full suites
+and targeted reruns. New lead tests verify real PostgreSQL leases, 50-message
+coalescing, independent opt-in, evidence validation, expired-worker recovery,
+consent changes, customer deletion, owner-closed cases, audit and HTTP isolation.
+The owner requested the combined PR #6 merge after these checks. Hosted CI and
+live Meta/OpenRouter pilot results remain separate; local providers were fixtures.
+See `IMPLEMENTATION_STATUS.md` and PR #6 for the recorded merge/check outcome.
 
 ## Future optional enhancements
 

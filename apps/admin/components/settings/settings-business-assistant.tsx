@@ -485,17 +485,17 @@ export function SettingsBusinessAssistant({
               type="checkbox"
               checked={draft.leadAnalysisEnabled ?? false}
               disabled={!draft.aiEnabled || !saved.aiAvailable}
-              onChange={(event) =>
-                updateDraft({ leadAnalysisEnabled: event.target.checked })
-              }
+              onChange={(event) => {
+                updateDraft({ leadAnalysisEnabled: event.target.checked });
+              }}
             />
             Automatically detect and summarize leads
           </label>
           <small>
             Separate opt-in: adds bounded background AI calls for meaningful
-            WhatsApp conversations. Skips greetings, stores evidence, and
-            never sends WhatsApp messages or overwrites private owner notes.
-            Turn this off any time.
+            WhatsApp conversations. Skips greetings, stores evidence, and never
+            sends WhatsApp messages or overwrites private owner notes. Turn this
+            off any time.
           </small>
           <small>
             Booking updates and reminders require business-configured,

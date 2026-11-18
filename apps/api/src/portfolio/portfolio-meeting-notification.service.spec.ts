@@ -115,8 +115,12 @@ describe('Durable business WhatsApp notices (code-only tests)', () => {
         }) as unknown,
       }),
     );
-    const payload = JSON.stringify(outbound.stageMessage.mock.calls[0]?.[1].content);
-    expect(payload).not.toMatch(/https?:\/\/|zoom|meet\.google|teams\.microsoft/i);
+    const payload = JSON.stringify(
+      outbound.stageMessage.mock.calls[0]?.[1].content,
+    );
+    expect(payload).not.toMatch(
+      /https?:\/\/|zoom|meet\.google|teams\.microsoft/i,
+    );
     expect(payload).not.toContain('Reminder:');
     expect(tx.portfolioMeetingNotice.update).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -48,7 +48,9 @@ describe('ConversationAutomationService', () => {
       {} as never,
     );
     const findFirst = vi.fn().mockResolvedValue(null);
-    const findUnique = vi.fn().mockResolvedValue({ welcomeText: 'Namaste from the owner.' });
+    const findUnique = vi
+      .fn()
+      .mockResolvedValue({ welcomeText: 'Namaste from the owner.' });
     const updateMany = vi.fn();
     const handoffAt = new Date('2026-11-17T19:00:00.000Z');
     const result = await service.processInbound(
@@ -87,13 +89,13 @@ describe('ConversationAutomationService', () => {
           expect.objectContaining({
             senderType: 'USER',
             createdAt: { gte: handoffAt },
-          }),
+          }) as unknown,
           expect.objectContaining({
             senderType: 'BOT',
             status: { in: ['QUEUED', 'SENT', 'DELIVERED', 'READ'] },
-          }),
-        ]),
-      }),
+          }) as unknown,
+        ]) as unknown,
+      }) as unknown,
     });
     expect(updateMany).not.toHaveBeenCalled();
     expect(transition).not.toHaveBeenCalled();

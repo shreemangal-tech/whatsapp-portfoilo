@@ -74,7 +74,8 @@ export function handoffWaitLabel(
   if (minutes === 0) return 'Awaiting owner less than a minute';
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
-  if (days > 0) return `Awaiting owner ${String(days)} ${days === 1 ? 'day' : 'days'}`;
+  if (days > 0)
+    return `Awaiting owner ${String(days)} ${days === 1 ? 'day' : 'days'}`;
   if (hours > 0) return `Awaiting owner ${String(hours)} hr`;
   return `Awaiting owner ${String(minutes)} min`;
 }

@@ -96,7 +96,8 @@ export class PortfolioAssistantService {
     raw: unknown,
   ): Promise<BusinessAssistantPreviewResponse> {
     const result = await this.previewDeterministic(businessId, role, raw);
-    const { question, draft } = businessAssistantPreviewRequestSchema.parse(raw);
+    const { question, draft } =
+      businessAssistantPreviewRequestSchema.parse(raw);
     if (result.intent === 'WELCOME') return result;
 
     const ownerAuthoredFallback =
@@ -407,7 +408,9 @@ export class PortfolioAssistantService {
       }
       const effectiveAi = parsed.data.aiEnabled ?? previous?.aiEnabled ?? false;
       const effectiveLeads =
-        parsed.data.leadAnalysisEnabled ?? previous?.leadAnalysisEnabled ?? false;
+        parsed.data.leadAnalysisEnabled ??
+        previous?.leadAnalysisEnabled ??
+        false;
       if (effectiveLeads && !effectiveAi)
         throw new BadRequestException(
           'Turn on AI replies before enabling automatic lead analysis.',

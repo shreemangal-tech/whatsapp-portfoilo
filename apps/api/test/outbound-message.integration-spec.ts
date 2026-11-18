@@ -1581,6 +1581,15 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         }),
       ).resolves.toEqual({ status: 'SENT' });
 
+      openRouter
+        .mockResolvedValueOnce(
+          modelResult({
+            factIds: [1],
+            reply: 'We accept UPI.',
+            complete: true,
+          }),
+        )
+        .mockResolvedValueOnce(modelResult({ supported: true }));
       const saved = await receive('Do you accept UPI?');
       await processor.process(saved.job);
       await expect(
@@ -1632,11 +1641,28 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       });
 
       openRouter.mockResolvedValueOnce(new Response(null, { status: 429 }));
+      const temporary = await receive('Can I use UPI for this project?');
+      await processor.process(temporary.job);
+      expect(
+        await database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+          select: { mode: true },
+        }),
+      ).toEqual({ mode: 'BOT' });
+      expect(
+        await database.client.message.findUniqueOrThrow({
+          where: { id: temporary.job.messageId },
+          select: { status: true, textBody: true },
+        }),
+      ).toEqual({ status: 'SENT', textBody: 'The owner can help with that.' });
+      openRouter.mockResolvedValueOnce(
+        modelResult({ factIds: [], reply: '', complete: false }),
+      );
       const fallback = await receive(
         'Do you accept UPI and can I sell some old furniture?',
       );
       await processor.process(fallback.job);
-      expect(openRouter).toHaveBeenCalledTimes(9);
+      expect(openRouter).toHaveBeenCalledTimes(12);
       const ownerHandoff = await database.client.conversation.findUniqueOrThrow(
         {
           where: { id: conversationId },
@@ -1723,7 +1749,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           senderType: 'BOT',
           content: {
             type: 'TEXT',
-            text: 'Disconnected reply requiring owner action',
+            text: 'The owner can help with that.',
           },
         }),
       );
@@ -1731,7 +1757,8 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       const manual = await database.client.message.findFirstOrThrow({
         where: {
           clinicId,
-          textBody: 'Disconnected reply requiring owner action',
+          textBody: 'The owner can help with that.',
+          status: 'FAILED',
         },
       });
       expect(manual).toMatchObject({

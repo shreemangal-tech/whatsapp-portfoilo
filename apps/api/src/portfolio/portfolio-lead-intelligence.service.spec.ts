@@ -62,7 +62,10 @@ describe('AI lead evidence and no-invention policy', () => {
       validateLeadExtraction({ ...proposal, urgency: 'SUPER_HOT' }, messages),
     ).toBeNull();
     expect(
-      validateLeadExtraction({ ...proposal, extraOwnerInstruction: 'Send spam' }, messages),
+      validateLeadExtraction(
+        { ...proposal, extraOwnerInstruction: 'Send spam' },
+        messages,
+      ),
     ).toBeNull();
   });
 
@@ -135,7 +138,8 @@ describe('Background lead processing safety', () => {
     const lastInboundAt = new Date('2026-11-18T11:57:00.000Z');
     const conversationId = second;
     const clinicId = first;
-    const raw = vi.fn()
+    const raw = vi
+      .fn()
       .mockResolvedValueOnce([{ clinicId, conversationId, lastInboundAt }])
       .mockResolvedValueOnce([{ conversationId }]);
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
@@ -149,13 +153,12 @@ describe('Background lead processing safety', () => {
       },
       portfolioAssistant: {
         findUnique: vi.fn().mockResolvedValue({
-          aiEnabled: true, leadAnalysisEnabled: true,
+          aiEnabled: true,
+          leadAnalysisEnabled: true,
         }),
       },
       message: {
-        findMany: vi.fn().mockResolvedValue([
-          { id: first, textBody: 'Hi' },
-        ]),
+        findMany: vi.fn().mockResolvedValue([{ id: first, textBody: 'Hi' }]),
       },
       portfolioLeadAnalysisCursor: { updateMany },
       portfolioInquiry: { create: vi.fn(), updateMany: vi.fn() },
@@ -184,11 +187,15 @@ describe('Background lead processing safety', () => {
   it('does not process the same leased conversation twice', async () => {
     const now = new Date('2026-11-18T12:00:00.000Z');
     const client = {
-      $queryRaw: vi.fn()
-        .mockResolvedValueOnce([{
-          clinicId: first, conversationId: second,
-          lastInboundAt: new Date('2026-11-18T11:57:00.000Z'),
-        }])
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            clinicId: first,
+            conversationId: second,
+            lastInboundAt: new Date('2026-11-18T11:57:00.000Z'),
+          },
+        ])
         .mockResolvedValueOnce([]),
       message: { findMany: vi.fn() },
     };

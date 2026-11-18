@@ -9,6 +9,7 @@ PR: https://github.com/shreemangal-tech/whatsapp-portfoilo/pull/5
 **No application-authored / canned WhatsApp customer messages except greetings.**
 
 All other automatic customer responses must come from at least one of:
+
 - **Grounded, verified AI**: OpenRouter composes text from current server-validated booking/inquiry state and business-owned published facts. The workflow engine alone authorizes booking/cancellation/reschedule effects. AI only determines wording, never invents available slots, meeting state, amounts, promises or other facts. Responses are generated and checked in the established outbound worker.
 - **Owner-written content** stored under the authenticated business: exact active published FAQ answer or owner-edited fallback.
 - **Business-configured approved Meta utility template** for meeting confirmation, cancellation, rejection and scheduled reminders. This includes messages inside the 24-hour service window; no canned text fallback when template approval/configuration is absent.
@@ -48,3 +49,15 @@ The old code-written menu, intake, and booking-prompt strings may remain **inter
 Run `format`, `lint`, strict `typecheck`, API unit tests, PostgreSQL-backed tests, full dashboard/browser checks, and a signed Meta staging pilot. Particular attention: owner preview AI generation, booking success notification if model fails after DB transaction, direct greeting provenance, approved-template setup, and asynchronous delivery outcome. Fix any test failures and validate behavior using the current branch head before approval.
 
 No production data or historical inquiry records were modified. Nothing was merged to `main`.
+
+## Combined review update — 2026-11-18
+
+The owner subsequently requested review and merge of the latest Leads branch,
+which contains this entire dependency. The combined PR #6 review passed local
+formatting, lint, strict typecheck, production build, workspace unit tests,
+277 PostgreSQL/Redis integration tests, six API E2E tests and six Chromium
+journeys across full suites and targeted reruns. Outbound fixtures now explicitly
+exercise the verified AI path for exact FAQs, retained BOT mode after transient
+429 failures, and HUMAN handoff for unsupported answers. No production provider
+calls or production database migration were performed. Hosted CI and live pilot
+acceptance remain separately reported; this is not a V1 production-readiness claim.

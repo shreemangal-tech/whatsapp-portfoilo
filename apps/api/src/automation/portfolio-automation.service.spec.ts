@@ -57,7 +57,7 @@ const setup = () => {
   // intercept OpenRouter with grounded deterministic responses in tests.
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (_url: unknown, init: { body: string }) => {
+    vi.fn((_url: unknown, init: { body: string }) => {
       const payload = JSON.parse(init.body) as {
         response_format: { json_schema: { name: string } };
         messages: { content: string }[];
@@ -75,17 +75,19 @@ const setup = () => {
             reply: supplied.facts?.[0]?.answer ?? '',
             complete: true,
           };
-      return {
-        ok: true,
-        json: async () => ({
-          choices: [
-            {
-              finish_reason: 'stop',
-              message: { content: JSON.stringify(result) },
-            },
-          ],
-        }),
-      };
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: { content: JSON.stringify(result) },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
     }),
   );
   const tx = {
@@ -164,7 +166,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       };
       const calendarPolicy = {
         ...policy,
-        mode: aiEnabled ? 'OWNER_APPROVAL' : 'INSTANT',
+        mode: 'OWNER_APPROVAL',
       };
       const client = {
         clinic: {
@@ -235,7 +237,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         });
         expect(result.intent).toBe(intent);
         expect(live?.status).toBe('PROCESSED');
-        if (intent === 'WELCOME') expect(result.reply).toBe(live?.response?.text);
+        if (intent === 'WELCOME')
+          expect(result.reply).toBe(
+            live?.response?.type === 'TEXT' ? live.response.text : undefined,
+          );
         if (intent !== 'WELCOME') {
           // Non-greeting drafts are rewritten or suppressed by outbound AI.
           // A preview message must never be treated as a directly sent SMS.
@@ -255,7 +260,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       meetings.requestInTransaction.mockResolvedValueOnce({
         startsAt: new Date(slot),
         endsAt: new Date(Date.parse(slot) + 30 * 60_000),
-        status: aiEnabled ? 'PENDING' : 'CONFIRMED',
+        status: 'PENDING',
       });
       const readOnly = { slots: vi.fn().mockResolvedValue([slot]) };
       const bookingPreview = new PortfolioAssistantService(
@@ -472,7 +477,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(result?.response).toHaveProperty(
       'text',
-      expect.stringContaining('accepts inquiries only'),
+      expect.stringContaining('accepts inquiries only') as unknown,
     );
     expect(meetings.slots).not.toHaveBeenCalled();
   });
@@ -500,7 +505,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(reply?.response).toHaveProperty(
       'text',
-      expect.stringContaining('Please reply'),
+      expect.stringContaining('Please reply') as unknown,
     );
     expect(tx.conversation.updateMany).toHaveBeenCalledWith({
       where: { clinicId, id: conversation.id },
@@ -576,14 +581,14 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(result?.response).toMatchObject({ type: 'TEXT' });
     expect(result?.response).toHaveProperty(
       'text',
-      expect.stringContaining('Solo Studio'),
+      expect.stringContaining('Solo Studio') as unknown,
     );
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           botState: 'PORTFOLIO_MENU',
         }) as unknown,
-      }),
+      }) as unknown,
     );
   });
 
@@ -613,7 +618,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       if (value === 'invalid-email') {
         expect(last?.response).toHaveProperty(
           'text',
-          expect.stringContaining('valid email address'),
+          expect.stringContaining('valid email address') as unknown,
         );
         expect(meetings.requestInTransaction).not.toHaveBeenCalled();
       }
@@ -634,7 +639,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         customerPhone: '+919999999999',
         meetingTypeId: typeId,
         idempotencyKey: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
-      }),
+      }) as unknown,
       { customerAlreadyNotified: false },
     );
     expect(last?.response).toBeUndefined();
@@ -660,10 +665,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       },
       { type: 'TEXT', text: '2' },
       now,
+      'wamid.second-slot',
     );
     expect(result?.response).toHaveProperty(
       'text',
-      expect.stringContaining('3:45 PM'),
+      expect.stringContaining('3:45 PM') as unknown,
     );
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -673,7 +679,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
             slot: second,
           }) as unknown,
         }) as unknown,
-      }),
+      }) as unknown,
     );
     expect(meetings.slots).not.toHaveBeenCalled();
   });
@@ -721,7 +727,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       expect.objectContaining({
         action: 'BUSINESS_MEETING_CUSTOMER_CANCELLED',
         actorType: 'PATIENT',
-      }),
+      }) as unknown,
     );
   });
 
@@ -803,7 +809,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
-      }),
+      }) as unknown,
     );
   });
 
@@ -848,7 +854,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       );
       const simulated = await preview.preview(clinicId, 'OWNER', {
         question: value,
-        draft: { ...defaultBusinessAssistantText, items: [] },
+        draft: { ...defaultBusinessAssistantText, aiEnabled: true, items: [] },
         ...(inquiryStage ? { inquiryStage } : {}),
       });
       const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
@@ -856,9 +862,15 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           botContextJson: typeof snapshot.botContextJson & { stage: string };
         };
       };
-      expect(simulated.reply).toBe(
-        live?.response?.type === 'TEXT' ? live.response?.text : null,
-      );
+      if (live?.response?.type === 'TEXT') {
+        expect(simulated.reply).toBe(live.response.text);
+      } else {
+        expect(simulated.handoff).toBe(true);
+        expect(simulated.source).toBe('FALLBACK');
+        expect(simulated.reply).toContain(
+          'No automatic customer message is sent',
+        );
+      }
       expect(simulated.inquiryStage ?? 'MENU').toBe(
         update.data.botContextJson.stage,
       );
@@ -874,7 +886,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         customerName: 'Customer Name',
         subject: 'Delivery',
         details: 'Do you deliver on weekends?',
-      }),
+      }) as unknown,
     );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
     expect(client.$transaction).not.toHaveBeenCalled();
@@ -890,10 +902,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       conversation,
       { type: 'TEXT', text: '1' },
       now,
+      'wamid.inquiry-only',
     );
     expect(result?.response).toHaveProperty(
       'text',
-      expect.stringContaining('inquiries only'),
+      expect.stringContaining('inquiries only') as unknown,
     );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
@@ -919,7 +932,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           handoffReason: 'OWNER_REQUESTED',
           handoffDueAt: new Date(now.getTime() + 30 * 60_000),
         }) as unknown,
-      }),
+      }) as unknown,
     );
     expect(audit.record).toHaveBeenCalled();
   });
@@ -996,7 +1009,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         data: expect.objectContaining({
           botContextJson: expect.objectContaining({ stage: 'DATE' }) as unknown,
         }) as unknown,
-      }),
+      }) as unknown,
     );
   });
 
@@ -1033,7 +1046,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         data: expect.objectContaining({
           botContextJson: expect.objectContaining({ stage: 'DATE' }) as unknown,
         }) as unknown,
-      }),
+      }) as unknown,
     );
   });
 
@@ -1067,7 +1080,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(result?.portfolioAiSource).toBe('wamid.ai-faq');
     expect(result?.response).toHaveProperty(
       'text',
-      expect.stringContaining('The owner will help.'),
+      expect.stringContaining('The owner will help.') as unknown,
     );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
@@ -1090,10 +1103,13 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.ai-service',
     );
-    expect(question?.portfolioAiSource).toBeUndefined();
+    expect(question?.portfolioAiSource).toBe('wamid.ai-service');
+    expect(question?.portfolioAiWorkflow).toBe(true);
     expect(question?.response).toHaveProperty(
       'text',
-      expect.stringContaining('Available consultation or meeting options'),
+      expect.stringContaining(
+        'Available consultation or meeting options',
+      ) as unknown,
     );
     const welcome = await service.process(
       tx as never,
@@ -1123,13 +1139,14 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.book',
     );
-    expect(result?.portfolioAiSource).toBeUndefined();
+    expect(result?.portfolioAiSource).toBe('wamid.book');
+    expect(result?.portfolioAiWorkflow).toBe(true);
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           botContextJson: expect.objectContaining({ stage: 'TYPE' }) as unknown,
         }) as unknown,
-      }),
+      }) as unknown,
     );
   });
 
@@ -1140,7 +1157,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     ['Bhai website banwani h, kitna kharcha aayega?', true, false],
     ['Kya website ₹5000 mein bana doge?', true, false],
     ['Mujhe free website doge?', true, false],
-    ['Book a meeting', false, false],
+    ['Book a meeting', true, false],
     ['Mujhe owner se baat karni hai', false, true],
   ])(
     'routes %s without creating a booking',
@@ -1207,9 +1224,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           data: expect.objectContaining({
             mode: 'HUMAN',
             handoffReason: 'AI_FALLBACK',
-            botContextJson: expect.objectContaining({ stage: 'MENU' }),
-          }),
-        }),
+            botContextJson: expect.objectContaining({
+              stage: 'MENU',
+            }) as unknown,
+          }) as unknown,
+        }) as unknown,
       );
     },
   );
@@ -1229,9 +1248,9 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          botContextJson: expect.objectContaining({ stage: 'TYPE' }),
-        }),
-      }),
+          botContextJson: expect.objectContaining({ stage: 'TYPE' }) as unknown,
+        }) as unknown,
+      }) as unknown,
     );
   });
 
@@ -1251,7 +1270,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
-      }),
+      }) as unknown,
     );
   });
 });

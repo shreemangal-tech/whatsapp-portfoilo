@@ -287,7 +287,12 @@ export class PortfolioAutomationService {
     if (
       !aiForQuestion &&
       intent !== 'WELCOME' &&
-      !(intent === 'CUSTOM' && !!menu.evidence && !inquiryStage && !bookingIntakeStage)
+      !(
+        intent === 'CUSTOM' &&
+        !!menu.evidence &&
+        !inquiryStage &&
+        !bookingIntakeStage
+      )
     ) {
       next = initial;
       reply = '';
@@ -806,7 +811,9 @@ export class PortfolioAutomationService {
       });
     }
     return {
-      ...(replyToSend ? { response: { type: 'TEXT' as const, text: replyToSend } } : {}),
+      ...(replyToSend
+        ? { response: { type: 'TEXT' as const, text: replyToSend } }
+        : {}),
       status: 'PROCESSED',
       ...(isGreeting ? { portfolioGreeting: true } : {}),
       ...(portfolioAiSource
@@ -888,8 +895,7 @@ export class PortfolioAutomationService {
         timezone,
       ),
       notificationViaTemplate:
-        result.changed &&
-        (cancelling || result.meeting.status === 'CONFIRMED'),
+        result.changed && (cancelling || result.meeting.status === 'CONFIRMED'),
     };
   }
 }
