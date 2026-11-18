@@ -1343,6 +1343,7 @@ model PortfolioMeeting {
 /** PostgreSQL profile for the single-owner business. */
 model PortfolioAssistant {
   aiEnabled    Boolean  @default(false) @map("ai_enabled")
+  leadAnalysisEnabled Boolean @default(false) @map("lead_analysis_enabled")
   clinicId     String   @id @map("clinic_id") @db.Uuid
   welcomeText  String   @map("welcome_text")
   responseTargetMinutes Int? @map("response_target_minutes")
