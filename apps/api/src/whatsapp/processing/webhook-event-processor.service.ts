@@ -42,6 +42,7 @@ interface InboundPersistenceResult {
   response?: OutboundMessageContent;
   portfolioAiSource?: string;
   portfolioAiSideQuestion?: boolean;
+  portfolioAiWorkflow?: boolean;
 }
 
 @Injectable()
@@ -165,6 +166,9 @@ export class WebhookEventProcessor {
                         portfolioAiSource: inbound.portfolioAiSource,
                         ...(inbound.portfolioAiSideQuestion
                           ? { portfolioAiSideQuestion: true }
+                          : {}),
+                        ...(inbound.portfolioAiWorkflow
+                          ? { portfolioAiWorkflow: true }
                           : {}),
                       }
                     : {}),
@@ -437,6 +441,9 @@ export class WebhookEventProcessor {
             portfolioAiSource: automation.portfolioAiSource,
             ...(automation.portfolioAiSideQuestion
               ? { portfolioAiSideQuestion: true }
+              : {}),
+            ...(automation.portfolioAiWorkflow
+              ? { portfolioAiWorkflow: true }
               : {}),
           }
         : {}),
