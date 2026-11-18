@@ -88,6 +88,7 @@ const sourceSchema = z.object({
   portfolioAiSource: z.string().min(1).max(1000),
   portfolioAiRevision: z.number().int().nonnegative().default(0),
   portfolioAiSideQuestion: z.boolean().optional(),
+  portfolioAiWorkflow: z.boolean().optional(),
 });
 
 export function getPortfolioAiRequest(payload: unknown) {
@@ -647,6 +648,7 @@ interface PendingReply {
   revision: number;
   fallback: TextReply;
   sideQuestion?: boolean;
+  workflow?: boolean;
 }
 
 @Injectable()
