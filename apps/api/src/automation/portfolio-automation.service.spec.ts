@@ -1194,6 +1194,58 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     },
   );
 
+  it.each(['book a meeting', 'inquiry'] as const)(
+    'never mutates a customer workflow when AI is disabled: %s',
+    async (input) => {
+      const { service, tx, meetings, inquiries } = setup();
+      tx.portfolioAssistant.findUnique.mockResolvedValue(null);
+
+      const result = await service.process(
+        tx as never,
+        conversation,
+        { type: 'TEXT', text: input },
+        now,
+        'wamid.no-ai',
+      );
+
+      expect(result?.response).toBeUndefined();
+      expect(result?.portfolioAiSource).toBeUndefined();
+      expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+      expect(meetings.cancelForCustomer).not.toHaveBeenCalled();
+      expect(inquiries.completeGuidedInquiry).not.toHaveBeenCalled();
+      expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            mode: 'HUMAN',
+            handoffReason: 'AI_FALLBACK',
+            botContextJson: expect.objectContaining({ stage: 'MENU' }),
+          }),
+        }),
+      );
+    },
+  );
+
+  it('tags deterministic booking drafts for AI rewriting rather than direct send', async () => {
+    const { service, tx } = setup();
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'book a meeting' },
+      now,
+      'wamid.dynamic-booking',
+    );
+    expect(result?.portfolioAiSource).toBe('wamid.dynamic-booking');
+    expect(result?.portfolioAiWorkflow).toBe(true);
+    expect(result?.portfolioGreeting).toBeUndefined();
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          botContextJson: expect.objectContaining({ stage: 'TYPE' }),
+        }),
+      }),
+    );
+  });
+
   it('hands off without sending canned text when AI is unavailable', async () => {
     const { service, tx } = setup();
     tx.portfolioAssistant.findUnique.mockResolvedValue(null);
