@@ -55,7 +55,7 @@ const outputFormat = {
         confidence: { type: 'number', minimum: 0, maximum: 1 },
         evidenceMessageIds: {
           type: 'array',
-          items: { type: 'string', format: 'uuid' },
+          items: { type: 'string' },
           maxItems: 10,
         },
       },
