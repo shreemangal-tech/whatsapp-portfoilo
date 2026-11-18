@@ -101,8 +101,8 @@ const validationInstructions = [
 function redactCustomerDetails(value: string): string {
   return value
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
-    .replace(/\\+?\\d[\\d\\s().-]{7,}\\d/g, (match) =>
-      match.replace(/\\D/g, '').length >= 10 ? '[phone]' : match,
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, (match) =>
+      match.replace(/\D/g, '').length >= 10 ? '[phone]' : match,
     )
     .slice(0, 1500);
 }
