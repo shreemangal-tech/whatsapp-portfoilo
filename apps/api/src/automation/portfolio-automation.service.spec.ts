@@ -48,6 +48,11 @@ const policy = {
 };
 
 const setup = () => {
+  // Exercise the same AI-enabled workflow branch as real signed webhooks.
+  // Responses below are internal grounded drafts; outbound worker rewrites
+  // and verifies them before sending anything to Meta.
+  vi.stubEnv('OPENROUTER_API_KEY', 'unit-test-key');
+  vi.stubEnv('OPENROUTER_MODEL', 'unit-test-model');
   const tx = {
     portfolioProfile: {
       findUnique: vi.fn().mockResolvedValue({ ownerName: 'Solo Owner' }),
@@ -56,7 +61,13 @@ const setup = () => {
       findUnique: vi.fn().mockResolvedValue({ policyJson: policy }),
     },
     portfolioAssistant: {
-      findUnique: vi.fn().mockResolvedValue(null),
+      findUnique: vi.fn().mockResolvedValue({
+        aiEnabled: true,
+        welcomeText: defaultBusinessAssistantText.welcomeText,
+        fallbackText: defaultBusinessAssistantText.fallbackText,
+        itemsJson: [],
+        updatedAt: now,
+      }),
     },
     clinic: {
       findUniqueOrThrow: vi.fn().mockResolvedValue({
