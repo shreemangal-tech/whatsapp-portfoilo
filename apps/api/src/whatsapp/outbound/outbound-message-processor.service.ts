@@ -1,4 +1,8 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import {
+  portfolioAiFailure,
+  portfolioAiFailureMessage,
+} from '../../portfolio/portfolio-ai-failure.js';
 import { ConfigService } from '@nestjs/config';
 import { UnrecoverableError } from 'bullmq';
 import { DateTime } from 'luxon';
@@ -427,7 +431,10 @@ export class OutboundMessageProcessor {
     let handedOff = false;
     if (content.type === 'TEXT' && message.senderType === 'BOT' && aiRequest) {
       if (!this.portfolioAi) {
-        await this.fail(message.id, businessReplyManualRequired);
+        await this.fail(
+          message.id,
+          portfolioAiFailure('configuration_unavailable').code,
+        );
         return;
       }
       let prepared;
@@ -474,7 +481,12 @@ export class OutboundMessageProcessor {
         // Never deliver a built-in fallback or draft workflow prompt when
         // OpenRouter has no grounded answer and the owner has not authored
         // a custom fallback. The pending handoff remains visible in Inbox.
-        await this.fail(message.id, businessReplyManualRequired);
+        await this.fail(
+          message.id,
+          portfolioAiFailure(
+            prepared.failureReason ?? 'configuration_unavailable',
+          ).code,
+        );
         return;
       }
       content = prepared.content;
@@ -788,11 +800,12 @@ export class OutboundMessageProcessor {
           data: {
             failureCode: code,
             failureMessage:
-              code === 'BUSINESS_AI_REPLY_SUPERSEDED'
+              portfolioAiFailureMessage(code) ??
+              (code === 'BUSINESS_AI_REPLY_SUPERSEDED'
                 ? 'The conversation or published answers changed before this AI reply could be sent.'
                 : code === businessReplyManualRequired
                   ? businessReplyManualRequiredText
-                  : 'The outbound message cannot be sent.',
+                  : 'The outbound message cannot be sent.'),
             status: 'FAILED',
             outboundSendState: 'REJECTED',
           },

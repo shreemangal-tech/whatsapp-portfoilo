@@ -45,6 +45,65 @@ function provider(result: unknown, verdict: unknown = { supported: true }) {
 }
 
 describe('Grounded FAQ reply generation', () => {
+  it.each([
+    'Ap kya kam karte ho',
+    'Aap kya kaam karte hain',
+    'आप क्या काम करते हैं',
+    '¿A qué se dedica tu negocio?',
+  ])(
+    'lets the grounded model use published facts for %s without English keyword overlap',
+    async (question) => {
+      const knowledge = [
+        {
+          question: 'What services are offered?',
+          answer: 'Published business description.',
+        },
+      ];
+      const fetchMock = provider({
+        factIds: [1],
+        reply: 'Published business description.',
+        complete: true,
+      });
+      await expect(
+        selectBusinessAnswer(question, knowledge),
+      ).resolves.toMatchObject({ reply: 'Published business description.' });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('gives verification a separate deadline after generation completes', async () => {
+    const generation = new AbortController();
+    const verification = new AbortController();
+    const timer = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValueOnce(generation.signal)
+      .mockReturnValueOnce(verification.signal);
+    const fetchMock = provider({
+      factIds: [1],
+      reply: 'Starting at ₹15000.',
+      complete: true,
+    });
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(
+        response({
+          factIds: [1],
+          reply: 'Starting at ₹15000.',
+          complete: true,
+        }),
+      )
+      .mockImplementationOnce(() => {
+        generation.abort();
+        return Promise.resolve(response({ supported: true }));
+      });
+    await expect(
+      selectBusinessAnswer('Website price?', facts),
+    ).resolves.toMatchObject({ reply: 'Starting at ₹15000.' });
+    expect(timer).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      signal: verification.signal,
+    });
+  });
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -189,7 +248,7 @@ describe('Grounded FAQ reply generation', () => {
   });
 
   it.each(['generation', 'verification'] as const)(
-    'discards a late %s response under the shared deadline',
+    'discards a late %s response under its own deadline',
     async (stage) => {
       const deadline = new AbortController();
       const timeout = vi
@@ -224,7 +283,8 @@ describe('Grounded FAQ reply generation', () => {
       await expect(
         selectBusinessAnswer('Website price?', facts),
       ).resolves.toBeNull();
-      expect(timeout).toHaveBeenCalledExactlyOnceWith(8000);
+      expect(timeout).toHaveBeenCalledTimes(stage === 'generation' ? 1 : 2);
+      expect(timeout).toHaveBeenCalledWith(12000);
       expect(fetchMock).toHaveBeenCalledTimes(stage === 'generation' ? 1 : 2);
       for (const [, options] of fetchMock.mock.calls) {
         expect(options).toMatchObject({ signal: deadline.signal });

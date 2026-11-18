@@ -423,3 +423,61 @@ test('Portfolio Inbox keeps owner handoff simple on desktop and mobile', async (
     page.getByRole('button', { name: 'Review handoffs' }),
   ).toHaveCount(0);
 });
+
+test('owner sees the AI failure reason without a misleading reconnect instruction', async ({
+  page,
+}) => {
+  test.skip(process.env.NEXT_PUBLIC_WORKSPACE_MODE !== 'portfolio');
+  await installDeterministicApi(page, { inboxManagement: true });
+  await page.route('**/conversations/*/messages?*', async (route) => {
+    const conversationId = new URL(route.request().url()).pathname
+      .split('/')
+      .at(-2);
+    await route.fulfill({
+      json: [
+        {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          conversationId,
+          createdAt: '2026-09-24T04:05:00.000Z',
+          direction: 'OUTBOUND',
+          senderType: 'BOT',
+          messageType: 'TEXT',
+          status: 'FAILED',
+          textBody: null,
+          structuredPayload: null,
+          failureCode: 'BUSINESS_AI_DEADLINE',
+          failureMessage:
+            'AI reply verification timed out. The reply was not sent.',
+          providerMessageId: null,
+          sentByUser: null,
+        },
+      ],
+    });
+  });
+  await page.goto('/?view=Inbox');
+  await page
+    .getByLabel(/Email address|Email or login ID/)
+    .fill('owner@example.test');
+  await page.locator('input[type=password]').fill('synthetic-password');
+  await page.getByRole('button', { name: 'Sign in securely' }).click();
+  await page.getByRole('button', { name: /Asha Mehta/ }).click();
+  const thread = page.getByRole('region', {
+    name: 'Conversation with Asha Mehta',
+  });
+  await page.getByRole('button', { name: 'Switch to automatic mode' }).click();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(
+      thread.getByText('Automated reply needs attention'),
+    ).toBeVisible();
+    await expect(
+      thread.getByText(
+        'AI reply verification timed out. The reply was not sent.',
+      ),
+    ).toBeVisible();
+    await expect(thread.getByText(/Reconnect WhatsApp/)).toHaveCount(0);
+    await expect(
+      thread.getByRole('button', { name: 'Take over' }),
+    ).toBeVisible();
+  }
+});

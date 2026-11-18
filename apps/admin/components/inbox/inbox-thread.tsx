@@ -149,10 +149,14 @@ export function InboxConversationThread({
         : 'Automatic replies are paused. This older handoff did not record a reason.'
       : null;
 
+  const lastFailure = messages.findLast(
+    (message) => message.direction === 'OUTBOUND',
+  )?.failureCode;
   const manualRecovery =
     portfolio &&
-    messages.findLast((message) => message.direction === 'OUTBOUND')
-      ?.failureCode === 'BUSINESS_REPLY_MANUAL_REQUIRED';
+    (lastFailure === 'BUSINESS_REPLY_MANUAL_REQUIRED' ||
+      (lastFailure !== 'BUSINESS_AI_REPLY_SUPERSEDED' &&
+        lastFailure?.startsWith('BUSINESS_AI_')));
 
   return (
     <section
@@ -322,7 +326,7 @@ export function InboxConversationThread({
             </strong>
             <span>
               {manualRecovery
-                ? 'Check WhatsApp in Settings, then take over to send a current reply.'
+                ? 'Review the failed reply details and Settings, then take over to send a current reply.'
                 : portfolio
                   ? 'Replies depend on your WhatsApp connection, published answers and messaging rules. Take over to reply yourself.'
                   : 'Take over when someone needs a personal reply.'}

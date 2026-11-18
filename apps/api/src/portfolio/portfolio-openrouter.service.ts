@@ -272,6 +272,7 @@ function normalizedTokens(value: string): string[] {
 export function retrieveBusinessFacts(
   question: string,
   facts: readonly BusinessFact[],
+  includeSemanticFallback = false,
 ): { id: number; question: string; answer: string }[] {
   const published = facts.map((fact, index) => ({
     fact,
@@ -344,6 +345,22 @@ export function retrieveBusinessFacts(
     selected.push(entry.candidate);
     remaining -= entry.size;
     for (const { token } of entry.matches) uncovered.delete(token);
+  }
+  // Lexical overlap is not a language detector. When a customer asks in a
+  // different language/transliteration, let the existing grounded model
+  // choose from bounded published facts rather than rejecting before AI.
+  if (selected.length === 0 && includeSemanticFallback) {
+    const fallback = indexed.toSorted(
+      (left, right) =>
+        JSON.stringify(left.fact).length - JSON.stringify(right.fact).length,
+    );
+    for (const { id, fact } of fallback.slice(0, 64)) {
+      const candidate = { id, ...fact };
+      const size = JSON.stringify(candidate).length + 1;
+      if (size > remaining) continue;
+      selected.push(candidate);
+      remaining -= size;
+    }
   }
   return selected;
 }
@@ -517,7 +534,7 @@ function prepareBusinessQuestion(question: string, facts: BusinessFact[]) {
     .replace(/\+?\p{Nd}(?:[\p{Zs}().-]*\p{Nd}){6,}/gu, '[number]')
     .trim();
   if (!sanitized) return null;
-  const candidates = retrieveBusinessFacts(sanitized, facts);
+  const candidates = retrieveBusinessFacts(sanitized, facts, true);
   if (candidates.length === 0) return null;
   return { key, model, sanitized, candidates };
 }
@@ -612,7 +629,16 @@ async function generateBusinessAnswer(
   reportCall?: ReportCall,
   workflow = false,
 ): Promise<BusinessAnswerResult> {
-  const signal = AbortSignal.timeout(8_000);
+  const configuredTimeout = Number(
+    process.env.PORTFOLIO_AI_CALL_TIMEOUT_MS ?? 12000,
+  );
+  const timeoutMs =
+    Number.isSafeInteger(configuredTimeout) &&
+    configuredTimeout >= 1000 &&
+    configuredTimeout <= 12000
+      ? configuredTimeout
+      : 12000;
+  let signal = AbortSignal.timeout(timeoutMs);
   // A transient provider outage should not permanently pause the conversation.
   // Insufficient facts and unsafe answers must still request owner assistance.
   const providerState = { retryableFailure: false };
@@ -665,6 +691,8 @@ async function generateBusinessAnswer(
     )
       return { answer: null, outcome: 'invalid_evidence' };
 
+    // Generation must not consume the verifier's entire time allowance.
+    signal = AbortSignal.timeout(timeoutMs);
     const verdict = await requestStructuredAnswer(
       key,
       model,
@@ -734,9 +762,11 @@ export class PortfolioOpenRouterService {
     private readonly audit: AuditService,
   ) {}
 
-  async prepare(
-    input: PendingReply,
-  ): Promise<{ content: TextReply | null; handedOff: boolean } | null> {
+  async prepare(input: PendingReply): Promise<{
+    content: TextReply | null;
+    handedOff: boolean;
+    failureReason?: string;
+  } | null> {
     const { clinicId, conversationId, source, revision } = input;
     const [inbound, business] = await Promise.all([
       this.database.client.message.findFirst({
@@ -830,6 +860,15 @@ export class PortfolioOpenRouterService {
           ? prepareWorkflowReply(customerQuestion, input.fallback.text)
           : prepareBusinessQuestion(customerQuestion, facts)
         : null;
+    let failureReason =
+      !prepared && !answer ? 'configuration_unavailable' : undefined;
+    if (
+      !prepared &&
+      !answer &&
+      assistant?.aiEnabled &&
+      isOpenRouterConfigured()
+    )
+      failureReason = 'no_eligible_facts';
     let verifiedReplyToCache: { cacheKey: string; reply: string } | undefined;
     if (prepared) {
       const cacheKey = createHash('sha256')
@@ -859,6 +898,7 @@ export class PortfolioOpenRouterService {
             clinicId,
             conversationId,
           );
+      if (!answer && !attempt) failureReason = 'budget_unavailable';
       if (attempt) {
         const usage: PortfolioAiUsage = {
           providerCalls: 0,
@@ -894,6 +934,7 @@ export class PortfolioOpenRouterService {
           answer = generated.answer?.reply ?? null;
           if (answer) verifiedReplyToCache = { cacheKey, reply: answer };
           aiOutcome = generated.outcome;
+          failureReason = generated.answer ? undefined : generated.outcome;
           usage.replyOutcome = generated.outcome;
         } finally {
           await finishPortfolioAiAttempt(
@@ -940,7 +981,9 @@ export class PortfolioOpenRouterService {
         (await this.sameConfiguration(tx, clinicId, knowledge, assistant));
       if (!unchanged) return null;
       const temporaryFailure =
-        !answer && isTransientBusinessAiFailure(aiOutcome);
+        !answer &&
+        (isTransientBusinessAiFailure(aiOutcome) ||
+          failureReason === 'budget_unavailable');
       // Only the owner can author a fallback; the shipped default is never
       // eligible for delivery. A missing fallback fails closed and alerts the
       // owner rather than leaking the internal hardcoded workflow draft.
@@ -971,7 +1014,7 @@ export class PortfolioOpenRouterService {
       });
       if (persisted.count !== 1) return null;
       const handedOff =
-        !answer && (!reply || (!input.sideQuestion && !temporaryFailure));
+        !answer && !temporaryFailure && (!reply || !input.sideQuestion);
       if (handedOff) {
         const handoffRequestedAt = new Date();
         const handoffDueAt = portfolioHandoffDueAt(
@@ -1005,7 +1048,11 @@ export class PortfolioOpenRouterService {
           requestId: currentRequestId(),
         });
       }
-      return { content: reply, handedOff };
+      return {
+        content: reply,
+        handedOff,
+        ...(failureReason ? { failureReason } : {}),
+      };
     });
     if (authorized && verifiedReplyToCache) {
       const { cacheKey, reply } = verifiedReplyToCache;

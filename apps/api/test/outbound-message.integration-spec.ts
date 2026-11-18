@@ -5,7 +5,10 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { requiredPlanFeatures } from '@clinic/contracts';
+import {
+  defaultBusinessAssistantText,
+  requiredPlanFeatures,
+} from '@clinic/contracts';
 
 import { AppModule } from '../src/app.module.js';
 import { BusinessCommerceService } from '../src/business-commerce/business-commerce.service.js';
@@ -1867,6 +1870,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       const timeout = new AbortController();
       const deadline = vi
         .spyOn(AbortSignal, 'timeout')
+        .mockImplementationOnce(() => new AbortController().signal)
         .mockImplementationOnce(() => timeout.signal);
       openRouter
         .mockResolvedValueOnce(
@@ -1946,13 +1950,16 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           where: { clinicId, conversationId },
         });
       const unrelated = await receive('Zebrafish migration routes?');
+      openRouter.mockResolvedValueOnce(
+        modelResult({ factIds: [], reply: '', complete: false }),
+      );
       await processor.process(unrelated.job);
-      expect(openRouter).toHaveBeenCalledTimes(callsBeforeUnknown);
+      expect(openRouter).toHaveBeenCalledTimes(callsBeforeUnknown + 1);
       expect(
         await database.client.portfolioAiReplyAttempt.count({
           where: { clinicId, conversationId },
         }),
-      ).toBe(attemptsBeforeUnknown);
+      ).toBe(attemptsBeforeUnknown + 1);
       await expect(
         database.client.message.findUniqueOrThrow({
           where: { id: unrelated.job.messageId },
@@ -2155,6 +2162,211 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           portfolioActivatedAt: business.portfolioActivatedAt,
         },
       });
+    }
+  });
+  it('answers transliterated questions and records AI timeouts and limits without disabling automation', async () => {
+    const published = 'We build business websites and customer-support tools.';
+    vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
+    vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
+    const model = vi.fn((_url: unknown, init?: RequestInit) => {
+      if (typeof init?.body !== 'string')
+        throw new Error('Expected a model request.');
+      const payload = JSON.parse(init.body) as {
+        response_format: { json_schema: { name: string } };
+        messages: { content: string }[];
+      };
+      const supplied = JSON.parse(payload.messages[1]?.content ?? '{}') as {
+        facts?: { id: number; answer: string }[];
+      };
+      const source = supplied.facts?.find((fact) => fact.answer === published);
+      const result =
+        payload.response_format.json_schema.name ===
+        'business_reply_verification'
+          ? { supported: true }
+          : { factIds: [source?.id ?? 1], reply: published, complete: true };
+      return Promise.resolve(
+        Response.json({
+          usage: { prompt_tokens: 30, completion_tokens: 5, cost: 0.001 },
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: JSON.stringify(result) },
+            },
+          ],
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', model);
+    try {
+      await database.client.clinic.update({
+        where: { id: clinicId },
+        data: { businessWorkspace: true, portfolioActivatedAt: new Date() },
+      });
+      await database.client.portfolioProfile.upsert({
+        where: { clinicId },
+        create: {
+          clinicId,
+          ownerName: 'Fixture owner',
+          category: 'OTHER',
+          description: published,
+        },
+        update: { description: published },
+      });
+      await database.client.portfolioAssistant.upsert({
+        where: { clinicId },
+        create: {
+          clinicId,
+          aiEnabled: true,
+          welcomeText: 'Welcome!',
+          fallbackText: defaultBusinessAssistantText.fallbackText,
+          itemsJson: [],
+        },
+        update: {
+          aiEnabled: true,
+          fallbackText: defaultBusinessAssistantText.fallbackText,
+        },
+      });
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: { mode: 'BOT', botState: 'PORTFOLIO_MENU', botContextJson: {} },
+      });
+      async function receive(text: string) {
+        const latest = await database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+        });
+        const occurredAt = new Date(
+          Math.max(Date.now(), latest.lastInboundAt?.getTime() ?? 0) + 1,
+        );
+        const source = `wamid.ai-reliability.${randomUUID()}`;
+        const event = await database.client.webhookEvent.create({
+          data: {
+            clinicId,
+            eventKey: source,
+            payloadHash: randomUUID().replaceAll('-', ''),
+            provider: META_PROVIDER_NAME,
+            receivedAt: occurredAt,
+            whatsappConnectionId: connectionId,
+            payloadJson: {
+              type: 'INBOUND_MESSAGE',
+              providerEventId: source,
+              phoneNumberId: '800000000001',
+              fromE164: '+14155550100',
+              occurredAt: occurredAt.toISOString(),
+              content: { type: 'TEXT', text },
+            },
+          },
+        });
+        const previousJobs = new Set(queue.jobs.keys());
+        await webhookProcessor.process({
+          clinicId,
+          webhookEventId: event.id,
+          whatsappConnectionId: connectionId,
+        });
+        const job = [...queue.jobs.values()].find(
+          (candidate) => !previousJobs.has(candidate.messageId),
+        );
+        if (!job) throw new Error('Expected a queued AI question.');
+        return job;
+      }
+      const requests = http.requests.length;
+      const question = await receive('Ap kya kam karte ho');
+      await processor.process(question);
+      await processor.process(question);
+      expect(model).toHaveBeenCalledTimes(2);
+      expect(http.requests).toHaveLength(requests + 1);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: question.messageId },
+        }),
+      ).resolves.toMatchObject({ status: 'SENT', textBody: published });
+      const delayed = await receive('Aap kaun sa kaam karte hain');
+      const verification = new AbortController();
+      const timer = vi
+        .spyOn(AbortSignal, 'timeout')
+        .mockImplementationOnce(() => new AbortController().signal)
+        .mockImplementationOnce(() => verification.signal);
+      model
+        .mockImplementationOnce((_url, init) => {
+          if (typeof init?.body !== 'string') throw new Error('Expected JSON.');
+          const request = JSON.parse(init.body) as {
+            messages: { content: string }[];
+          };
+          const body = JSON.parse(request.messages[1]?.content ?? '{}') as {
+            facts: { id: number; answer: string }[];
+          };
+          const source = body.facts.find((fact) => fact.answer === published);
+          return Promise.resolve(
+            Response.json({
+              choices: [
+                {
+                  finish_reason: 'stop',
+                  message: {
+                    content: JSON.stringify({
+                      factIds: [source?.id ?? 1],
+                      reply: published,
+                      complete: true,
+                    }),
+                  },
+                },
+              ],
+            }),
+          );
+        })
+        .mockImplementationOnce(() => {
+          verification.abort();
+          return Promise.resolve(
+            Response.json({
+              choices: [
+                {
+                  finish_reason: 'stop',
+                  message: { content: JSON.stringify({ supported: true }) },
+                },
+              ],
+            }),
+          );
+        });
+      try {
+        await processor.process(delayed);
+      } finally {
+        timer.mockRestore();
+      }
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: delayed.messageId },
+        }),
+      ).resolves.toMatchObject({
+        status: 'FAILED',
+        failureCode: 'BUSINESS_AI_DEADLINE',
+        failureMessage: expect.stringContaining('timed out') as unknown,
+      });
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+        }),
+      ).resolves.toMatchObject({ mode: 'BOT' });
+      expect(http.requests).toHaveLength(requests + 1);
+      vi.stubEnv('PORTFOLIO_AI_DAILY_ATTEMPTS', '0');
+      const blocked = await receive('Aap kis tarah ka kaam karte hain');
+      const calls = model.mock.calls.length;
+      await processor.process(blocked);
+      expect(model).toHaveBeenCalledTimes(calls);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: blocked.messageId },
+        }),
+      ).resolves.toMatchObject({
+        status: 'FAILED',
+        failureCode: 'BUSINESS_AI_BUDGET_UNAVAILABLE',
+      });
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+        }),
+      ).resolves.toMatchObject({ mode: 'BOT' });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
     }
   });
 });

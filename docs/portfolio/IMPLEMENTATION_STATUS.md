@@ -2,6 +2,15 @@
 
 Updated 2026-11-18 for Mishti conversation/booking routing and owner Inbox access, following the verified Leads merge.
 
+## AI reply reliability after production diagnostics — 2026-11-18
+
+- Supplied production rows show WhatsApp `CONNECTED`, successful verified AI replies, one generation success followed by a verification timeout (`deadline`), and later manual-required failures without matching attempt records. Missing attempt records alone cannot distinguish pre-model retrieval rejection from usage/configuration limits.
+- Fixed a reproducible pre-model rejection: questions such as **Ap kya kam karte ho** had no English keyword overlap. When lexical retrieval finds nothing, generation can now select from bounded, non-conflicting, enabled tenant-published facts (14,000 characters; at most 64 complete facts). Lexical retrieval's normal ranking and ambiguity behavior remain unchanged. Generation, citation/number/link checks and independent answer verification still apply. Unrelated questions still require evidence and can be rejected.
+- Generation and verification now each receive an independent server-configured deadline, default 12 seconds per call, capped at 12 seconds so combined AI work stays below the 30-second AI reservation window. Production Compose exposes `PORTFOLIO_AI_CALL_TIMEOUT_MS`. No extra retry calls or usage-limit increases were introduced.
+- AI timeout, provider, evidence, configuration and budget failures now persist distinct `BUSINESS_AI_*` codes with owner-facing explanations. They no longer instruct owners to reconnect a healthy WhatsApp connection. Timeout/provider/usage-limit failures preserve automatic mode for the next inbound; unsupported business questions still request owner review. Existing human takeover is preserved across deployment.
+- Database fixtures cover the exact transliterated question, generation plus verification, one adapter send, duplicate processing, an unverified late response withheld without handoff, and a zero-budget rejection without a provider call. Four Chromium desktop/mobile journeys passed, including the specific AI failure reason and takeover controls. Live real-model quality and provider availability remain unverified; additional non-secret worker configuration was requested to distinguish remaining production causes.
+- Local verification passed: 470 API and 234 admin unit tests; all 266 PostgreSQL API integration tests; API/admin lint, typechecking through the API check and admin production build; both production builds; repository formatting. All six API E2E tests also passed. No schema migration or new dependency; optional semantic fallback can spend an AI attempt on questions formerly rejected before a model call, within existing tenant budgets.
+
 ## Mishti conversation and booking routing — 2026-11-18
 
 ### Follow-up: booking wording and delivery regression
