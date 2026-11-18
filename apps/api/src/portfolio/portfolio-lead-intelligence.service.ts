@@ -101,7 +101,9 @@ const validationInstructions = [
 function redactCustomerDetails(value: string): string {
   return value
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
-    .replace(/\+?\d(?:[\d\s().-]*\d){7,}/g, '[phone]')
+    .replace(/\\+?\\d[\\d\\s().-]{7,}\\d/g, (match) =>
+      match.replace(/\\D/g, '').length >= 10 ? '[phone]' : match,
+    )
     .slice(0, 1500);
 }
 
@@ -179,9 +181,14 @@ export class PortfolioLeadIntelligenceService
       this.config.get<string>('PORTFOLIO_LEADS_LEASE_MS'),
       300_000,
     );
+    const cooldownMs = positiveInt(
+      this.config.get<string>('PORTFOLIO_LEADS_REANALYZE_COOLDOWN_MS'),
+      300_000,
+    );
     try {
       const cutoff = new Date(now.getTime() - debounceMs);
       const leaseBefore = new Date(now.getTime() - leaseMs);
+      const cooldownBefore = new Date(now.getTime() - cooldownMs);
       const candidates = await this.database.client.$queryRaw<Candidate[]> `
         SELECT c.clinic_id AS "clinicId",
                c.id AS "conversationId",
@@ -200,6 +207,10 @@ export class PortfolioLeadIntelligenceService
           AND c.last_inbound_at IS NOT NULL
           AND c.last_inbound_at <= ${cutoff}
           AND (cursor.analyzed_through IS NULL OR cursor.analyzed_through < c.last_inbound_at)
+          AND (
+            cursor.analyzed_through IS NULL
+            OR cursor.updated_at <= ${cooldownBefore}
+          )
           AND (cursor.claimed_at IS NULL OR cursor.claimed_at < ${leaseBefore})
         ORDER BY c.last_inbound_at ASC, c.id ASC
         LIMIT 12
@@ -369,6 +380,19 @@ export class PortfolioLeadIntelligenceService
         select: { leadAnalysisEnabled: true, aiEnabled: true },
       });
       if (!enabled?.aiEnabled || !enabled.leadAnalysisEnabled) return;
+      const current = await tx.conversation.findFirst({
+        where: { clinicId, id: conversationId },
+        select: { lastInboundAt: true },
+      });
+      if (!current?.lastInboundAt) return;
+      // A newer inbound must not be overwritten by a stale AI summary.
+      if (current.lastInboundAt > lastInboundAt) {
+        await tx.portfolioLeadAnalysisCursor.updateMany({
+          where: { clinicId, conversationId, claimedAt: now },
+          data: { analyzedThrough: lastInboundAt, claimedAt: null },
+        });
+        return;
+      }
       if (lead.isLead && lead.purpose && lead.summary && lead.nextAction) {
         const latest = await tx.portfolioInquiry.findFirst({
           where: { clinicId, customerPhone: patient.whatsappE164 },
