@@ -574,6 +574,17 @@ export async function selectBusinessAnswer(
   return prepared ? (await generateBusinessAnswer(prepared)).answer : null;
 }
 
+/** Preview uses the same verified, non-canned workflow composer as live WhatsApp. */
+export async function selectWorkflowAnswer(
+  question: string,
+  canonicalOutcome: string,
+): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
+  const prepared = prepareWorkflowReply(question, canonicalOutcome);
+  return prepared
+    ? (await generateBusinessAnswer(prepared, undefined, true)).answer
+    : null;
+}
+
 /**
  * Generate and verify one reply for the customer’s whole meaningful question. The worker still
  * re-checks consented business configuration, latest inbound and takeover.
