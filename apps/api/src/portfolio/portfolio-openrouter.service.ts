@@ -989,8 +989,10 @@ export class PortfolioOpenRouterService {
         source
       )
         return null;
+      // Verified calendar/form steps are safe to recover even if an owner
+      // disables AI or the provider is not configured. Business Q&A is not.
       const unchanged =
-        assistant?.aiEnabled === true &&
+        (input.workflow === true || assistant?.aiEnabled === true) &&
         (await this.sameConfiguration(tx, clinicId, knowledge, assistant));
       if (!unchanged) return null;
       const temporaryFailure =
@@ -1000,7 +1002,7 @@ export class PortfolioOpenRouterService {
       // Unanswered business questions require an owner-authored fallback.
       // Workflow recovery below is limited to the persisted validated step.
       const ownerFallback =
-        assistant.fallbackText &&
+        assistant?.fallbackText &&
         assistant.fallbackText !== defaultBusinessAssistantText.fallbackText
           ? assistant.fallbackText.trim()
           : '';
@@ -1008,8 +1010,8 @@ export class PortfolioOpenRouterService {
       // not the rejected model output or an answer inferred from customer text.
       // Keep the calendar usable when optional language generation fails.
       const workflowRecovery =
-        !answer && input.workflow && prepared
-          ? prepared.candidates[0]?.answer
+        !answer && input.workflow && input.fallback.text.trim()
+          ? input.fallback.text
           : undefined;
       const reply: TextReply | null = answer
         ? { type: 'TEXT', text: answer }
@@ -1055,7 +1057,7 @@ export class PortfolioOpenRouterService {
         const handoffRequestedAt = new Date();
         const handoffDueAt = portfolioHandoffDueAt(
           handoffRequestedAt,
-          assistant.responseTargetMinutes,
+          assistant?.responseTargetMinutes,
         );
         await tx.conversation.updateMany({
           where: { clinicId, id: conversationId, mode: 'BOT' },
@@ -1144,7 +1146,7 @@ export class PortfolioOpenRouterService {
     tx: Prisma.TransactionClient,
     clinicId: string,
     knowledge: Prisma.ClinicGetPayload<{ select: typeof publicBusinessSelect }>,
-    assistant: PortfolioAssistantModel,
+    assistant: PortfolioAssistantModel | null,
   ): Promise<boolean> {
     const current = await tx.clinic.findUnique({
       where: { id: clinicId },
