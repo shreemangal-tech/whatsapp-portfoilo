@@ -69,6 +69,7 @@ export class ConversationAutomationService {
     portfolioAiSource?: string;
     portfolioAiSideQuestion?: boolean;
     portfolioAiWorkflow?: boolean;
+    portfolioGreeting?: boolean;
     status: 'BYPASSED_HUMAN' | 'PROCESSED';
   }> {
     if (conversation.mode === 'HUMAN') {
