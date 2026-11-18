@@ -162,6 +162,9 @@ export class WebhookEventProcessor {
                   content: inbound.response,
                   conversationId: conversation.id,
                   senderType: 'BOT',
+                  ...(inbound.portfolioGreeting
+                    ? { portfolioGreeting: true }
+                    : {}),
                   ...(inbound.portfolioAiSource
                     ? {
                         portfolioAiSource: inbound.portfolioAiSource,
