@@ -146,7 +146,7 @@ export class PortfolioAutomationService {
     occurredAt: Date,
     sourceMessageId?: string,
   ): Promise<{
-    response: OutboundMessageContent;
+    response?: OutboundMessageContent;
     status: 'PROCESSED';
     portfolioAiSource?: string;
     portfolioAiSideQuestion?: boolean;
@@ -237,7 +237,6 @@ export class PortfolioAutomationService {
     let portfolioAiSideQuestion = false;
     let portfolioAiWorkflow = false;
     const aiForQuestion =
-      content.type === 'TEXT' &&
       !!sourceMessageId &&
       parsedAssistant.success &&
       assistantRow?.aiEnabled === true &&
