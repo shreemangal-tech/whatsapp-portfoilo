@@ -544,7 +544,7 @@ const verificationInstructions = [
   'pending owner confirmation; reject invented answers or false confirmation.',
   'When complete=true, reject missing customer requests.',
   'Judge whether every business claim follows directly from the cited facts.',
-  'Check other facts for contradictions. Preserve amounts, units,
+  'Check other facts for contradictions. Preserve amounts, units,',
   'conditions, exclusions, uncertainty and ranges. Reject unsupported promises,',
   'booking confirmations, price negotiations and conflicting evidence.',
   'For a service-interest statement, acknowledging a service supported by the facts and asking a relevant requirements question is a complete response; the question itself does not assert a business fact.',
