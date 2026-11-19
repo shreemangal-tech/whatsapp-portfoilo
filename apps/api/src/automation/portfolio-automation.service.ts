@@ -320,7 +320,7 @@ export class PortfolioAutomationService {
     const intakePrompt = bookingIntakeStage
       ? bookingIntakeReminder(bookingIntakeStage)
       : undefined;
-    const menu = routePortfolioInput(
+    const routedMenu = routePortfolioInput(
       incoming,
       publicProfile,
       types,
@@ -337,13 +337,25 @@ export class PortfolioAutomationService {
     // authorize a booking, only ask the validated workflow to start.
     const proposedIntent =
       sourceMessageId && turnPlan?.sourceMessageId === sourceMessageId &&
-      menu.intent === 'UNKNOWN' &&
+      routedMenu.intent === 'UNKNOWN' &&
       (turnPlan.intent === 'BOOK' || turnPlan.intent === 'OWNER' ||
        turnPlan.intent === 'INQUIRY')
         ? turnPlan.intent === 'OWNER' ? 'TALK_TO_OWNER' : turnPlan.intent
         : undefined;
+    const menu = proposedIntent
+      ? buildPortfolioMenuReply(
+          proposedIntent === 'BOOK'
+            ? 'portfolio:book'
+            : proposedIntent === 'INQUIRY'
+              ? 'inquiry'
+              : 'portfolio:owner',
+          publicProfile,
+          types,
+          assistant,
+        )
+      : routedMenu;
     const intent = proposedIntent ?? menu.intent;
-    const naturalBooking = menu.naturalBooking || proposedIntent === 'BOOK';
+    const naturalBooking = routedMenu.naturalBooking || proposedIntent === 'BOOK';
     // Calendar and guided-form actions are validated by PostgreSQL workflows,
     // not by OpenRouter. Keep them available when AI wording is disabled or
     // its credentials are missing. The outbound worker will deliver only the
@@ -354,6 +366,7 @@ export class PortfolioAutomationService {
       (intent === 'BOOK' ||
         intent === 'MY_BOOKINGS' ||
         intent === 'INQUIRY' ||
+        intent === 'TALK_TO_OWNER' ||
         intent === 'SERVICES' ||
         intent === 'BUSINESS_INFO' ||
         (activeState !== null &&
@@ -456,7 +469,27 @@ export class PortfolioAutomationService {
         handoffReason =
           intent === 'TALK_TO_OWNER' ? 'OWNER_REQUESTED' : 'AI_FALLBACK';
       }
-    } else if (intent === 'TALK_TO_OWNER' || intent === 'WELCOME') {
+    } else if (intent === 'TALK_TO_OWNER' && sourceMessageId) {
+      // A customer asking to contact the owner creates a durable, owner-visible
+      // case. It is NOT a staff takeover: the customer must still be able to
+      // send an appointment request later without manually resuming the bot.
+      await this.inquiries.recordInboundInTransaction(
+        tx,
+        conversation.clinicId,
+        {
+          sourceMessageId,
+          customerPhone: await customerPhone(),
+          ...(patient.name ? { customerName: patient.name } : {}),
+          subject: 'Customer requested contact with the owner',
+          receivedAt: occurredAt.toISOString(),
+        },
+        incoming,
+      );
+      next = initial;
+      reply = 'Your request to speak with the owner has been saved. The owner can reply to you here. You can also request a meeting in this chat.';
+      portfolioAiSource = sourceMessageId;
+      portfolioAiWorkflow = true;
+    } else if (intent === 'WELCOME' || intent === 'TALK_TO_OWNER') {
       // A casual Hello during an active booking must not discard the
       // collected company, date or slot. MENU remains an explicit reset.
       if (
