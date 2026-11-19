@@ -22,6 +22,10 @@ const inquiryStages = {
   },
 } satisfies Record<BusinessInquiryPreviewStage, object>;
 
+/** Canonical operational prompt; AI may rewrite it but cannot invent slots. */
+export const meetingRequestDetailsPrompt =
+  'Please share your preferred meeting date, time and purpose. The owner will review your request here. Reply MENU to exit.';
+
 export const closedPortfolioFormReply =
   'The current form has been closed. Reply MENU to start again.';
 
@@ -36,12 +40,22 @@ export function portfolioInquiryTurn(
   incoming: string,
   isText: boolean,
   route: { intent: BusinessAssistantIntent; text: string },
+  meetingRequest = false,
 ): { stage: BusinessInquiryPreviewStage | 'MENU'; reply: string } {
-  const { invalid, maxLength, reminder } = inquiryStages[stage];
+  const { invalid, maxLength } = inquiryStages[stage];
+  const reminder = meetingRequest && stage === 'INQUIRY_DETAILS'
+    ? meetingRequestDetailsPrompt
+    : inquiryStages[stage].reminder;
   if (['SERVICES', 'BUSINESS_INFO', 'CUSTOM'].includes(route.intent)) {
     return { stage, reply: route.text + '\n\n' + reminder };
   }
   const question = looksLikeQuestion(incoming);
+  // A question about *how to complete this form* is never the inquiry's
+  // name or details; keep the current stage instead of submitting garbage.
+  const flowHelp = /^(?:how (?:can|do|should) i (?:request|book|proceed|continue|send|apply)|what (?:should|do) i (?:send|write|do)|kaise (?:request|book|bheju|karu)|request kaise)/iu.test(
+    incoming.trim(),
+  );
+  if (flowHelp) return { stage, reply: reminder };
   if (
     (stage !== 'INQUIRY_DETAILS' && question) ||
     [
