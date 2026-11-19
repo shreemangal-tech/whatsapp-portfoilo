@@ -27,6 +27,7 @@ export function extractExplicitCustomerFacts(
       value.length < 2 ||
       value.length > 120 ||
       !/[\p{L}]/u.test(value) ||
+      value.includes('@') ||
       /https?:\/\/|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\d{6,}/iu.test(value) ||
       /^(?:not sure|unknown|none|no|yes|tomorrow|today|appointment|meeting)$/iu.test(value)
     ) return;
