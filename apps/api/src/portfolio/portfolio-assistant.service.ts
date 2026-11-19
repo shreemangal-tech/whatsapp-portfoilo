@@ -197,6 +197,19 @@ export class PortfolioAssistantService {
         ...(inquiryStage ? { inquiryStage } : {}),
       };
     }
+    if (
+      intent === 'WELCOME' &&
+      !['menu', 'portfolio:menu', 'start'].includes(question.trim().toLowerCase())
+    ) {
+      return {
+        source: 'BUILT_IN',
+        intent: 'WELCOME',
+        handoff: false,
+        reply: draft.welcomeText !== defaultBusinessAssistantText.welcomeText
+          ? draft.welcomeText
+          : assistantWelcome(profile.name),
+      };
+    }
     const explicitBook = ['book', 'portfolio:book'].includes(
       question.toLowerCase(),
     );
@@ -238,7 +251,9 @@ export class PortfolioAssistantService {
         source: intent === 'CUSTOM' ? 'SAVED_ANSWER' : 'BUILT_IN',
         reply: turn.reply,
         intent,
-        handoff: turn.stage === 'MENU',
+        // A validated inquiry creates an Inbox case; it does not require
+        // switching the whole WhatsApp conversation to HUMAN mode.
+        handoff: false,
         ...(turn.stage === 'MENU' ? {} : { inquiryStage: turn.stage }),
         ...(route.evidence ? { evidence: [route.evidence] } : {}),
       };
