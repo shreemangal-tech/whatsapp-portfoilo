@@ -250,14 +250,14 @@ function normalizedQuestion(raw: string): string {
 export function isPortfolioContactDetailsRequest(input: unknown): boolean {
   if (typeof input !== 'string' || input.length > 256) return false;
   const phrase = normalizedQuestion(input);
-  const mentionedContact = /\\b(?:e ?mail|mail id|phone|mobile|contact (?:number|no|details)|whatsapp number)\\b/u.test(
+  const mentionedContact = /\b(?:e ?mail|mail id|phone|mobile|contact (?:number|no|details)|whatsapp number)\b/u.test(
     phrase,
   );
-  const asksForContact = /^(?:(?:please )?(?:share|send|provide|give|show|tell)(?: me)?|what(?: is| s)?|where(?: is| can i find)?|(?:can|could) you (?:share|send|provide|give|tell)|(?:can|could|may) i have|i need (?:your|the|business|owner)|(?:your )?(?:email|phone|mobile|contact number)(?: id| number| address)?)\\b/u.test(
+  const asksForContact = /^(?:(?:please )?(?:share|send|provide|give|show|tell)(?: me)?|what(?: is| s)?|where(?: is| can i find)?|(?:can|could) you (?:share|send|provide|give|tell)|(?:can|could|may) i have|i need (?:your|the|business|owner)|(?:your )?(?:email|phone|mobile|contact number)(?: id| number| address)?)\b/u.test(
     phrase,
   );
   return mentionedContact && asksForContact &&
-    !/\\b(?:my email|my phone|my mobile|do not|don t|dont|never)\\b/u.test(phrase);
+    !/\b(?:my email|my phone|my mobile|do not|don t|dont|never)\b/u.test(phrase);
 }
 
 /** Explicit menu IDs, numbered custom choices and free-text questions. */
@@ -430,8 +430,8 @@ export function buildPortfolioMenuReply(
   if (intent === 'BUSINESS_INFO') {
     if (isPortfolioContactDetailsRequest(input)) {
       const requested = normalizedQuestion(String(input));
-      const wantsEmail = /\\b(?:email|e mail|mail id)\\b/u.test(requested);
-      const wantsPhone = /\\b(?:phone|mobile|contact|whatsapp)\\b/u.test(requested);
+      const wantsEmail = /\b(?:email|e mail|mail id)\b/u.test(requested);
+      const wantsPhone = /\b(?:phone|mobile|contact|whatsapp)\b/u.test(requested);
       const contactDetails = [
         ...(wantsEmail
           ? [labelledDetail('Email', clean(profile.email, 254)) ?? 'Business email: not published']
@@ -447,7 +447,7 @@ export function buildPortfolioMenuReply(
           { id: 'portfolio:menu', title: 'Main Menu' },
           { id: 'portfolio:owner', title: 'Talk to Owner' },
         ],
-        text: `${name}\\n${contactDetails.join('\\n')}\\nYou can continue in this WhatsApp chat. Reply INQUIRY to send a request or OWNER for a personal reply.`,
+        text: `${name}\n${contactDetails.join('\n')}\nYou can continue in this WhatsApp chat. Reply INQUIRY to send a request or OWNER for a personal reply.`,
       };
     }
     const fields = [
