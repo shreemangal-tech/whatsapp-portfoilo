@@ -2379,7 +2379,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     'tied-current',
     'tied-stale',
   ] as const)(
-    'checks signed handoff freshness and takeover before provider send: %s',
+    'checks saved owner-case receipts, source freshness and takeover: %s',
     async (scenario) => {
       await setupContactJourney();
       if (scenario === 'tied-current') {
@@ -2407,10 +2407,10 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         database.client.conversation.findUniqueOrThrow({
           where: { id: conversationId },
         }),
-      ).resolves.toMatchObject({
-        mode: 'HUMAN',
-        handoffReason: 'OWNER_REQUESTED',
-      });
+      ).resolves.toMatchObject({ mode: 'BOT' });
+      expect(await database.client.portfolioInquiryEvent.count({
+        where: { clinicId, sourceMessageId: turn.source },
+      })).toBe(1);
       if (scenario === 'new-inbound')
         await receiveContactText('Please review my question');
       if (scenario === 'tied-stale') {
@@ -2427,7 +2427,11 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       if (scenario === 'staff')
         await database.client.conversation.update({
           where: { id: conversationId },
-          data: { takenOverAt: new Date(), takenOverByUserId: platformOwnerId },
+          data: {
+            mode: 'HUMAN',
+            takenOverAt: new Date(),
+            takenOverByUserId: platformOwnerId,
+          },
         });
       if (scenario === 'resume')
         await database.client.conversation.update({
@@ -2447,11 +2451,11 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         deliver
           ? {
               status: 'SENT',
-              textBody: defaultBusinessAssistantText.fallbackText,
+              textBody: expect.stringContaining('saved') as unknown,
             }
           : {
               status: 'FAILED',
-              failureCode: 'BUSINESS_HANDOFF_REPLY_SUPERSEDED',
+              failureCode: 'BUSINESS_AI_REPLY_SUPERSEDED',
             },
       );
     },
