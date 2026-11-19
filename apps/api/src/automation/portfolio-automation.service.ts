@@ -336,7 +336,8 @@ export class PortfolioAutomationService {
     // always handled by their exact signed UI identifiers. The model cannot
     // authorize a booking, only ask the validated workflow to start.
     const proposedIntent =
-      sourceMessageId && turnPlan?.sourceMessageId === sourceMessageId &&
+      sourceMessageId && turnPlan?.clinicId === conversation.clinicId &&
+      turnPlan.sourceMessageId === sourceMessageId &&
       routedMenu.intent === 'UNKNOWN' &&
       // A date or detail inside an active form must not restart a meeting.
       (isMenu || turnPlan.intent === 'OWNER') &&
@@ -376,7 +377,8 @@ export class PortfolioAutomationService {
           activeState.stage !== 'CONTACT_NAME'));
     const remembered = mergeCustomerMemory(
       previous.success ? previous.data.customerMemory : undefined,
-      sourceMessageId && turnPlan?.sourceMessageId === sourceMessageId
+      sourceMessageId && turnPlan?.clinicId === conversation.clinicId &&
+      turnPlan.sourceMessageId === sourceMessageId
         ? turnPlan.facts
         : undefined,
     );
