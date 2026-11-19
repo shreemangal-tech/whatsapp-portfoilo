@@ -606,6 +606,9 @@ export class PortfolioAutomationService {
         incoming.length < 2 ||
         incoming.length > 120 ||
         !/[\p{L}]/u.test(incoming) ||
+        /[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu.test(incoming) ||
+        /^(?:\+?[\d\s().-]{8,}|\d{4}-\d{2}-\d{2}.*)$/u.test(incoming) ||
+        intent !== 'UNKNOWN' ||
         looksLikeQuestion(incoming) ||
         ['help', 'skip', 'yes', 'no', 'inquiry', 'owner', 'book'].includes(normalized)
       ) {
