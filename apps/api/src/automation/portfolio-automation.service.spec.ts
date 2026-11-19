@@ -673,7 +673,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(result?.response).toHaveProperty(
       'text',
-      expect.stringContaining('accepts inquiries only') as unknown,
+      expect.stringContaining('What name should the business use') as unknown,
     );
     expect(meetings.slots).not.toHaveBeenCalled();
   });
@@ -1088,6 +1088,104 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 
+  it('keeps the screenshot meeting request alive through contact questions and saves the owner inquiry', async () => {
+    const { service, tx, inquiries, meetings } = setup();
+    tx.portfolioCalendar.findUnique.mockResolvedValue({
+      policyJson: { ...policy, mode: 'REQUEST_ONLY' },
+    });
+    tx.patient.findFirstOrThrow.mockResolvedValue({
+      name: null,
+      whatsappE164: '+919999999999',
+    });
+    let snapshot = {
+      ...conversation,
+      botState: 'PORTFOLIO_MENU',
+      botContextJson: {
+        flow: 'BUSINESS_WHATSAPP_V1' as const,
+        stage: 'MENU' as const,
+        updatedAt: now.toISOString(),
+      },
+    };
+    const sequence = [
+      ['Meeting timings', 'INQUIRY_NAME'],
+      ['How can I request?', 'INQUIRY_NAME'],
+      ['Share the email id then or contact number', 'INQUIRY_NAME'],
+      ['Ravi', 'INQUIRY_DETAILS'],
+      ['Friday afternoon to discuss a website', 'MENU'],
+    ] as const;
+    for (const [index, [message, stage]] of sequence.entries()) {
+      const result = await service.process(
+        tx as never,
+        snapshot,
+        { type: 'TEXT', text: message },
+        new Date(now.getTime() + index * 1000),
+        `wamid.screenshot.${String(index)}`,
+      );
+      expect(result?.response).toMatchObject({ type: 'TEXT' });
+      expect(result?.portfolioAiWorkflow).toBe(true);
+      expect(result?.portfolioAiSource).toBe(`wamid.screenshot.${String(index)}`);
+      const updated = tx.conversation.updateMany.mock.lastCall?.[0] as {
+        data: {
+          mode?: string;
+          botContextJson: { stage: string; inquirySubject?: string; updatedAt: string };
+        };
+      };
+      expect(updated.data.mode).not.toBe('HUMAN');
+      expect(updated.data.botContextJson.stage).toBe(stage);
+      if (index === 2) {
+        expect(result?.response).toHaveProperty(
+          'text',
+          expect.stringContaining('not published') as unknown,
+        );
+      }
+      snapshot = {
+        ...snapshot,
+        botContextJson: updated.data.botContextJson,
+      };
+    }
+    expect(inquiries.completeGuidedInquiry).toHaveBeenCalledTimes(1);
+    expect(inquiries.completeGuidedInquiry).toHaveBeenCalledWith(
+      tx,
+      clinicId,
+      expect.objectContaining({
+        subject: 'Meeting request',
+        customerName: 'Ravi',
+        details: 'Friday afternoon to discuss a website',
+      }) as unknown,
+    );
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('answers a published contact request without requiring customer name or AI configuration', async () => {
+    const { service, tx } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue(null);
+    tx.patient.findFirstOrThrow.mockResolvedValue({
+      name: null,
+      whatsappE164: '+919999999999',
+    });
+    vi.stubEnv('OPENROUTER_API_KEY', '');
+    vi.stubEnv('OPENROUTER_MODEL', '');
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'Share the email id then or contact number' },
+      now,
+      'wamid.contact-no-ai',
+    );
+    expect(result?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('not published') as unknown,
+    );
+    expect(result?.portfolioAiWorkflow).toBe(true);
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          botContextJson: expect.objectContaining({ stage: 'MENU' }) as unknown,
+        }) as unknown,
+      }) as unknown,
+    );
+  });
+
   it('does not advertise bookable slots in inquiry-only mode', async () => {
     const { service, tx, meetings } = setup();
     tx.portfolioCalendar.findUnique.mockResolvedValue({
@@ -1102,7 +1200,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(result?.response).toHaveProperty(
       'text',
-      expect.stringContaining('inquiries only') as unknown,
+      expect.stringContaining('What name should the business use') as unknown,
     );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
