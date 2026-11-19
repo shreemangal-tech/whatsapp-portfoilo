@@ -2532,4 +2532,216 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       }) as unknown,
     );
   });
+  it('replays the fintech lead and meeting-offer acceptance without losing context', async () => {
+    const { service, tx, inquiries, meetings } = setup();
+    tx.portfolioCalendar.findUnique.mockResolvedValue({
+      policyJson: { ...policy, mode: 'REQUEST_ONLY' },
+    });
+    const lead = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'MENU',
+          updatedAt: now.toISOString(),
+        },
+      },
+      {
+        type: 'TEXT',
+        text: 'I want fintech website my business is typological',
+      },
+      now,
+      'wamid.fintech',
+    );
+    expect(lead?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Would you like to request a meeting'),
+    );
+    const first = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: {
+        botContextJson: {
+          stage: string;
+          pendingOffer?: { kind: string; sourceMessageId: string };
+          customerMemory: {
+            businessName: { value: string };
+            requirement: { value: string };
+          };
+        };
+      };
+    };
+    expect(first.data.botContextJson).toMatchObject({
+      stage: 'MENU',
+      pendingOffer: {
+        kind: 'MEETING_REQUEST',
+        sourceMessageId: 'wamid.fintech',
+      },
+      customerMemory: {
+        businessName: { value: 'typological' },
+        requirement: { value: 'fintech website' },
+      },
+    });
+
+    const accepted = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: first.data.botContextJson,
+      },
+      { type: 'TEXT', text: 'Yes' },
+      new Date(now.getTime() + 1000),
+      'wamid.accept',
+    );
+    expect(accepted?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('date'),
+    );
+    const second = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: {
+        botContextJson: {
+          stage: string;
+          inquiryCompany?: string;
+          pendingOffer?: unknown;
+        };
+      };
+    };
+    expect(second.data.botContextJson.stage).toBe('INQUIRY_DATE');
+    expect(second.data.botContextJson.inquiryCompany).toBe('typological');
+    expect(second.data.botContextJson.pendingOffer).toBeUndefined();
+    expect(inquiries.recordInboundInTransaction).toHaveBeenCalledTimes(1);
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+  });
+
+  it.each(['Yes I want a meeting', 'Please request a meeting'])(
+    'starts an explicit meeting request %s when AI is offline',
+    async (message) => {
+      const { service, tx } = setup();
+      vi.stubEnv('OPENROUTER_API_KEY', '');
+      vi.stubEnv('OPENROUTER_MODEL', '');
+      tx.portfolioAssistant.findUnique.mockResolvedValue({
+        aiEnabled: false,
+        welcomeText: defaultBusinessAssistantText.welcomeText,
+        fallbackText: defaultBusinessAssistantText.fallbackText,
+        itemsJson: [],
+        updatedAt: now,
+      });
+      tx.portfolioCalendar.findUnique.mockResolvedValue({
+        policyJson: { ...policy, mode: 'REQUEST_ONLY' },
+      });
+      const result = await service.process(
+        tx as never,
+        {
+          ...conversation,
+          botState: 'PORTFOLIO_MENU',
+          botContextJson: {
+            flow: 'BUSINESS_WHATSAPP_V1',
+            stage: 'MENU',
+            updatedAt: now.toISOString(),
+          },
+        },
+        { type: 'TEXT', text: message },
+        now,
+        'wamid.offline-meeting',
+      );
+      expect(result?.response).toHaveProperty(
+        'text',
+        expect.stringContaining('business or company name'),
+      );
+      const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
+        data: { botContextJson: { stage: string } };
+      };
+      expect(saved.data.botContextJson.stage).toBe('INQUIRY_COMPANY');
+    },
+  );
+
+  it('declines a pending meeting offer without starting a booking', async () => {
+    const { service, tx, meetings } = setup();
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'MENU',
+          updatedAt: now.toISOString(),
+          pendingOffer: {
+            kind: 'MEETING_REQUEST',
+            sourceMessageId: 'wamid.offer',
+            expiresAt: new Date(now.getTime() + 60_000).toISOString(),
+          },
+        },
+      },
+      { type: 'TEXT', text: 'No thanks' },
+      now,
+      'wamid.decline',
+    );
+    expect(result?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('No problem'),
+    );
+    const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: { stage: string; pendingOffer?: unknown } };
+    };
+    expect(saved.data.botContextJson.stage).toBe('MENU');
+    expect(saved.data.botContextJson.pendingOffer).toBeUndefined();
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('executes a meeting request and saves owner contact in one planned turn', async () => {
+    const { service, tx, inquiries } = setup();
+    tx.portfolioCalendar.findUnique.mockResolvedValue({
+      policyJson: { ...policy, mode: 'REQUEST_ONLY' },
+    });
+    const source = 'wamid.two-actions';
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'MENU',
+          updatedAt: now.toISOString(),
+        },
+      },
+      {
+        type: 'TEXT',
+        text: 'Please set up a meeting and ask the owner to contact me',
+      },
+      now,
+      source,
+      {
+        clinicId,
+        sourceMessageId: source,
+        conversationId: conversation.id,
+        observedLastInboundAt: null,
+        observedLastInboundSource: null,
+        observedAutomationRevision: 0,
+        intent: 'BOOK',
+        actions: ['BOOK', 'OWNER'],
+        facts: {},
+      },
+    );
+    expect(result?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('also saved your request for the owner'),
+    );
+    expect(inquiries.recordInboundInTransaction).toHaveBeenCalledWith(
+      tx,
+      clinicId,
+      expect.objectContaining({
+        sourceMessageId: source,
+        subject: 'Customer requested a meeting and owner contact',
+      }) as unknown,
+      'Please set up a meeting and ask the owner to contact me',
+    );
+    const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: { stage: string } };
+    };
+    expect(saved.data.botContextJson.stage).toBe('INQUIRY_COMPANY');
+  });
+
 });
