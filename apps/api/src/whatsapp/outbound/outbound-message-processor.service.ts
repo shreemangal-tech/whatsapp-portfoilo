@@ -395,6 +395,53 @@ export class OutboundMessageProcessor {
         throw new UnrecoverableError('BUSINESS_DYNAMIC_REPLY_REQUIRED');
       }
     }
+    // A direct handoff acknowledgement must still refer to the latest
+    // customer message. Do not send an old auto-reply after a newer turn,
+    // manual staff takeover, or a BOT resume. Unlike verified AI, this reply
+    // is permitted in HUMAN mode only because that handoff is already saved.
+    const rawHandoff = message.structuredPayloadJson;
+    if (
+      businessBot &&
+      rawHandoff &&
+      typeof rawHandoff === 'object' &&
+      !Array.isArray(rawHandoff) &&
+      typeof rawHandoff.portfolioOwnerHandoffSource === 'string'
+    ) {
+      const [handoff, latestInbound] = await Promise.all([
+        this.database.client.conversation.findFirst({
+          where: { clinicId: data.clinicId, id: message.conversationId },
+          select: {
+            mode: true,
+            handoffReason: true,
+            handoffRequestedAt: true,
+            takenOverAt: true,
+            automationRevision: true,
+          },
+        }),
+        this.database.client.message.findFirst({
+          where: {
+            clinicId: data.clinicId,
+            conversationId: message.conversationId,
+            direction: 'INBOUND',
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { providerMessageId: true },
+        }),
+      ]);
+      if (
+        handoff?.mode !== 'HUMAN' ||
+        !handoff.handoffRequestedAt ||
+        handoff.takenOverAt != null ||
+        !['OWNER_REQUESTED', 'AI_FALLBACK', 'BOOKING_CHANGE_HELP', 'INQUIRY_SUBMITTED'].includes(
+          handoff.handoffReason ?? '',
+        ) ||
+        handoff.automationRevision !== rawHandoff.portfolioOwnerHandoffRevision ||
+        latestInbound?.providerMessageId !== rawHandoff.portfolioOwnerHandoffSource
+      ) {
+        await this.fail(message.id, 'BUSINESS_HANDOFF_REPLY_SUPERSEDED');
+        return;
+      }
+    }
     let accessToken: string;
     try {
       accessToken = this.credentialCipher.decrypt(
