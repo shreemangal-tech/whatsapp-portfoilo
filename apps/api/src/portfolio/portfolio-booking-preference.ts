@@ -33,6 +33,14 @@ export function isNaturalBookingRequest(text: string): boolean {
     /नहीं|मत|और/u.test(input)
   )
     return false;
+  // Narrow, explicit meeting-request recovery when AI is unavailable.
+  // This is not a general intent router: the action and object must both
+  // appear. Negative/cancel/reschedule phrases are rejected above.
+  if (
+    /^(?:yes[, ]+)?(?:i|we) (?:want|need|would like) to (?:request|book|schedule|arrange|have) (?:a |an )?(?:meeting|appointment|consultation|call)\b/u.test(input) ||
+    /^(?:please )?request (?:a |an )?(?:meeting|appointment|consultation|call)\b/u.test(input)
+  )
+    return true;
   return (
     /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:(?:i|we) (?:really )?(?:need|want|would like)(?: to (?:book|schedule|arrange|reserve|make|get|have))? |(?:(?:can|could|would|will) (?:i|we|you) )?(?:please )?(?:book|schedule|arrange|reserve|make|get|have)(?: me| us)? )(?:a |an |some )?(?:booking|appointment|meeting|consultation|reservation|slot|call)\b(?:[,\s]+.*)?$/u.test(
       input,
