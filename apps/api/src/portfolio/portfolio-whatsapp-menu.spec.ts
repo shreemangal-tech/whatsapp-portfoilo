@@ -29,6 +29,64 @@ describe('Deterministic WhatsApp menu', () => {
     expect(classifyPortfolioMenuInput('4')).toBe('TALK_TO_OWNER');
   });
   it.each([
+    'Meeting timings',
+    'Meetings & timings',
+    'Appointment timings',
+    'Appointment slots',
+  ])('routes visible or typed timing requests to booking: %s', (input) => {
+    expect(classifyPortfolioMenuInput(input)).toBe('BOOK');
+  });
+
+  it.each([
+    'Share the email id then or contact number',
+    'Can you share your email address?',
+    'What is your contact number?',
+    'Provide phone number',
+  ])('routes requests for owner-published contact information: %s', (input) => {
+    expect(classifyPortfolioMenuInput(input)).toBe('BUSINESS_INFO');
+  });
+
+  it.each([
+    'My email is customer@example.test',
+    'I want to share my phone number',
+    'Can you guarantee a discount?',
+  ])('does not mistake customer data or unrelated requests for business contact requests: %s', (input) => {
+    expect(classifyPortfolioMenuInput(input)).toBe('UNKNOWN');
+  });
+
+  it('returns published phone and email without inventing contact details', () => {
+    const input = 'Share the email id then or contact number';
+    const published = buildPortfolioMenuReply(input, profile, types);
+    expect(published.text).toContain('owner@example.com');
+    expect(published.text).toContain('+919999999999');
+    const missing = buildPortfolioMenuReply(input, { name: 'Business' }, types);
+    expect(missing.text).toContain('not published');
+    expect(missing.text).toContain('INQUIRY');
+    expect(missing.text).not.toContain('owner@example.com');
+  });
+
+  it('uses enabled business-authored contact FAQ when structured contact is missing', () => {
+    const reply = buildPortfolioMenuReply(
+      'Can you share your email address?',
+      { name: 'Business' },
+      types,
+      {
+        welcomeText: 'Hi',
+        fallbackText: 'Ask me',
+        items: [{
+          id: '00000000-0000-4000-8000-000000000001',
+          question: 'What is your email address?',
+          answer: 'Reach us at published@example.test.',
+          keywords: ['support email'],
+          enabled: true,
+          showInMenu: false,
+        }],
+      },
+    );
+    expect(reply.text).toContain('published@example.test');
+  });
+
+  it.each([
     'Can you schedule meeting today',
     'Could I book an appointment for tomorrow?',
     'I would like to arrange a meeting next week.',
@@ -132,7 +190,7 @@ describe('Deterministic WhatsApp menu', () => {
       },
       types,
     );
-    expect(reply.text).toContain('accepts inquiries only');
+    expect(reply.text).toContain('What name should the business use');
     expect(reply.choices).toEqual([
       { id: 'portfolio:owner', title: 'Talk to Owner' },
     ]);
@@ -173,9 +231,9 @@ describe('Deterministic WhatsApp menu', () => {
     expect(reply.handoff).toBe(intent === 'TALK_TO_OWNER');
     expect(reply.text).not.toBe('Saved answer');
   });
-  it('offers a fallback when booking is not configured', () => {
+  it('offers a guided inquiry when the meeting calendar is not configured', () => {
     expect(buildPortfolioMenuReply('book', profile, []).text).toContain(
-      'not configured',
+      'What name should the business use',
     );
   });
   it('limits control characters in displayed business text', () => {
