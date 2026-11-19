@@ -1084,11 +1084,12 @@ export class PortfolioOpenRouterService {
           failureReason === 'budget_unavailable');
       // Unanswered business questions require an owner-authored fallback.
       // Workflow recovery below is limited to the persisted validated step.
+      // The shipped acknowledgement is safe only after a verified source
+      // has been saved and the Inbox handoff is persisted transactionally.
+      // It does not promise that an owner has already read the message.
       const ownerFallback =
-        assistant?.fallbackText &&
-        assistant.fallbackText !== defaultBusinessAssistantText.fallbackText
-          ? assistant.fallbackText.trim()
-          : '';
+        assistant?.fallbackText?.trim() ||
+        defaultBusinessAssistantText.fallbackText;
       // This is the server-produced step persisted by signed inbound processing,
       // not the rejected model output or an answer inferred from customer text.
       // Keep the calendar usable when optional language generation fails.
