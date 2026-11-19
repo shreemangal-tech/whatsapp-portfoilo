@@ -218,7 +218,7 @@ export class PortfolioAssistantService {
                   : {}),
               },
             }
-          : {}),
+          : { inquiryStage: 'INQUIRY_NAME' as const }),
       };
     }
     if (
