@@ -73,10 +73,14 @@ export async function reservePortfolioAiAttempt(
   conversationId: string,
   purpose: 'CUSTOMER_REPLY' | 'LEAD_ANALYSIS' = 'CUSTOMER_REPLY',
 ): Promise<string | null> {
-  const daily = positiveLimit(process.env.PORTFOLIO_AI_DAILY_ATTEMPTS, 100);
+  // Planning is a metered model call in addition to reply verification.
+  // Increase default admission capacity only for an explicitly enabled
+  // contextual rollout; owner/plan-specific limits still take precedence.
+  const contextual = process.env.PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED === 'true';
+  const daily = positiveLimit(process.env.PORTFOLIO_AI_DAILY_ATTEMPTS, contextual ? 300 : 100);
   const burst = positiveLimit(
     process.env.PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE,
-    3,
+    contextual ? 12 : 3,
   );
   const concurrent = positiveLimit(
     process.env.PORTFOLIO_AI_CONCURRENT_ATTEMPTS,
