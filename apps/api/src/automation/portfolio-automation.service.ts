@@ -31,6 +31,7 @@ import {
   closedPortfolioFormReply,
   isPortfolioInquiryStage,
   looksLikeQuestion,
+  meetingRequestDetailsPrompt,
   portfolioInquiryTurn,
 } from '../portfolio/portfolio-inquiry-flow.js';
 import { PortfolioMeetingsService } from '../portfolio/portfolio-meetings.service.js';
@@ -70,7 +71,9 @@ import {
 } from '../portfolio/portfolio-booking-conversation.js';
 import {
   buildPortfolioMenuReply,
+  inquiryStartPrompt,
   isAssistantIdentityQuestion,
+  isPortfolioContactDetailsRequest,
   portfolioAiFallback,
   portfolioHandoffDueAt,
   publicBusinessView,
@@ -325,6 +328,8 @@ export class PortfolioAutomationService {
       (intent === 'BOOK' ||
         intent === 'MY_BOOKINGS' ||
         intent === 'INQUIRY' ||
+        (intent === 'BUSINESS_INFO' &&
+          isPortfolioContactDetailsRequest(incoming)) ||
         (activeState !== null &&
           activeState.stage !== 'MENU' &&
           activeState.stage !== 'CONTACT_NAME'));
@@ -352,6 +357,7 @@ export class PortfolioAutomationService {
       firstContact &&
       !contact &&
       !['TALK_TO_OWNER', 'MY_BOOKINGS'].includes(intent) &&
+      !isPortfolioContactDetailsRequest(incoming) &&
       content.type === 'TEXT' &&
       incoming.length <= 600
     ) {
@@ -409,20 +415,33 @@ export class PortfolioAutomationService {
       intent === 'BOOK' &&
       (isMenu || ['book', 'portfolio:book'].includes(normalized))
     ) {
-      next =
-        !policy || policy.mode === 'REQUEST_ONLY' || types.length === 0
-          ? initial
-          : {
-              ...initial,
-              stage: 'TYPE',
-              typeChoices: types.slice(0, 20).map((type) => type.id),
-              ...(naturalBooking &&
-              preference !== null &&
-              preference !== 'AMBIGUOUS'
-                ? { preference }
-                : {}),
-            };
-      reply = menu.text;
+      const onlineBooking =
+        !!policy && policy.mode !== 'REQUEST_ONLY' && types.length > 0;
+      const knownName = contact?.name ?? patient.name;
+      next = onlineBooking
+        ? {
+            ...initial,
+            stage: 'TYPE',
+            typeChoices: types.slice(0, 20).map((type) => type.id),
+            ...(naturalBooking &&
+            preference !== null &&
+            preference !== 'AMBIGUOUS'
+              ? { preference }
+              : {}),
+          }
+        : {
+            ...initial,
+            // Inquiry-only businesses can still capture a meeting request;
+            // they must never advertise fake availability or create a booking.
+            stage: knownName ? 'INQUIRY_DETAILS' : 'INQUIRY_NAME',
+            inquirySubject: 'Meeting request',
+            ...(knownName ? { inquiryName: knownName } : {}),
+          };
+      reply = onlineBooking
+        ? menu.text
+        : knownName
+          ? meetingRequestDetailsPrompt
+          : inquiryStartPrompt;
     } else if (intent === 'MY_BOOKINGS') {
       const bookings = await this.meetings.customerBookings(
         tx,
@@ -447,17 +466,22 @@ export class PortfolioAutomationService {
       next = initial;
       reply = closedPortfolioFormReply;
     } else if (inquiryStage) {
+      const meetingRequest = next.inquirySubject === 'Meeting request';
       const turn = portfolioInquiryTurn(
         inquiryStage,
         incoming,
         content.type === 'TEXT',
         menu,
+        meetingRequest,
       );
       reply = turn.reply;
       if (turn.stage === 'INQUIRY_TOPIC' && inquiryStage === 'INQUIRY_NAME') {
         if (patient.name === null)
           await this.saveCustomerName(tx, conversation, incoming);
-        next = { ...initial, stage: turn.stage, inquiryName: incoming };
+        next = meetingRequest
+          ? { ...next, stage: 'INQUIRY_DETAILS', inquiryName: incoming }
+          : { ...initial, stage: turn.stage, inquiryName: incoming };
+        if (meetingRequest) reply = meetingRequestDetailsPrompt;
       } else if (
         turn.stage === 'INQUIRY_DETAILS' &&
         inquiryStage === 'INQUIRY_TOPIC'
@@ -501,8 +525,11 @@ export class PortfolioAutomationService {
           requestId: currentRequestId(),
         });
         next = initial;
-        handoff = true;
-        handoffReason = 'INQUIRY_SUBMITTED';
+        // Meeting requests are already saved in the owner inquiry queue.
+        // Acknowledgement must be sent before any human takeover. Keeping
+        // BOT mode also avoids silently dropping the customer response.
+        handoff = !meetingRequest;
+        if (handoff) handoffReason = 'INQUIRY_SUBMITTED';
       }
     } else if (
       intent === 'SERVICES' ||
