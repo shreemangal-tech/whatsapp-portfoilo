@@ -748,6 +748,55 @@ describe('Grounded FAQ reply generation', () => {
 });
 
 describe('Dynamic, long-form, multi-intent business answers', () => {
+  it('marks an owner-confirmation policy as needing a durable follow-up case even with complete=true', async () => {
+    const policy = [
+      {
+        question: 'How are discounts approved?',
+        answer: 'Our owner personally confirms every discount request.',
+      },
+    ];
+    const reply = 'Discount ki details owner confirm karenge.';
+    const fetchMock = provider({
+      factIds: [1],
+      reply,
+      complete: true,
+      missingTopics: [],
+      matchedIntentIds: [],
+      ownerFollowUpRequired: true,
+    });
+    await expect(
+      selectBusinessAnswer('Can I get a discount?', policy),
+    ).resolves.toEqual({
+      reply,
+      ownerFollowUpRequired: true,
+      evidence: policy,
+    });
+    const verificationPayload = JSON.parse(
+      (fetchMock.mock.calls[1]?.[1] as { body: string }).body,
+    ) as { messages: { content: string }[] };
+    expect(verificationPayload.messages[1]?.content).toContain(
+      '"ownerFollowUpRequired":true',
+    );
+  });
+
+  it('never treats unanswered subquestions as completed without owner follow-up', async () => {
+    const fetchMock = provider({
+      factIds: [1],
+      reply: 'Websites start at ₹15000. Discount owner confirm karenge.',
+      complete: false,
+      missingTopics: ['Can I get a discount?'],
+      matchedIntentIds: [],
+      ownerFollowUpRequired: false,
+    });
+    await expect(
+      selectBusinessAnswer(
+        'Website price? Can I get a discount?',
+        facts,
+      ),
+    ).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
