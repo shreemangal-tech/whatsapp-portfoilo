@@ -326,8 +326,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     });
   });
 
-  it('keeps owner handoff available to new contacts without requiring their name', async () => {
-    const { service, tx } = setup();
+  it('creates an owner case without stopping automation or requesting the name', async () => {
+    const { service, tx, inquiries } = setup();
     tx.patient.findFirstOrThrow.mockResolvedValue({ name: null });
     await service.process(
       tx as never,
@@ -337,12 +337,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       'owner-contact',
     );
     expect(tx.patient.updateMany).not.toHaveBeenCalled();
+    expect(inquiries.recordInboundInTransaction).toHaveBeenCalledTimes(1);
     expect(tx.conversation.updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
-          mode: 'HUMAN',
-          handoffReason: 'OWNER_REQUESTED',
-        }) as unknown,
+        data: expect.not.objectContaining({ mode: 'HUMAN' }) as unknown,
       }),
     );
   });
@@ -1446,9 +1444,9 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
   });
 
   it.each(['owner', 'talk to owner', '4'])(
-    'stages a signed owner acknowledgement without AI: %s',
+    'persists the owner request without switching to HUMAN mode: %s',
     async (message) => {
-      const { service, tx } = setup();
+      const { service, tx, inquiries } = setup();
       tx.portfolioAssistant.findUnique.mockResolvedValue(null);
       vi.stubEnv('OPENROUTER_API_KEY', '');
       const reply = await service.process(
@@ -1458,18 +1456,16 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         now,
         'wamid.owner-handoff',
       );
-      expect(reply?.response).toMatchObject({
-        type: 'TEXT',
-        text: defaultBusinessAssistantText.fallbackText,
-      });
-      expect(reply?.portfolioOwnerHandoffSource).toBe('wamid.owner-handoff');
-      expect(reply?.portfolioAiSource).toBeUndefined();
+      expect(reply?.response).toHaveProperty(
+        'text',
+        expect.stringContaining('saved') as unknown,
+      );
+      expect(reply?.portfolioAiSource).toBe('wamid.owner-handoff');
+      expect(reply?.portfolioAiWorkflow).toBe(true);
+      expect(inquiries.recordInboundInTransaction).toHaveBeenCalledTimes(1);
       expect(tx.conversation.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({
-            mode: 'HUMAN',
-            handoffReason: 'OWNER_REQUESTED',
-          }) as unknown,
+          data: expect.not.objectContaining({ mode: 'HUMAN' }) as unknown,
         }) as unknown,
       );
     },
