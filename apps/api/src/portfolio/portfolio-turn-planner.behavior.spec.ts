@@ -206,6 +206,42 @@ describe('AI contextual understanding outside webhook transactions', () => {
     expect(finishPortfolioAiAttempt).toHaveBeenCalledTimes(1);
   });
 
+  it('extracts a meeting intent and a simultaneous location question in one turn', async () => {
+    const { service } = setup();
+    vi.mocked(requestStructuredAnswer).mockResolvedValueOnce({
+      intent: 'BOOK',
+      asksBusinessLocation: true,
+      businessName: null,
+      customerName: null,
+      serviceInterest: null,
+      requirement: null,
+    });
+    const plan = await service.prepare({
+      ...input,
+      message: 'I need appointment, where you are today?',
+    });
+    expect(plan).toMatchObject({
+      intent: 'BOOK',
+      asksBusinessLocation: true,
+      clinicId,
+      sourceMessageId: 'wamid.ecommerce',
+    });
+  });
+
+  it('recognizes a brief customer acknowledgement as a new no-action intent', async () => {
+    const { service } = setup();
+    vi.mocked(requestStructuredAnswer).mockResolvedValueOnce({
+      intent: 'ACKNOWLEDGE',
+      asksBusinessLocation: false,
+      businessName: null,
+      customerName: null,
+      serviceInterest: null,
+      requirement: null,
+    });
+    await expect(service.prepare({ ...input, message: 'Ok thanks' }))
+      .resolves.toMatchObject({ intent: 'ACKNOWLEDGE' });
+  });
+
   it('does not hallucinate a booking from an unrelated greeting', async () => {
     const { service } = setup();
     expect(await service.prepare({ ...input, message: 'Hu' })).toBeNull();
