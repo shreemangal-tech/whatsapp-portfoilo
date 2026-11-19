@@ -387,6 +387,8 @@ export class PortfolioAutomationService {
       incoming,
       sourceMessageId ?? '',
     );
+    // A booking request alone is not the customer's project requirement.
+    if (intent === 'BOOK') delete explicitFacts.requirement;
     const suppliedFacts =
       turnPlan?.clinicId === conversation.clinicId &&
       turnPlan.sourceMessageId === sourceMessageId
@@ -549,8 +551,11 @@ export class PortfolioAutomationService {
         );
       }
       next = initial;
+      const projectContext = remembered.requirement?.value
+        ? ` (${remembered.requirement.value})`
+        : '';
       reply = remembered.businessName
-        ? `I've noted your details for ${remembered.businessName.value}. Would you like to request a meeting or add anything else?`
+        ? `I've saved the details you shared for ${remembered.businessName.value}${projectContext}. Would you like to request a meeting or add anything else?`
         : 'I have noted your requirements. Would you like to discuss them here or request a meeting?';
       portfolioAiSource = sourceMessageId;
       portfolioAiWorkflow = true;
