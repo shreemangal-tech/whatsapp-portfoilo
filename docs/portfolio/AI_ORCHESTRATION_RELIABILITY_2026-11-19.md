@@ -1,4 +1,5 @@
 # WhatsApp Portfolio — AI orchestration reliability implementation
+
 Date: 2026-11-19
 Branch: `codex/ai-orchestration-reliability-20261119`
 Base: `main@2d92dcd2f34583335f0d8b7a36f285d83c355fa4`
@@ -25,13 +26,13 @@ An AI-disabled/misconfigured workflow produces an ordinary persisted server-deri
 
 `PortfolioOpenRouterService.prepare` still requests model generation and independent verification **when configured and enabled**. When generation is disabled, rejected, timed out, unusable, rate-limited or over budget, it may deliver **only the originally staged server-validated workflow step**. This branch extends the existing recovery exception to absent AI configuration and missing assistant rows, including post-stage configuration changes. The reply is not synthesized from customer claims. A recovered step creates the existing `PORTFOLIO_WORKFLOW_REPLY_RECOVERED` audit record and leaves the conversation in BOT mode.
 
-**Intentional restrictions:** A normal business FAQ/question with no matching published answer is *not* granted the workflow fallback. AI unavailable for such questions still requests human review; business facts, prices, offers, promises, availability, or booking confirmations are never invented. Owner-authored fallback text remains the supported no-AI reply for unsupported Q&A.
+**Intentional restrictions:** A normal business FAQ/question with no matching published answer is _not_ granted the workflow fallback. AI unavailable for such questions still requests human review; business facts, prices, offers, promises, availability, or booking confirmations are never invented. Owner-authored fallback text remains the supported no-AI reply for unsupported Q&A.
 
 ### Bounded, privacy-aware conversational memory
 
 For short follow-up questions that appear to reference earlier messages, the grounded Q&A service may read up to **three recent inbound text messages**, from the **same tenant and conversation** and only within **24 hours**. Emails and phone numbers are redacted and each previous message is capped at 240 characters.
 
-- Prior customer messages are passed under `priorCustomerMessages` to generation **and verification**, labeled as untrusted *context only*.
+- Prior customer messages are passed under `priorCustomerMessages` to generation **and verification**, labeled as untrusted _context only_.
 - Published FAQs and business facts remain the **sole evidence** for all business claims.
 - Context contributes to fact retrieval and is included in the verified answer cache key; a reply for one context cannot be reused for a different context.
 - Ordinary independent questions skip this history read to limit cost and unnecessary disclosure.
@@ -43,18 +44,18 @@ The existing `CONVERSATION_HANDOFF_REQUESTED` audit entry for an `AI_FALLBACK` n
 
 ## 3. Behavioral contract
 
-| Scenario | Required outcome |
-|---|---|
-| `I need appointment`; AI enabled and working | validated booking choices, AI wording and independent verification |
-| Same request; AI verification rejects invented price | persisted validated booking choices; BOT remains on |
-| Same request; AI disabled or model/key missing | persisted validated booking choices; BOT remains on; **zero AI calls** |
-| Choose meeting type during AI outage | advance to validated DATE step; retain BOT |
-| Saved inquiry step during AI outage | continue guided form; do not invent details |
-| Follow-up `Iski pricing?` after describing a website | use redacted recent context to find the relevant owner-published fact |
-| Unpublished price/discount query with AI disabled | do not fabricate; owner fallback or visible handoff |
-| Explicit request for human or staff takeover | preserve HUMAN mode; never auto-resume |
-| Previously HUMAN conversation | owner must select Switch to automatic mode; do not replay old inbound |
-| Meta outage, missing approved template, closed 24-hour window | preserve existing policy; failed delivery requires owner attention |
+| Scenario                                                      | Required outcome                                                       |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `I need appointment`; AI enabled and working                  | validated booking choices, AI wording and independent verification     |
+| Same request; AI verification rejects invented price          | persisted validated booking choices; BOT remains on                    |
+| Same request; AI disabled or model/key missing                | persisted validated booking choices; BOT remains on; **zero AI calls** |
+| Choose meeting type during AI outage                          | advance to validated DATE step; retain BOT                             |
+| Saved inquiry step during AI outage                           | continue guided form; do not invent details                            |
+| Follow-up `Iski pricing?` after describing a website          | use redacted recent context to find the relevant owner-published fact  |
+| Unpublished price/discount query with AI disabled             | do not fabricate; owner fallback or visible handoff                    |
+| Explicit request for human or staff takeover                  | preserve HUMAN mode; never auto-resume                                 |
+| Previously HUMAN conversation                                 | owner must select Switch to automatic mode; do not replay old inbound  |
+| Meta outage, missing approved template, closed 24-hour window | preserve existing policy; failed delivery requires owner attention     |
 
 ## 4. Tests written/extended
 
@@ -62,7 +63,7 @@ The existing `CONVERSATION_HANDOFF_REQUESTED` audit entry for an `AI_FALLBACK` n
 - AI unit: Hindi/Hinglish context-dependent follow-up selection, generation and verification receiving the same bounded context, phone/email redaction.
 - PostgreSQL/Meta-adapter integration: existing signed webhook duplicate/booking tests now additionally cover **AI disabled** and **missing credentials**; expect a single outbound send, validated choices, zero OpenRouter calls, no premature appointment creation, BOT/TYPE retained.
 
-**Execution status:** New/updated tests are authored but **not executed in this environment**. Do not treat a successful GitHub commit as a passing TypeScript build, lint, test suite, or live WhatsApp pilot. Previous GitHub CI jobs have failed before any steps executed. Run the commands below in a properly configured local checkout/CI runner.
+**Local review verification, 2026-11-19:** Frozen dependency installation, Prisma generation, repository formatting, workspace lint/typecheck, all workspace unit tests (including 484 API and 234 admin tests), production builds, six API E2E tests and two Chromium owner/AI-settings journeys passed. Review corrected unsafe mock assertions and formatting. Additional PostgreSQL coverage verifies missing assistant settings and real persisted history filtering, three-message/240-character bounds, and contact redaction in generation and verification; all 36 focused outbound tests passed in a separate test database with a 60-second setup-hook limit. A concurrent retry had hit the default setup timeout and shared provider fixture collision; it is not counted as passing evidence. Full-suite PostgreSQL results are tracked in `IMPLEMENTATION_STATUS.md`. Deployment and the real Meta/OpenRouter pilot remain unverified.
 
 ## 5. Verification commands
 

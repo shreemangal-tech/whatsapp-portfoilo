@@ -1436,7 +1436,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         }) as unknown,
       );
       for (const [update] of tx.conversation.updateMany.mock.calls) {
-        expect(update.data.mode).not.toBe('HUMAN');
+        expect(update).not.toEqual(
+          expect.objectContaining({
+            data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
+          }),
+        );
       }
     },
   );
@@ -1455,7 +1459,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(result?.portfolioAiWorkflow).toBe(true);
     expect(result?.response?.type).toBe('TEXT');
     for (const [update] of tx.conversation.updateMany.mock.calls) {
-      expect(update.data.mode).not.toBe('HUMAN');
+      expect(update).not.toEqual(
+        expect.objectContaining({
+          data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
+        }),
+      );
     }
   });
 
@@ -1490,7 +1498,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       }) as unknown,
     );
     for (const [update] of tx.conversation.updateMany.mock.calls) {
-      expect(update.data.mode).not.toBe('HUMAN');
+      expect(update).not.toEqual(
+        expect.objectContaining({
+          data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
+        }),
+      );
     }
   });
 

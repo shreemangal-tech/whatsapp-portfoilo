@@ -1,6 +1,14 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated 2026-11-18 for Mishti conversation/booking routing and owner Inbox access, following the verified Leads merge.
+Updated 2026-11-19 for the AI orchestration reliability branch review and local acceptance checks.
+
+## AI orchestration reliability review — 2026-11-19
+
+- Reviewed `codex/ai-orchestration-reliability-20261119` against current `main@2d92dcd`. Validated operational booking/inquiry steps now continue through the existing durable worker when AI is disabled, unconfigured or unavailable; unsupported business Q&A retains grounding and human-review behavior. Follow-up context is limited to three same-tenant/conversation inbound texts within 24 hours, redacted and capped at 240 characters each, and participates in the verified reply cache key.
+- Corrected formatting and three unsafe mock assertions found during review. Added PostgreSQL coverage for a missing assistant row and persisted-history exclusion of stale/outbound/other-chat text, ordering, message limits, and contact redaction in both model requests.
+- Passed frozen dependency installation, Prisma generation, repository formatting, workspace lint/typecheck, all workspace unit tests (484 API, 234 admin, plus shared-package suites), and workspace production builds. All 272 API PostgreSQL integration tests and 13 database integration tests passed after applying all 55 migrations to a dedicated local test database. All six API E2E tests and two Chromium journeys (`business-ai-replies`, `portfolio-owner-day`) passed.
+- The final focused outbound run passed all 36 tests in a separate test database with `--hookTimeout=60000`. Earlier review runs exposed a fixture missing a required field (corrected), a default setup timeout under concurrent load, and a collision from running fixed provider-number fixtures concurrently in one database; those failed attempts are not passing evidence. No production test data or migration was used.
+- No schema migration, dependency, webhook entry point, or direct AI booking mutation was added. This is local branch verification; deployment, current-head hosted CI and a real Meta/OpenRouter pilot remain unverified. P-008 and full V1 live acceptance remain incomplete. See `AI_ORCHESTRATION_RELIABILITY_2026-11-19.md` for behavior and pilot steps.
 
 ## Booking workflow recovery after verification rejection — 2026-11-18
 

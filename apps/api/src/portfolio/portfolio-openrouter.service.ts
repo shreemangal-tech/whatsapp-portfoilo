@@ -638,7 +638,11 @@ export async function selectBusinessAnswer(
   facts: BusinessFact[],
   previousCustomerMessages: readonly string[] = [],
 ): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
-  const prepared = prepareBusinessQuestion(question, facts, previousCustomerMessages);
+  const prepared = prepareBusinessQuestion(
+    question,
+    facts,
+    previousCustomerMessages,
+  );
   return prepared ? (await generateBusinessAnswer(prepared)).answer : null;
 }
 
@@ -709,7 +713,9 @@ async function generateBusinessAnswer(
       workflow ? WORKFLOW_GENERATION_INSTRUCTIONS : GROUNDING_INSTRUCTIONS,
       {
         question: sanitized,
-        ...(conversationContext.length ? { priorCustomerMessages: conversationContext } : {}),
+        ...(conversationContext.length
+          ? { priorCustomerMessages: conversationContext }
+          : {}),
         facts: candidates,
       },
       generationCompletionLimit,
@@ -753,7 +759,9 @@ async function generateBusinessAnswer(
       workflow ? WORKFLOW_VERIFICATION_INSTRUCTIONS : verificationInstructions,
       {
         question: sanitized,
-        ...(conversationContext.length ? { priorCustomerMessages: conversationContext } : {}),
+        ...(conversationContext.length
+          ? { priorCustomerMessages: conversationContext }
+          : {}),
         reply,
         citedFactIds: factIds,
         facts: candidates,
@@ -913,7 +921,9 @@ export class PortfolioOpenRouterService {
     let answer = saved ?? null;
     let aiOutcome: PortfolioAiReplyOutcome | null = null;
     const earlier =
-      !answer && assistant?.aiEnabled && !input.workflow &&
+      !answer &&
+      assistant?.aiEnabled &&
+      !input.workflow &&
       needsCustomerContext(customerQuestion)
         ? await this.database.client.message.findMany({
             where: {
@@ -939,7 +949,11 @@ export class PortfolioOpenRouterService {
       !answer && assistant?.aiEnabled
         ? input.workflow
           ? prepareWorkflowReply(customerQuestion, input.fallback.text)
-          : prepareBusinessQuestion(customerQuestion, facts, previousCustomerMessages)
+          : prepareBusinessQuestion(
+              customerQuestion,
+              facts,
+              previousCustomerMessages,
+            )
         : null;
     let failureReason =
       !prepared && !answer ? 'configuration_unavailable' : undefined;

@@ -1975,7 +1975,15 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     }
   });
 
-  it.each(['accepted', 'rejected', 'unavailable', 'invented', 'disabled', 'misconfigured'])(
+  it.each([
+    'accepted',
+    'rejected',
+    'unavailable',
+    'invented',
+    'disabled',
+    'misconfigured',
+    'missing-assistant',
+  ])(
     'delivers appointment intake once and stays automatic when AI verification is %s',
     async (verdict) => {
       const typeId = randomUUID();
@@ -2074,6 +2082,10 @@ describe('outbound WhatsApp persistence and dispatch', () => {
             itemsJson: [],
           },
         });
+        if (verdict === 'missing-assistant')
+          await database.client.portfolioAssistant.delete({
+            where: { clinicId },
+          });
         await database.client.conversation.update({
           where: { id: conversationId },
           data: { mode: 'BOT', botState: 'PORTFOLIO_MENU', botContextJson: {} },
@@ -2147,7 +2159,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         expect(model).toHaveBeenCalledTimes(
           ['accepted', 'rejected'].includes(verdict)
             ? 2
-            : ['disabled', 'misconfigured'].includes(verdict)
+            : ['disabled', 'misconfigured', 'missing-assistant'].includes(
+                  verdict,
+                )
               ? 0
               : 1,
         );
@@ -2316,6 +2330,90 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           where: { id: question.messageId },
         }),
       ).resolves.toMatchObject({ status: 'SENT', textBody: published });
+      // Read real persisted history, excluding stale, outbound and other-chat
+      // text, then redact and bound it for both independent model requests.
+      const currentConversation =
+        await database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+        });
+      const otherConversation = await database.client.conversation.create({
+        data: {
+          clinicId,
+          patientId: currentConversation.patientId,
+          whatsappPhoneNumberId: '800000000002',
+        },
+      });
+      const historyTime =
+        Math.max(
+          Date.now(),
+          currentConversation.lastInboundAt?.getTime() ?? 0,
+        ) + 5000;
+      try {
+        await database.client.message.createMany({
+          data: [
+            ...Array.from({ length: 4 }, (_, index) => ({
+              textBody: `Website requirement ${String(index)}: buyer@example.test +919876543210 ${'x'.repeat(300)}`,
+              createdAt: new Date(historyTime - 4000 + index * 1000),
+              conversationId,
+              direction: 'INBOUND' as const,
+            })),
+            {
+              textBody: 'STALE_SECRET',
+              createdAt: new Date(historyTime - 25 * 60 * 60_000),
+              conversationId,
+              direction: 'INBOUND' as const,
+            },
+            {
+              textBody: 'OUTBOUND_SECRET',
+              createdAt: new Date(historyTime),
+              conversationId,
+              direction: 'OUTBOUND' as const,
+            },
+            {
+              textBody: 'OTHER_CHAT_SECRET',
+              createdAt: new Date(historyTime),
+              conversationId: otherConversation.id,
+              direction: 'INBOUND' as const,
+            },
+          ].map((message) => ({
+            ...message,
+            clinicId,
+            providerMessageId: `wamid.context.${randomUUID()}`,
+            senderType: 'PATIENT' as const,
+            messageType: 'TEXT' as const,
+            status: 'DELIVERED' as const,
+          })),
+        });
+        await database.client.conversation.update({
+          where: { id: conversationId },
+          data: { lastInboundAt: new Date(historyTime) },
+        });
+        const followUp = await receive('Iski pricing kitni hai?');
+        const callsBefore = model.mock.calls.length;
+        await processor.process(followUp);
+        expect(model).toHaveBeenCalledTimes(callsBefore + 2);
+        for (const [, init] of model.mock.calls.slice(callsBefore)) {
+          const payload = JSON.parse(init?.body as string) as {
+            messages: { content: string }[];
+          };
+          const supplied = JSON.parse(payload.messages[1]?.content ?? '{}') as {
+            priorCustomerMessages: string[];
+          };
+          expect(supplied.priorCustomerMessages).toHaveLength(3);
+          supplied.priorCustomerMessages.forEach((text, index) => {
+            expect(text).toContain(`Website requirement ${String(index + 1)}`);
+            expect(text).toContain('[email] [number]');
+            expect(text.length).toBeLessThanOrEqual(240);
+          });
+          expect(payload.messages[1]?.content).not.toMatch(
+            /SECRET|buyer@example|919876543210/,
+          );
+        }
+      } finally {
+        await database.client.conversation.delete({
+          where: { id: otherConversation.id },
+        });
+      }
       const delayed = await receive('Aap kaun sa kaam karte hain');
       const verification = new AbortController();
       const timer = vi
@@ -2381,7 +2479,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           where: { id: conversationId },
         }),
       ).resolves.toMatchObject({ mode: 'BOT' });
-      expect(http.requests).toHaveLength(requests + 1);
+      expect(http.requests).toHaveLength(requests + 2);
       vi.stubEnv('PORTFOLIO_AI_DAILY_ATTEMPTS', '0');
       const blocked = await receive('Aap kis tarah ka kaam karte hain');
       const calls = model.mock.calls.length;

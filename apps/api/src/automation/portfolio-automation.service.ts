@@ -346,9 +346,8 @@ export class PortfolioAutomationService {
     let introductionOnly = false;
     const firstContact =
       patient.name === null && conversation.botState === 'IDLE';
-    // If no AI is available, prevent workflow side effects that cannot be
-    // explained to the customer without a canned message. Owner-authored
-    // exact FAQ answers are the only exception besides greetings.
+    // Without AI, only validated operational steps, greetings and exact
+    // owner-authored FAQ answers may proceed automatically.
     if (
       firstContact &&
       !contact &&
