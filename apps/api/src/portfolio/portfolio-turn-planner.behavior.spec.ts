@@ -1,0 +1,147 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PortfolioTurnPlannerService } from './portfolio-turn-planner.service.js';
+import {
+  finishPortfolioAiAttempt,
+  reservePortfolioAiAttempt,
+} from './portfolio-ai-budget.js';
+import { requestStructuredAnswer } from './portfolio-openrouter.service.js';
+
+vi.mock('./portfolio-ai-budget.js', () => ({
+  reservePortfolioAiAttempt: vi.fn(),
+  finishPortfolioAiAttempt: vi.fn(),
+}));
+vi.mock('./portfolio-openrouter.service.js', () => ({
+  isOpenRouterConfigured: vi.fn(() => true),
+  requestStructuredAnswer: vi.fn(),
+}));
+
+const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
+const conversationId = 'b66c1172-46d1-42ba-a173-10407f9c44e4';
+const occurredAt = new Date('2026-11-19T10:00:00.000Z');
+
+function setup() {
+  const client = {
+    clinic: {
+      findUnique: vi.fn().mockResolvedValue({ portfolioActivatedAt: occurredAt }),
+    },
+    portfolioAssistant: {
+      findUnique: vi.fn().mockResolvedValue({ aiEnabled: true }),
+    },
+    patient: {
+      findUnique: vi.fn().mockResolvedValue({ id: 'patient-id' }),
+    },
+    conversation: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: conversationId,
+        mode: 'BOT',
+        lastInboundAt: occurredAt,
+        botContextJson: {
+          stage: 'MENU',
+          customerMemory: {
+            businessName: { value: 'ZBW', source: 'wamid.old' },
+          },
+        },
+      }),
+    },
+    message: {
+      findMany: vi.fn().mockResolvedValue([
+        { direction: 'OUTBOUND', textBody: 'What kind of website do you need?' },
+        { direction: 'INBOUND', textBody: 'Contact me at buyer@example.com' },
+      ]),
+    },
+  };
+  return {
+    service: new PortfolioTurnPlannerService({ client } as never),
+    client,
+  };
+}
+
+describe('AI contextual understanding outside webhook transactions', () => {
+  beforeEach(() => {
+    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'true');
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-model');
+    vi.mocked(reservePortfolioAiAttempt).mockResolvedValue('attempt-id');
+    vi.mocked(finishPortfolioAiAttempt).mockResolvedValue(undefined);
+    vi.mocked(requestStructuredAnswer).mockResolvedValue({
+      intent: 'PROVIDE_DETAILS',
+      businessName: null,
+      customerName: null,
+      serviceInterest: { value: 'ecommerce', evidence: 'ecommerce type' },
+      requirement: null,
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetAllMocks();
+  });
+
+  const input = {
+    clinicId,
+    phoneNumberId: '800000000001',
+    fromE164: '+919876543210',
+    sourceMessageId: 'wamid.ecommerce',
+    message: 'ecommerce type',
+  };
+
+  it('sends both bot and customer context, redacts contact identifiers, persists only sourced facts', async () => {
+    const { service, client } = setup();
+    const plan = await service.prepare(input);
+    expect(plan).toMatchObject({
+      intent: 'PROVIDE_DETAILS',
+      conversationId,
+      observedLastInboundAt: occurredAt.toISOString(),
+      facts: {
+        serviceInterest: { value: 'ecommerce', source: input.sourceMessageId },
+      },
+    });
+    expect(client.message.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ take: 8 }),
+    );
+    const args = vi.mocked(requestStructuredAnswer).mock.calls[0];
+    const prompt = args?.[5] as {
+      currentMessage: string;
+      priorContext: { role: string; content: string }[];
+    };
+    expect(prompt.currentMessage).toBe('ecommerce type');
+    expect(prompt.priorContext[0]?.role).toBe('customer');
+    expect(prompt.priorContext[1]?.role).toBe('assistant');
+    expect(JSON.stringify(prompt)).not.toContain('buyer@example.com');
+    expect(JSON.stringify(prompt)).toContain('[email]');
+    expect(finishPortfolioAiAttempt).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns no plan when disabled, before touching database or incurring charges', async () => {
+    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'false');
+    const { service, client } = setup();
+    expect(await service.prepare(input)).toBeNull();
+    expect(client.clinic.findUnique).not.toHaveBeenCalled();
+    expect(reservePortfolioAiAttempt).not.toHaveBeenCalled();
+  });
+
+  it('never plans a HUMAN-owned conversation', async () => {
+    const { service, client } = setup();
+    client.conversation.findFirst.mockResolvedValueOnce({
+      mode: 'HUMAN',
+      id: conversationId,
+    });
+    expect(await service.prepare(input)).toBeNull();
+    expect(requestStructuredAnswer).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when model returns invalid facts but closes its metered reservation', async () => {
+    const { service } = setup();
+    vi.mocked(requestStructuredAnswer).mockResolvedValueOnce({
+      intent: 'BOOK',
+      businessName: { value: 'Invented', evidence: 'Invented' },
+    });
+    expect(await service.prepare(input)).toBeNull();
+    expect(finishPortfolioAiAttempt).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not hallucinate a booking from an unrelated greeting', async () => {
+    const { service } = setup();
+    expect(await service.prepare({ ...input, message: 'Hu' })).toBeNull();
+    expect(requestStructuredAnswer).not.toHaveBeenCalled();
+  });
+});
