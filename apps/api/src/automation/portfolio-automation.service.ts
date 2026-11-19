@@ -372,6 +372,15 @@ export class PortfolioAutomationService {
         (activeState !== null &&
           activeState.stage !== 'MENU' &&
           activeState.stage !== 'CONTACT_NAME'));
+    const remembered = mergeCustomerMemory(
+      previous.success ? previous.data.customerMemory : undefined,
+      sourceMessageId && turnPlan?.sourceMessageId === sourceMessageId
+        ? turnPlan.facts
+        : undefined,
+    );
+    const knownCustomerName =
+      contact?.name ?? patient.name ?? remembered.customerName?.value ?? null;
+    const knownCompany = remembered.businessName?.value ?? null;
     const intakeInterruption = bookingIntakeStage
       ? bookingIntakeInterruption(bookingIntakeStage, incoming, intent)
       : undefined;
@@ -389,7 +398,7 @@ export class PortfolioAutomationService {
 
     let introductionOnly = false;
     const firstContact =
-      patient.name === null && conversation.botState === 'IDLE';
+      knownCustomerName === null && conversation.botState === 'IDLE';
     // Without AI, only validated operational steps, greetings and exact
     // owner-authored FAQ answers may proceed automatically.
     if (
@@ -518,7 +527,11 @@ export class PortfolioAutomationService {
     ) {
       const onlineBooking =
         !!policy && policy.mode !== 'REQUEST_ONLY' && types.length > 0;
-      const knownName = contact?.name ?? patient.name;
+      const knownName = knownCustomerName;
+      const hasPreferredTime =
+        preference !== null && preference !== 'AMBIGUOUS' &&
+        preference.from !== undefined && preference.until !== undefined &&
+        isFutureBookingPreference(preference, occurredAt, timezone);
       next = onlineBooking
         ? {
             ...initial,
@@ -534,16 +547,31 @@ export class PortfolioAutomationService {
             ...initial,
             // Inquiry-only businesses can still capture a meeting request;
             // they must never advertise fake availability or create a booking.
-            stage: knownName ? 'INQUIRY_COMPANY' : 'INQUIRY_NAME',
+            stage: !knownName
+              ? 'INQUIRY_NAME'
+              : !knownCompany
+                ? 'INQUIRY_COMPANY'
+                : hasPreferredTime
+                  ? 'INQUIRY_DETAILS'
+                  : 'INQUIRY_DATE',
             inquiryPurpose: 'MEETING',
             inquirySubject: 'Meeting request',
             ...(knownName ? { inquiryName: knownName } : {}),
+            ...(knownCompany ? { inquiryCompany: knownCompany } : {}),
+            ...(knownCompany && hasPreferredTime && preference &&
+              preference !== 'AMBIGUOUS'
+              ? { inquiryPreference: preference }
+              : {}),
           };
       reply = onlineBooking
         ? menu.text
-        : knownName
-          ? meetingRequestCompanyPrompt
-          : inquiryStartPrompt;
+        : !knownName
+          ? inquiryStartPrompt
+          : !knownCompany
+            ? meetingRequestCompanyPrompt
+            : hasPreferredTime
+              ? meetingRequestDetailsPrompt
+              : meetingRequestDatePrompt;
     } else if (intent === 'MY_BOOKINGS') {
       const bookings = await this.meetings.customerBookings(
         tx,
@@ -580,10 +608,17 @@ export class PortfolioAutomationService {
       if (turn.stage === 'INQUIRY_TOPIC' && inquiryStage === 'INQUIRY_NAME') {
         if (patient.name === null)
           await this.saveCustomerName(tx, conversation, incoming);
+        const suppliedName = remembered.customerName?.value ?? incoming;
         next = meetingRequest
-          ? { ...next, stage: 'INQUIRY_COMPANY', inquiryName: incoming }
-          : { ...initial, stage: turn.stage, inquiryName: incoming };
-        if (meetingRequest) reply = meetingRequestCompanyPrompt;
+          ? {
+              ...next,
+              stage: next.inquiryCompany ? 'INQUIRY_DATE' : 'INQUIRY_COMPANY',
+              inquiryName: suppliedName,
+            }
+          : { ...initial, stage: turn.stage, inquiryName: suppliedName };
+        if (meetingRequest) reply = next.inquiryCompany
+          ? meetingRequestDatePrompt
+          : meetingRequestCompanyPrompt;
       } else if (
         turn.stage === 'INQUIRY_DETAILS' &&
         inquiryStage === 'INQUIRY_TOPIC'
@@ -672,7 +707,11 @@ export class PortfolioAutomationService {
       ) {
         reply = meetingRequestCompanyPrompt;
       } else {
-        next = { ...next, stage: 'INQUIRY_DATE', inquiryCompany: incoming };
+        next = {
+          ...next,
+          stage: 'INQUIRY_DATE',
+          inquiryCompany: remembered.businessName?.value ?? incoming,
+        };
         reply = meetingRequestDatePrompt;
       }
     } else if (
@@ -1090,12 +1129,7 @@ export class PortfolioAutomationService {
     const reason = handoffReason ?? 'OWNER_REQUESTED';
     const savedState: State = {
       ...next,
-      customerMemory: mergeCustomerMemory(
-        previous.success ? previous.data.customerMemory : undefined,
-        sourceMessageId && turnPlan?.sourceMessageId === sourceMessageId
-          ? turnPlan.facts
-          : undefined,
-      ),
+      customerMemory: remembered,
       ...(deferredQuestion ? { answerQuestion: deferredQuestion } : {}),
       updatedAt: occurredAt.toISOString(),
     };
