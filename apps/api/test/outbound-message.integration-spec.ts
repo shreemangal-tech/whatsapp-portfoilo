@@ -1709,25 +1709,19 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       );
       await processor.process(fallback.job);
       expect(openRouter).toHaveBeenCalledTimes(12);
-      const ownerHandoff = await database.client.conversation.findUniqueOrThrow(
-        {
-          where: { id: conversationId },
-          select: {
-            mode: true,
-            handoffReason: true,
-            handoffDueAt: true,
-            handoffRequestedAt: true,
-          },
-        },
-      );
-      expect(ownerHandoff).toMatchObject({
-        mode: 'HUMAN',
-        handoffReason: 'AI_FALLBACK',
+      // Unverifiable FAQ creates a durable owner case, not a silent
+      // BOT-to-HUMAN mode transition. The customer can keep chatting.
+      const ownerFollowUp = await database.client.conversation.findUniqueOrThrow({
+        where: { id: conversationId },
+        select: { mode: true },
       });
-      expect(ownerHandoff.handoffRequestedAt).toBeInstanceOf(Date);
-      expect(ownerHandoff.handoffDueAt?.getTime()).toBe(
-        (ownerHandoff.handoffRequestedAt?.getTime() ?? NaN) + 30 * 60_000,
-      );
+      expect(ownerFollowUp).toEqual({ mode: 'BOT' });
+      await expect(database.client.portfolioInquiry.findFirstOrThrow({
+        where: { clinicId, customerPhone: '+14155550100' },
+        select: { subject: true },
+      })).resolves.toMatchObject({
+        subject: 'Do you accept UPI and can I sell some old furniture?',
+      });
       await expect(
         database.client.message.findUniqueOrThrow({
           where: { id: fallback.job.messageId },
@@ -1739,7 +1733,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       });
       expect(
         await database.client.portfolioInquiry.count({ where: { clinicId } }),
-      ).toBe(0);
+      ).toBe(1);
       await database.client.conversation.update({
         where: { id: conversationId },
         data: { mode: 'BOT', botContextJson: {} },
@@ -1756,7 +1750,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         await receive(text, occurredAt, occurredAt);
         expect(
           await database.client.portfolioInquiry.count({ where: { clinicId } }),
-        ).toBe(index === 5 ? 1 : 0);
+        ).toBe(1);
       }
       await expect(
         database.client.portfolioInquiry.findFirstOrThrow({
