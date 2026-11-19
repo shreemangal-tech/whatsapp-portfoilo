@@ -293,7 +293,8 @@ export class PortfolioTurnPlannerService {
       process.env.PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED !== 'true' ||
       !isOpenRouterConfigured() ||
       !message.trim() ||
-      message.length > 600 ||
+      // WhatsApp text messages can contain several independent requests.
+      message.length > 4096 ||
       ['WELCOME', 'MY_BOOKINGS'].includes(exactIntent) ||
       // Known one-word/menu actions have no customer details to extract.
       (message.length <= 40 &&
