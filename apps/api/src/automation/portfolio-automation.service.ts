@@ -128,6 +128,7 @@ const stateSchema = z.strictObject({
   customerMemory: customerMemorySchema.optional(),
   // A decision requested by the bot is a durable workflow expectation, not
   // merely text in a recent-message transcript.
+  fallbackCount: z.number().int().min(0).max(3).optional(),
   pendingOffer: z.strictObject({
     kind: z.literal('MEETING_REQUEST'),
     sourceMessageId: z.string().min(1).max(1000),
