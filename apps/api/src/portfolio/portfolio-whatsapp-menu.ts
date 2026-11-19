@@ -78,7 +78,10 @@ export function publicBusinessView(
 
 export function isPortfolioAiQuestion(input: string): boolean {
   return (
-    input.length <= 600 &&
+    // The message parser and the Meta text transport both accept 4,096
+    // characters. Keep AI routing aligned with that bound so long customer
+    // requests cannot silently fall through to a canned workflow response.
+    input.length <= 4096 &&
     !/^portfolio:/i.test(input.trim()) &&
     (input.match(/[\p{L}\p{M}]+/gu)?.length ?? 0) >= 2
   );
