@@ -1101,9 +1101,14 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       ...conversation,
       botState: 'PORTFOLIO_MENU',
       botContextJson: {
-        flow: 'BUSINESS_WHATSAPP_V1' as const,
-        stage: 'MENU' as const,
+        flow: 'BUSINESS_WHATSAPP_V1',
+        stage: 'MENU',
         updatedAt: now.toISOString(),
+      } as {
+        flow: string;
+        stage: string;
+        updatedAt: string;
+        inquirySubject?: string;
       },
     };
     const sequence = [
@@ -1127,7 +1132,12 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       const updated = tx.conversation.updateMany.mock.lastCall?.[0] as {
         data: {
           mode?: string;
-          botContextJson: { stage: string; inquirySubject?: string; updatedAt: string };
+          botContextJson: {
+            flow: string;
+            stage: string;
+            inquirySubject?: string;
+            updatedAt: string;
+          };
         };
       };
       expect(updated.data.mode).not.toBe('HUMAN');
