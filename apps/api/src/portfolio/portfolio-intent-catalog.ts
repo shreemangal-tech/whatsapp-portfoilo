@@ -51,7 +51,7 @@ const compilationFormat = {
       properties: {
         intents: {
           type: 'array',
-          maxItems: 50,
+          maxItems: 60,
           items: {
             type: 'object',
             properties: {
