@@ -540,6 +540,7 @@ function prepareBusinessQuestion(
   question: string,
   facts: BusinessFact[],
   previousCustomerMessages: readonly string[] = [],
+  recentTurns: readonly { role: 'customer' | 'business'; text: string }[] = [],
 ) {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   const model = process.env.OPENROUTER_MODEL?.trim();
@@ -565,13 +566,27 @@ function prepareBusinessQuestion(
         .slice(0, 240),
     )
     .filter((message) => message.length > 0);
+  // Include the bot's latest question as conversational context, not as
+  // owner-approved evidence. It lets "Ecommerce type" answer the question
+  // the bot actually asked rather than starting a fresh business introduction.
+  const conversationTurns = recentTurns
+    .slice(-8)
+    .map(({ role, text }) => ({
+      role,
+      text: text
+        .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
+        .replace(/\+?\p{Nd}(?:[\p{Zs}().-]*\p{Nd}){6,}/gu, '[number]')
+        .trim()
+        .slice(0, 240),
+    }))
+    .filter(({ text }) => text.length > 0);
   const candidates = retrieveBusinessFacts(
-    [sanitized, ...conversationContext].join(' '),
+    [sanitized, ...conversationContext, ...conversationTurns.map(({text}) => text)].join(' '),
     facts,
     true,
   );
   if (candidates.length === 0) return null;
-  return { key, model, sanitized, candidates, conversationContext };
+  return { key, model, sanitized, candidates, conversationContext, conversationTurns };
 }
 
 /**
@@ -600,6 +615,7 @@ function prepareWorkflowReply(question: string, canonicalOutcome: string) {
     model,
     sanitized: sanitized || 'Current validated business workflow step',
     conversationContext: [] as string[],
+    conversationTurns: [] as { role: 'customer' | 'business'; text: string }[],
     candidates: [
       {
         id: 1,
@@ -677,6 +693,7 @@ async function generateBusinessAnswer(
     sanitized,
     candidates,
     conversationContext,
+    conversationTurns,
   }: NonNullable<ReturnType<typeof prepareBusinessQuestion>>,
   reportCall?: ReportCall,
   workflow = false,
@@ -715,6 +732,9 @@ async function generateBusinessAnswer(
         question: sanitized,
         ...(conversationContext.length
           ? { priorCustomerMessages: conversationContext }
+          : {}),
+        ...(conversationTurns.length
+          ? { priorConversation: conversationTurns }
           : {}),
         facts: candidates,
       },
@@ -761,6 +781,9 @@ async function generateBusinessAnswer(
         question: sanitized,
         ...(conversationContext.length
           ? { priorCustomerMessages: conversationContext }
+          : {}),
+        ...(conversationTurns.length
+          ? { priorConversation: conversationTurns }
           : {}),
         reply,
         citedFactIds: factIds,
@@ -923,13 +946,12 @@ export class PortfolioOpenRouterService {
     const earlier =
       !answer &&
       assistant?.aiEnabled &&
-      !input.workflow &&
-      needsCustomerContext(customerQuestion)
+      !input.workflow
         ? await this.database.client.message.findMany({
             where: {
               clinicId,
               conversationId,
-              direction: 'INBOUND',
+              direction: { in: ['INBOUND', 'OUTBOUND'] },
               messageType: 'TEXT',
               providerMessageId: { not: source },
               createdAt: {
@@ -938,13 +960,21 @@ export class PortfolioOpenRouterService {
               },
             },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            select: { textBody: true },
-            take: 3,
+            select: { textBody: true, direction: true },
+            take: 8,
           })
         : [];
-    const previousCustomerMessages = earlier
+    const recentTurns = earlier
       .reverse()
-      .flatMap((message) => (message.textBody ? [message.textBody] : []));
+      .flatMap((message) => message.textBody
+        ? [{
+            role: message.direction === 'INBOUND' ? 'customer' as const : 'business' as const,
+            text: message.textBody,
+          }]
+        : []);
+    const previousCustomerMessages = recentTurns
+      .filter((turn) => turn.role === 'customer')
+      .map((turn) => turn.text);
     const prepared =
       !answer && assistant?.aiEnabled
         ? input.workflow
@@ -953,6 +983,7 @@ export class PortfolioOpenRouterService {
               customerQuestion,
               facts,
               previousCustomerMessages,
+              recentTurns,
             )
         : null;
     let failureReason =
@@ -976,6 +1007,7 @@ export class PortfolioOpenRouterService {
             prepared.model,
             prepared.sanitized,
             prepared.conversationContext,
+            prepared.conversationTurns,
             prepared.candidates,
           ]),
         )
