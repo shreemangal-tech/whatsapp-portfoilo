@@ -88,6 +88,7 @@ import {
   extractExplicitCustomerFacts,
   isSimpleCourtesyClose,
   conflictingMeridiemPrompt,
+  meetingOfferDecision,
 } from '../portfolio/portfolio-turn-repair.js';
 import type { ProviderInboundContent } from '../whatsapp/provider/messaging-provider.js';
 import type { OutboundMessageContent } from '../whatsapp/outbound/outbound-message.types.js';
@@ -125,6 +126,13 @@ const stateSchema = z.strictObject({
   inquiryPreference: bookingPreferenceSchema.optional(),
   pendingQuestion: z.string().min(1).max(600).optional(),
   customerMemory: customerMemorySchema.optional(),
+  // A decision requested by the bot is a durable workflow expectation, not
+  // merely text in a recent-message transcript.
+  pendingOffer: z.strictObject({
+    kind: z.literal('MEETING_REQUEST'),
+    sourceMessageId: z.string().min(1).max(1000),
+    expiresAt: z.iso.datetime(),
+  }).optional(),
   answerQuestion: z
     .object({
       text: z.string().min(1).max(600),
@@ -155,6 +163,7 @@ interface Conversation {
 }
 
 const SESSION_MS = 30 * 60_000;
+const MEETING_OFFER_MS = 24 * 60 * 60_000;
 
 function inputText(content: ProviderInboundContent): string {
   if (content.type === 'TEXT') return content.text.trim();
@@ -315,12 +324,26 @@ export class PortfolioAutomationService {
     let portfolioAiSideQuestion = false;
     let portfolioAiWorkflow = false;
     let bookingConfirmationNoticeOnly = false;
+    let meetingOfferCreated = false;
     const aiForQuestion =
       !!sourceMessageId &&
       parsedAssistant.success &&
       assistantRow?.aiEnabled === true &&
       isOpenRouterConfigured();
     const isMenu = next.stage === 'MENU' || next.stage === 'CONTACT_NAME';
+    const pendingMeetingOffer =
+      previous.success &&
+      previous.data.stage === 'MENU' &&
+      previous.data.pendingOffer?.kind === 'MEETING_REQUEST' &&
+      Date.parse(previous.data.pendingOffer.expiresAt) > occurredAt.getTime()
+        ? previous.data.pendingOffer
+        : undefined;
+    // The answer "yes" is meaningful only when this tenant/conversation has
+    // an unexpired, persisted question from the assistant.
+    const offerDecision =
+      pendingMeetingOffer && next.stage === 'MENU' && content.type === 'TEXT'
+        ? meetingOfferDecision(incoming)
+        : null;
     const inquiryStage = isPortfolioInquiryStage(next.stage)
       ? next.stage
       : undefined;
@@ -360,7 +383,17 @@ export class PortfolioAutomationService {
           ? 'TALK_TO_OWNER'
           : turnPlan.intent
         : undefined;
-    const menu = proposedIntent
+    const menu = offerDecision === 'ACCEPT'
+      ? {
+          ...routedMenu,
+          ...buildPortfolioMenuReply(
+            'portfolio:book',
+            publicProfile,
+            types,
+            assistant,
+          ),
+        }
+      : proposedIntent
       ? {
           ...routedMenu,
           ...buildPortfolioMenuReply(
@@ -375,9 +408,9 @@ export class PortfolioAutomationService {
           ),
         }
       : routedMenu;
-    const intent = proposedIntent ?? menu.intent;
+    const intent = offerDecision === 'ACCEPT' ? 'BOOK' : proposedIntent ?? menu.intent;
     const naturalBooking =
-      routedMenu.naturalBooking || proposedIntent === 'BOOK';
+      routedMenu.naturalBooking || proposedIntent === 'BOOK' || offerDecision === 'ACCEPT';
     // Calendar and guided-form actions are validated by PostgreSQL workflows,
     // not by OpenRouter. Keep them available when AI wording is disabled or
     // its credentials are missing. The outbound worker will deliver only the
@@ -414,6 +447,7 @@ export class PortfolioAutomationService {
       !aiForQuestion &&
       !!sourceMessageId &&
       (customerDetailsTurn ||
+        offerDecision !== null ||
         courtesyClose ||
         intent === 'BOOK' ||
         intent === 'MY_BOOKINGS' ||
@@ -532,6 +566,12 @@ export class PortfolioAutomationService {
         handoffReason =
           intent === 'TALK_TO_OWNER' ? 'OWNER_REQUESTED' : 'AI_FALLBACK';
       }
+    } else if (offerDecision === 'DECLINE') {
+      next = initial;
+      reply =
+        'No problem. I have kept your project details. You can ask about our services or request a meeting whenever you are ready.';
+      portfolioAiSource = sourceMessageId;
+      portfolioAiWorkflow = true;
     } else if (courtesyClose) {
       // A completed request followed by thanks is not another inquiry.
       // Keep the saved state intact and do not generate a lengthy bot reply.
@@ -556,6 +596,7 @@ export class PortfolioAutomationService {
         );
       }
       next = initial;
+      meetingOfferCreated = true;
       const projectContext = remembered.requirement?.value
         ? ` (${remembered.requirement.value})`
         : '';
@@ -1303,8 +1344,26 @@ export class PortfolioAutomationService {
       parsedAssistant.data?.responseTargetMinutes,
     );
     const reason = handoffReason ?? 'OWNER_REQUESTED';
+    const savedOffer =
+      meetingOfferCreated && sourceMessageId && replyToSend
+        ? {
+            kind: 'MEETING_REQUEST' as const,
+            sourceMessageId,
+            expiresAt: new Date(
+              occurredAt.getTime() + MEETING_OFFER_MS,
+            ).toISOString(),
+          }
+        : next.stage === 'MENU' &&
+            pendingMeetingOffer &&
+            offerDecision === null &&
+            intent !== 'WELCOME' &&
+            intent !== 'TALK_TO_OWNER' &&
+            !handoff
+          ? pendingMeetingOffer
+          : undefined;
     const savedState: State = {
       ...next,
+      ...(savedOffer ? { pendingOffer: savedOffer } : {}),
       ...(Object.keys(remembered).length ? { customerMemory: remembered } : {}),
       ...(deferredQuestion ? { answerQuestion: deferredQuestion } : {}),
       updatedAt: occurredAt.toISOString(),
