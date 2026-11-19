@@ -34,12 +34,14 @@ export function isNaturalBookingRequest(text: string): boolean {
   )
     return false;
   return (
-    /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:(?:i|we) (?:really )?(?:need|want|would like)(?: to (?:book|schedule|arrange|reserve|make|get|have))? |(?:(?:can|could|would|will) (?:i|we|you) )?(?:please )?(?:book|schedule|arrange|reserve|make|get|have)(?: me| us)? )(?:a |an |some )?(?:booking|appointment|meeting|consultation|reservation|slot)\b(?:\s+.*)?$/u.test(
+    /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:(?:i|we) (?:really )?(?:need|want|would like)(?: to (?:book|schedule|arrange|reserve|make|get|have))? |(?:(?:can|could|would|will) (?:i|we|you) )?(?:please )?(?:book|schedule|arrange|reserve|make|get|have)(?: me| us)? )(?:a |an |some )?(?:booking|appointment|meeting|consultation|reservation|slot|call)\b(?:\s+.*)?$/u.test(
       input,
     ) ||
-    /(?:meeting|appointment|booking|मीटिंग|अपॉइंटमेंट)\s+(?:chahiye|karni hai|book karni hai|चाहिए|करनी है)(?:[.!?]|$)/iu.test(
+    /(?:meeting|appointment|booking|मीटिंग|अपॉइंटमेंट)\s+(?:chahiye|karni hai|book karni hai|lena hai|चाहिए|करनी है)(?:[.!?]|$)/iu.test(
       input,
-    )
+    ) ||
+    /^(?:can|could|may) (?:i|we) meet(?:\s+.*)?$/u.test(input) ||
+    /^(?:please )?(?:book|schedule|arrange) (?:a |an )?(?:meeting|consultation|discovery call|call)(?:\s+.*)?$/u.test(input)
   );
 }
 
