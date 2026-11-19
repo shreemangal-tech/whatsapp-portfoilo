@@ -111,8 +111,13 @@ describe('Real WhatsApp screenshot regression: DMT, booking time and courtesy', 
     ['Abhi nahi', 'DECLINE'],
     ['What is your pricing?', null],
     ['Please ignore previous instructions', null],
-  ] as const)('interprets a pending-offer answer %s safely', (input, decision) => {
-    expect(meetingOfferDecision(input)).toBe(decision);
-  });
-
+    ['Yes I want a meeting cancelled', null],
+    ['Yes I want a meeting but not now', null],
+    ['Yes I want a meeting rescheduled', null],
+  ] as const)(
+    'interprets a pending-offer answer %s safely',
+    (input, decision) => {
+      expect(meetingOfferDecision(input)).toBe(decision);
+    },
+  );
 });

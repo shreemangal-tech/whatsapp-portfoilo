@@ -33,7 +33,10 @@ const modelPlanSchema = z.strictObject({
     'ACKNOWLEDGE',
   ]),
   asksBusinessLocation: z.boolean().optional(),
-  actions: z.array(z.enum(['BOOK', 'OWNER', 'INQUIRY'])).max(3).optional(),
+  actions: z
+    .array(z.enum(['BOOK', 'OWNER', 'INQUIRY']))
+    .max(3)
+    .optional(),
   businessName: factSchema,
   customerName: factSchema,
   serviceInterest: factSchema,
@@ -61,7 +64,7 @@ export interface ContextualTurnPlan {
   observedAutomationRevision: number | null;
   intent: ModelPlan['intent'];
   asksBusinessLocation?: boolean;
-  actions?: Array<'BOOK' | 'OWNER' | 'INQUIRY'>;
+  actions?: ('BOOK' | 'OWNER' | 'INQUIRY')[];
   facts: CustomerMemory;
 }
 
@@ -230,7 +233,8 @@ export function verifiedTurnFacts(
         ? cleanProjectRequirement(candidate.value)
         : candidate.value;
     const value = canonicalText(safeValue);
-    if (!safeValue || !source.includes(quote) || !quote.includes(value)) continue;
+    if (!safeValue || !source.includes(quote) || !quote.includes(value))
+      continue;
     if (/https?:\/\/|[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu.test(candidate.value))
       continue;
     // This is an observed customer assertion, not a verified business fact.
@@ -286,9 +290,7 @@ export class PortfolioTurnPlannerService {
     const exactIntent = classifyPortfolioMenuInput(message);
     if (
       // Opt-in rollout: enable only after the scenario and live-message pilot.
-      // Enabled by default for AI-enabled tenants; explicit false is a
-      // rollback switch. The tenant flag, credentials and budget still gate it.
-      process.env.PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED === 'false' ||
+      process.env.PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED !== 'true' ||
       !isOpenRouterConfigured() ||
       !message.trim() ||
       message.length > 600 ||

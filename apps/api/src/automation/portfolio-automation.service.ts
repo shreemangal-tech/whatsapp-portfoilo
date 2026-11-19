@@ -371,14 +371,13 @@ export class PortfolioAutomationService {
     // Planner may reclassify a free-text request; menu/button choices are
     // always handled by their exact signed UI identifiers. The model cannot
     // authorize a booking, only ask the validated workflow to start.
-    const requestedPlanAction =
-      turnPlan?.actions?.includes('BOOK')
-        ? 'BOOK'
-        : turnPlan?.actions?.includes('OWNER')
-          ? 'OWNER'
-          : turnPlan?.actions?.includes('INQUIRY')
-            ? 'INQUIRY'
-            : turnPlan?.intent;
+    const requestedPlanAction = turnPlan?.actions?.includes('BOOK')
+      ? 'BOOK'
+      : turnPlan?.actions?.includes('OWNER')
+        ? 'OWNER'
+        : turnPlan?.actions?.includes('INQUIRY')
+          ? 'INQUIRY'
+          : turnPlan?.intent;
     const proposedIntent =
       sourceMessageId &&
       assistantRow?.aiEnabled === true &&
@@ -1303,8 +1302,8 @@ export class PortfolioAutomationService {
         },
         incoming,
       );
-      reply +=
-        '\n\nI have also saved your request for the owner to follow up.';
+      reply += '\n\nI have also saved your request for the owner to follow up.';
+      introductionOnly = false;
       portfolioAiWorkflow = true;
     }
 
@@ -1401,6 +1400,7 @@ export class PortfolioAutomationService {
       ...(deferredQuestion ? { answerQuestion: deferredQuestion } : {}),
       updatedAt: occurredAt.toISOString(),
     };
+    if (!savedOffer) delete savedState.pendingOffer;
     const updated = await tx.conversation.updateMany({
       where: { clinicId: conversation.clinicId, id: conversation.id },
       data: {

@@ -2643,6 +2643,120 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     ).toBe(0);
   });
 
+  it.each(['accept', 'decline', 'supersede', 'cancel'] as const)(
+    'persists a meeting offer and handles %s once without AI',
+    async (decision) => {
+      await setupContactJourney();
+      const offer = await receiveContactText(
+        'I want fintech website my business is Acme',
+      );
+      if (!offer.job) throw new Error('Expected a project receipt.');
+      await processor.process(offer.job);
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+        }),
+      ).resolves.toMatchObject({
+        botContextJson: {
+          pendingOffer: {
+            kind: 'MEETING_REQUEST',
+            sourceMessageId: offer.source,
+          },
+        },
+      });
+      const turn = await receiveContactText(
+        decision === 'accept'
+          ? 'Yes'
+          : decision === 'decline'
+            ? 'No thanks'
+            : decision === 'cancel'
+              ? 'Yes I want a meeting cancelled'
+              : 'What is your pricing?',
+      );
+      if (!turn.job) throw new Error('Expected an offer decision reply.');
+      const before = http.requests.length;
+      await processor.process(turn.job);
+      await processor.process(turn.job);
+      expect(http.requests).toHaveLength(before + 1);
+      const saved = await database.client.conversation.findUniqueOrThrow({
+        where: { id: conversationId },
+      });
+      expect(saved).toMatchObject({
+        mode: 'BOT',
+        botContextJson: {
+          stage: decision === 'accept' ? 'INQUIRY_NAME' : 'MENU',
+        },
+      });
+      expect(saved.botContextJson).not.toHaveProperty('pendingOffer');
+      if (decision === 'supersede') {
+        const yes = await receiveContactText('Yes');
+        if (!yes.job) throw new Error('Expected a context-free reply.');
+        await processor.process(yes.job);
+        await expect(
+          database.client.conversation.findUniqueOrThrow({
+            where: { id: conversationId },
+          }),
+        ).resolves.toMatchObject({ botContextJson: { stage: 'MENU' } });
+      }
+      expect(
+        await database.client.portfolioMeeting.count({ where: { clinicId } }),
+      ).toBe(0);
+    },
+  );
+
+  it('persists fallback recovery across signed turns and keeps BOT available', async () => {
+    await setupContactJourney();
+    await database.client.portfolioAssistant.update({
+      where: { clinicId },
+      data: { aiEnabled: true },
+    });
+    vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
+    vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'false');
+    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('', { status: 503 }))),
+    );
+    try {
+      for (const [index, text] of [
+        'What is your unpublished refund policy?',
+        'What is your unpublished warranty policy?',
+      ].entries()) {
+        const turn = await receiveContactText(text);
+        if (!turn.job) throw new Error('Expected a grounded question reply.');
+        await processor.process(turn.job);
+        await processor.process(turn.job);
+        const reply = await database.client.message.findUniqueOrThrow({
+          where: { id: turn.job.messageId },
+        });
+        expect(reply.status).toBe('SENT');
+        if (index === 1) expect(reply.textBody).toContain('Reply BOOK');
+        await expect(
+          database.client.conversation.findUniqueOrThrow({
+            where: { id: conversationId },
+          }),
+        ).resolves.toMatchObject({
+          mode: 'BOT',
+          botContextJson: { fallbackCount: index + 1 },
+        });
+        await expect(
+          database.client.portfolioInquiryEvent.findUniqueOrThrow({
+            where: {
+              clinicId_sourceMessageId: {
+                clinicId,
+                sourceMessageId: turn.source,
+              },
+            },
+          }),
+        ).resolves.toMatchObject({ sourceMessageId: turn.source });
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('runs an enabled metered planner outside webhook locks and applies sourced meeting details once', async () => {
     await setupContactJourney();
     await database.client.portfolioAssistant.update({
@@ -3077,7 +3191,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         }),
       ).resolves.toMatchObject({
         status: 'SENT',
-        textBody: defaultBusinessAssistantText.fallbackText,
+        textBody: expect.stringContaining('Reply BOOK') as unknown,
         failureCode: null,
       });
       await expect(

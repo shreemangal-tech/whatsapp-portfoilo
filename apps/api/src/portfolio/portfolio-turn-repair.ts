@@ -3,7 +3,10 @@ import type { CustomerMemory } from './portfolio-turn-planner.service.js';
 /** A project requirement must not absorb a separate company-identity clause. */
 export function cleanProjectRequirement(value: string): string {
   return value
-    .replace(/\s+(?:(?:and|but)\s+)?(?:my|our)\s+(?:business|company)(?:\s+name)?\s+is\b.*$/iu, '')
+    .replace(
+      /\s+(?:(?:and|but)\s+)?(?:my|our)\s+(?:business|company)(?:\s+name)?\s+is\b.*$/iu,
+      '',
+    )
     .replace(/\s+(?:and|but)\s+(?:my|our)\b.*$/iu, '')
     .trim();
 }
@@ -62,7 +65,10 @@ export function extractExplicitCustomerFacts(
         .replace(/\s+(?:and|but)\s+(?:my|our)\b.*$/iu, '')
         // "I want a fintech website my business is Typological" contains
         // two separate facts, even without "and" between the clauses.
-        .replace(/\s+(?:(?:and|but)\s+)?(?:my|our)\s+(?:business|company)(?:\s+name)?\s+is\b.*$/iu, '')
+        .replace(
+          /\s+(?:(?:and|but)\s+)?(?:my|our)\s+(?:business|company)(?:\s+name)?\s+is\b.*$/iu,
+          '',
+        )
         .trim();
     if (
       requirement &&
@@ -98,6 +104,12 @@ export function meetingOfferDecision(
     )
   )
     return 'DECLINE';
+  if (
+    /\b(?:not|never|don['’]?t|cancel(?:lation|l?ed|l?ing)?|reschedul(?:e[ds]?|ing)|change[ds]?|mov(?:e[ds]?|ing)|but|nahi|nahin)\b|नहीं|मत/u.test(
+      input,
+    )
+  )
+    return null;
   if (
     /^(?:yes|yeah|yep|sure|okay|ok|please do|go ahead|haan|han|ha|ji|haan ji|bilkul|हाँ|हां|जी|बिल्कुल)(?:[, ]+(?:please|thanks|thank you|let's do it))?$/u.test(
       input,

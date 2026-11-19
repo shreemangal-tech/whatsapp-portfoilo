@@ -50,13 +50,10 @@ describe('Grounded FAQ reply generation', () => {
   it('always includes the published business core card for Hinglish discovery', () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
     vi.stubEnv('OPENROUTER_MODEL', 'test-model');
-    const published = buildBusinessFacts(
-      [],
-      {
-        name: 'ShreeMangal',
-        description: 'We build websites and business software.',
-      },
-    );
+    const published = buildBusinessFacts([], {
+      name: 'ShreeMangal',
+      description: 'We build websites and business software.',
+    });
     const prepared = prepareBusinessQuestion(
       'Aap kya kya karte ho?',
       published,

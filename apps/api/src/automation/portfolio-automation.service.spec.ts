@@ -2718,58 +2718,69 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(saved.data.botContextJson.pendingOffer).toBeUndefined();
   });
 
-  it('executes a meeting request and saves owner contact in one planned turn', async () => {
-    const { service, tx, inquiries } = setup();
-    tx.portfolioCalendar.findUnique.mockResolvedValue({
-      policyJson: { ...policy, mode: 'REQUEST_ONLY' },
-    });
-    const source = 'wamid.two-actions';
-    const result = await service.process(
-      tx as never,
-      {
-        ...conversation,
-        botState: 'PORTFOLIO_MENU',
-        botContextJson: {
-          flow: 'BUSINESS_WHATSAPP_V1',
-          stage: 'MENU',
-          updatedAt: now.toISOString(),
+  it.each([false, true])(
+    'executes meeting plus owner contact with first-contact=%s',
+    async (firstContact) => {
+      const { service, tx, inquiries } = setup();
+      if (firstContact)
+        tx.patient.findFirstOrThrow.mockResolvedValue({ name: null });
+      tx.portfolioCalendar.findUnique.mockResolvedValue({
+        policyJson: { ...policy, mode: 'REQUEST_ONLY' },
+      });
+      const source = 'wamid.two-actions';
+      const result = await service.process(
+        tx as never,
+        {
+          ...conversation,
+          botState: firstContact ? 'IDLE' : 'PORTFOLIO_MENU',
+          botContextJson: {
+            flow: 'BUSINESS_WHATSAPP_V1',
+            stage: 'MENU',
+            updatedAt: now.toISOString(),
+          },
         },
-      },
-      {
-        type: 'TEXT',
-        text: 'Please set up a meeting and ask the owner to contact me',
-      },
-      now,
-      source,
-      {
+        {
+          type: 'TEXT',
+          text: 'Please set up a meeting and ask the owner to contact me',
+        },
+        now,
+        source,
+        {
+          clinicId,
+          sourceMessageId: source,
+          conversationId: conversation.id,
+          observedLastInboundAt: null,
+          observedLastInboundSource: null,
+          observedAutomationRevision: 0,
+          intent: 'BOOK',
+          actions: ['BOOK', 'OWNER'],
+          facts: {},
+        },
+      );
+      expect(result?.response).toHaveProperty(
+        'text',
+        expect.stringContaining('also saved your request for the owner'),
+      );
+      expect(result).toMatchObject({
+        portfolioAiSource: source,
+        portfolioAiWorkflow: true,
+      });
+      expect(result).not.toHaveProperty('portfolioGreeting');
+      expect(inquiries.recordInboundInTransaction).toHaveBeenCalledWith(
+        tx,
         clinicId,
-        sourceMessageId: source,
-        conversationId: conversation.id,
-        observedLastInboundAt: null,
-        observedLastInboundSource: null,
-        observedAutomationRevision: 0,
-        intent: 'BOOK',
-        actions: ['BOOK', 'OWNER'],
-        facts: {},
-      },
-    );
-    expect(result?.response).toHaveProperty(
-      'text',
-      expect.stringContaining('also saved your request for the owner'),
-    );
-    expect(inquiries.recordInboundInTransaction).toHaveBeenCalledWith(
-      tx,
-      clinicId,
-      expect.objectContaining({
-        sourceMessageId: source,
-        subject: 'Customer requested a meeting and owner contact',
-      }) as unknown,
-      'Please set up a meeting and ask the owner to contact me',
-    );
-    const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
-      data: { botContextJson: { stage: string } };
-    };
-    expect(saved.data.botContextJson.stage).toBe('INQUIRY_COMPANY');
-  });
-
+        expect.objectContaining({
+          sourceMessageId: source,
+          subject: 'Customer requested a meeting and owner contact',
+        }) as unknown,
+        'Please set up a meeting and ask the owner to contact me',
+      );
+      const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
+        data: { botContextJson: { stage: string } };
+      };
+      expect(saved.data.botContextJson.stage).toBe(
+        firstContact ? 'CONTACT_NAME' : 'INQUIRY_COMPANY',
+      );
+    },
+  );
 });

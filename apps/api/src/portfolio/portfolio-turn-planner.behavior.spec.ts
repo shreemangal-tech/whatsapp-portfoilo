@@ -248,13 +248,11 @@ describe('AI contextual understanding outside webhook transactions', () => {
     expect(await service.prepare({ ...input, message: 'Hu' })).toBeNull();
     expect(requestStructuredAnswer).not.toHaveBeenCalled();
   });
-  it('enables contextual interpretation by default for configured AI tenants', async () => {
+  it('requires explicit rollout enablement for configured AI tenants', async () => {
     vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', '');
     const { service } = setup();
-    await expect(service.prepare(input)).resolves.toMatchObject({
-      intent: 'PROVIDE_DETAILS',
-    });
-    expect(requestStructuredAnswer).toHaveBeenCalledTimes(1);
+    await expect(service.prepare(input)).resolves.toBeNull();
+    expect(requestStructuredAnswer).not.toHaveBeenCalled();
   });
 
   it('passes an unexpired meeting offer to the AI and keeps actions structured', async () => {
@@ -299,7 +297,10 @@ describe('AI contextual understanding outside webhook transactions', () => {
       intent: 'PROVIDE_DETAILS',
       actions: [],
       asksBusinessLocation: false,
-      businessName: { value: 'typological', evidence: 'my business is typological' },
+      businessName: {
+        value: 'typological',
+        evidence: 'my business is typological',
+      },
       customerName: null,
       serviceInterest: null,
       requirement: {
@@ -316,5 +317,4 @@ describe('AI contextual understanding outside webhook transactions', () => {
       requirement: { value: 'fintech website' },
     });
   });
-
 });

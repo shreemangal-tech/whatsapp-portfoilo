@@ -1187,7 +1187,7 @@ export class PortfolioOpenRouterService {
           flow: z.literal('BUSINESS_WHATSAPP_V1'),
           fallbackCount: z.number().int().min(0).max(3).optional(),
         })
-        .passthrough()
+        .loose()
         .safeParse(current.botContextJson);
       const priorFallbacks = parsedState.success
         ? (parsedState.data.fallbackCount ?? 0)
@@ -1238,7 +1238,7 @@ export class PortfolioOpenRouterService {
               fallbackCount: needsOwnerCase
                 ? Math.min(3, priorFallbacks + 1)
                 : 0,
-            } as Prisma.InputJsonValue,
+            },
           },
         });
       }

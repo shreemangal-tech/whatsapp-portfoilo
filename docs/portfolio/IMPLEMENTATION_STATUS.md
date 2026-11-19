@@ -1,6 +1,14 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated 2026-11-19 for the DMT conversation repair review and local verification.
+Updated 2026-11-19 for the conversation orchestrator V2 branch review and local verification.
+
+## Conversation orchestrator V2 review — 2026-11-19
+
+- Reviewed `feat/conversation-orchestrator-v2@75a5437` against `main@7b32c29`. The branch adds persisted meeting offers, compound customer-fact separation, advisory multi-action plans, bounded published core facts for multilingual questions and durable fallback recovery commands. Existing signed webhook, tenant-scoped inquiry and transactional booking paths retain authority.
+- Corrected stale offers surviving unrelated questions, first-contact meeting/owner replies being classified as exact greetings, and cancellation/rescheduling phrases accepting an offer. Added duplicate-worker PostgreSQL journeys for offer acceptance/decline/topic changes/cancellation and repeated provider failures. Preserved explicit planner rollout enablement (`PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED=true`) to match production Compose and the outstanding live pilot gate.
+- Passed all 663 API unit tests, API lint/typecheck/build, repository formatting, six API E2E tests and four Chromium owner/assistant journeys (including mobile). The dedicated outbound rerun passed all 55 tests, including persisted offer decisions, duplicate processing, original message provenance, provider failure recovery and enabled planner usage outside transaction locks.
+- A fresh dedicated PostgreSQL/Redis run passed all 291 API integration tests across 37 files and all 13 database tests after applying the existing 55 migrations. Earlier review runs exposed a stale-offer unit regression, formatting/lint violations, unexpected model calls when the planner default changed, and an outdated exact-fallback assertion after recovery commands were added. Corrected those issues; failed runs are not passing evidence.
+- No dependency or migration was added. Deployment, current-head hosted CI and live Meta/OpenRouter acceptance remain unverified; P-008 and full live V1 acceptance remain incomplete.
 
 ## DMT conversation repair review — 2026-11-19
 
