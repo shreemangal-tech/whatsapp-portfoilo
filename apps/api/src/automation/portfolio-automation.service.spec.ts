@@ -1301,6 +1301,36 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
 
+  it.each(['owner', 'talk to owner', '4'])(
+    'stages a signed owner acknowledgement without AI: %s',
+    async (message) => {
+      const { service, tx } = setup();
+      tx.portfolioAssistant.findUnique.mockResolvedValue(null);
+      vi.stubEnv('OPENROUTER_API_KEY', '');
+      const reply = await service.process(
+        tx as never,
+        conversation,
+        { type: 'TEXT', text: message },
+        now,
+        'wamid.owner-handoff',
+      );
+      expect(reply?.response).toMatchObject({
+        type: 'TEXT',
+        text: defaultBusinessAssistantText.fallbackText,
+      });
+      expect(reply?.portfolioOwnerHandoffSource).toBe('wamid.owner-handoff');
+      expect(reply?.portfolioAiSource).toBeUndefined();
+      expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            mode: 'HUMAN',
+            handoffReason: 'OWNER_REQUESTED',
+          }) as unknown,
+        }) as unknown,
+      );
+    },
+  );
+
   it('requests the existing human handoff and records the audit', async () => {
     const { service, tx, audit } = setup();
     tx.portfolioAssistant.findUnique.mockResolvedValue({
