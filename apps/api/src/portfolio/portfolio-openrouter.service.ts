@@ -381,6 +381,45 @@ export function retrieveBusinessFacts(
   return selected;
 }
 
+/**
+ * A small, published business core card is always available to the grounded
+ * model, including when Hindi/Hinglish questions have little lexical overlap
+ * with English FAQ titles. IDs still point to the original tenant facts.
+ * Never inject conflicting answers for an identical primary question.
+ */
+function withBusinessCoreCard(
+  facts: readonly BusinessFact[],
+  retrieved: { id: number; question: string; answer: string }[],
+): { id: number; question: string; answer: string }[] {
+  const coreTitles = [
+    'Who are you?',
+    'What is the business name?',
+    'What does the business do?',
+  ];
+  const core = coreTitles.flatMap((title) => {
+    const matches = facts.flatMap((fact, index) =>
+      fact.question.split(' / ')[0] === title
+        ? [{ id: index + 1, ...fact }]
+        : [],
+    );
+    return new Set(matches.map(({ answer }) => answer)).size === 1
+      ? matches.slice(0, 1)
+      : [];
+  });
+  const selected = [...core, ...retrieved].filter(
+    (fact, index, all) => all.findIndex(({ id }) => id === fact.id) === index,
+  );
+  const result: typeof selected = [];
+  let budget = 14_000;
+  for (const fact of selected) {
+    const size = JSON.stringify(fact).length + 1;
+    if (result.length >= 12 || size > budget) continue;
+    result.push(fact);
+    budget -= size;
+  }
+  return result;
+}
+
 function correctUnambiguousTitleTypo(
   token: string,
   vocabulary: ReadonlySet<string>,
@@ -572,14 +611,17 @@ export function prepareBusinessQuestion(
       text: redactConversationContacts(text).trim().slice(0, 240),
     }))
     .filter(({ text }) => text.length > 0);
-  const candidates = retrieveBusinessFacts(
-    [
-      sanitized,
-      ...conversationContext,
-      ...conversationTurns.map(({ text }) => text),
-    ].join(' '),
+  const candidates = withBusinessCoreCard(
     facts,
-    true,
+    retrieveBusinessFacts(
+      [
+        sanitized,
+        ...conversationContext,
+        ...conversationTurns.map(({ text }) => text),
+      ].join(' '),
+      facts,
+      true,
+    ),
   );
   if (candidates.length === 0) return null;
   return {
