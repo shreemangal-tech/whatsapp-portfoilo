@@ -158,6 +158,20 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(client.$transaction).not.toHaveBeenCalled();
   });
+  it('previews meeting timings as an inquiry when no bookable calendar exists', async () => {
+    const { service } = setup();
+    const result = await service.preview(clinicId, 'OWNER', {
+      question: 'Meeting timings',
+      draft: config,
+    });
+    expect(result).toMatchObject({
+      intent: 'BOOK',
+      handoff: false,
+      inquiryStage: 'INQUIRY_NAME',
+    });
+    expect(result.reply).toContain('What name should the business use');
+  });
+
   it('previews draft answers without publishing or modifying conversations', async () => {
     const { service, client } = setup();
     const result = await service.preview(clinicId, 'OWNER', {
