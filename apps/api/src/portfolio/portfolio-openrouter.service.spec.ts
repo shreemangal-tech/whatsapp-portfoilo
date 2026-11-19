@@ -746,3 +746,148 @@ describe('Grounded FAQ reply generation', () => {
     ]);
   });
 });
+
+describe('Dynamic, long-form, multi-intent business answers', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('returns supported answers while flagging the exact unresolved discount request', async () => {
+    const question =
+      'Website kitne ki hai aur kitne din lagenge? Can I get a discount?';
+    const reply =
+      'Website ₹15000 se start hoti hai aur delivery 10 days hai. Discount owner confirm karenge.';
+    const fetchMock = provider({
+      factIds: [1, 2],
+      reply,
+      complete: false,
+      missingTopics: ['Can I get a discount?'],
+      matchedIntentIds: [],
+    });
+    await expect(selectBusinessAnswer(question, facts)).resolves.toEqual({
+      reply,
+      evidence: facts.slice(0, 2),
+      missingTopics: ['Can I get a discount?'],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const verification = JSON.parse(
+      (fetchMock.mock.calls[1]?.[1] as { body: string }).body,
+    ) as { messages: { content: string }[] };
+    expect(verification.messages[1]?.content).toContain(
+      'Can I get a discount?',
+    );
+  });
+
+  it('rejects hallucinated missing topics instead of creating invented follow-ups', async () => {
+    const fetchMock = provider({
+      factIds: [1],
+      reply: 'Website ₹15000 se start hoti hai. Owner baad mein batayenge.',
+      complete: false,
+      missingTopics: ['A guaranteed 50 percent discount'],
+      matchedIntentIds: [],
+    });
+    await expect(
+      selectBusinessAnswer('What is the website price?', facts),
+    ).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses owner-approved AI-generated intent descriptions as retrieval aliases', () => {
+    const policy = [
+      {
+        question: 'Consultation workflow policy',
+        answer: 'Our team will get in touch soon.',
+      },
+      {
+        question: 'Website launch cost',
+        answer: 'The starting price is ₹15000.',
+      },
+    ];
+    const selected = retrieveBusinessFacts(
+      'Bhai kal milna hai',
+      policy,
+      false,
+      [
+        {
+          id: 'fact:1:0',
+          sourceFactId: 1,
+          name: 'Owner meeting request',
+          meaning: 'Bhai kal milna hai, connect and consultation enquiry',
+        },
+      ],
+    );
+    expect(selected[0]).toMatchObject({
+      id: 1,
+      answer: 'Our team will get in touch soon.',
+    });
+  });
+
+  it('accepts multi-paragraph WhatsApp questions up to the transport limit', () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'unit-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'unit-model');
+    const long = 'Website price? ' + 'My project has several requirements. '.repeat(50);
+    expect(long.length).toBeGreaterThan(600);
+    expect(prepareBusinessQuestion(long, facts)).not.toBeNull();
+    expect(prepareBusinessQuestion('A'.repeat(4097), facts)).toBeNull();
+  });
+
+  it('combines a verified meeting step with a separate owner-published price', async () => {
+    const canonical =
+      'Option 1: Consultation (30 min). Reply 1 to continue booking.';
+    const extra = [
+      { question: 'What is website pricing?', answer: 'Websites start at ₹15000.' },
+    ];
+    const reply =
+      'Consultation (30 min) ke liye 1 reply karein. Websites ₹15000 se start hoti hain.';
+    const fetchMock = provider({
+      factIds: [1, 2],
+      reply,
+      complete: true,
+      missingTopics: [],
+      matchedIntentIds: ['fact:1:0'],
+    });
+    const result = await selectWorkflowAnswer(
+      'Meeting karni hai aur website pricing batao',
+      canonical,
+      extra,
+      [
+        {
+          id: 'fact:1:0',
+          sourceFactId: 1,
+          name: 'website price',
+          meaning: 'Customer asks about website pricing',
+        },
+      ],
+    );
+    expect(result?.reply).toBe(reply);
+    expect(result?.evidence).toContainEqual(extra[0]);
+    const generation = JSON.parse(
+      (fetchMock.mock.calls[0]?.[1] as { body: string }).body,
+    ) as { messages: { content: string }[] };
+    expect(generation.messages[1]?.content).toContain(canonical);
+    expect(generation.messages[1]?.content).toContain(
+      'Websites start at ₹15000.',
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('never lets a model replace the validated booking step with a general FAQ', async () => {
+    const canonical = 'Reply 1 to choose the available consultation slot.';
+    const fetchMock = provider({
+      factIds: [2],
+      reply: 'Websites start at ₹15000.',
+      complete: true,
+      missingTopics: [],
+      matchedIntentIds: [],
+    });
+    const result = await selectWorkflowAnswer(
+      'Meeting and website price',
+      canonical,
+      [{ question: 'Website price', answer: 'Websites start at ₹15000.' }],
+    );
+    expect(result?.reply).toBe(canonical);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
