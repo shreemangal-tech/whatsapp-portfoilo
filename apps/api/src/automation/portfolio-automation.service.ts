@@ -31,6 +31,8 @@ import {
   closedPortfolioFormReply,
   isPortfolioInquiryStage,
   looksLikeQuestion,
+  meetingRequestCompanyPrompt,
+  meetingRequestDatePrompt,
   meetingRequestDetailsPrompt,
   portfolioInquiryTurn,
 } from '../portfolio/portfolio-inquiry-flow.js';
@@ -98,12 +100,16 @@ const stateSchema = z.strictObject({
     'CANCEL_CONFIRM',
     'CHANGE_CONFIRM',
     'INQUIRY_NAME',
+    'INQUIRY_COMPANY',
+    'INQUIRY_DATE',
     'INQUIRY_TOPIC',
     'INQUIRY_DETAILS',
   ]),
   bookingChoices: z.array(z.uuid()).max(10).optional(),
   bookingId: z.uuid().optional(),
   inquiryName: z.string().trim().min(1).max(120).optional(),
+  inquiryCompany: z.string().trim().min(1).max(120).optional(),
+  inquiryPreference: bookingPreferenceSchema.optional(),
   pendingQuestion: z.string().min(1).max(600).optional(),
   answerQuestion: z
     .object({
@@ -444,7 +450,7 @@ export class PortfolioAutomationService {
             ...initial,
             // Inquiry-only businesses can still capture a meeting request;
             // they must never advertise fake availability or create a booking.
-            stage: knownName ? 'INQUIRY_DETAILS' : 'INQUIRY_NAME',
+            stage: knownName ? 'INQUIRY_COMPANY' : 'INQUIRY_NAME',
             inquiryPurpose: 'MEETING',
             inquirySubject: 'Meeting request',
             ...(knownName ? { inquiryName: knownName } : {}),
@@ -452,7 +458,7 @@ export class PortfolioAutomationService {
       reply = onlineBooking
         ? menu.text
         : knownName
-          ? meetingRequestDetailsPrompt
+          ? meetingRequestCompanyPrompt
           : inquiryStartPrompt;
     } else if (intent === 'MY_BOOKINGS') {
       const bookings = await this.meetings.customerBookings(
@@ -491,9 +497,9 @@ export class PortfolioAutomationService {
         if (patient.name === null)
           await this.saveCustomerName(tx, conversation, incoming);
         next = meetingRequest
-          ? { ...next, stage: 'INQUIRY_DETAILS', inquiryName: incoming }
+          ? { ...next, stage: 'INQUIRY_COMPANY', inquiryName: incoming }
           : { ...initial, stage: turn.stage, inquiryName: incoming };
-        if (meetingRequest) reply = meetingRequestDetailsPrompt;
+        if (meetingRequest) reply = meetingRequestCompanyPrompt;
       } else if (
         turn.stage === 'INQUIRY_DETAILS' &&
         inquiryStage === 'INQUIRY_TOPIC'
@@ -522,7 +528,14 @@ export class PortfolioAutomationService {
             customerPhone: await customerPhone(),
             customerName: next.inquiryName,
             subject: next.inquirySubject,
-            details: incoming,
+            details:
+              meetingRequest && next.inquiryCompany && next.inquiryPreference
+                ? [
+                    `Company: ${next.inquiryCompany}`,
+                    `Preferred: ${next.inquiryPreference.date} ${String(Math.floor((next.inquiryPreference.from ?? 0) / 60)).padStart(2, '0')}:${String((next.inquiryPreference.from ?? 0) % 60).padStart(2, '0')} (${timezone}; not confirmed)`,
+                    `Purpose: ${incoming}`,
+                  ].join('\n')
+                : incoming,
             receivedAt: occurredAt.toISOString(),
           },
         );
@@ -548,7 +561,41 @@ export class PortfolioAutomationService {
       intent === 'BUSINESS_INFO' ||
       intent === 'CUSTOM'
     ) {
-      reply = intakePrompt ? menu.text + '\n\n' + intakePrompt : menu.text;
+      const meetingStep = next.stage === 'INQUIRY_COMPANY'
+        ? meetingRequestCompanyPrompt
+        : next.stage === 'INQUIRY_DATE'
+          ? meetingRequestDatePrompt
+          : undefined;
+      reply = menu.text +
+        (intakePrompt || meetingStep ? '\n\n' + (intakePrompt ?? meetingStep) : '');
+    } else if (next.stage === 'INQUIRY_COMPANY' && next.inquiryPurpose === 'MEETING') {
+      if (
+        content.type !== 'TEXT' ||
+        incoming.length < 2 ||
+        incoming.length > 120 ||
+        !/[\p{L}]/u.test(incoming) ||
+        looksLikeQuestion(incoming) ||
+        ['help', 'skip', 'yes', 'no', 'inquiry', 'owner', 'book'].includes(normalized)
+      ) {
+        reply = meetingRequestCompanyPrompt;
+      } else {
+        next = { ...next, stage: 'INQUIRY_DATE', inquiryCompany: incoming };
+        reply = meetingRequestDatePrompt;
+      }
+    } else if (next.stage === 'INQUIRY_DATE' && next.inquiryPurpose === 'MEETING') {
+      if (
+        content.type !== 'TEXT' ||
+        !preference || preference === 'AMBIGUOUS' ||
+        preference.from === undefined || preference.until === undefined ||
+        (preference.until <= preference.from)
+      ) {
+        reply = meetingRequestDatePrompt;
+      } else {
+        // REQUEST_ONLY cannot expose verifiable live slots. Save the
+        // preference as an owner-reviewed request, never a confirmed meeting.
+        next = { ...next, stage: 'INQUIRY_DETAILS', inquiryPreference: preference };
+        reply = meetingRequestDetailsPrompt;
+      }
     } else if (intakeInterruption) {
       reply = intakeInterruption;
     } else if (next.stage === 'BOOKINGS') {
