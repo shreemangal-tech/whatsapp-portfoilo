@@ -138,7 +138,7 @@ const stateSchema = z.strictObject({
     .optional(),
   answerQuestion: z
     .object({
-      text: z.string().min(1).max(600),
+      text: z.string().min(1).max(4096),
       source: z.string().min(1).max(1000),
     })
     .optional(),
