@@ -805,8 +805,15 @@ export async function selectBusinessAnswer(
 export async function selectWorkflowAnswer(
   question: string,
   canonicalOutcome: string,
+  publishedFacts: BusinessFact[] = [],
+  publishedIntents: readonly PublishedIntent[] = [],
 ): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
-  const prepared = prepareWorkflowReply(question, canonicalOutcome);
+  const prepared = prepareWorkflowReply(
+    question,
+    canonicalOutcome,
+    publishedFacts,
+    publishedIntents,
+  );
   if (!prepared) return null;
   const generated = await generateBusinessAnswer(prepared, undefined, true);
   return (
