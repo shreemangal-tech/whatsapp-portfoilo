@@ -31,6 +31,7 @@ import {
   closedPortfolioFormReply,
   isPortfolioInquiryStage,
   looksLikeQuestion,
+  isWorkflowHelpQuestion,
   meetingRequestCompanyPrompt,
   meetingRequestDatePrompt,
   meetingRequestDetailsPrompt,
@@ -442,7 +443,12 @@ export class PortfolioAutomationService {
           intent === 'TALK_TO_OWNER' ? 'OWNER_REQUESTED' : 'AI_FALLBACK';
       }
     } else if (intent === 'TALK_TO_OWNER' || intent === 'WELCOME') {
-      next = initial;
+      // A casual Hello during an active booking must not discard the
+      // collected company, date or slot. MENU remains an explicit reset.
+      if (intent !== 'WELCOME' || isMenu ||
+          ['menu', 'portfolio:menu', 'start'].includes(normalized)) {
+        next = initial;
+      }
       // HI is a short greeting. The owner may replace it; the shipped menu
       // default is not a personalized welcome. MENU still lists options.
       reply = intent === 'WELCOME' &&
@@ -624,6 +630,15 @@ export class PortfolioAutomationService {
       }
     } else if (intakeInterruption) {
       reply = intakeInterruption;
+    } else if (
+      isWorkflowHelpQuestion(incoming) &&
+      ['TYPE', 'DATE', 'SLOT'].includes(next.stage)
+    ) {
+      reply = next.stage === 'TYPE'
+        ? buildPortfolioMenuReply('book', publicProfile, types, assistant).text
+        : next.stage === 'DATE'
+          ? bookingDatePrompt
+          : bookingNumberPrompt;
     } else if (next.stage === 'BOOKINGS') {
       const bookingId = next.bookingChoices?.[Number(numberReply) - 1];
       if (!bookingId) {
