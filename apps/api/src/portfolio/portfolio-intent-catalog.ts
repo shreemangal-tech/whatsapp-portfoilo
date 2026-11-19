@@ -123,6 +123,7 @@ async function loadPublishedKnowledge(client: PrismaClient, clinicId: string) {
     items.success ? items.data : [],
     profile,
     meetingTypes,
+    assistant?.businessInstructions ?? '',
   );
   return { assistant, facts };
 }
