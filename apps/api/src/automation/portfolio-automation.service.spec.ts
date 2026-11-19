@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Prisma } from '@clinic/database';
 import {
   defaultBusinessAssistantText,
   type BusinessAssistantPreviewResponse,
@@ -1425,6 +1426,107 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
   });
 
+  it('does not treat an active name prompt courtesy as a customer name', async () => {
+    const { service, tx } = setup();
+    tx.patient.findFirstOrThrow.mockResolvedValue({
+      name: null,
+      whatsappE164: '+919999999999',
+    });
+    await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'CONTACT_NAME',
+          pendingQuestion: 'book a meeting',
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'Ok thanks' },
+      now,
+      'wamid.active-thanks',
+    );
+    expect(tx.patient.updateMany).not.toHaveBeenCalled();
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          botContextJson: expect.objectContaining({
+            stage: 'CONTACT_NAME',
+          }) as unknown,
+        }) as unknown,
+      }) as unknown,
+    );
+  });
+
+  it('does not suppress a question because of a foreign acknowledgement plan', async () => {
+    const { service, tx } = setup();
+    const response = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'Can you help with a website?' },
+      now,
+      'wamid.current-question',
+      {
+        clinicId: 'foreign-business',
+        sourceMessageId: 'wamid.current-question',
+        conversationId: conversation.id,
+        observedLastInboundAt: null,
+        observedLastInboundSource: null,
+        observedAutomationRevision: 0,
+        intent: 'ACKNOWLEDGE',
+        facts: {},
+      },
+    );
+    expect(response?.response).toBeDefined();
+    expect(response?.portfolioAiSource).toBe('wamid.current-question');
+  });
+
+  it('retains original company provenance when replaying a pending booking after name collection', async () => {
+    const { service, tx } = setup();
+    tx.patient.findFirstOrThrow.mockResolvedValue({
+      name: null,
+      whatsappE164: '+919999999999',
+    });
+    await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'CONTACT_NAME',
+          pendingQuestion: 'book a meeting, my business name is DMT',
+          updatedAt: now.toISOString(),
+          customerMemory: {
+            businessName: { value: 'DMT', source: 'wamid.original-company' },
+          },
+        },
+      },
+      { type: 'TEXT', text: 'My name is Ravi' },
+      now,
+      'wamid.current-name',
+    );
+    const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: {
+        botContextJson: {
+          customerMemory: {
+            businessName: { source: string };
+            customerName: { value: string; source: string };
+          };
+        };
+      };
+    };
+    expect(update.data.botContextJson.customerMemory.businessName.source).toBe(
+      'wamid.original-company',
+    );
+    expect(update.data.botContextJson.customerMemory.customerName).toEqual({
+      value: 'Ravi',
+      source: 'wamid.current-name',
+    });
+  });
+
   it('remembers DMT from Amazon-type website requirements and skips re-asking its company for booking', async () => {
     const { service, tx, inquiries } = setup();
     tx.portfolioAssistant.findUnique.mockResolvedValue({
@@ -1439,20 +1541,30 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     });
     const first = await service.process(
       tx as never,
-      { ...conversation, botState: 'PORTFOLIO_MENU', botContextJson: {
-        flow: 'BUSINESS_WHATSAPP_V1',
-        stage: 'MENU',
-        updatedAt: now.toISOString(),
-      } },
-      { type: 'TEXT', text: 'I want a website like amazon type , my business name is DMT' },
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'MENU',
+          updatedAt: now.toISOString(),
+        },
+      },
+      {
+        type: 'TEXT',
+        text: 'I want a website like amazon type , my business name is DMT',
+      },
       now,
       'wamid.dmt',
     );
-    expect(first?.response).toHaveProperty('text', expect.stringContaining('DMT') as unknown);
+    expect(first?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('DMT') as unknown,
+    );
     expect(first?.portfolioAiWorkflow).toBe(true);
     expect(inquiries.recordInboundInTransaction).toHaveBeenCalledTimes(1);
     const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
-      data: { mode?: string; botContextJson: Record<string, unknown> };
+      data: { mode?: string; botContextJson: Prisma.JsonValue };
     };
     expect(saved.data.mode).toBeUndefined();
     expect(saved.data.botContextJson).toMatchObject({
@@ -1460,14 +1572,18 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     });
     const next = await service.process(
       tx as never,
-      { ...conversation, botState: 'PORTFOLIO_MENU',
-        botContextJson: saved.data.botContextJson },
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: saved.data.botContextJson,
+      },
       { type: 'TEXT', text: 'I want an appointment' },
       new Date(now.getTime() + 1000),
       'wamid.dmt-appointment',
     );
     expect(next?.response).toHaveProperty(
-      'text', expect.stringContaining('date and time') as unknown,
+      'text',
+      expect.stringContaining('date and time') as unknown,
     );
     const later = tx.conversation.updateMany.mock.lastCall?.[0] as {
       data: { botContextJson: Record<string, unknown> };
@@ -1487,7 +1603,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     const result = await service.process(
       tx as never,
       {
-        ...conversation, botState: 'PORTFOLIO_MENU',
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
         botContextJson: {
           flow: 'BUSINESS_WHATSAPP_V1',
           stage: 'INQUIRY_DATE',
@@ -1499,10 +1616,12 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         },
       },
       { type: 'TEXT', text: 'Tomorrow morning 1 PM' },
-      now, 'wamid.conflicting-time',
+      now,
+      'wamid.conflicting-time',
     );
     expect(result?.response).toHaveProperty(
-      'text', expect.stringContaining('two different times') as unknown,
+      'text',
+      expect.stringContaining('two different times') as unknown,
     );
     const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
       data: { botContextJson: { stage: string; inquiryPreference?: unknown } };
@@ -1516,13 +1635,18 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     const { service, tx, inquiries } = setup();
     const result = await service.process(
       tx as never,
-      { ...conversation, botState: 'PORTFOLIO_MENU', botContextJson: {
-        flow: 'BUSINESS_WHATSAPP_V1',
-        stage: 'MENU',
-        updatedAt: now.toISOString(),
-      } },
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'MENU',
+          updatedAt: now.toISOString(),
+        },
+      },
       { type: 'TEXT', text: 'Ok thanks' },
-      now, 'wamid.thanks',
+      now,
+      'wamid.thanks',
     );
     expect(result?.status).toBe('PROCESSED');
     expect(result?.response).toBeUndefined();
@@ -1544,17 +1668,26 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     });
     const result = await service.process(
       tx as never,
-      { ...conversation, botState: 'PORTFOLIO_MENU', botContextJson: {
-        flow: 'BUSINESS_WHATSAPP_V1', stage: 'MENU', updatedAt: now.toISOString(),
-      } },
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'MENU',
+          updatedAt: now.toISOString(),
+        },
+      },
       { type: 'TEXT', text: 'I need appointment , where you are today' },
-      now, 'wamid.location',
+      now,
+      'wamid.location',
     );
     expect(result?.response).toHaveProperty(
-      'text', expect.stringContaining('123 Connaught Place') as unknown,
+      'text',
+      expect.stringContaining('123 Connaught Place') as unknown,
     );
     expect(result?.response).toHaveProperty(
-      'text', expect.stringContaining('business or company name') as unknown,
+      'text',
+      expect.stringContaining('business or company name') as unknown,
     );
   });
 

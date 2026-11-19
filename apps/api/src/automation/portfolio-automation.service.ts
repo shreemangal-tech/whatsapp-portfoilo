@@ -263,6 +263,7 @@ export class PortfolioAutomationService {
       occurredAt.getTime() - Date.parse(previous.data.updatedAt) < SESSION_MS;
     const contact =
       patient.name === null &&
+      !isSimpleCourtesyClose(incoming) &&
       (awaitingName ||
         ((!previous.success || previous.data.stage === 'MENU') &&
           /^(?:my name is|i am|i’m|i'm|this is)\s/iu.test(incoming))) &&
@@ -384,12 +385,13 @@ export class PortfolioAutomationService {
     // Customer-supplied facts are not business knowledge. Recognize only
     // explicit self-identification if model planning is off or unavailable.
     const explicitFacts = extractExplicitCustomerFacts(
-      incoming,
+      inputText(content),
       sourceMessageId ?? '',
     );
     // A booking request alone is not the customer's project requirement.
     if (intent === 'BOOK') delete explicitFacts.requirement;
     const suppliedFacts =
+      assistantRow?.aiEnabled === true &&
       turnPlan?.clinicId === conversation.clinicId &&
       turnPlan.sourceMessageId === sourceMessageId
         ? turnPlan.facts
@@ -401,10 +403,13 @@ export class PortfolioAutomationService {
         (turnPlan?.intent === 'PROVIDE_DETAILS' &&
           Object.keys(suppliedFacts ?? {}).length > 0));
     const courtesyClose =
-      isMenu &&
+      next.stage === 'MENU' &&
       routedMenu.intent === 'UNKNOWN' &&
       (isSimpleCourtesyClose(incoming) ||
-        turnPlan?.intent === 'ACKNOWLEDGE');
+        (suppliedFacts !== undefined &&
+          turnPlan?.intent === 'ACKNOWLEDGE' &&
+          incoming.length <= 80 &&
+          !looksLikeQuestion(incoming)));
     const workflowWithoutAi =
       !aiForQuestion &&
       !!sourceMessageId &&
@@ -1229,13 +1234,17 @@ export class PortfolioAutomationService {
     // in the same turn. Never discard the second question or invent an office.
     const wantsBusinessLocation =
       intent === 'BOOK' &&
-      ((turnPlan?.clinicId === conversation.clinicId &&
+      ((assistantRow?.aiEnabled === true &&
+        turnPlan?.clinicId === conversation.clinicId &&
         turnPlan.sourceMessageId === sourceMessageId &&
         turnPlan.asksBusinessLocation === true) ||
-        /\bwhere\s+(?:are|is)\s+(?:you|your\s+(?:office|business)|the\s+(?:office|business))\b/iu.test(
+        /\bwhere\s+(?:(?:are|is)\s+(?:you|your\s+(?:office|business)|the\s+(?:office|business))|you\s+are)\b/iu.test(
           incoming,
         ));
     if (wantsBusinessLocation) {
+      // The combined response is a server-validated workflow step, not an
+      // exact standalone greeting that may use the direct-send exception.
+      introductionOnly = false;
       const address = publicProfile.address?.trim().slice(0, 300);
       reply += address
         ? `\n\nPublished business address: ${address}`

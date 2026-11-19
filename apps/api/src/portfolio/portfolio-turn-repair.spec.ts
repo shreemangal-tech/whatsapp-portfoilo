@@ -11,10 +11,7 @@ const zone = 'Asia/Kolkata';
 
 describe('Real WhatsApp screenshot regression: DMT, booking time and courtesy', () => {
   it.each([
-    [
-      'I want a website like amazon type , my business name is DMT',
-      'DMT',
-    ],
+    ['I want a website like amazon type , my business name is DMT', 'DMT'],
     ['Company name is DMT', 'DMT'],
     ['My business is ZBW and I want ecommerce website', 'ZBW'],
     ['my company name: Acme Digital', 'Acme Digital'],
@@ -32,30 +29,39 @@ describe('Real WhatsApp screenshot regression: DMT, booking time and courtesy', 
     'My business is owner@example.com',
     'My company name: 1234567890',
   ])('does not guess a customer business from %s', (message) => {
-    expect(extractExplicitCustomerFacts(message, 'wamid.real').businessName)
-      .toBeUndefined();
+    expect(
+      extractExplicitCustomerFacts(message, 'wamid.real').businessName,
+    ).toBeUndefined();
   });
 
   it('captures explicit customer name without interpreting website requirements as a name', () => {
-    expect(extractExplicitCustomerFacts(
-      'My name is Rahul. I want a website',
-      'wamid.name',
-    ).customerName).toEqual({ value: 'Rahul', source: 'wamid.name' });
-    expect(extractExplicitCustomerFacts(
-      'I am looking for ecommerce website',
-      'wamid.name',
-    ).customerName).toBeUndefined();
+    expect(
+      extractExplicitCustomerFacts(
+        'My name is Rahul. I want a website',
+        'wamid.name',
+      ).customerName,
+    ).toEqual({ value: 'Rahul', source: 'wamid.name' });
+    expect(
+      extractExplicitCustomerFacts(
+        'I am looking for ecommerce website',
+        'wamid.name',
+      ).customerName,
+    ).toBeUndefined();
   });
 
   it.each([
     'Tomorrow morning 1 PM',
+    'Tomorrow morning, 1 PM',
     'Tomorrow evening 10 AM',
     '2026-12-02 morning 1 PM',
     'Tomorrow afternoon 11 AM',
-  ])('does not treat contradictory time description %s as a valid slot', (message) => {
-    expect(parseBookingPreference(message, now, zone)).toBe('AMBIGUOUS');
-    expect(conflictingMeridiemPrompt(message)).toContain('different times');
-  });
+  ])(
+    'does not treat contradictory time description %s as a valid slot',
+    (message) => {
+      expect(parseBookingPreference(message, now, zone)).toBe('AMBIGUOUS');
+      expect(conflictingMeridiemPrompt(message)).toContain('different times');
+    },
+  );
 
   it('keeps an unambiguous preferred time and never invents availability', () => {
     expect(parseBookingPreference('2026-12-02 4 PM', now, zone)).toEqual({

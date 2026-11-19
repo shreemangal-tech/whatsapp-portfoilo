@@ -238,8 +238,9 @@ describe('AI contextual understanding outside webhook transactions', () => {
       serviceInterest: null,
       requirement: null,
     });
-    await expect(service.prepare({ ...input, message: 'Ok thanks' }))
-      .resolves.toMatchObject({ intent: 'ACKNOWLEDGE' });
+    await expect(
+      service.prepare({ ...input, message: 'Ok thanks' }),
+    ).resolves.toMatchObject({ intent: 'ACKNOWLEDGE' });
   });
 
   it('does not hallucinate a booking from an unrelated greeting', async () => {

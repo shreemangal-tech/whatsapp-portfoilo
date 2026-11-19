@@ -34,7 +34,7 @@ export function isNaturalBookingRequest(text: string): boolean {
   )
     return false;
   return (
-    /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:(?:i|we) (?:really )?(?:need|want|would like)(?: to (?:book|schedule|arrange|reserve|make|get|have))? |(?:(?:can|could|would|will) (?:i|we|you) )?(?:please )?(?:book|schedule|arrange|reserve|make|get|have)(?: me| us)? )(?:a |an |some )?(?:booking|appointment|meeting|consultation|reservation|slot|call)\b(?:\s+.*)?$/u.test(
+    /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:(?:i|we) (?:really )?(?:need|want|would like)(?: to (?:book|schedule|arrange|reserve|make|get|have))? |(?:(?:can|could|would|will) (?:i|we|you) )?(?:please )?(?:book|schedule|arrange|reserve|make|get|have)(?: me| us)? )(?:a |an |some )?(?:booking|appointment|meeting|consultation|reservation|slot|call)\b(?:[,\s]+.*)?$/u.test(
       input,
     ) ||
     /(?:meeting|appointment|booking|मीटिंग|अपॉइंटमेंट)\s+(?:chahiye|karni hai|book karni hai|lena hai|चाहिए|करनी है)(?:[.!?]|$)/iu.test(
@@ -99,9 +99,14 @@ export function parseBookingPreference(
     const minute = Number(clock[2] ?? '0');
     if (minute > 59 || hour < 1 || hour > 12) return null;
     const meridiem = clock[3];
-    const evening = /(?:^|\s)(?:evening|shaam|sham|शाम)(?=\s|$)/u.test(input);
-    const morning = /(?:^|\s)(?:morning|subah|सुबह)(?=\s|$)/u.test(input);
-    const afternoon = /(?:^|\s)(?:afternoon|dopahar|दोपहर)(?=\s|$)/u.test(input);
+    const evening = /(?:^|\s)(?:evening|shaam|sham|शाम)(?=\s|[,.!?]|$)/u.test(
+      input,
+    );
+    const morning = /(?:^|\s)(?:morning|subah|सुबह)(?=\s|[,.!?]|$)/u.test(
+      input,
+    );
+    const afternoon =
+      /(?:^|\s)(?:afternoon|dopahar|दोपहर)(?=\s|[,.!?]|$)/u.test(input);
     // A contradictory clock phrase is not a confirmed 13:00 preference.
     if (
       (morning && meridiem === 'pm') ||

@@ -1,6 +1,14 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated 2026-11-19 for the contextual orchestration branch review and local verification.
+Updated 2026-11-19 for the DMT conversation repair review and local verification.
+
+## DMT conversation repair review — 2026-11-19
+
+- Reviewed `codex/conversation-repair-dmt-20261119@855db83` against `main@64b7eee`. The branch records explicitly supplied company/project details with message provenance, skips repeated company questions, clarifies contradictory times, closes courtesy messages and combines booking intake with a published location response.
+- Fixed adjacent-colon fact extraction, punctuation in booking requests and time descriptions, replayed-question provenance, foreign/disabled planner signals and courtesy handling during name collection. Combined introduction/address replies use the canonical workflow worker; no model receives booking mutation authority.
+- Added PostgreSQL journeys for first-contact booking/location delivery with duplicate dispatch and the complete DMT project/name/time/purpose/courtesy sequence with AI disabled. The latter verifies exactly one final request, original company provenance and no automatic appointment.
+- Passed all 637 API unit tests, API lint/typecheck/build, repository formatting, six API E2E tests and four Chromium owner/assistant journeys. A fresh dedicated PostgreSQL/Redis run passed all 286 API integration tests across 37 files (including 50 outbound tests) and 13 database tests after applying the existing 55 migrations. Failed/interrupted review runs and corrected expectations are documented in `DMT_WHATSAPP_CONVERSATION_REPAIR_2026-11-19.md`.
+- No dependency or schema migration was added. Deployment, current-head hosted CI and live Meta/OpenRouter acceptance remain unverified; the optional planner remains disabled by default and P-008/full live V1 acceptance remains incomplete.
 
 ## Contextual orchestration review — 2026-11-19
 

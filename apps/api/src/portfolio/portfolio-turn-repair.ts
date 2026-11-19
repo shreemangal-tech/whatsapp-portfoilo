@@ -12,10 +12,7 @@ export function extractExplicitCustomerFacts(
   const result: CustomerMemory = {};
   if (!sourceMessageId || message.length > 600) return result;
 
-  const capture = (
-    pattern: RegExp,
-    field: 'businessName' | 'customerName',
-  ) => {
+  const capture = (pattern: RegExp, field: 'businessName' | 'customerName') => {
     const match = pattern.exec(message);
     if (!match?.[1]) return;
     const value = match[1]
@@ -29,31 +26,33 @@ export function extractExplicitCustomerFacts(
       !/[\p{L}]/u.test(value) ||
       value.includes('@') ||
       /https?:\/\/|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\d{6,}/iu.test(value) ||
-      /^(?:not sure|unknown|none|no|yes|tomorrow|today|appointment|meeting)$/iu.test(value)
-    ) return;
+      /^(?:not sure|unknown|none|no|yes|tomorrow|today|appointment|meeting)$/iu.test(
+        value,
+      )
+    )
+      return;
     result[field] = { value, source: sourceMessageId };
   };
   capture(
-    /\b(?:my|our)\s+(?:(?:business|company)\s+name|company|business)\s+(?:is|:|=)\s*([^\n,.;!?]+)/iu,
+    /\b(?:my|our)\s+(?:(?:business|company)\s+name|company|business)(?:\s+is\b|\s*[:=])\s*([^\n,.;!?]+)/iu,
     'businessName',
   );
   if (!result.businessName) {
     capture(
-      /\b(?:business|company)\s+name\s+(?:is|:|=)\s*([^\n,.;!?]+)/iu,
+      /\b(?:business|company)\s+name(?:\s+is\b|\s*[:=])\s*([^\n,.;!?]+)/iu,
       'businessName',
     );
   }
-  capture(
-    /\bmy\s+name\s+(?:is|:|=)\s*([^\n,.;!?]+)/iu,
-    'customerName',
-  );
+  capture(/\bmy\s+name(?:\s+is\b|\s*[:=])\s*([^\n,.;!?]+)/iu, 'customerName');
   // With explicitly identified business context, retain the customer's own
   // project requirement as an assertion, not as a business service claim.
   if (result.businessName) {
-    const requirement = /\b(?:i|we)\s+(?:want|need|(?:am|are)\s+looking\s+for)\s+([^,.;!?\n]+)/iu.exec(message)?.[1]
-      ?.trim()
-      .replace(/\s+(?:and|but)\s+(?:my|our)\b.*$/iu, '')
-      .trim();
+    const requirement =
+      /\b(?:i|we)\s+(?:want|need|(?:am|are)\s+looking\s+for)\s+([^,.;!?\n]+)/iu
+        .exec(message)?.[1]
+        ?.trim()
+        .replace(/\s+(?:and|but)\s+(?:my|our)\b.*$/iu, '')
+        .trim();
     if (
       requirement &&
       requirement.length > 3 &&

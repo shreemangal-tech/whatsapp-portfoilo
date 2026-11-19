@@ -2521,6 +2521,128 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     ).rejects.toMatchObject({ code: 'BUSINESS_HANDOFF_SOURCE_INVALID' });
   });
 
+  it('delivers a first-contact booking and published location through workflow recovery once', async () => {
+    await setupContactJourney();
+    await database.client.portfolioProfile.upsert({
+      where: { clinicId },
+      create: {
+        clinicId,
+        ownerName: 'Fixture owner',
+        category: 'OTHER',
+        address: '123 Fixture Street',
+      },
+      update: { address: '123 Fixture Street' },
+    });
+    const before = http.requests.length;
+    const turn = await receiveContactText(
+      'I need appointment, where you are today',
+    );
+    if (!turn.job) throw new Error('Expected a combined workflow message.');
+    await expect(
+      database.client.message.findUniqueOrThrow({
+        where: { id: turn.job.messageId },
+      }),
+    ).resolves.toMatchObject({
+      structuredPayloadJson: {
+        portfolioAiWorkflow: true,
+        portfolioAiSource: turn.source,
+      },
+    });
+    await processor.process(turn.job);
+    await processor.process(turn.job);
+    expect(http.requests).toHaveLength(before + 1);
+    await expect(
+      database.client.message.findUniqueOrThrow({
+        where: { id: turn.job.messageId },
+      }),
+    ).resolves.toMatchObject({
+      status: 'SENT',
+      textBody: expect.stringContaining('123 Fixture Street') as unknown,
+    });
+    await expect(
+      database.client.conversation.findUniqueOrThrow({
+        where: { id: conversationId },
+      }),
+    ).resolves.toMatchObject({
+      mode: 'BOT',
+      botContextJson: { stage: 'CONTACT_NAME' },
+    });
+  });
+
+  it('captures the DMT project, clarifies time, saves one request and closes courtesy without AI', async () => {
+    await setupContactJourney();
+    const before = http.requests.length;
+    const steps = [
+      ['Hi', 'MENU'],
+      ['I want a website like amazon type, my business name is DMT', 'MENU'],
+      ['I want an appointment', 'INQUIRY_NAME'],
+      ['My name is Ravi', 'INQUIRY_DATE'],
+      ['Tomorrow morning, 1 PM', 'INQUIRY_DATE'],
+      ['tomorrow 4 PM', 'INQUIRY_DETAILS'],
+      ['Discuss the website requirements', 'MENU'],
+      ['Ok thanks', 'MENU'],
+    ] as const;
+    let projectSource = '';
+    for (const [index, [text, stage]] of steps.entries()) {
+      const turn = await receiveContactText(text);
+      if (text === 'Ok thanks') {
+        expect(turn.job).toBeUndefined();
+      } else {
+        if (!turn.job) throw new Error('Expected a queued DMT workflow reply.');
+        await processor.process(turn.job);
+        await processor.process(turn.job);
+        const message = await database.client.message.findUniqueOrThrow({
+          where: { id: turn.job.messageId },
+        });
+        expect(message.status).toBe('SENT');
+        if (index === 1) {
+          projectSource = turn.source;
+          expect(message.textBody).toContain('website like amazon type');
+        }
+        if (index === 4)
+          expect(message.textBody).toContain('two different times');
+        if (index === 6) expect(message.textBody).toContain('not confirmed');
+      }
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+        }),
+      ).resolves.toMatchObject({
+        mode: 'BOT',
+        botContextJson: {
+          stage,
+          ...(index >= 1
+            ? {
+                customerMemory: {
+                  businessName: { value: 'DMT', source: projectSource },
+                },
+              }
+            : {}),
+        },
+      });
+    }
+    expect(http.requests).toHaveLength(before + steps.length - 1);
+    const project =
+      await database.client.portfolioInquiryEvent.findUniqueOrThrow({
+        where: {
+          clinicId_sourceMessageId: {
+            clinicId,
+            sourceMessageId: projectSource,
+          },
+        },
+      });
+    const inquiry = await database.client.portfolioInquiry.findUniqueOrThrow({
+      where: { id: project.inquiryId },
+      include: { events: true },
+    });
+    expect(
+      inquiry.events.filter((event) => event.content.includes('Company: DMT')),
+    ).toHaveLength(1);
+    expect(
+      await database.client.portfolioMeeting.count({ where: { clinicId } }),
+    ).toBe(0);
+  });
+
   it('runs an enabled metered planner outside webhook locks and applies sourced meeting details once', async () => {
     await setupContactJourney();
     await database.client.portfolioAssistant.update({

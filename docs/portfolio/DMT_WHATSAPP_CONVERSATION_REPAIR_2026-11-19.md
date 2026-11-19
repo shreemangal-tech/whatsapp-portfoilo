@@ -3,19 +3,19 @@
 **Source:** Three customer WhatsApp screenshots supplied 2026-11-19.  
 **Base:** `main@64b7eee8b8a4179d1ea0e2cbcdb30d40586b37c8` (PR #9 had already merged).  
 **Branch:** `codex/conversation-repair-dmt-20261119`.  
-**Status:** Changes committed only to feature branch; **not deployed**. Full automated and live tests still required.
+**Status:** Local branch review and automated verification; **not deployed**. Live provider acceptance remains required.
 
 ## Screenshot symptoms and fixes
 
-| Screenshot symptom | Mechanism | Branch change |
-|---|---|---|
+| Screenshot symptom                                                                    | Mechanism                                                                                                                   | Branch change                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `I want a website like amazon type, my business name is DMT` → generic owner fallback | Bare customer self-description routed to business FAQ answer verification, while AI contextual planner is still default-off | Narrow source-verified customer fact extraction; save DMT and the customer's project description in existing `botContextJson.customerMemory`; store a tenant-scoped owner-visible lead before acknowledging requirements; do not claim an owner has read it |
-| `I want an appointment` → asks for company already provided | Previous statement not reliably recognized as structured customer memory | Booking intake reads stored company and skips duplicate company question |
-| `Tomorrow morning 1 PM` → repeats generic date prompt | Parser previously treated PM as authoritative despite contradictory `morning`, or failed to explain why ambiguous | Reject contradictory clock phrases as `AMBIGUOUS` and ask specifically for an exact date/time; no fake availability |
-| `Ok thanks` after request saved → unnecessary sales follow-up | Social acknowledgement treated as free-text business question | Silent courtesy close only when no intake is active; never suppress a new task such as `Thanks, book a meeting` |
-| `I need appointment, where you are today` → generic fallback | Multiple requests and production/runtime state may be involved | Add typed model `asksBusinessLocation` secondary signal; booking path appends **published** business address or explicitly notes it is unpublished, without inventing a location |
+| `I want an appointment` → asks for company already provided                           | Previous statement not reliably recognized as structured customer memory                                                    | Booking intake reads stored company and skips duplicate company question                                                                                                                                                                                    |
+| `Tomorrow morning 1 PM` → repeats generic date prompt                                 | Parser previously treated PM as authoritative despite contradictory `morning`, or failed to explain why ambiguous           | Reject contradictory clock phrases as `AMBIGUOUS` and ask specifically for an exact date/time; no fake availability                                                                                                                                         |
+| `Ok thanks` after request saved → unnecessary sales follow-up                         | Social acknowledgement treated as free-text business question                                                               | Silent courtesy close only when no intake is active; never suppress a new task such as `Thanks, book a meeting`                                                                                                                                             |
+| `I need appointment, where you are today` → generic fallback                          | Multiple requests and production/runtime state may be involved                                                              | Add typed model `asksBusinessLocation` secondary signal; booking path appends **published** business address or explicitly notes it is unpublished, without inventing a location                                                                            |
 
-**Important:** The current `main` pure booking classifier *already* recognizes the exact last screenshot phrase as `BOOK`. This symptom is **not** proven to originate in the latest code's phrase classifier. Verify deployed SHA, business assistant config, `PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED`, actual conversation `mode` and state, last inbound source/automation revision, outbound send/failure status and provider webhook logs.
+**Important:** The current `main` pure booking classifier _already_ recognizes the exact last screenshot phrase as `BOOK`. This symptom is **not** proven to originate in the latest code's phrase classifier. Verify deployed SHA, business assistant config, `PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED`, actual conversation `mode` and state, last inbound source/automation revision, outbound send/failure status and provider webhook logs.
 
 ## Architecture/safety contracts
 
@@ -33,7 +33,11 @@
 - `apps/api/src/automation/portfolio-automation.service.spec.ts`: DMT website lead → stored customer memory → new meeting skips company; conflicting time keeps `INQUIRY_DATE`; courtesy does not send another message; combined appointment/address uses published address.
 - `apps/api/src/portfolio/portfolio-turn-planner.behavior.spec.ts`: AI multi-intent booking plus location and acknowledgement planning.
 
-**Executed in this conversation:** 13/13 isolated smoke assertions against source functions fetched from this branch passed (company/requirement extraction, PII false positives, courtesy distinction, conflicting meridiem). **Not executed:** whole Vitest suites, database integration, worker/outbox, end-to-end WhatsApp, build, typecheck and formatting.
+The initial branch author ran 13 isolated source-function smoke assertions. The checkout review supersedes that limited evidence: all 637 API unit tests, API lint/typecheck/build, repository formatting, six API E2E tests and four Chromium owner/assistant journeys passed locally. A fresh dedicated PostgreSQL/Redis run passed all 286 API integration tests across 37 files (including all 50 outbound tests) and all 13 database tests after applying the existing 55 migrations. No live WhatsApp/OpenRouter call or hosted CI result is claimed.
+
+Earlier runs exposed genuine extraction/routing failures, a test type error and two incorrect integration expectations (the request-only intake stage and workflow metadata after worker normalization). These were corrected. A host/Docker interruption stopped an earlier full run; it is not passing evidence. The complete passing run used a fresh test database after Docker recovery.
+
+Review fixes cover the literal comma-separated booking/location screenshot, adjacent-colon company names, punctuation after time-of-day words, original message provenance when a pending question is replayed, foreign/disabled planner acknowledgement signals and courtesy messages during name collection. Combined greeting/address responses use canonical workflow delivery. Added database journeys exercise duplicate worker dispatch and the complete DMT sequence with AI disabled, checking saved provenance, one final request and zero confirmed appointments.
 
 ### Mandatory commands on the real checkout with isolated test DB
 
