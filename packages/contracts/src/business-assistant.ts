@@ -194,7 +194,7 @@ export type BookingPreview = z.infer<typeof bookingPreviewSchema>;
 /** Owner-only preview of unsaved business responses. */
 export const businessAssistantPreviewRequestSchema = z
   .strictObject({
-    question: z.string().trim().min(1).max(600),
+    question: z.string().trim().min(1).max(4096),
     draft: updateBusinessAssistantConfigSchema,
     inquiryStage: businessInquiryPreviewStageSchema.optional(),
     booking: bookingPreviewSchema.optional(),
