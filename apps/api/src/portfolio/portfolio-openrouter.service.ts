@@ -8,7 +8,8 @@ import {
   type PortfolioMenuProfile,
   type PortfolioMenuMeetingType,
 } from './portfolio-whatsapp-menu.js';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { PortfolioInquiryService } from './portfolio-inquiry.service.js';
 import {
   businessAssistantItemLimit,
   businessAssistantItemSchema,
@@ -849,6 +850,7 @@ export class PortfolioOpenRouterService {
   constructor(
     private readonly database: DatabaseService,
     private readonly audit: AuditService,
+    @Optional() private readonly inquiries?: PortfolioInquiryService,
   ) {}
 
   async prepare(input: PendingReply): Promise<{
@@ -1080,7 +1082,9 @@ export class PortfolioOpenRouterService {
     }
 
     const authorized = await this.database.client.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR SHARE`;
+      // Follow-up cases may require the clinic lock. Use the same lock order
+      // as inbound webhook transactions to avoid SHARE-to-UPDATE deadlocks.
+      await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM conversations WHERE clinic_id = ${clinicId}::uuid AND id = ${conversationId}::uuid FOR UPDATE`;
       const current = await tx.conversation.findFirst({
         where: {
@@ -1153,50 +1157,47 @@ export class PortfolioOpenRouterService {
         },
       });
       if (persisted.count !== 1) return null;
-      const handedOff =
-        !answer &&
-        !workflowRecovery &&
-        !temporaryFailure &&
-        (!reply || !input.sideQuestion);
-      if (workflowRecovery) {
+      const needsOwnerCase = !answer && !workflowRecovery;
+      // The fallback is only truthful when a persisted owner case exists.
+      // AI failures must not silently turn BOT into HUMAN: a customer may
+      // immediately correct the question or request an appointment.
+      if (needsOwnerCase) {
+        if (!this.inquiries) {
+          throw new Error('PORTFOLIO_INQUIRY_SERVICE_UNAVAILABLE');
+        }
+        const recipient = await tx.conversation.findFirstOrThrow({
+          where: { clinicId, id: conversationId },
+          select: {
+            patient: { select: { whatsappE164: true, name: true } },
+          },
+        });
+        await this.inquiries.recordInboundInTransaction(tx, clinicId, {
+          sourceMessageId: source,
+          customerPhone: recipient.patient.whatsappE164,
+          ...(recipient.patient.name
+            ? { customerName: recipient.patient.name }
+            : {}),
+          subject: customerQuestion.slice(0, 500),
+          receivedAt: inbound.createdAt.toISOString(),
+        }, customerQuestion);
         await this.audit.record(tx, {
-          action: 'PORTFOLIO_WORKFLOW_REPLY_RECOVERED',
+          action: 'BUSINESS_AI_OWNER_FOLLOWUP_SAVED',
           actorType: 'SYSTEM',
-          before: { mode: 'BOT' },
-          after: { reason: failureReason ?? 'generation_unavailable', source },
+          before: {},
+          after: { source, reason: failureReason ?? 'not_grounded' },
           clinicId,
           entityId: conversationId,
           entityType: 'CONVERSATION',
           requestId: currentRequestId(),
         });
       }
-      if (handedOff) {
-        const handoffRequestedAt = new Date();
-        const handoffDueAt = portfolioHandoffDueAt(
-          handoffRequestedAt,
-          assistant?.responseTargetMinutes,
-        );
-        await tx.conversation.updateMany({
-          where: { clinicId, id: conversationId, mode: 'BOT' },
-          data: {
-            mode: 'HUMAN',
-            handoffRequestedAt,
-            handoffNotifiedAt: null,
-            handoffEmailAttemptAt: null,
-            handoffDueAt,
-            handoffReason: 'AI_FALLBACK',
-          },
-        });
+      const handedOff = false;
+      if (workflowRecovery) {
         await this.audit.record(tx, {
-          action: 'CONVERSATION_HANDOFF_REQUESTED',
+          action: 'PORTFOLIO_WORKFLOW_REPLY_RECOVERED',
           actorType: 'SYSTEM',
           before: { mode: 'BOT' },
-          after: {
-            mode: 'HUMAN',
-            source: 'BUSINESS_AI_FALLBACK',
-            reason: 'AI_FALLBACK',
-            handoffDueAt: handoffDueAt?.toISOString() ?? null,
-          },
+          after: { reason: failureReason ?? 'generation_unavailable', source },
           clinicId,
           entityId: conversationId,
           entityType: 'CONVERSATION',
