@@ -176,6 +176,7 @@ export class PortfolioAutomationService {
     portfolioAiSideQuestion?: boolean;
     portfolioAiWorkflow?: boolean;
     portfolioGreeting?: boolean;
+    portfolioOwnerHandoffSource?: string;
   } | null> {
     const clinic = await tx.clinic.findUniqueOrThrow({
       where: { id: conversation.clinicId },
@@ -294,6 +295,7 @@ export class PortfolioAutomationService {
       | 'AI_FALLBACK'
       | undefined;
     let portfolioAiSource: string | undefined;
+    let portfolioOwnerHandoffSource: string | undefined;
     let portfolioAiSideQuestion = false;
     let portfolioAiWorkflow = false;
     let bookingConfirmationNoticeOnly = false;
@@ -967,7 +969,8 @@ export class PortfolioAutomationService {
       portfolioAiWorkflow = false;
     } else if (!isGreeting) {
       if (handoff) {
-        replyToSend = ownerFallback;
+        replyToSend = ownerFallback ?? defaultBusinessAssistantText.fallbackText;
+        portfolioOwnerHandoffSource = sourceMessageId;
       } else if (
         sourceMessageId &&
         !portfolioAiSource &&
@@ -984,7 +987,8 @@ export class PortfolioAutomationService {
           handoff = true;
           handoffReason = 'AI_FALLBACK';
           next = initial;
-          replyToSend = ownerFallback;
+          replyToSend = ownerFallback ?? defaultBusinessAssistantText.fallbackText;
+          portfolioOwnerHandoffSource = sourceMessageId;
         }
       }
     }
@@ -1047,6 +1051,9 @@ export class PortfolioAutomationService {
         : {}),
       status: 'PROCESSED',
       ...(isGreeting ? { portfolioGreeting: true } : {}),
+      ...(portfolioOwnerHandoffSource
+        ? { portfolioOwnerHandoffSource }
+        : {}),
       ...(portfolioAiSource
         ? { portfolioAiSource, portfolioAiSideQuestion, portfolioAiWorkflow }
         : {}),
