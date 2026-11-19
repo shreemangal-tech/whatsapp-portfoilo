@@ -544,8 +544,8 @@ export function SettingsBusinessAssistant({
                 <span>
                   {previewContext ? 'Customer reply' : 'Customer question'}
                 </span>
-                <input
-                  type="text"
+                <textarea
+                  rows={4}
                   value={previewQuestion}
                   maxLength={4096}
                   disabled={bookingCompleted}
