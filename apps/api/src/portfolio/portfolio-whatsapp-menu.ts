@@ -368,7 +368,11 @@ export function buildPortfolioMenuReply(
       text: 'Your message is in the business inbox. ' + ownerReplyExpectation,
     };
   }
-  if (intent === 'BOOK' && profile.bookingMode === 'REQUEST_ONLY') {
+  if (
+    intent === 'BOOK' &&
+    (profile.bookingMode === 'REQUEST_ONLY' ||
+      !meetingTypes.some((type) => type.active))
+  ) {
     return {
       intent,
       handoff: false,
@@ -432,12 +436,30 @@ export function buildPortfolioMenuReply(
       const requested = normalizedQuestion(String(input));
       const wantsEmail = /\b(?:email|e mail|mail id)\b/u.test(requested);
       const wantsPhone = /\b(?:phone|mobile|contact|whatsapp)\b/u.test(requested);
+      // Owner-approved FAQ contact answers are valid published evidence too;
+      // never invent details if neither profile nor published FAQ has them.
+      const ownerContactAnswer = (kind: 'email' | 'phone'): string | null => {
+        const pattern = kind === 'email'
+          ? /\b(?:email|e mail|mail id)\b/u
+          : /\b(?:phone|mobile|contact number|whatsapp number)\b/u;
+        const item = assistant?.items.find((candidate) =>
+          candidate.enabled &&
+          pattern.test(normalizedQuestion(
+            [candidate.question, ...candidate.keywords].join(' '),
+          )),
+        );
+        return item ? cleanMessage(item.answer, 1500) : null;
+      };
       const contactDetails = [
         ...(wantsEmail
-          ? [labelledDetail('Email', clean(profile.email, 254)) ?? 'Business email: not published']
+          ? [labelledDetail('Email', clean(profile.email, 254)) ??
+              ownerContactAnswer('email') ??
+              'Business email: not published in contact settings or published FAQs']
           : []),
         ...(wantsPhone
-          ? [labelledDetail('Phone', clean(profile.phone, 30)) ?? 'Business phone: not published']
+          ? [labelledDetail('Phone', clean(profile.phone, 30)) ??
+              ownerContactAnswer('phone') ??
+              'Business phone: not published in contact settings or published FAQs']
           : []),
       ];
       return {
