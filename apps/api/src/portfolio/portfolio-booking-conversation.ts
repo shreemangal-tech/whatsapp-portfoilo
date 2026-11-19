@@ -4,7 +4,7 @@ import type {
   BusinessAssistantIntent,
 } from '@clinic/contracts';
 import { z } from 'zod';
-import { looksLikeQuestion } from './portfolio-inquiry-flow.js';
+import { isWorkflowHelpQuestion, looksLikeQuestion } from './portfolio-inquiry-flow.js';
 import { noUpcomingPortfolioMeetingsReply } from './portfolio-whatsapp-menu.js';
 
 export const bookingNumberPrompt =
@@ -72,6 +72,7 @@ export function bookingIntakeInterruption(
   intent: BusinessAssistantIntent,
 ): string | undefined {
   const reminder = bookingIntakePrompts[stage];
+  if (isWorkflowHelpQuestion(input)) return reminder;
   const question = looksLikeQuestion(input);
   if (question) {
     return (
