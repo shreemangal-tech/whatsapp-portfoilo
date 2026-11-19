@@ -368,6 +368,14 @@ export class PortfolioAutomationService {
     // Planner may reclassify a free-text request; menu/button choices are
     // always handled by their exact signed UI identifiers. The model cannot
     // authorize a booking, only ask the validated workflow to start.
+    const requestedPlanAction =
+      turnPlan?.actions?.includes('BOOK')
+        ? 'BOOK'
+        : turnPlan?.actions?.includes('OWNER')
+          ? 'OWNER'
+          : turnPlan?.actions?.includes('INQUIRY')
+            ? 'INQUIRY'
+            : turnPlan?.intent;
     const proposedIntent =
       sourceMessageId &&
       assistantRow?.aiEnabled === true &&
@@ -375,13 +383,13 @@ export class PortfolioAutomationService {
       turnPlan.sourceMessageId === sourceMessageId &&
       routedMenu.intent === 'UNKNOWN' &&
       // A date or detail inside an active form must not restart a meeting.
-      (isMenu || turnPlan.intent === 'OWNER') &&
-      (turnPlan.intent === 'BOOK' ||
-        turnPlan.intent === 'OWNER' ||
-        turnPlan.intent === 'INQUIRY')
-        ? turnPlan.intent === 'OWNER'
+      (isMenu || requestedPlanAction === 'OWNER') &&
+      (requestedPlanAction === 'BOOK' ||
+        requestedPlanAction === 'OWNER' ||
+        requestedPlanAction === 'INQUIRY')
+        ? requestedPlanAction === 'OWNER'
           ? 'TALK_TO_OWNER'
-          : turnPlan.intent
+          : requestedPlanAction
         : undefined;
     const menu = offerDecision === 'ACCEPT'
       ? {
@@ -1269,6 +1277,35 @@ export class PortfolioAutomationService {
       }
     } else {
       reply = menu.text;
+    }
+
+    // A single message can request both a meeting and owner contact.
+    // The planner is advisory; this only records a tenant-scoped owner case,
+    // while the meeting still goes through the existing validated workflow.
+    if (
+      intent === 'BOOK' &&
+      isMenu &&
+      sourceMessageId &&
+      assistantRow?.aiEnabled === true &&
+      turnPlan?.clinicId === conversation.clinicId &&
+      turnPlan.sourceMessageId === sourceMessageId &&
+      turnPlan.actions?.includes('OWNER')
+    ) {
+      await this.inquiries.recordInboundInTransaction(
+        tx,
+        conversation.clinicId,
+        {
+          sourceMessageId,
+          customerPhone: await customerPhone(),
+          ...(knownCustomerName ? { customerName: knownCustomerName } : {}),
+          subject: 'Customer requested a meeting and owner contact',
+          receivedAt: occurredAt.toISOString(),
+        },
+        incoming,
+      );
+      reply +=
+        '\n\nI have also saved your request for the owner to follow up.';
+      portfolioAiWorkflow = true;
     }
 
     // A customer may request a meeting and ask for the business location
