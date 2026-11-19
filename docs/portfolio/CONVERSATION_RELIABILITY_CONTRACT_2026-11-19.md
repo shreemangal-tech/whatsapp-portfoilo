@@ -77,8 +77,10 @@ Using the GitHub connector, we fetched the updated **pure source functions** and
 - 7 contact-request samples: passed
 - 6 customer-contact negative samples: passed
 - 14 full-router classification samples: passed
+- 8 workflow-help recognition samples: passed
+- 8 signed handoff policy decisions (default acknowledgement versus unsafe text): passed
 
-**50/50 isolated smoke assertions passed.** This is **not** equivalent to running Vitest, TypeScript typechecking, a NestJS application, a PostgreSQL transaction or a Meta WhatsApp end-to-end test.
+**66/66 isolated smoke assertions passed.** This is **not** equivalent to running Vitest, TypeScript typechecking, a NestJS application, a PostgreSQL transaction or a Meta WhatsApp end-to-end test.
 
 ### Committed regression test files
 - `apps/api/src/portfolio/portfolio-customer-journeys.spec.ts`: parameterized English/Hinglish intent, contact, date and inquiry helper cases.
