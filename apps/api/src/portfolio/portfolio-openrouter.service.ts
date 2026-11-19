@@ -1373,8 +1373,9 @@ export class PortfolioOpenRouterService {
         !answer && input.workflow && input.fallback.text.trim()
           ? input.fallback.text
           : undefined;
+      const isFallbackFailure = !answer && !workflowRecovery;
       const needsOwnerCase =
-        (!answer && !workflowRecovery) ||
+        isFallbackFailure ||
         unresolvedTopics.length > 0 ||
         ownerFollowUpRequired;
       const parsedState = z
@@ -1390,7 +1391,7 @@ export class PortfolioOpenRouterService {
       // First failure: truthful owner receipt. Second failure: actionable
       // commands instead of repeating the same generic acknowledgement.
       const recoveryText =
-        needsOwnerCase && priorFallbacks > 0
+        isFallbackFailure && priorFallbacks > 0
           ? ownerFallback +
             '\n\nI could not answer that automatically. Reply BOOK to request a meeting, SERVICES for published business information, or OWNER to contact the owner.'
           : ownerFallback;
@@ -1430,7 +1431,8 @@ export class PortfolioOpenRouterService {
           data: {
             botContextJson: {
               ...parsedState.data,
-              fallbackCount: needsOwnerCase
+              // A verified owner-policy reply is not an AI failure.
+              fallbackCount: isFallbackFailure
                 ? Math.min(3, priorFallbacks + 1)
                 : 0,
             },
@@ -1475,7 +1477,12 @@ export class PortfolioOpenRouterService {
           action: 'BUSINESS_AI_OWNER_FOLLOWUP_SAVED',
           actorType: 'SYSTEM',
           before: {},
-          after: { source, reason: failureReason ?? 'not_grounded' },
+          after: {
+            source,
+            reason: ownerFollowUpRequired
+              ? 'owner_policy'
+              : (failureReason ?? 'not_grounded'),
+          },
           clinicId,
           entityId: conversationId,
           entityType: 'CONVERSATION',
