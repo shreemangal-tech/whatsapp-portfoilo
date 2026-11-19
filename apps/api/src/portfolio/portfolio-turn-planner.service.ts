@@ -111,7 +111,8 @@ const instructions = [
 function redactContactDetails(input: string): string {
   return input
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/giu, '[email]')
-    .replace(/\+?\p{Nd}(?:[\p{Zs}().-]*\p{Nd}){6,}/gu, '[number]');
+    // Preserve YYYY-MM-DD meeting dates; they are not phone numbers.
+    .replace(/\+\d[\d\s().-]{8,}\d|\b\d{10,15}\b|\b\d{5}[-\s]\d{5}\b/gu, '[number]');
 }
 
 function canonicalText(value: string): string {
