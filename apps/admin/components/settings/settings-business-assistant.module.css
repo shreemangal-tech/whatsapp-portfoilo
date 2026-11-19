@@ -203,7 +203,8 @@
   font: inherit;
   font-weight: 400;
 }
-.testField input:focus-visible {
+.testField input:focus-visible,
+.testField textarea:focus-visible {
   outline: 2px solid #28865a;
   outline-offset: 2px;
 }
