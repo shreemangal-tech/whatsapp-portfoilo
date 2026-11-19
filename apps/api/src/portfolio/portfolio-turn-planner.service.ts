@@ -14,6 +14,7 @@ import {
 import { classifyPortfolioMenuInput } from './portfolio-whatsapp-menu.js';
 import { redactConversationContacts } from './portfolio-context-privacy.js';
 import { latestPortfolioInbound } from '../whatsapp/outbound/portfolio-latest-inbound.js';
+import { cleanProjectRequirement } from './portfolio-turn-repair.js';
 
 const factSchema = z
   .strictObject({
@@ -32,6 +33,7 @@ const modelPlanSchema = z.strictObject({
     'ACKNOWLEDGE',
   ]),
   asksBusinessLocation: z.boolean().optional(),
+  actions: z.array(z.enum(['BOOK', 'OWNER', 'INQUIRY'])).max(3).optional(),
   businessName: factSchema,
   customerName: factSchema,
   serviceInterest: factSchema,
@@ -59,6 +61,7 @@ export interface ContextualTurnPlan {
   observedAutomationRevision: number | null;
   intent: ModelPlan['intent'];
   asksBusinessLocation?: boolean;
+  actions?: Array<'BOOK' | 'OWNER' | 'INQUIRY'>;
   facts: CustomerMemory;
 }
 
@@ -113,6 +116,11 @@ const structuredFormat = {
           ],
         },
         asksBusinessLocation: { type: 'boolean' },
+        actions: {
+          type: 'array',
+          items: { type: 'string', enum: ['BOOK', 'OWNER', 'INQUIRY'] },
+          maxItems: 3,
+        },
         ...Object.fromEntries(
           [
             'businessName',
@@ -141,6 +149,7 @@ const structuredFormat = {
       required: [
         'intent',
         'asksBusinessLocation',
+        'actions',
         'businessName',
         'customerName',
         'serviceInterest',
@@ -155,6 +164,11 @@ const instructions = [
   'You are a language understanding component, NOT a customer reply writer.',
   'Interpret the latest customer message in the context of recent messages and',
   'the last assistant question. Extract customer-provided details, never infer them.',
+  'When pendingOffer is MEETING_REQUEST and the customer accepts, choose BOOK.',
+  'A bare yes without a pending offer must NOT start a booking.',
+  'Return actions for all explicit requests in the same turn; BOOK remains',
+  'the primary intent when the customer requests a meeting plus other tasks.',
+  'Do not add OWNER or INQUIRY actions without a customer request.',
   'BOOK means user explicitly requests a NEW appointment or meeting.',
   'OWNER means user wants the business owner or human to contact or answer.',
   'INQUIRY means user explicitly wants to send a business inquiry.',
@@ -211,12 +225,16 @@ export function verifiedTurnFacts(
       continue;
     const source = canonicalText(message);
     const quote = canonicalText(candidate.evidence);
-    const value = canonicalText(candidate.value);
-    if (!source.includes(quote) || !quote.includes(value)) continue;
+    const safeValue =
+      field === 'requirement'
+        ? cleanProjectRequirement(candidate.value)
+        : candidate.value;
+    const value = canonicalText(safeValue);
+    if (!safeValue || !source.includes(quote) || !quote.includes(value)) continue;
     if (/https?:\/\/|[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu.test(candidate.value))
       continue;
     // This is an observed customer assertion, not a verified business fact.
-    facts[field] = { value: candidate.value, source: sourceMessageId };
+    facts[field] = { value: safeValue, source: sourceMessageId };
   }
   return facts;
 }
@@ -268,7 +286,9 @@ export class PortfolioTurnPlannerService {
     const exactIntent = classifyPortfolioMenuInput(message);
     if (
       // Opt-in rollout: enable only after the scenario and live-message pilot.
-      process.env.PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED !== 'true' ||
+      // Enabled by default for AI-enabled tenants; explicit false is a
+      // rollback switch. The tenant flag, credentials and budget still gate it.
+      process.env.PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED === 'false' ||
       !isOpenRouterConfigured() ||
       !message.trim() ||
       message.length > 600 ||
@@ -369,6 +389,12 @@ export class PortfolioTurnPlannerService {
       .object({
         stage: z.string().max(50),
         customerMemory: customerMemorySchema.optional(),
+        pendingOffer: z
+          .object({
+            kind: z.literal('MEETING_REQUEST'),
+            expiresAt: z.iso.datetime(),
+          })
+          .optional(),
       })
       .safeParse(conversation?.botContextJson);
     const attempt = await reservePortfolioAiAttempt(
@@ -400,6 +426,12 @@ export class PortfolioTurnPlannerService {
         {
           currentMessage: redactContactDetails(message),
           activeStage: currentState.success ? currentState.data.stage : 'MENU',
+          pendingOffer:
+            currentState.success &&
+            currentState.data.pendingOffer &&
+            Date.parse(currentState.data.pendingOffer.expiresAt) > Date.now()
+              ? currentState.data.pendingOffer.kind
+              : null,
           priorContext,
           rememberedFacts: currentState.success
             ? Object.fromEntries(
@@ -446,6 +478,7 @@ export class PortfolioTurnPlannerService {
         observedLastInboundSource: latestInbound?.providerMessageId ?? null,
         observedAutomationRevision: conversation?.automationRevision ?? null,
         intent: parsed.data.intent,
+        ...(parsed.data.actions ? { actions: parsed.data.actions } : {}),
         ...(parsed.data.asksBusinessLocation === undefined
           ? {}
           : { asksBusinessLocation: parsed.data.asksBusinessLocation }),
