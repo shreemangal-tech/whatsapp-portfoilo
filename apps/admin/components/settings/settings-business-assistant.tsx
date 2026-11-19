@@ -69,6 +69,7 @@ function asDraft(saved: BusinessAssistantConfig): Draft {
     handoffEmailEnabled: saved.handoffEmailEnabled ?? false,
     welcomeText: saved.welcomeText,
     fallbackText: saved.fallbackText,
+    businessInstructions: saved.businessInstructions ?? '',
     responseTargetMinutes:
       saved.responseTargetMinutes == null
         ? ''
@@ -87,6 +88,7 @@ function normalize(draft: Draft): UpdateBusinessAssistantConfig {
     handoffEmailEnabled: draft.handoffEmailEnabled ?? false,
     welcomeText: draft.welcomeText.trim(),
     fallbackText: draft.fallbackText.trim(),
+    businessInstructions: (draft.businessInstructions ?? '').trim(),
     responseTargetMinutes: draft.responseTargetMinutes.trim()
       ? Number(draft.responseTargetMinutes)
       : null,
@@ -218,8 +220,8 @@ export function SettingsBusinessAssistant({
     <section className={styles.root} aria-label="Questions & replies">
       <h2 className={styles.title}>Questions &amp; replies</h2>
       <p className={styles.description}>
-        Add answers to common customer questions, test a reply, then publish
-        your changes.
+        Tell AI about your business, add answers if useful, test a reply,
+        then publish your changes.
       </p>
       <a className={styles.testLink} href="#business-reply-test">
         Jump to reply tester
@@ -248,7 +250,9 @@ export function SettingsBusinessAssistant({
                   ? field === 'answer'
                     ? 'textarea[maxlength="1500"]'
                     : 'input[maxlength="120"]'
-                  : 'textarea[maxlength="500"]';
+                  : issue?.path[0] === 'businessInstructions'
+                    ? 'textarea[maxlength="5000"]'
+                    : 'textarea[maxlength="500"]';
               const elements = document.querySelectorAll<
                 HTMLInputElement | HTMLTextAreaElement
               >(selector);
@@ -274,6 +278,29 @@ export function SettingsBusinessAssistant({
           onSaved();
         }}
       >
+        <SettingsCard
+          title="Teach your AI about your business"
+          description="Write your customer-facing rules in everyday language. AI creates intent topics from your published information; you do not need to write keywords or JSON."
+        >
+          <label className="settings-v2-field">
+            <span>Business information and reply instructions</span>
+            <textarea
+              rows={6}
+              maxLength={5000}
+              value={draft.businessInstructions ?? ''}
+              placeholder={'For website enquiries, ask what type of website the customer needs.\nIf someone asks about a meeting, say our team will connect with them soon.\nDiscounts must be confirmed by the owner.'}
+              onChange={(event) => {
+                updateDraft({ businessInstructions: event.target.value });
+              }}
+            />
+          </label>
+          <small>
+            This text is published to your WhatsApp assistant. Do not include
+            private TODOs, passwords, or unapproved customer information.
+            Unknown details will be sent to you for confirmation instead of
+            being invented by AI.
+          </small>
+        </SettingsCard>
         <div className={styles.questionsHead}>
           <div>
             <h3>
