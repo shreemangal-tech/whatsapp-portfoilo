@@ -1414,7 +1414,14 @@ export class PortfolioOpenRouterService {
             subject: customerQuestion.slice(0, 500),
             receivedAt: inbound.createdAt.toISOString(),
           },
-          customerQuestion,
+          unresolvedTopics.length
+            ? [
+                customerQuestion,
+                '',
+                'Questions requiring owner confirmation:',
+                ...unresolvedTopics.map((topic) => '- ' + topic),
+              ].join('\n')
+            : customerQuestion,
         );
         await this.audit.record(tx, {
           action: 'BUSINESS_AI_OWNER_FOLLOWUP_SAVED',
