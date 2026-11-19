@@ -94,6 +94,42 @@ describe('Portfolio customer replies are never canned outside greetings', () => 
     ).toBe(false);
   });
 
+  it('authorizes only the persisted default acknowledgement for a valid owner handoff', () => {
+    const input = {
+      ...context,
+      text: defaultBusinessAssistantText.fallbackText,
+      ownerFallbackText: defaultBusinessAssistantText.fallbackText,
+    };
+    expect(canSendDirectPortfolioBotText(input)).toBe(false);
+    expect(canSendDirectPortfolioBotText({
+      ...input,
+      verifiedOwnerHandoff: true,
+      handoffReason: 'OWNER_REQUESTED',
+    })).toBe(true);
+    expect(canSendDirectPortfolioBotText({
+      ...input,
+      verifiedOwnerHandoff: true,
+      handoffReason: 'AI_FALLBACK',
+    })).toBe(true);
+    expect(canSendDirectPortfolioBotText({
+      ...input,
+      verifiedOwnerHandoff: true,
+      handoffReason: 'INQUIRY_SUBMITTED',
+    })).toBe(true);
+    for (const [reason, text] of [
+      ['UNKNOWN', defaultBusinessAssistantText.fallbackText],
+      ['OWNER_REQUESTED', 'Your meeting has been confirmed.'],
+      ['OWNER_REQUESTED', 'We guarantee a reply within 5 minutes.'],
+    ]) {
+      expect(canSendDirectPortfolioBotText({
+        ...input,
+        verifiedOwnerHandoff: true,
+        handoffReason: reason,
+        text,
+      })).toBe(false);
+    }
+  });
+
   it('rejects fixed booking prompts and invented confirmations', () => {
     for (const text of [
       'Reply MENU to see options.',
