@@ -611,88 +611,90 @@ export class PortfolioAutomationService {
         next = { ...next, inquiryPreference: preference };
         reply = meetingRequestDetailsPrompt;
       } else {
-      const turn = portfolioInquiryTurn(
-        inquiryStage,
-        incoming,
-        content.type === 'TEXT',
-        menu,
-        meetingRequest,
-      );
-      reply = turn.reply;
-      if (turn.stage === 'INQUIRY_TOPIC' && inquiryStage === 'INQUIRY_NAME') {
-        const suppliedName = remembered.customerName?.value ?? incoming;
-        if (patient.name === null)
-          await this.saveCustomerName(tx, conversation, suppliedName);
-        next = meetingRequest
-          ? {
-              ...next,
-              stage: next.inquiryCompany
-                ? next.inquiryPreference ? 'INQUIRY_DETAILS' : 'INQUIRY_DATE'
-                : 'INQUIRY_COMPANY',
-              inquiryName: suppliedName,
-            }
-          : { ...initial, stage: turn.stage, inquiryName: suppliedName };
-        if (meetingRequest) reply = next.inquiryCompany
-          ? next.inquiryPreference
-            ? meetingRequestDetailsPrompt
-            : meetingRequestDatePrompt
-          : meetingRequestCompanyPrompt;
-      } else if (
-        turn.stage === 'INQUIRY_DETAILS' &&
-        inquiryStage === 'INQUIRY_TOPIC'
-      ) {
-        next = { ...next, stage: turn.stage, inquirySubject: incoming };
-      } else if (
-        turn.stage === 'MENU' &&
-        (!next.inquiryName || !next.inquirySubject)
-      ) {
-        next = initial;
-        reply = 'Reply INQUIRY to start again.';
-      } else if (
-        turn.stage === 'MENU' &&
-        next.inquiryName &&
-        next.inquirySubject
-      ) {
-        if (!sourceMessageId)
-          throw new Error(
-            'Guided inquiries require a verified provider message ID.',
-          );
-        const inquiryId = await this.inquiries.completeGuidedInquiry(
-          tx,
-          conversation.clinicId,
-          {
-            sourceMessageId,
-            customerPhone: await customerPhone(),
-            customerName: next.inquiryName,
-            subject: next.inquirySubject,
-            details:
-              meetingRequest && next.inquiryCompany && next.inquiryPreference
-                ? [
-                    `Company: ${next.inquiryCompany}`,
-                    `Preferred: ${formatBookingPreference(next.inquiryPreference)} (${timezone}; not confirmed)`,
-                    `Purpose: ${incoming}`,
-                  ].join('\n')
-                : incoming,
-            receivedAt: occurredAt.toISOString(),
-          },
+        const turn = portfolioInquiryTurn(
+          inquiryStage,
+          incoming,
+          content.type === 'TEXT',
+          menu,
+          meetingRequest,
         );
-        await this.audit.record(tx, {
-          action: 'BUSINESS_GUIDED_INQUIRY_COMPLETED',
-          actorType: 'PATIENT',
-          clinicId: conversation.clinicId,
-          entityId: inquiryId,
-          entityType: 'BusinessInquiry',
-          before: {},
-          after: { completed: true },
-          requestId: currentRequestId(),
-        });
-        next = initial;
-        // The signed inquiry now exists in PostgreSQL. Deliver its receipt
-        // through the verified workflow worker; do not suppress it by moving
-        // this conversation to HUMAN before Meta has acknowledged the reply.
-        // The owner sees the case in Inquiries/Leads without a fake takeover.
-        handoff = false;
-      }
+        reply = turn.reply;
+        if (turn.stage === 'INQUIRY_TOPIC' && inquiryStage === 'INQUIRY_NAME') {
+          const suppliedName = remembered.customerName?.value ?? incoming;
+          if (patient.name === null)
+            await this.saveCustomerName(tx, conversation, suppliedName);
+          next = meetingRequest
+            ? {
+                ...next,
+                stage: next.inquiryCompany
+                  ? next.inquiryPreference
+                    ? 'INQUIRY_DETAILS'
+                    : 'INQUIRY_DATE'
+                  : 'INQUIRY_COMPANY',
+                inquiryName: suppliedName,
+              }
+            : { ...initial, stage: turn.stage, inquiryName: suppliedName };
+          if (meetingRequest) reply = next.inquiryCompany
+            ? next.inquiryPreference
+              ? meetingRequestDetailsPrompt
+              : meetingRequestDatePrompt
+            : meetingRequestCompanyPrompt;
+        } else if (
+          turn.stage === 'INQUIRY_DETAILS' &&
+          inquiryStage === 'INQUIRY_TOPIC'
+        ) {
+          next = { ...next, stage: turn.stage, inquirySubject: incoming };
+        } else if (
+          turn.stage === 'MENU' &&
+          (!next.inquiryName || !next.inquirySubject)
+        ) {
+          next = initial;
+          reply = 'Reply INQUIRY to start again.';
+        } else if (
+          turn.stage === 'MENU' &&
+          next.inquiryName &&
+          next.inquirySubject
+        ) {
+          if (!sourceMessageId)
+            throw new Error(
+              'Guided inquiries require a verified provider message ID.',
+            );
+          const inquiryId = await this.inquiries.completeGuidedInquiry(
+            tx,
+            conversation.clinicId,
+            {
+              sourceMessageId,
+              customerPhone: await customerPhone(),
+              customerName: next.inquiryName,
+              subject: next.inquirySubject,
+              details:
+                meetingRequest && next.inquiryCompany && next.inquiryPreference
+                  ? [
+                      `Company: ${next.inquiryCompany}`,
+                      `Preferred: ${formatBookingPreference(next.inquiryPreference)} (${timezone}; not confirmed)`,
+                      `Purpose: ${incoming}`,
+                    ].join('\n')
+                  : incoming,
+              receivedAt: occurredAt.toISOString(),
+            },
+          );
+          await this.audit.record(tx, {
+            action: 'BUSINESS_GUIDED_INQUIRY_COMPLETED',
+            actorType: 'PATIENT',
+            clinicId: conversation.clinicId,
+            entityId: inquiryId,
+            entityType: 'BusinessInquiry',
+            before: {},
+            after: { completed: true },
+            requestId: currentRequestId(),
+          });
+          next = initial;
+          // The signed inquiry now exists in PostgreSQL. Deliver its receipt
+          // through the verified workflow worker; do not suppress it by moving
+          // this conversation to HUMAN before Meta has acknowledged the reply.
+          // The owner sees the case in Inquiries/Leads without a fake takeover.
+          handoff = false;
+        }
       }
     } else if (
       intent === 'SERVICES' ||
