@@ -39,6 +39,13 @@ export function isPortfolioInquiryStage(
   return Object.hasOwn(inquiryStages, stage);
 }
 
+/** A question about how to continue an existing form, not the form value. */
+export function isWorkflowHelpQuestion(input: string): boolean {
+  return /^(?:how (?:can|do|should) i (?:request|book|proceed|continue|send|apply)|what (?:should|do) i (?:send|write|do)|kaise (?:request|book|bheju|karu)|request kaise)/iu.test(
+    input.trim(),
+  );
+}
+
 export function portfolioInquiryTurn(
   stage: BusinessInquiryPreviewStage,
   incoming: string,
@@ -56,10 +63,7 @@ export function portfolioInquiryTurn(
   const question = looksLikeQuestion(incoming);
   // A question about *how to complete this form* is never the inquiry's
   // name or details; keep the current stage instead of submitting garbage.
-  const flowHelp = /^(?:how (?:can|do|should) i (?:request|book|proceed|continue|send|apply)|what (?:should|do) i (?:send|write|do)|kaise (?:request|book|bheju|karu)|request kaise)/iu.test(
-    incoming.trim(),
-  );
-  if (flowHelp) return { stage, reply: reminder };
+  if (isWorkflowHelpQuestion(incoming)) return { stage, reply: reminder };
   if (
     (stage !== 'INQUIRY_DETAILS' && question) ||
     [
