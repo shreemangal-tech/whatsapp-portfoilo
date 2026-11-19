@@ -23,6 +23,9 @@ describe('Business WhatsApp customer journey patterns', () => {
   );
 
   it.each([
+    'Yes I want a meeting',
+    'Please request a meeting',
+    'I want to request a meeting',
     'I need appointment',
     'I need appointment, where you are today',
     'Please schedule a meeting',
