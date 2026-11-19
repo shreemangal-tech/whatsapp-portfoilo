@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { DatabaseService } from '../database/database.service.js';
@@ -40,7 +41,7 @@ export type CustomerMemory = z.infer<typeof customerMemorySchema>;
 
 export interface ContextualTurnPlan {
   sourceMessageId: string;
-  conversationId: string;
+  conversationId: string | null;
   observedLastInboundAt: string | null;
   intent: ModelPlan['intent'];
   facts: CustomerMemory;
@@ -152,6 +153,13 @@ export function mergeCustomerMemory(
 
 const logger = new Logger('PortfolioTurnPlanner');
 
+/** Stable UUID-shaped budget bucket for new contacts before a conversation exists. */
+function firstContactBudgetId(tenant: string, phone: string, numberId: string): string {
+  const hash = createHash('sha256')
+    .update([tenant, phone, numberId].join('|')).digest('hex');
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
+
 /**
  * Runs BEFORE the webhook's PostgreSQL transaction. The eventual commit must
  * verify the observed conversation and source ID, or discard this proposal.
@@ -200,24 +208,27 @@ export class PortfolioTurnPlannerService {
         select: { id: true },
       }),
     ]);
-    if (!business?.portfolioActivatedAt || assistant?.aiEnabled !== true || !patient)
+    if (!business?.portfolioActivatedAt || assistant?.aiEnabled !== true)
       return null;
-    const conversation = await this.database.client.conversation.findFirst({
+    const conversation = patient
+      ? await this.database.client.conversation.findFirst({
       where: {
         clinicId,
-        patientId: patient.id,
-        whatsappPhoneNumberId: input.phoneNumberId,
-      },
-      select: {
-        id: true,
-        mode: true,
-        botContextJson: true,
-        lastInboundAt: true,
-      },
-    });
-    if (!conversation || conversation.mode !== 'BOT') return null;
+          patientId: patient.id,
+          whatsappPhoneNumberId: input.phoneNumberId,
+        },
+        select: {
+          id: true,
+          mode: true,
+          botContextJson: true,
+          lastInboundAt: true,
+        },
+      })
+      : null;
+    if (conversation?.mode === 'HUMAN') return null;
 
-    const recent = await this.database.client.message.findMany({
+    const recent = conversation
+      ? await this.database.client.message.findMany({
       where: {
         clinicId,
         conversationId: conversation.id,
@@ -226,8 +237,9 @@ export class PortfolioTurnPlannerService {
       },
       select: { direction: true, textBody: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 8,
-    });
+          take: 8,
+        })
+      : [];
     const priorContext = recent.reverse().flatMap((turn) =>
       turn.textBody
         ? [{ role: turn.direction === 'INBOUND' ? 'customer' : 'assistant',
@@ -237,11 +249,11 @@ export class PortfolioTurnPlannerService {
     const currentState = z.object({
       stage: z.string().max(50),
       customerMemory: customerMemorySchema.optional(),
-    }).safeParse(conversation.botContextJson);
+    }).safeParse(conversation?.botContextJson);
     const attempt = await reservePortfolioAiAttempt(
       this.database.client,
       clinicId,
-      conversation.id,
+      conversation?.id ?? firstContactBudgetId(clinicId, input.fromE164, input.phoneNumberId),
     );
     if (!attempt) return null;
 
@@ -290,8 +302,8 @@ export class PortfolioTurnPlannerService {
       if (!parsed.success) return null;
       return {
         sourceMessageId,
-        conversationId: conversation.id,
-        observedLastInboundAt: conversation.lastInboundAt?.toISOString() ?? null,
+        conversationId: conversation?.id ?? null,
+        observedLastInboundAt: conversation?.lastInboundAt?.toISOString() ?? null,
         intent: parsed.data.intent,
         facts: verifiedTurnFacts(message, sourceMessageId, parsed.data),
       };
