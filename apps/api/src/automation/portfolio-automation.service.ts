@@ -394,25 +394,19 @@ export class PortfolioAutomationService {
           ? 'TALK_TO_OWNER'
           : requestedPlanAction
         : undefined;
-    const menu = offerDecision === 'ACCEPT'
+    const forcedMenuInput =
+      offerDecision === 'ACCEPT' || proposedIntent === 'BOOK'
+        ? 'portfolio:book'
+        : proposedIntent === 'INQUIRY'
+          ? 'inquiry'
+          : proposedIntent === 'TALK_TO_OWNER'
+            ? 'portfolio:owner'
+            : null;
+    const menu = forcedMenuInput
       ? {
           ...routedMenu,
           ...buildPortfolioMenuReply(
-            'portfolio:book',
-            publicProfile,
-            types,
-            assistant,
-          ),
-        }
-      : proposedIntent
-      ? {
-          ...routedMenu,
-          ...buildPortfolioMenuReply(
-            proposedIntent === 'BOOK'
-              ? 'portfolio:book'
-              : proposedIntent === 'INQUIRY'
-                ? 'inquiry'
-                : 'portfolio:owner',
+            forcedMenuInput,
             publicProfile,
             types,
             assistant,
