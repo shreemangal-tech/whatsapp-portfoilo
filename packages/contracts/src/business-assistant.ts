@@ -17,6 +17,8 @@ const editableFields = z.strictObject({
   leadAnalysisEnabled: z.boolean().optional(),
   welcomeText: z.string().trim().min(1).max(500),
   fallbackText: z.string().trim().min(1).max(500),
+  /** Optional owner-published policies and natural-language reply instructions. */
+  businessInstructions: z.string().trim().max(5000).optional(),
   handoffEmailEnabled: z.boolean().optional(),
   responseTargetMinutes: z
     .number()
