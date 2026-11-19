@@ -39,7 +39,7 @@ const compilationSchema = z.strictObject({
       name: z.string().trim().min(2).max(80),
       meaning: z.string().trim().min(8).max(220),
     }),
-  ).max(50),
+  ).max(60),
 });
 const compilationFormat = {
   type: 'json_schema',
