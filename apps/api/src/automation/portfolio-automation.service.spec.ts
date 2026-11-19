@@ -1434,6 +1434,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       source,
       {
+        clinicId,
         sourceMessageId: source,
         conversationId: conversation.id,
         observedLastInboundAt: null,
@@ -1494,6 +1495,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       source,
       {
+        clinicId,
         sourceMessageId: source,
         conversationId: conversation.id,
         observedLastInboundAt: null,
@@ -1540,6 +1542,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.current',
       {
+        clinicId,
         sourceMessageId: 'wamid.stale',
         conversationId: conversation.id,
         observedLastInboundAt: null,
