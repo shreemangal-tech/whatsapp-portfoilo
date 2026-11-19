@@ -7,6 +7,8 @@ import { classifyPortfolioMenuInput } from '../../portfolio/portfolio-whatsapp-m
 interface DirectReplyContext {
   latestInboundText: string | null | undefined;
   verifiedGreeting: boolean;
+  verifiedOwnerHandoff?: boolean;
+  handoffReason?: string | null;
   text: string;
   publishedAnswers: readonly Pick<
     BusinessAssistantItem,
@@ -25,6 +27,8 @@ interface DirectReplyContext {
 export function canSendDirectPortfolioBotText({
   latestInboundText,
   verifiedGreeting,
+  verifiedOwnerHandoff = false,
+  handoffReason,
   text,
   publishedAnswers,
   ownerFallbackText,
@@ -42,6 +46,17 @@ export function canSendDirectPortfolioBotText({
     return true;
   if (publishedAnswers.some((item) => item.enabled && item.answer === text))
     return true;
+  // This canonical acknowledgement is permitted only after an explicit
+  // tenant-scoped handoff was saved for the same verified inbound message.
+  // No other canned wording is admitted through this direct-send exception.
+  if (
+    verifiedOwnerHandoff &&
+    ['OWNER_REQUESTED', 'AI_FALLBACK', 'BOOKING_CHANGE_HELP', 'INQUIRY_SUBMITTED'].includes(
+      handoffReason ?? '',
+    ) &&
+    text.trim() ===
+      (ownerFallbackText?.trim() || defaultBusinessAssistantText.fallbackText)
+  ) return true;
   return Boolean(
     ownerFallbackText &&
     ownerFallbackText !== defaultBusinessAssistantText.fallbackText &&
