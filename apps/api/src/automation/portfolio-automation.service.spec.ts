@@ -1425,6 +1425,139 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
   });
 
+  it('remembers DMT from Amazon-type website requirements and skips re-asking its company for booking', async () => {
+    const { service, tx, inquiries } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: false,
+      welcomeText: defaultBusinessAssistantText.welcomeText,
+      fallbackText: defaultBusinessAssistantText.fallbackText,
+      itemsJson: [],
+      updatedAt: now,
+    });
+    tx.portfolioCalendar.findUnique.mockResolvedValue({
+      policyJson: { ...policy, mode: 'REQUEST_ONLY' },
+    });
+    const first = await service.process(
+      tx as never,
+      { ...conversation, botState: 'PORTFOLIO_MENU', botContextJson: {
+        flow: 'BUSINESS_WHATSAPP_V1',
+        stage: 'MENU',
+        updatedAt: now.toISOString(),
+      } },
+      { type: 'TEXT', text: 'I want a website like amazon type , my business name is DMT' },
+      now,
+      'wamid.dmt',
+    );
+    expect(first?.response).toHaveProperty('text', expect.stringContaining('DMT') as unknown);
+    expect(first?.portfolioAiWorkflow).toBe(true);
+    expect(inquiries.recordInboundInTransaction).toHaveBeenCalledTimes(1);
+    const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { mode?: string; botContextJson: Record<string, unknown> };
+    };
+    expect(saved.data.mode).toBeUndefined();
+    expect(saved.data.botContextJson).toMatchObject({
+      customerMemory: { businessName: { value: 'DMT', source: 'wamid.dmt' } },
+    });
+    const next = await service.process(
+      tx as never,
+      { ...conversation, botState: 'PORTFOLIO_MENU',
+        botContextJson: saved.data.botContextJson },
+      { type: 'TEXT', text: 'I want an appointment' },
+      new Date(now.getTime() + 1000),
+      'wamid.dmt-appointment',
+    );
+    expect(next?.response).toHaveProperty(
+      'text', expect.stringContaining('date and time') as unknown,
+    );
+    const later = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: Record<string, unknown> };
+    };
+    expect(later.data.botContextJson).toMatchObject({
+      stage: 'INQUIRY_DATE',
+      inquiryCompany: 'DMT',
+      customerMemory: { businessName: { value: 'DMT' } },
+    });
+  });
+
+  it('asks for a precise correction to contradictory morning and PM before accepting a time', async () => {
+    const { service, tx, inquiries } = setup();
+    tx.portfolioCalendar.findUnique.mockResolvedValue({
+      policyJson: { ...policy, mode: 'REQUEST_ONLY' },
+    });
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation, botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'INQUIRY_DATE',
+          inquiryName: 'Existing customer',
+          inquiryCompany: 'DMT',
+          inquiryPurpose: 'MEETING',
+          inquirySubject: 'Meeting request',
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'Tomorrow morning 1 PM' },
+      now, 'wamid.conflicting-time',
+    );
+    expect(result?.response).toHaveProperty(
+      'text', expect.stringContaining('two different times') as unknown,
+    );
+    const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: { stage: string; inquiryPreference?: unknown } };
+    };
+    expect(saved.data.botContextJson.stage).toBe('INQUIRY_DATE');
+    expect(saved.data.botContextJson.inquiryPreference).toBeUndefined();
+    expect(inquiries.completeGuidedInquiry).not.toHaveBeenCalled();
+  });
+
+  it('does not reopen an already saved meeting when customer says Ok thanks', async () => {
+    const { service, tx, inquiries } = setup();
+    const result = await service.process(
+      tx as never,
+      { ...conversation, botState: 'PORTFOLIO_MENU', botContextJson: {
+        flow: 'BUSINESS_WHATSAPP_V1',
+        stage: 'MENU',
+        updatedAt: now.toISOString(),
+      } },
+      { type: 'TEXT', text: 'Ok thanks' },
+      now, 'wamid.thanks',
+    );
+    expect(result?.status).toBe('PROCESSED');
+    expect(result?.response).toBeUndefined();
+    expect(inquiries.recordInboundInTransaction).not.toHaveBeenCalled();
+    const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { mode?: string };
+    };
+    expect(saved.data.mode).toBeUndefined();
+  });
+
+  it('answers a published office location while continuing a booking request', async () => {
+    const { service, tx } = setup();
+    tx.portfolioProfile.findUnique.mockResolvedValue({
+      ownerName: 'Solo Owner',
+      address: '123 Connaught Place, Delhi, India',
+    });
+    tx.portfolioCalendar.findUnique.mockResolvedValue({
+      policyJson: { ...policy, mode: 'REQUEST_ONLY' },
+    });
+    const result = await service.process(
+      tx as never,
+      { ...conversation, botState: 'PORTFOLIO_MENU', botContextJson: {
+        flow: 'BUSINESS_WHATSAPP_V1', stage: 'MENU', updatedAt: now.toISOString(),
+      } },
+      { type: 'TEXT', text: 'I need appointment , where you are today' },
+      now, 'wamid.location',
+    );
+    expect(result?.response).toHaveProperty(
+      'text', expect.stringContaining('123 Connaught Place') as unknown,
+    );
+    expect(result?.response).toHaveProperty(
+      'text', expect.stringContaining('business or company name') as unknown,
+    );
+  });
+
   it('uses the contextual planner to save an owner request without disabling the bot', async () => {
     const { service, tx, inquiries } = setup();
     const source = 'wamid.natural-owner';
