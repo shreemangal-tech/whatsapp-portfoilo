@@ -1556,6 +1556,86 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(update.data.botContextJson.customerMemory?.businessName).toBeUndefined();
   });
 
+  it('remembers a preferred meeting time given before the company name', async () => {
+    const { service, tx, inquiries } = setup();
+    const snapshot = {
+      ...conversation,
+      botState: 'PORTFOLIO_MENU',
+      botContextJson: {
+        flow: 'BUSINESS_WHATSAPP_V1',
+        stage: 'INQUIRY_COMPANY',
+        inquiryPurpose: 'MEETING',
+        inquirySubject: 'Meeting request',
+        inquiryName: 'Rahul',
+        updatedAt: now.toISOString(),
+      },
+    };
+    await service.process(
+      tx as never, snapshot,
+      { type: 'TEXT', text: 'Tomorrow at 12 pm' },
+      now, 'wamid.time-first',
+    );
+    const first = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: { inquiryPreference?: { date: string; from: number }; stage: string } };
+    };
+    expect(first.data.botContextJson).toMatchObject({
+      stage: 'INQUIRY_COMPANY',
+      inquiryPreference: { date: '2026-11-11', from: 720 },
+    });
+    await service.process(
+      tx as never,
+      {
+        ...snapshot,
+        botContextJson: {
+          ...snapshot.botContextJson,
+          inquiryPreference: first.data.botContextJson.inquiryPreference,
+        },
+      },
+      { type: 'TEXT', text: 'ZBW' },
+      new Date(now.getTime() + 1000), 'wamid.company-second',
+    );
+    const second = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: { stage: string; inquiryCompany: string } };
+    };
+    expect(second.data.botContextJson).toMatchObject({
+      stage: 'INQUIRY_DETAILS',
+      inquiryCompany: 'ZBW',
+    });
+    expect(inquiries.completeGuidedInquiry).not.toHaveBeenCalled();
+  });
+
+  it('does not submit a correction of meeting time as its purpose', async () => {
+    const { service, tx, inquiries } = setup();
+    const response = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'INQUIRY_DETAILS',
+          inquiryPurpose: 'MEETING',
+          inquiryName: 'Rahul',
+          inquiryCompany: 'ZBW',
+          inquirySubject: 'Meeting request',
+          inquiryPreference: { date: '2026-11-11', from: 720, until: 721 },
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'Actually next Friday at 4 pm' },
+      now, 'wamid.correct-time',
+    );
+    expect(response?.response).toHaveProperty(
+      'text', expect.stringContaining('discuss') as unknown,
+    );
+    const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: { stage: string; inquiryPreference: { from: number } } };
+    };
+    expect(update.data.botContextJson.stage).toBe('INQUIRY_DETAILS');
+    expect(update.data.botContextJson.inquiryPreference.from).toBe(960);
+    expect(inquiries.completeGuidedInquiry).not.toHaveBeenCalled();
+  });
+
   it('does not advertise bookable slots in inquiry-only mode', async () => {
     const { service, tx, meetings } = setup();
     tx.portfolioCalendar.findUnique.mockResolvedValue({
