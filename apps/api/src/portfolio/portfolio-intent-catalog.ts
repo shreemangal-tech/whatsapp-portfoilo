@@ -104,6 +104,24 @@ export async function rebuildPublishedIntentCatalog(
   client: PrismaClient,
   clinicId: string,
 ): Promise<boolean> {
+  // An owner-published FAQ/profile change has already committed by the time
+  // this is called. All failures, including a failed reservation or DB read,
+  // must be isolated from the owner Save response.
+  try {
+    return await compilePublishedIntentCatalog(client, clinicId);
+  } catch (error) {
+    logger.warn({
+      event: 'PORTFOLIO_INTENT_COMPILATION_UNAVAILABLE',
+      failure: error instanceof Error ? error.name : 'unknown',
+    });
+    return false;
+  }
+}
+
+async function compilePublishedIntentCatalog(
+  client: PrismaClient,
+  clinicId: string,
+): Promise<boolean> {
   if (!isOpenRouterConfigured()) return false;
   const snapshot = await loadPublishedKnowledge(client, clinicId);
   if (!snapshot?.assistant?.aiEnabled || !isOpenRouterConfigured()) return false;
