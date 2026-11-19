@@ -107,7 +107,9 @@ export function portfolioInquiryTurn(
   }
   return {
     stage: 'MENU',
-    reply: 'Your inquiry is in the business inbox. ' + ownerReplyExpectation,
+    reply: meetingRequest
+      ? 'Your meeting request has been saved for the owner. They can contact you in this chat when available. The requested time is not confirmed yet.'
+      : 'Your inquiry has been saved in the business inbox. ' + ownerReplyExpectation,
   };
 }
 
