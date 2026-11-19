@@ -124,7 +124,7 @@ const stateSchema = z.strictObject({
   inquiryName: z.string().trim().min(1).max(120).optional(),
   inquiryCompany: z.string().trim().min(1).max(120).optional(),
   inquiryPreference: bookingPreferenceSchema.optional(),
-  pendingQuestion: z.string().min(1).max(600).optional(),
+  pendingQuestion: z.string().min(1).max(4096).optional(),
   customerMemory: customerMemorySchema.optional(),
   // A decision requested by the bot is a durable workflow expectation, not
   // merely text in a recent-message transcript.
