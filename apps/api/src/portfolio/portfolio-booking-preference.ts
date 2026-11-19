@@ -99,8 +99,17 @@ export function parseBookingPreference(
     const minute = Number(clock[2] ?? '0');
     if (minute > 59 || hour < 1 || hour > 12) return null;
     const meridiem = clock[3];
-    const evening = /(?:^|\s)(?:shaam|sham|शाम)(?=\s|$)/u.test(input);
-    const morning = /(?:^|\s)(?:subah|सुबह)(?=\s|$)/u.test(input);
+    const evening = /(?:^|\s)(?:evening|shaam|sham|शाम)(?=\s|$)/u.test(input);
+    const morning = /(?:^|\s)(?:morning|subah|सुबह)(?=\s|$)/u.test(input);
+    const afternoon = /(?:^|\s)(?:afternoon|dopahar|दोपहर)(?=\s|$)/u.test(input);
+    // A contradictory clock phrase is not a confirmed 13:00 preference.
+    if (
+      (morning && meridiem === 'pm') ||
+      ((evening || afternoon) && meridiem === 'am') ||
+      (morning && (evening || afternoon))
+    ) {
+      return 'AMBIGUOUS';
+    }
     if (meridiem !== 'am' && meridiem !== 'pm' && evening === morning) {
       return 'AMBIGUOUS';
     }
