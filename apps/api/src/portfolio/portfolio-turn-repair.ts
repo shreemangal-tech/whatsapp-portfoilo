@@ -47,6 +47,23 @@ export function extractExplicitCustomerFacts(
     /\bmy\s+name\s+(?:is|:|=)\s*([^\n,.;!?]+)/iu,
     'customerName',
   );
+  // With explicitly identified business context, retain the customer's own
+  // project requirement as an assertion, not as a business service claim.
+  if (result.businessName) {
+    const requirement = /\b(?:i|we)\s+(?:want|need|(?:am|are)\s+looking\s+for)\s+([^,.;!?\n]+)/iu.exec(message)?.[1]
+      ?.trim()
+      .replace(/\s+(?:and|but)\s+(?:my|our)\b.*$/iu, '')
+      .trim();
+    if (
+      requirement &&
+      requirement.length > 3 &&
+      requirement.length <= 160 &&
+      !requirement.includes('@') &&
+      !/https?:\/\/|\d{6,}/iu.test(requirement)
+    ) {
+      result.requirement = { value: requirement, source: sourceMessageId };
+    }
+  }
   return result;
 }
 
