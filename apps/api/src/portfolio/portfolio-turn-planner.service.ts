@@ -164,6 +164,8 @@ export class PortfolioTurnPlannerService {
     const { clinicId, message, sourceMessageId } = input;
     const exactIntent = classifyPortfolioMenuInput(message);
     if (
+      // Opt-in rollout: enable only after the scenario and live-message pilot.
+      process.env.PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED !== 'true' ||
       !isOpenRouterConfigured() ||
       !message.trim() ||
       message.length > 600 ||
