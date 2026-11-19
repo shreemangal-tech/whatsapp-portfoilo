@@ -1,5 +1,10 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { PortfolioTurnPlannerService, isStaleContextualTurnPlan, type ContextualTurnPlan } from '../../portfolio/portfolio-turn-planner.service.js';
+import {
+  PortfolioTurnPlannerService,
+  isStaleContextualTurnPlan,
+  type ContextualTurnPlan,
+} from '../../portfolio/portfolio-turn-planner.service.js';
+import { latestPortfolioInbound } from '../outbound/portfolio-latest-inbound.js';
 import {
   customerServiceWindowClosed,
   nextDeliveryStatus,
@@ -89,14 +94,21 @@ export class WebhookEventProcessor {
     if (automationAllowed && this.turnPlanner) {
       try {
         const event = parseStoredProviderEvent(webhookEvent.payloadJson);
-        if (event.type === 'INBOUND_MESSAGE' && event.content.type === 'TEXT') {
-          const connection = await this.database.client.whatsAppConnection.findFirst({
-            where: {
-              clinicId: data.clinicId,
-              id: data.whatsappConnectionId,
-            },
-            select: { phoneNumberId: true },
-          });
+        if (
+          event.type === 'INBOUND_MESSAGE' &&
+          event.content.type === 'TEXT' &&
+          !customerServiceWindowClosed(new Date(event.occurredAt), new Date())
+        ) {
+          const connection =
+            await this.database.client.whatsAppConnection.findFirst({
+              where: {
+                clinicId: data.clinicId,
+                id: data.whatsappConnectionId,
+                connectionStatus: 'CONNECTED',
+                provider: 'META',
+              },
+              select: { phoneNumberId: true },
+            });
           if (connection?.phoneNumberId !== event.phoneNumberId) {
             throw new WebhookProcessingError('WEBHOOK_CONNECTION_MISMATCH');
           }
@@ -167,13 +179,20 @@ export class WebhookEventProcessor {
             throw new WebhookProcessingError('WEBHOOK_CONNECTION_MISMATCH');
           }
           if (providerEvent.type === 'INBOUND_MESSAGE') {
+            const currentAutomationAllowed =
+              automationAllowed &&
+              (await this.entitlements.hasActiveFeatures(
+                data.clinicId,
+                ['whatsapp', 'automation'],
+                transaction,
+              ));
             const inbound = await this.persistInbound(
               transaction,
               data.clinicId,
               providerEvent,
               lockedEvent.payloadJson,
               connection.clinic.status === 'ACTIVE',
-              automationAllowed,
+              currentAutomationAllowed,
               turnPlan,
             );
             if (inbound.response !== undefined) {
@@ -416,13 +435,25 @@ export class WebhookEventProcessor {
     // New customer planning is permitted when the first inbound has not yet
     // been persisted. Existing conversations must still match their observed
     // version. This check happens under the same conversation advisory lock.
-    if (turnPlan && isStaleContextualTurnPlan(turnPlan, {
-      clinicId,
-      sourceMessageId: event.providerEventId,
-      conversationId: lockedConversation.id,
-      lastInboundAt: lockedConversation.lastInboundAt?.toISOString() ?? null,
-      hadPriorInbound: latestPersistedInbound !== null,
-    })) {
+    const latestPlanInbound = turnPlan
+      ? await latestPortfolioInbound(
+          transaction,
+          clinicId,
+          lockedConversation.id,
+        )
+      : undefined;
+    if (
+      turnPlan &&
+      isStaleContextualTurnPlan(turnPlan, {
+        clinicId,
+        sourceMessageId: event.providerEventId,
+        conversationId: lockedConversation.id,
+        lastInboundAt: lockedConversation.lastInboundAt?.toISOString() ?? null,
+        lastInboundSource: latestPlanInbound?.providerMessageId ?? null,
+        automationRevision: lockedConversation.automationRevision,
+        hadPriorInbound: latestPersistedInbound !== null,
+      })
+    ) {
       throw new WebhookProcessingError('STALE_CONVERSATION_PLAN');
     }
     const latestStateDrivingAt =

@@ -4,7 +4,10 @@ import {
   finishPortfolioAiAttempt,
   reservePortfolioAiAttempt,
 } from './portfolio-ai-budget.js';
-import { requestStructuredAnswer } from './portfolio-openrouter.service.js';
+import {
+  requestStructuredAnswer,
+  isOpenRouterConfigured,
+} from './portfolio-openrouter.service.js';
 
 vi.mock('./portfolio-ai-budget.js', () => ({
   reservePortfolioAiAttempt: vi.fn(),
@@ -22,7 +25,11 @@ const occurredAt = new Date('2026-11-19T10:00:00.000Z');
 function setup() {
   const client = {
     clinic: {
-      findUnique: vi.fn().mockResolvedValue({ portfolioActivatedAt: occurredAt }),
+      findUnique: vi.fn().mockResolvedValue({
+        portfolioActivatedAt: occurredAt,
+        status: 'ACTIVE',
+        deletedAt: null,
+      }),
     },
     portfolioAssistant: {
       findUnique: vi.fn().mockResolvedValue({ aiEnabled: true }),
@@ -34,21 +41,34 @@ function setup() {
       findFirst: vi.fn().mockResolvedValue({
         id: conversationId,
         mode: 'BOT',
+        automationRevision: 0,
         lastInboundAt: occurredAt,
         botContextJson: {
           stage: 'MENU',
           customerMemory: {
             businessName: { value: 'ZBW', source: 'wamid.old' },
+            requirement: {
+              value: 'Call (415) 555-0123 or ९८७६५४३२१०',
+              source: 'wamid.old',
+            },
           },
         },
       }),
     },
     message: {
       findMany: vi.fn().mockResolvedValue([
-        { direction: 'OUTBOUND', textBody: 'What kind of website do you need?' },
+        {
+          direction: 'OUTBOUND',
+          textBody: 'What kind of website do you need?',
+        },
         { direction: 'INBOUND', textBody: 'Contact me at buyer@example.com' },
       ]),
     },
+    $queryRaw: vi
+      .fn()
+      .mockResolvedValue([
+        { providerMessageId: 'wamid.prior', verified: true },
+      ]),
   };
   return {
     service: new PortfolioTurnPlannerService({ client } as never),
@@ -58,6 +78,7 @@ function setup() {
 
 describe('AI contextual understanding outside webhook transactions', () => {
   beforeEach(() => {
+    vi.mocked(isOpenRouterConfigured).mockReturnValue(true);
     vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'true');
     vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
     vi.stubEnv('OPENROUTER_MODEL', 'test-model');
@@ -108,6 +129,8 @@ describe('AI contextual understanding outside webhook transactions', () => {
     expect(prompt.priorContext[1]?.role).toBe('assistant');
     expect(JSON.stringify(prompt)).not.toContain('buyer@example.com');
     expect(JSON.stringify(prompt)).toContain('[email]');
+    expect(JSON.stringify(prompt)).not.toContain('555-0123');
+    expect(JSON.stringify(prompt)).not.toContain('९८७६५४३२१०');
     expect(finishPortfolioAiAttempt).toHaveBeenCalledTimes(1);
   });
 
@@ -144,7 +167,9 @@ describe('AI contextual understanding outside webhook transactions', () => {
     expect(reservePortfolioAiAttempt).toHaveBeenCalledWith(
       client,
       clinicId,
-      expect.stringMatching(/^[a-f0-9]{8}-[a-f0-9]{4}-5[a-f0-9]{3}-a[a-f0-9]{3}-[a-f0-9]{12}$/) as unknown,
+      expect.stringMatching(
+        /^[a-f0-9]{8}-[a-f0-9]{4}-5[a-f0-9]{3}-a[a-f0-9]{3}-[a-f0-9]{12}$/,
+      ) as unknown,
     );
   });
 

@@ -9,6 +9,7 @@ import {
 } from './portfolio-whatsapp-menu.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PortfolioInquiryService } from './portfolio-inquiry.service.js';
+import { redactConversationContacts } from './portfolio-context-privacy.js';
 import {
   businessAssistantItemLimit,
   businessAssistantItemSchema,
@@ -553,22 +554,13 @@ export function prepareBusinessQuestion(
 
   // Contact details are redacted; only the last few same-tenant customer
   // messages are supplied as context, never as evidence of business claims.
-  const sanitized = question
-    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
-    .replace(/\+?\p{Nd}(?:[\p{Zs}().-]*\p{Nd}){6,}/gu, '[number]')
-    .trim();
+  const sanitized = redactConversationContacts(question).trim();
   if (!sanitized) return null;
   // Include only a short tenant-scoped customer context. Never use past
   // customer claims as business evidence, and redact direct contact details.
   const conversationContext = previousCustomerMessages
     .slice(-3)
-    .map((message) =>
-      message
-        .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
-        .replace(/\+?\p{Nd}(?:[\p{Zs}().-]*\p{Nd}){6,}/gu, '[number]')
-        .trim()
-        .slice(0, 240),
-    )
+    .map((message) => redactConversationContacts(message).trim().slice(0, 240))
     .filter((message) => message.length > 0);
   // Include the bot's latest question as conversational context, not as
   // owner-approved evidence. It lets "Ecommerce type" answer the question
@@ -577,20 +569,27 @@ export function prepareBusinessQuestion(
     .slice(-8)
     .map(({ role, text }) => ({
       role,
-      text: text
-        .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
-        .replace(/\+?\p{Nd}(?:[\p{Zs}().-]*\p{Nd}){6,}/gu, '[number]')
-        .trim()
-        .slice(0, 240),
+      text: redactConversationContacts(text).trim().slice(0, 240),
     }))
     .filter(({ text }) => text.length > 0);
   const candidates = retrieveBusinessFacts(
-    [sanitized, ...conversationContext, ...conversationTurns.map(({text}) => text)].join(' '),
+    [
+      sanitized,
+      ...conversationContext,
+      ...conversationTurns.map(({ text }) => text),
+    ].join(' '),
     facts,
     true,
   );
   if (candidates.length === 0) return null;
-  return { key, model, sanitized, candidates, conversationContext, conversationTurns };
+  return {
+    key,
+    model,
+    sanitized,
+    candidates,
+    conversationContext,
+    conversationTurns,
+  };
 }
 
 /**
@@ -947,16 +946,19 @@ export class PortfolioOpenRouterService {
             ?.answer
         : undefined;
     let answer = saved ?? null;
-    let aiOutcome: PortfolioAiReplyOutcome | null = null;
     const earlier =
-      !answer &&
-      assistant?.aiEnabled &&
-      !input.workflow
+      !answer && assistant?.aiEnabled && !input.workflow
         ? await this.database.client.message.findMany({
             where: {
               clinicId,
               conversationId,
-              direction: { in: ['INBOUND', 'OUTBOUND'] },
+              OR: [
+                { direction: 'INBOUND' },
+                {
+                  direction: 'OUTBOUND',
+                  status: { in: ['SENT', 'DELIVERED', 'READ'] },
+                },
+              ],
               messageType: 'TEXT',
               providerMessageId: { not: source },
               createdAt: {
@@ -969,14 +971,19 @@ export class PortfolioOpenRouterService {
             take: 8,
           })
         : [];
-    const recentTurns = earlier
-      .reverse()
-      .flatMap((message) => message.textBody
-        ? [{
-            role: message.direction === 'INBOUND' ? 'customer' as const : 'business' as const,
-            text: message.textBody,
-          }]
-        : []);
+    const recentTurns = earlier.reverse().flatMap((message) =>
+      message.textBody
+        ? [
+            {
+              role:
+                message.direction === 'INBOUND'
+                  ? ('customer' as const)
+                  : ('business' as const),
+              text: message.textBody,
+            },
+          ]
+        : [],
+    );
     const previousCustomerMessages = recentTurns
       .filter((turn) => turn.role === 'customer')
       .map((turn) => turn.text);
@@ -1066,7 +1073,6 @@ export class PortfolioOpenRouterService {
           );
           answer = generated.answer?.reply ?? null;
           if (answer) verifiedReplyToCache = { cacheKey, reply: answer };
-          aiOutcome = generated.outcome;
           failureReason = generated.answer ? undefined : generated.outcome;
           usage.replyOutcome = generated.outcome;
         } finally {
@@ -1170,15 +1176,20 @@ export class PortfolioOpenRouterService {
             patient: { select: { whatsappE164: true, name: true } },
           },
         });
-        await this.inquiries.recordInboundInTransaction(tx, clinicId, {
-          sourceMessageId: source,
-          customerPhone: recipient.patient.whatsappE164,
-          ...(recipient.patient.name
-            ? { customerName: recipient.patient.name }
-            : {}),
-          subject: customerQuestion.slice(0, 500),
-          receivedAt: inbound.createdAt.toISOString(),
-        }, customerQuestion);
+        await this.inquiries.recordInboundInTransaction(
+          tx,
+          clinicId,
+          {
+            sourceMessageId: source,
+            customerPhone: recipient.patient.whatsappE164,
+            ...(recipient.patient.name
+              ? { customerName: recipient.patient.name }
+              : {}),
+            subject: customerQuestion.slice(0, 500),
+            receivedAt: inbound.createdAt.toISOString(),
+          },
+          customerQuestion,
+        );
         await this.audit.record(tx, {
           action: 'BUSINESS_AI_OWNER_FOLLOWUP_SAVED',
           actorType: 'SYSTEM',

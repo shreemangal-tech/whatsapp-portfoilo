@@ -17,6 +17,8 @@ import { ConversationsService } from '../src/conversations/conversations.service
 import { DatabaseService } from '../src/database/database.service.js';
 import { MailService } from '../src/mail/mail.service.js';
 import { PortfolioHandoffEmailService } from '../src/portfolio/portfolio-handoff-email.service.js';
+import { PortfolioTurnPlannerService } from '../src/portfolio/portfolio-turn-planner.service.js';
+import { latestPortfolioInbound } from '../src/whatsapp/outbound/portfolio-latest-inbound.js';
 import {
   finishPortfolioAiAttempt,
   reservePortfolioAiAttempt,
@@ -1520,14 +1522,25 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         await database.client.portfolioAiReplyAttempt.count({
           where: { clinicId, conversationId },
         });
+      // A fresh inbound includes new conversational context; its answer must
+      // be verified again rather than reusing a different context's cache key.
+      openRouter
+        .mockResolvedValueOnce(
+          modelResult({
+            factIds: [1],
+            reply: 'We accept UPI.',
+            complete: true,
+          }),
+        )
+        .mockResolvedValueOnce(modelResult({ supported: true }));
       const repeated = await receive(paymentQuestion);
       await processor.process(repeated.job);
-      expect(openRouter).toHaveBeenCalledTimes(2);
+      expect(openRouter).toHaveBeenCalledTimes(4);
       await expect(
         database.client.portfolioAiReplyAttempt.count({
           where: { clinicId, conversationId },
         }),
-      ).resolves.toBe(attemptsBeforeRepeat);
+      ).resolves.toBe(attemptsBeforeRepeat + 1);
       await expect(
         database.client.message.findUniqueOrThrow({
           where: { id: repeated.job.messageId },
@@ -1540,7 +1553,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       await owner.handoff(clinicId, conversationId, platformOwnerId);
       await owner.resumeBot(clinicId, conversationId, platformOwnerId);
       await processor.process(beforeResume.job);
-      expect(openRouter).toHaveBeenCalledTimes(2);
+      expect(openRouter).toHaveBeenCalledTimes(4);
       await expect(
         database.client.message.findUniqueOrThrow({
           where: { id: beforeResume.job.messageId },
@@ -1564,7 +1577,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         })
         .mockResolvedValueOnce(modelResult({ supported: true }));
       await processor.process(superseded.job);
-      expect(openRouter).toHaveBeenCalledTimes(4);
+      expect(openRouter).toHaveBeenCalledTimes(6);
       await expect(
         database.client.message.findUniqueOrThrow({
           where: { id: superseded.job.messageId },
@@ -1594,7 +1607,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         where: { clinicId, conversationId },
       });
       await processor.process(older.job);
-      expect(openRouter).toHaveBeenCalledTimes(4);
+      expect(openRouter).toHaveBeenCalledTimes(6);
       expect(
         await database.client.portfolioAiReplyAttempt.count({
           where: { clinicId, conversationId },
@@ -1708,18 +1721,21 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         'Do you accept UPI and can I sell some old furniture?',
       );
       await processor.process(fallback.job);
-      expect(openRouter).toHaveBeenCalledTimes(12);
+      expect(openRouter).toHaveBeenCalledTimes(14);
       // Unverifiable FAQ creates a durable owner case, not a silent
       // BOT-to-HUMAN mode transition. The customer can keep chatting.
-      const ownerFollowUp = await database.client.conversation.findUniqueOrThrow({
-        where: { id: conversationId },
-        select: { mode: true },
-      });
+      const ownerFollowUp =
+        await database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+          select: { mode: true },
+        });
       expect(ownerFollowUp).toEqual({ mode: 'BOT' });
-      await expect(database.client.portfolioInquiry.findFirstOrThrow({
-        where: { clinicId, customerPhone: '+14155550100' },
-        select: { subject: true },
-      })).resolves.toMatchObject({
+      await expect(
+        database.client.portfolioInquiry.findFirstOrThrow({
+          where: { clinicId, customerPhone: '+14155550100' },
+          select: { subject: true },
+        }),
+      ).resolves.toMatchObject({
         subject: 'Do you accept UPI and can I sell some old furniture?',
       });
       await expect(
@@ -2408,9 +2424,11 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           where: { id: conversationId },
         }),
       ).resolves.toMatchObject({ mode: 'BOT' });
-      expect(await database.client.portfolioInquiryEvent.count({
-        where: { clinicId, sourceMessageId: turn.source },
-      })).toBe(1);
+      expect(
+        await database.client.portfolioInquiryEvent.count({
+          where: { clinicId, sourceMessageId: turn.source },
+        }),
+      ).toBe(1);
       if (scenario === 'new-inbound')
         await receiveContactText('Please review my question');
       if (scenario === 'tied-stale') {
@@ -2502,6 +2520,161 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       ),
     ).rejects.toMatchObject({ code: 'BUSINESS_HANDOFF_SOURCE_INVALID' });
   });
+
+  it('runs an enabled metered planner outside webhook locks and applies sourced meeting details once', async () => {
+    await setupContactJourney();
+    await database.client.portfolioAssistant.update({
+      where: { clinicId },
+      data: { aiEnabled: true },
+    });
+    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'true');
+    vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
+    vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
+    const model = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(init?.body as string) as {
+        response_format: { json_schema: { name: string } };
+        messages: { content: string }[];
+      };
+      let content: object;
+      if (
+        body.response_format.json_schema.name === 'portfolio_turn_understanding'
+      ) {
+        // This independent transaction would time out if model I/O held the
+        // webhook's tenant lock. No external provider or production data is used.
+        await database.client.$transaction(async (tx) => {
+          await tx.$executeRaw`SET LOCAL lock_timeout = '500ms'`;
+          await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+        });
+        content = {
+          intent: 'BOOK',
+          customerName: { value: 'Ravi', evidence: 'My name is Ravi' },
+          businessName: { value: 'Acme', evidence: 'my business is Acme' },
+          serviceInterest: null,
+          requirement: null,
+        };
+      } else if (
+        body.response_format.json_schema.name === 'business_reply_verification'
+      ) {
+        content = { supported: true };
+      } else {
+        const input = JSON.parse(body.messages[1]?.content ?? '{}') as {
+          facts: { id: number; answer: string }[];
+        };
+        content = {
+          factIds: [input.facts[0]?.id],
+          reply: input.facts[0]?.answer,
+          complete: true,
+        };
+      }
+      return Response.json({
+        usage: { prompt_tokens: 20, completion_tokens: 10, cost: 0.001 },
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: { content: JSON.stringify(content) },
+          },
+        ],
+      });
+    });
+    vi.stubGlobal('fetch', model);
+    try {
+      const turn = await receiveContactText(
+        'Yes, could you make my appointment tomorrow at 12 pm? My name is Ravi and my business is Acme.',
+      );
+      if (!turn.job) throw new Error('Expected a planned workflow message.');
+      await processor.process(turn.job);
+      await processor.process(turn.job);
+      expect(model).toHaveBeenCalledTimes(3);
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+        }),
+      ).resolves.toMatchObject({
+        mode: 'BOT',
+        botContextJson: {
+          stage: 'INQUIRY_DETAILS',
+          inquiryName: 'Ravi',
+          inquiryCompany: 'Acme',
+          inquiryPreference: { from: 720 },
+          customerMemory: {
+            businessName: { value: 'Acme', source: turn.source },
+          },
+        },
+      });
+      expect(
+        await database.client.portfolioMeeting.count({ where: { clinicId } }),
+      ).toBe(0);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: turn.job.messageId },
+        }),
+      ).resolves.toMatchObject({ status: 'SENT' });
+      const attempt =
+        await database.client.portfolioAiReplyAttempt.findFirstOrThrow({
+          where: { clinicId, conversationId, providerCalls: 1 },
+          orderBy: { createdAt: 'desc' },
+        });
+      expect(attempt.finishedAt).not.toBeNull();
+      expect(attempt.meteredCalls).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(['tied-source', 'revision', 'tenant'] as const)(
+    'rejects a stale contextual plan under the webhook lock: %s',
+    async (kind) => {
+      await setupContactJourney();
+      const planner = vi.spyOn(app.get(PortfolioTurnPlannerService), 'prepare');
+      let proposedSource = '';
+      planner.mockImplementation(async (input) => {
+        proposedSource = input.sourceMessageId;
+        const conversation =
+          await database.client.conversation.findUniqueOrThrow({
+            where: { id: conversationId },
+          });
+        const latest = await latestPortfolioInbound(
+          database.client,
+          clinicId,
+          conversationId,
+        );
+        return {
+          clinicId: kind === 'tenant' ? otherClinicId : clinicId,
+          sourceMessageId: input.sourceMessageId,
+          conversationId,
+          observedLastInboundAt:
+            conversation.lastInboundAt?.toISOString() ?? null,
+          observedLastInboundSource:
+            kind === 'tied-source'
+              ? 'wamid.wrong-same-timestamp'
+              : (latest?.providerMessageId ?? null),
+          observedAutomationRevision:
+            kind === 'revision'
+              ? conversation.automationRevision - 1
+              : conversation.automationRevision,
+          intent: 'BOOK',
+          facts: {},
+        };
+      });
+      try {
+        await expect(
+          receiveContactText('Could you please make my appointment?'),
+        ).rejects.toMatchObject({ code: 'STALE_CONVERSATION_PLAN' });
+        expect(
+          await database.client.message.count({
+            where: { clinicId, providerMessageId: proposedSource },
+          }),
+        ).toBe(0);
+        expect(
+          await database.client.portfolioMeeting.count({ where: { clinicId } }),
+        ).toBe(0);
+      } finally {
+        planner.mockRestore();
+      }
+    },
+  );
 
   it('answers transliterated questions and records AI timeouts and limits without disabling automation', async () => {
     const published = 'We build business websites and customer-support tools.';
@@ -2697,7 +2870,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
             expect(text.length).toBeLessThanOrEqual(240);
           });
           expect(payload.messages[1]?.content).not.toMatch(
-            /SECRET|buyer@example|919876543210/,
+            /STALE_SECRET|OTHER_CHAT_SECRET|buyer@example|919876543210/,
           );
         }
       } finally {

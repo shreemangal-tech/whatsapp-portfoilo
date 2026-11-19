@@ -86,7 +86,11 @@ import {
 } from '../portfolio/portfolio-whatsapp-menu.js';
 import type { ProviderInboundContent } from '../whatsapp/provider/messaging-provider.js';
 import type { OutboundMessageContent } from '../whatsapp/outbound/outbound-message.types.js';
-import { customerMemorySchema, mergeCustomerMemory, type ContextualTurnPlan } from '../portfolio/portfolio-turn-planner.service.js';
+import {
+  customerMemorySchema,
+  mergeCustomerMemory,
+  type ContextualTurnPlan,
+} from '../portfolio/portfolio-turn-planner.service.js';
 
 const stateSchema = z.strictObject({
   flow: z.literal('BUSINESS_WHATSAPP_V1'),
@@ -336,29 +340,38 @@ export class PortfolioAutomationService {
     // always handled by their exact signed UI identifiers. The model cannot
     // authorize a booking, only ask the validated workflow to start.
     const proposedIntent =
-      sourceMessageId && turnPlan?.clinicId === conversation.clinicId &&
+      sourceMessageId &&
+      assistantRow?.aiEnabled === true &&
+      turnPlan?.clinicId === conversation.clinicId &&
       turnPlan.sourceMessageId === sourceMessageId &&
       routedMenu.intent === 'UNKNOWN' &&
       // A date or detail inside an active form must not restart a meeting.
       (isMenu || turnPlan.intent === 'OWNER') &&
-      (turnPlan.intent === 'BOOK' || turnPlan.intent === 'OWNER' ||
-       turnPlan.intent === 'INQUIRY')
-        ? turnPlan.intent === 'OWNER' ? 'TALK_TO_OWNER' : turnPlan.intent
+      (turnPlan.intent === 'BOOK' ||
+        turnPlan.intent === 'OWNER' ||
+        turnPlan.intent === 'INQUIRY')
+        ? turnPlan.intent === 'OWNER'
+          ? 'TALK_TO_OWNER'
+          : turnPlan.intent
         : undefined;
     const menu = proposedIntent
-      ? buildPortfolioMenuReply(
-          proposedIntent === 'BOOK'
-            ? 'portfolio:book'
-            : proposedIntent === 'INQUIRY'
-              ? 'inquiry'
-              : 'portfolio:owner',
-          publicProfile,
-          types,
-          assistant,
-        )
+      ? {
+          ...routedMenu,
+          ...buildPortfolioMenuReply(
+            proposedIntent === 'BOOK'
+              ? 'portfolio:book'
+              : proposedIntent === 'INQUIRY'
+                ? 'inquiry'
+                : 'portfolio:owner',
+            publicProfile,
+            types,
+            assistant,
+          ),
+        }
       : routedMenu;
     const intent = proposedIntent ?? menu.intent;
-    const naturalBooking = routedMenu.naturalBooking || proposedIntent === 'BOOK';
+    const naturalBooking =
+      routedMenu.naturalBooking || proposedIntent === 'BOOK';
     // Calendar and guided-form actions are validated by PostgreSQL workflows,
     // not by OpenRouter. Keep them available when AI wording is disabled or
     // its credentials are missing. The outbound worker will deliver only the
@@ -377,13 +390,15 @@ export class PortfolioAutomationService {
           activeState.stage !== 'CONTACT_NAME'));
     const remembered = mergeCustomerMemory(
       previous.success ? previous.data.customerMemory : undefined,
-      sourceMessageId && turnPlan?.clinicId === conversation.clinicId &&
-      turnPlan.sourceMessageId === sourceMessageId
+      sourceMessageId &&
+        assistantRow?.aiEnabled === true &&
+        turnPlan?.clinicId === conversation.clinicId &&
+        turnPlan.sourceMessageId === sourceMessageId
         ? turnPlan.facts
         : undefined,
     );
     const knownCustomerName =
-      contact?.name ?? patient.name ?? remembered.customerName?.value ?? null;
+      contact?.name ?? remembered.customerName?.value ?? patient.name ?? null;
     const knownCompany = remembered.businessName?.value ?? null;
     const intakeInterruption = bookingIntakeStage
       ? bookingIntakeInterruption(bookingIntakeStage, incoming, intent)
@@ -499,7 +514,8 @@ export class PortfolioAutomationService {
         incoming,
       );
       next = initial;
-      reply = 'Your request to speak with the owner has been saved. The owner can reply to you here. You can also request a meeting in this chat.';
+      reply =
+        'Your request to speak with the owner has been saved. The owner can reply to you here. You can also request a meeting in this chat.';
       portfolioAiSource = sourceMessageId;
       portfolioAiWorkflow = true;
     } else if (intent === 'WELCOME' || intent === 'TALK_TO_OWNER') {
@@ -527,14 +543,18 @@ export class PortfolioAutomationService {
       if (handoff) handoffReason = 'OWNER_REQUESTED';
     } else if (
       intent === 'BOOK' &&
-      (isMenu || proposedIntent === 'BOOK' || ['book', 'portfolio:book'].includes(normalized))
+      (isMenu ||
+        proposedIntent === 'BOOK' ||
+        ['book', 'portfolio:book'].includes(normalized))
     ) {
       const onlineBooking =
         !!policy && policy.mode !== 'REQUEST_ONLY' && types.length > 0;
       const knownName = knownCustomerName;
       const hasPreferredTime =
-        preference !== null && preference !== 'AMBIGUOUS' &&
-        preference.from !== undefined && preference.until !== undefined &&
+        preference !== null &&
+        preference !== 'AMBIGUOUS' &&
+        preference.from !== undefined &&
+        preference.until !== undefined &&
         isFutureBookingPreference(preference, occurredAt, timezone);
       next = onlineBooking
         ? {
@@ -562,10 +582,7 @@ export class PortfolioAutomationService {
             inquirySubject: 'Meeting request',
             ...(knownName ? { inquiryName: knownName } : {}),
             ...(knownCompany ? { inquiryCompany: knownCompany } : {}),
-            ...(hasPreferredTime && preference &&
-              preference !== 'AMBIGUOUS'
-              ? { inquiryPreference: preference }
-              : {}),
+            ...(hasPreferredTime ? { inquiryPreference: preference } : {}),
           };
       reply = onlineBooking
         ? menu.text
@@ -602,16 +619,28 @@ export class PortfolioAutomationService {
     } else if (inquiryStage) {
       const meetingRequest = next.inquiryPurpose === 'MEETING';
       const validNewTime =
-        preference && preference !== 'AMBIGUOUS' &&
-        preference.from !== undefined && preference.until !== undefined &&
+        preference &&
+        preference !== 'AMBIGUOUS' &&
+        preference.from !== undefined &&
+        preference.until !== undefined &&
         isFutureBookingPreference(preference, occurredAt, timezone);
       const isTimeCorrection =
-        meetingRequest && inquiryStage === 'INQUIRY_DETAILS' &&
-        validNewTime &&
-        /^(?:actually|instead|change|make it|not|no[, ]|tomorrow|today|next|\d{4}-)/iu.test(incoming);
-      if (isTimeCorrection && preference && preference !== 'AMBIGUOUS') {
+        meetingRequest &&
+        inquiryStage === 'INQUIRY_DETAILS' &&
+        (validNewTime === true ||
+          preference === 'AMBIGUOUS' ||
+          /\d{4}-\d{2}-\d{2}|\d{1,2}\s*(?:am|pm)\b|\b(?:tomorrow|today|yesterday|kal)\b/iu.test(
+            incoming,
+          )) &&
+        /^(?:actually|instead|change|make it|not|no[, ]|tomorrow|today|next|\d{4}-)/iu.test(
+          incoming,
+        );
+      if (isTimeCorrection && validNewTime) {
         next = { ...next, inquiryPreference: preference };
         reply = meetingRequestDetailsPrompt;
+      } else if (isTimeCorrection) {
+        next = { ...next, stage: 'INQUIRY_DATE' };
+        reply = meetingRequestDatePrompt;
       } else {
         const turn = portfolioInquiryTurn(
           inquiryStage,
@@ -622,9 +651,18 @@ export class PortfolioAutomationService {
         );
         reply = turn.reply;
         if (turn.stage === 'INQUIRY_TOPIC' && inquiryStage === 'INQUIRY_NAME') {
-          const suppliedName = remembered.customerName?.value ?? incoming;
+          const suppliedName =
+            sourceMessageId &&
+            remembered.customerName?.source === sourceMessageId
+              ? remembered.customerName.value
+              : incoming;
           if (patient.name === null)
             await this.saveCustomerName(tx, conversation, suppliedName);
+          if (sourceMessageId)
+            remembered.customerName = {
+              value: suppliedName,
+              source: sourceMessageId,
+            };
           next = meetingRequest
             ? {
                 ...next,
@@ -636,11 +674,12 @@ export class PortfolioAutomationService {
                 inquiryName: suppliedName,
               }
             : { ...initial, stage: turn.stage, inquiryName: suppliedName };
-          if (meetingRequest) reply = next.inquiryCompany
-            ? next.inquiryPreference
-              ? meetingRequestDetailsPrompt
-              : meetingRequestDatePrompt
-            : meetingRequestCompanyPrompt;
+          if (meetingRequest)
+            reply = next.inquiryCompany
+              ? next.inquiryPreference
+                ? meetingRequestDetailsPrompt
+                : meetingRequestDatePrompt
+              : meetingRequestCompanyPrompt;
         } else if (
           turn.stage === 'INQUIRY_DETAILS' &&
           inquiryStage === 'INQUIRY_TOPIC'
@@ -716,8 +755,10 @@ export class PortfolioAutomationService {
       next.inquiryPurpose === 'MEETING'
     ) {
       if (
-        preference && preference !== 'AMBIGUOUS' &&
-        preference.from !== undefined && preference.until !== undefined &&
+        preference &&
+        preference !== 'AMBIGUOUS' &&
+        preference.from !== undefined &&
+        preference.until !== undefined &&
         isFutureBookingPreference(preference, occurredAt, timezone)
       ) {
         // Dates given before the company name are not mistaken for a name.
@@ -738,10 +779,19 @@ export class PortfolioAutomationService {
       ) {
         reply = meetingRequestCompanyPrompt;
       } else {
+        const suppliedCompany =
+          sourceMessageId && remembered.businessName?.source === sourceMessageId
+            ? remembered.businessName.value
+            : incoming;
+        if (sourceMessageId)
+          remembered.businessName = {
+            value: suppliedCompany,
+            source: sourceMessageId,
+          };
         next = {
           ...next,
           stage: next.inquiryPreference ? 'INQUIRY_DETAILS' : 'INQUIRY_DATE',
-          inquiryCompany: remembered.businessName?.value ?? incoming,
+          inquiryCompany: suppliedCompany,
         };
         reply = next.inquiryPreference
           ? meetingRequestDetailsPrompt
@@ -1162,7 +1212,7 @@ export class PortfolioAutomationService {
     const reason = handoffReason ?? 'OWNER_REQUESTED';
     const savedState: State = {
       ...next,
-      customerMemory: remembered,
+      ...(Object.keys(remembered).length ? { customerMemory: remembered } : {}),
       ...(deferredQuestion ? { answerQuestion: deferredQuestion } : {}),
       updatedAt: occurredAt.toISOString(),
     };

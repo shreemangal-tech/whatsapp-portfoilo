@@ -91,7 +91,9 @@ export function parseBookingPreference(
   const date = day.toISODate();
   if (!date || !day.isValid || day < today) return null;
   const clock =
-    /(?:^|\s)(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje|बजे)(?=\s|$)/u.exec(input);
+    /(?:^|\s)(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje|बजे)(?=\s|[,.!?]|$)/u.exec(
+      input,
+    );
   if (clock?.[1]) {
     const hour = Number(clock[1]);
     const minute = Number(clock[2] ?? '0');
@@ -109,7 +111,9 @@ export function parseBookingPreference(
       minute;
     return { date, from, until: from + 1 };
   }
-  const clock24 = /(?:^|\s)([01]\d|2[0-3]):([0-5]\d)(?=\s|$)/u.exec(input);
+  const clock24 = /(?:^|\s)([01]\d|2[0-3]):([0-5]\d)(?=\s|[,.!?]|$)/u.exec(
+    input,
+  );
   if (clock24) {
     const from = Number(clock24[1]) * 60 + Number(clock24[2]);
     return { date, from, until: from + 1 };

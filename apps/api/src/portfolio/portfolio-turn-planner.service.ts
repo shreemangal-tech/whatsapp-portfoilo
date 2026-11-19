@@ -12,14 +12,23 @@ import {
   requestStructuredAnswer,
 } from './portfolio-openrouter.service.js';
 import { classifyPortfolioMenuInput } from './portfolio-whatsapp-menu.js';
+import { redactConversationContacts } from './portfolio-context-privacy.js';
+import { latestPortfolioInbound } from '../whatsapp/outbound/portfolio-latest-inbound.js';
 
-const factSchema = z.strictObject({
-  value: z.string().trim().min(1).max(160),
-  evidence: z.string().trim().min(1).max(240),
-}).nullable();
+const factSchema = z
+  .strictObject({
+    value: z.string().trim().min(1).max(160),
+    evidence: z.string().trim().min(1).max(240),
+  })
+  .nullable();
 const modelPlanSchema = z.strictObject({
   intent: z.enum([
-    'BOOK', 'OWNER', 'INQUIRY', 'KNOWLEDGE', 'PROVIDE_DETAILS', 'CLARIFY',
+    'BOOK',
+    'OWNER',
+    'INQUIRY',
+    'KNOWLEDGE',
+    'PROVIDE_DETAILS',
+    'CLARIFY',
   ]),
   businessName: factSchema,
   customerName: factSchema,
@@ -44,6 +53,8 @@ export interface ContextualTurnPlan {
   sourceMessageId: string;
   conversationId: string | null;
   observedLastInboundAt: string | null;
+  observedLastInboundSource: string | null;
+  observedAutomationRevision: number | null;
   intent: ModelPlan['intent'];
   facts: CustomerMemory;
 }
@@ -59,14 +70,23 @@ export function isStaleContextualTurnPlan(
     sourceMessageId: string;
     conversationId: string;
     lastInboundAt: string | null;
+    lastInboundSource: string | null;
+    automationRevision: number;
     hadPriorInbound: boolean;
   },
 ): boolean {
-  if (plan.clinicId !== current.clinicId ||
-      plan.sourceMessageId !== current.sourceMessageId) return true;
+  if (
+    plan.clinicId !== current.clinicId ||
+    plan.sourceMessageId !== current.sourceMessageId
+  )
+    return true;
   if (plan.conversationId === null) return current.hadPriorInbound;
-  return plan.conversationId !== current.conversationId ||
-    plan.observedLastInboundAt !== current.lastInboundAt;
+  return (
+    plan.conversationId !== current.conversationId ||
+    plan.observedLastInboundAt !== current.lastInboundAt ||
+    plan.observedLastInboundSource !== current.lastInboundSource ||
+    plan.observedAutomationRevision !== current.automationRevision
+  );
 }
 
 const structuredFormat = {
@@ -79,32 +99,46 @@ const structuredFormat = {
       properties: {
         intent: {
           type: 'string',
-          enum: ['BOOK', 'OWNER', 'INQUIRY', 'KNOWLEDGE', 'PROVIDE_DETAILS', 'CLARIFY'],
+          enum: [
+            'BOOK',
+            'OWNER',
+            'INQUIRY',
+            'KNOWLEDGE',
+            'PROVIDE_DETAILS',
+            'CLARIFY',
+          ],
         },
         ...Object.fromEntries(
-          ['businessName', 'customerName', 'serviceInterest', 'requirement'].map(
-            (key) => [
-              key,
-              {
-                anyOf: [
-                  {
-                    type: 'object',
-                    properties: {
-                      value: { type: 'string' },
-                      evidence: { type: 'string' },
-                    },
-                    required: ['value', 'evidence'],
-                    additionalProperties: false,
+          [
+            'businessName',
+            'customerName',
+            'serviceInterest',
+            'requirement',
+          ].map((key) => [
+            key,
+            {
+              anyOf: [
+                {
+                  type: 'object',
+                  properties: {
+                    value: { type: 'string' },
+                    evidence: { type: 'string' },
                   },
-                  { type: 'null' },
-                ],
-              },
-            ],
-          ),
+                  required: ['value', 'evidence'],
+                  additionalProperties: false,
+                },
+                { type: 'null' },
+              ],
+            },
+          ]),
         ),
       },
       required: [
-        'intent', 'businessName', 'customerName', 'serviceInterest', 'requirement',
+        'intent',
+        'businessName',
+        'customerName',
+        'serviceInterest',
+        'requirement',
       ],
       additionalProperties: false,
     },
@@ -132,14 +166,15 @@ const instructions = [
 ].join(' ');
 
 function redactContactDetails(input: string): string {
-  return input
-    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/giu, '[email]')
-    // Preserve YYYY-MM-DD meeting dates; they are not phone numbers.
-    .replace(/\+\d[\d\s().-]{8,}\d|\b\d{10,15}\b|\b\d{5}[-\s]\d{5}\b/gu, '[number]');
+  return redactConversationContacts(input);
 }
 
 function canonicalText(value: string): string {
-  return value.normalize('NFKC').toLocaleLowerCase('en').replace(/\s+/gu, ' ').trim();
+  return value
+    .normalize('NFKC')
+    .toLocaleLowerCase('en')
+    .replace(/\s+/gu, ' ')
+    .trim();
 }
 
 /** Only exact, customer-authored substrings may become long-lived facts. */
@@ -150,10 +185,18 @@ export function verifiedTurnFacts(
 ): CustomerMemory {
   const facts: CustomerMemory = {};
   for (const field of [
-    'businessName', 'customerName', 'serviceInterest', 'requirement',
+    'businessName',
+    'customerName',
+    'serviceInterest',
+    'requirement',
   ] as const) {
     const candidate = plan[field];
     if (!candidate) continue;
+    if (
+      (field === 'customerName' || field === 'businessName') &&
+      candidate.value.length > 120
+    )
+      continue;
     const source = canonicalText(message);
     const quote = canonicalText(candidate.evidence);
     const value = canonicalText(candidate.value);
@@ -182,7 +225,8 @@ function firstContactBudgetId(
   numberId: string,
 ): string {
   const hash = createHash('sha256')
-    .update([tenant, phone, numberId].join('|')).digest('hex');
+    .update([tenant, phone, numberId].join('|'))
+    .digest('hex');
   return [
     hash.slice(0, 8),
     hash.slice(8, 12),
@@ -242,7 +286,7 @@ export class PortfolioTurnPlannerService {
             whatsappE164: input.fromE164,
           },
         },
-        select: { id: true },
+        select: { id: true, deletedAt: true },
       }),
     ]);
     if (
@@ -253,22 +297,31 @@ export class PortfolioTurnPlannerService {
     ) {
       return null;
     }
+    if (patient?.deletedAt) return null;
     const conversation = patient
       ? await this.database.client.conversation.findFirst({
           where: {
             clinicId,
             patientId: patient.id,
-          whatsappPhoneNumberId: input.phoneNumberId,
-        },
-        select: {
-          id: true,
-          mode: true,
-          botContextJson: true,
-          lastInboundAt: true,
-        },
-      })
+            whatsappPhoneNumberId: input.phoneNumberId,
+          },
+          select: {
+            id: true,
+            mode: true,
+            botContextJson: true,
+            lastInboundAt: true,
+            automationRevision: true,
+          },
+        })
       : null;
     if (conversation?.mode === 'HUMAN') return null;
+    const latestInbound = conversation
+      ? await latestPortfolioInbound(
+          this.database.client,
+          clinicId,
+          conversation.id,
+        )
+      : undefined;
 
     const recent = conversation
       ? await this.database.client.message.findMany({
@@ -276,7 +329,14 @@ export class PortfolioTurnPlannerService {
             clinicId,
             conversationId: conversation.id,
             messageType: 'TEXT',
-            direction: { in: ['INBOUND', 'OUTBOUND'] },
+            OR: [
+              { direction: 'INBOUND' },
+              {
+                direction: 'OUTBOUND',
+                status: { in: ['SENT', 'DELIVERED', 'READ'] },
+              },
+            ],
+            createdAt: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
           },
           select: { direction: true, textBody: true },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -293,10 +353,12 @@ export class PortfolioTurnPlannerService {
           ]
         : [],
     );
-    const currentState = z.object({
-      stage: z.string().max(50),
-      customerMemory: customerMemorySchema.optional(),
-    }).safeParse(conversation?.botContextJson);
+    const currentState = z
+      .object({
+        stage: z.string().max(50),
+        customerMemory: customerMemorySchema.optional(),
+      })
+      .safeParse(conversation?.botContextJson);
     const attempt = await reservePortfolioAiAttempt(
       this.database.client,
       clinicId,
@@ -328,7 +390,22 @@ export class PortfolioTurnPlannerService {
           activeStage: currentState.success ? currentState.data.stage : 'MENU',
           priorContext,
           rememberedFacts: currentState.success
-            ? currentState.data.customerMemory ?? {}
+            ? Object.fromEntries(
+                Object.entries(currentState.data.customerMemory ?? {}).flatMap(
+                  ([field, fact]) =>
+                    fact
+                      ? [
+                          [
+                            field,
+                            {
+                              ...fact,
+                              value: redactContactDetails(fact.value),
+                            },
+                          ],
+                        ]
+                      : [],
+                ),
+              )
             : {},
         },
         250,
@@ -352,7 +429,10 @@ export class PortfolioTurnPlannerService {
         clinicId,
         sourceMessageId,
         conversationId: conversation?.id ?? null,
-        observedLastInboundAt: conversation?.lastInboundAt?.toISOString() ?? null,
+        observedLastInboundAt:
+          conversation?.lastInboundAt?.toISOString() ?? null,
+        observedLastInboundSource: latestInbound?.providerMessageId ?? null,
+        observedAutomationRevision: conversation?.automationRevision ?? null,
         intent: parsed.data.intent,
         facts: verifiedTurnFacts(message, sourceMessageId, parsed.data),
       };
@@ -369,7 +449,9 @@ export class PortfolioTurnPlannerService {
         attempt,
         usage,
       ).catch(() => {
-        logger.warn('Could not close a contextual AI reservation; it will expire.');
+        logger.warn(
+          'Could not close a contextual AI reservation; it will expire.',
+        );
       });
     }
   }

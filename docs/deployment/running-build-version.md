@@ -21,26 +21,28 @@ and deployed. This avoids showing a version that is not actually running.
   page, and required password-change screen. Platform owners with only three
   mobile destinations can still open **More** to inspect it.
 
-## MilesWeb deployment
+## Portfolio MilesWeb deployment
 
 Before any production update, require a successful GitHub Actions run for the
 exact commit, a verified PostgreSQL backup, compatible migrations, and a saved
 previous application image. Never recreate or remove the running database or
 Redis containers just to display this indicator.
 
-On the existing MilesWeb VPS, after a successful pull of the approved `main`
+On the portfolio MilesWeb VPS checkout, after a successful pull of the approved `main`
 commit, use the actual checked-out SHA rather than a manually copied or stale
 `APP_RELEASE` value in an environment file:
 
 ```bash
-cd /opt/clinic-whatsapp-receptionist
+cd /opt/whatsapp-portfolio
+ENV_FILE="$(docker inspect whatsapp-portfolio-api-1 --format '{{index .Config.Labels "com.docker.compose.project.environment_file"}}')"
+test -f "$ENV_FILE"
 export APP_RELEASE="$(git rev-parse --short HEAD)"
 
 dc() {
-  docker compose \\
-    --env-file /etc/clinic-receptionist/production.env \\
-    -f infra/deployment/compose.production.yaml \\
-    -f /etc/clinic-receptionist/compose.infrastructure.yaml \\
+  docker compose -p whatsapp-portfolio \
+    --env-file "$ENV_FILE" \
+    -f infra/deployment/compose.production.yaml \
+    -f /etc/whatsapp-portfolio/compose.milesweb.yaml \
     "$@"
 }
 

@@ -1,6 +1,15 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated 2026-11-19 for the meeting/contact flow branch review and local verification.
+Updated 2026-11-19 for the contextual orchestration branch review and local verification.
+
+## Contextual orchestration review — 2026-11-19
+
+- Reviewed `codex/contextual-agent-orchestration-20261119` at `e7a93f9` against `main@a0d6cf2`. The optional planner proposes schema-validated intents and customer-sourced memory outside webhook transactions; existing transactional booking/inquiry services retain all mutation authority. Owner-contact and ungrounded questions create durable cases while BOT remains available; actual staff takeover still suppresses automation. Product scope now distinguishes these actions explicitly.
+- Corrected compile/lint/format failures and invalid/outdated test fixtures. Plan snapshots now include the latest prior inbound source and automation revision, so tied Meta timestamps and takeover/resume cannot reuse stale plans. Revalidate automation entitlement under the transaction lock, exclude expired/deleted/disconnected records from optional preplanning, redact remembered contact values and formatted/Unicode phone numbers, and use only sent outbound messages as bot context. ISO meeting dates remain intact.
+- Explicit customer name/company corrections replace remembered values with current-source provenance. Bound extracted names to workflow limits; recognize punctuation after meeting times; invalid/past/ambiguous time corrections require clarification rather than being saved as the meeting purpose. Paid daily/burst/concurrency defaults remain unchanged. Production Compose now forwards `PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED`, default **false**, and was validated with both flag values.
+- Passed frozen install, Prisma generation, repository formatting, API lint/typecheck/build, all 603 API unit tests, six API E2E tests and four Chromium owner/assistant-preview journeys (including mobile). A fresh dedicated PostgreSQL/Redis run passed all 284 API integration tests across 37 files and 13 database tests after applying the existing 55 migrations. The final focused outbound run passed all 48 tests, including enabled planning outside locks, recorded usage, sourced meeting progression, duplicate processing and stale tenant/source/revision rollback.
+- Earlier runs exposed genuine callback regression from an overly broad connection-status check, outdated context-cache expectations, a database connection interruption and cascading dirty-fixture failures. The connection gate was limited to optional preplanning; general persisted callback recovery is preserved. Failed runs are not passing evidence. The last memory/correction changes were covered by the 603-test unit run and the separate 48-test outbound rerun.
+- Updated the deployment guide to the observed portfolio VPS paths/project and the running container's environment-file label. No new dependency/schema migration, original-clinic checkout modification or live provider call was made. Deployment, hosted CI and a real Meta/OpenRouter pilot remain unverified; the planner stays disabled by default and P-008/full live V1 acceptance remains incomplete.
 
 ## Meeting/contact flow review — 2026-11-19
 

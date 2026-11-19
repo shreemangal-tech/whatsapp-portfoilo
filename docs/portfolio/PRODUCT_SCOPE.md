@@ -21,7 +21,7 @@ Owners can enable OpenRouter to match unmatched WhatsApp questions to published 
 - My bookings: view, cancel, reschedule using existing safe workflows.
 - Business inquiry: guided form for name, business/company (optional), inquiry topic, message and preferred contact, then owner receives a structured new-lead notification.
 - Business information: verified configured description, hours, services, price _if configured_, location/contact.
-- Talk to owner: human handoff pauses automated replies. When AI replies are enabled and no published answer can be selected, the saved fallback hands the conversation to the owner.
+- Talk to owner: save an owner-contact inquiry and acknowledge it while allowing later customer questions or meeting requests. Unverifiable AI questions also create an owner-visible case before the fallback is sent. Actual owner/staff takeover switches the conversation to HUMAN and pauses automated replies until the owner resumes them.
 
 ## Booking policy
 
