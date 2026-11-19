@@ -547,7 +547,7 @@ export function SettingsBusinessAssistant({
                 <input
                   type="text"
                   value={previewQuestion}
-                  maxLength={600}
+                  maxLength={4096}
                   disabled={bookingCompleted}
                   placeholder="Type a real customer question"
                   onChange={(event) => {
