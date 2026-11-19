@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { installDeterministicApi } from './fixtures/mock-api';
 
@@ -5,7 +6,7 @@ test.skip(
   process.env.NEXT_PUBLIC_WORKSPACE_MODE !== 'portfolio',
   'Portfolio leads workspace',
 );
-for (const width of [390, 1440]) {
+for (const width of [390, 1440, 1882]) {
   test(`owner reviews evidence and saves private lead follow-ups at ${String(width)}px`, async ({
     page,
   }) => {
@@ -34,7 +35,7 @@ for (const width of [390, 1440]) {
       {
         ...base,
         id: '11111111-2222-4333-8444-555555555555',
-        customerName: 'Alpha fixture',
+        customerName: 'Alpha fixture with a long customer name',
         evidence: [
           {
             id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -124,11 +125,49 @@ for (const width of [390, 1440]) {
       page.getByRole('heading', { name: 'Leads', exact: true }),
     ).toBeVisible();
     const alpha = page.getByRole('button', { name: /Alpha fixture/ });
+    const summary = page.getByLabel('Lead summary');
+    const topbar = page.locator('.desktop-topbar');
+    const summaryBounds = await summary.boundingBox();
+    const topbarBounds = await topbar.boundingBox();
+    expect(summaryBounds?.y).toBeGreaterThanOrEqual(
+      (topbarBounds?.y ?? 0) + (topbarBounds?.height ?? 0),
+    );
+    const nameBounds = await alpha.locator('strong').boundingBox();
+    const phoneBounds = await alpha.locator('small').boundingBox();
+    expect(phoneBounds?.y).toBeGreaterThanOrEqual(
+      (nameBounds?.y ?? 0) + (nameBounds?.height ?? 0),
+    );
+    expect(phoneBounds?.height).toBeLessThanOrEqual(20);
+    await page.screenshot({
+      path: test.info().outputPath('leads-overview.png'),
+      fullPage: true,
+    });
     await alpha.focus();
     await alpha.press('Enter');
     await expect(
       page.getByText('Alpha customer source evidence'),
     ).toBeVisible();
+    await expect(alpha).toHaveAttribute('aria-pressed', 'true');
+    if (width > 1120) {
+      await page.evaluate(() => window.scrollTo(0, 300));
+      const panelBounds = await page
+        .getByRole('complementary', { name: 'Lead details' })
+        .boundingBox();
+      const stickyHeader = await topbar.boundingBox();
+      expect(panelBounds?.y).toBeGreaterThanOrEqual(
+        (stickyHeader?.y ?? 0) + (stickyHeader?.height ?? 0),
+      );
+    }
+    const accessibility = await new AxeBuilder({ page })
+      .include('section[aria-label="Business leads"]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+      .analyze();
+    expect(accessibility.violations).toEqual([]);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({
+      path: test.info().outputPath('leads-selected.png'),
+      fullPage: false,
+    });
     await page.getByRole('button', { name: /Beta fixture/ }).click();
     await expect(page.getByText('Alpha customer source evidence')).toHaveCount(
       0,

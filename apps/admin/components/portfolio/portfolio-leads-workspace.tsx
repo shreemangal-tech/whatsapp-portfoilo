@@ -398,6 +398,7 @@ export function PortfolioLeadsWorkspace({
                           <button
                             type="button"
                             className={styles.customer}
+                            aria-pressed={selectedId === lead.id}
                             onClick={() => {
                               setSelectedId(lead.id);
                               setFeedback(null);
@@ -421,6 +422,7 @@ export function PortfolioLeadsWorkspace({
                           <button
                             type="button"
                             className={styles.requirement}
+                            aria-pressed={selectedId === lead.id}
                             onClick={() => {
                               setSelectedId(lead.id);
                               setFeedback(null);

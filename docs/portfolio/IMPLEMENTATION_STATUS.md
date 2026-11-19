@@ -1,6 +1,15 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated 2026-11-19 for the AI orchestration reliability branch review and local acceptance checks.
+Updated 2026-11-19 for the Leads UI correction and AI orchestration reliability review.
+
+## Leads UI correction — 2026-11-19
+
+- Corrected selected-row/avatar backgrounds that incorrectly used the muted text color, and aligned Leads colors with the existing workspace tokens. Customer names and phone numbers now occupy separate lines; phone numbers stay intact, while long names wrap. Selected controls expose their state to assistive technology and retain visible keyboard focus.
+- Kept the desktop details panel below the sticky shell header with a bounded scroll area. On phones, table rows become stacked customer/requirement/status/activity cards, filters stay within the viewport, and detail actions wrap without clipping.
+- Local verification passed: admin lint, typecheck, production build and all 234 admin unit tests. The Leads browser journey passed at 390, 1440 and 1882 pixels, including keyboard selection, summary/header geometry, intact phone numbers, sticky-panel clearance, lead editing, error recovery, search and no page overflow. Scoped WCAG A/AA accessibility scans passed at all three widths after correcting the eyebrow text contrast. Desktop/mobile screenshots were visually reviewed.
+- Only admin presentation and browser checks changed; API/database behavior is unchanged. This is a local UI correction, with no deployment or new live-product acceptance claim.
+
+## AI orchestration reliability review — 2026-11-19
 
 ## AI orchestration reliability review — 2026-11-19
 
