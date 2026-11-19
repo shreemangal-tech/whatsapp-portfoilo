@@ -1387,6 +1387,9 @@ export class PortfolioAutomationService {
       parsedAssistant.data?.responseTargetMinutes,
     );
     const reason = handoffReason ?? 'OWNER_REQUESTED';
+    // Do not carry an offer across an unrelated assistant answer: a later
+    // bare "yes" could otherwise authorize the wrong conversation goal.
+    // An explicit meeting request remains possible at any time.
     const savedOffer =
       meetingOfferCreated && sourceMessageId && replyToSend
         ? {
@@ -1396,14 +1399,7 @@ export class PortfolioAutomationService {
               occurredAt.getTime() + MEETING_OFFER_MS,
             ).toISOString(),
           }
-        : next.stage === 'MENU' &&
-            pendingMeetingOffer &&
-            offerDecision === null &&
-            intent !== 'WELCOME' &&
-            intent !== 'TALK_TO_OWNER' &&
-            !handoff
-          ? pendingMeetingOffer
-          : undefined;
+        : undefined;
     const savedState: State = {
       ...next,
       ...(savedOffer ? { pendingOffer: savedOffer } : {}),
