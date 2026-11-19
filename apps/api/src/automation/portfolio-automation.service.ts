@@ -599,6 +599,18 @@ export class PortfolioAutomationService {
       reply = closedPortfolioFormReply;
     } else if (inquiryStage) {
       const meetingRequest = next.inquiryPurpose === 'MEETING';
+      const validNewTime =
+        preference && preference !== 'AMBIGUOUS' &&
+        preference.from !== undefined && preference.until !== undefined &&
+        isFutureBookingPreference(preference, occurredAt, timezone);
+      const isTimeCorrection =
+        meetingRequest && inquiryStage === 'INQUIRY_DETAILS' &&
+        validNewTime &&
+        /^(?:actually|instead|change|make it|not|no[, ]|tomorrow|today|next|\d{4}-)/iu.test(incoming);
+      if (isTimeCorrection && preference && preference !== 'AMBIGUOUS') {
+        next = { ...next, inquiryPreference: preference };
+        reply = meetingRequestDetailsPrompt;
+      } else {
       const turn = portfolioInquiryTurn(
         inquiryStage,
         incoming,
@@ -608,9 +620,9 @@ export class PortfolioAutomationService {
       );
       reply = turn.reply;
       if (turn.stage === 'INQUIRY_TOPIC' && inquiryStage === 'INQUIRY_NAME') {
-        if (patient.name === null)
-          await this.saveCustomerName(tx, conversation, incoming);
         const suppliedName = remembered.customerName?.value ?? incoming;
+        if (patient.name === null)
+          await this.saveCustomerName(tx, conversation, suppliedName);
         next = meetingRequest
           ? {
               ...next,
@@ -680,6 +692,7 @@ export class PortfolioAutomationService {
         // this conversation to HUMAN before Meta has acknowledged the reply.
         // The owner sees the case in Inquiries/Leads without a fake takeover.
         handoff = false;
+      }
       }
     } else if (
       intent === 'SERVICES' ||
