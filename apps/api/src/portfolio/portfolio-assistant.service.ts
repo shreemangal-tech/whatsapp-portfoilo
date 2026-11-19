@@ -48,6 +48,7 @@ import {
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
 import { DatabaseService } from '../database/database.service.js';
+import { rebuildPublishedIntentCatalog } from './portfolio-intent-catalog.js';
 
 function requireOwner(role: string): void {
   if (role !== 'OWNER')
@@ -428,7 +429,7 @@ export class PortfolioAssistantService {
     const parsed = updateBusinessAssistantConfigSchema.safeParse(raw);
     if (!parsed.success)
       throw new BadRequestException(z.treeifyError(parsed.error));
-    return this.database.client.$transaction(async (tx) => {
+    const saved = await this.database.client.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${businessId}::uuid FOR UPDATE`;
       const previous = await tx.portfolioAssistant.findUnique({
         where: { clinicId: businessId },
@@ -522,5 +523,10 @@ export class PortfolioAssistantService {
       });
       return after;
     });
+    // Compile outside the transaction: no model/network call may hold DB locks.
+    // If the provider is unavailable, the approved owner data remains saved;
+    // live grounded FAQ answering and safe owner handoff still work.
+    await rebuildPublishedIntentCatalog(this.database.client, businessId);
+    return saved;
   }
 }
