@@ -84,6 +84,11 @@ import {
   publicBusinessView,
   routePortfolioInput,
 } from '../portfolio/portfolio-whatsapp-menu.js';
+import {
+  extractExplicitCustomerFacts,
+  isSimpleCourtesyClose,
+  conflictingMeridiemPrompt,
+} from '../portfolio/portfolio-turn-repair.js';
 import type { ProviderInboundContent } from '../whatsapp/provider/messaging-provider.js';
 import type { OutboundMessageContent } from '../whatsapp/outbound/outbound-message.types.js';
 import {
@@ -376,10 +381,34 @@ export class PortfolioAutomationService {
     // not by OpenRouter. Keep them available when AI wording is disabled or
     // its credentials are missing. The outbound worker will deliver only the
     // exact step produced by this signed, transactionally persisted workflow.
+    // Customer-supplied facts are not business knowledge. Recognize only
+    // explicit self-identification if model planning is off or unavailable.
+    const explicitFacts = extractExplicitCustomerFacts(
+      incoming,
+      sourceMessageId ?? '',
+    );
+    const suppliedFacts =
+      turnPlan?.clinicId === conversation.clinicId &&
+      turnPlan.sourceMessageId === sourceMessageId
+        ? turnPlan.facts
+        : undefined;
+    const customerDetailsTurn =
+      isMenu &&
+      routedMenu.intent === 'UNKNOWN' &&
+      (Boolean(explicitFacts.businessName) ||
+        (turnPlan?.intent === 'PROVIDE_DETAILS' &&
+          Object.keys(suppliedFacts ?? {}).length > 0));
+    const courtesyClose =
+      isMenu &&
+      routedMenu.intent === 'UNKNOWN' &&
+      (isSimpleCourtesyClose(incoming) ||
+        turnPlan?.intent === 'ACKNOWLEDGE');
     const workflowWithoutAi =
       !aiForQuestion &&
       !!sourceMessageId &&
-      (intent === 'BOOK' ||
+      (customerDetailsTurn ||
+        courtesyClose ||
+        intent === 'BOOK' ||
         intent === 'MY_BOOKINGS' ||
         intent === 'INQUIRY' ||
         intent === 'TALK_TO_OWNER' ||
@@ -389,13 +418,11 @@ export class PortfolioAutomationService {
           activeState.stage !== 'MENU' &&
           activeState.stage !== 'CONTACT_NAME'));
     const remembered = mergeCustomerMemory(
-      previous.success ? previous.data.customerMemory : undefined,
-      sourceMessageId &&
-        assistantRow?.aiEnabled === true &&
-        turnPlan?.clinicId === conversation.clinicId &&
-        turnPlan.sourceMessageId === sourceMessageId
-        ? turnPlan.facts
-        : undefined,
+      mergeCustomerMemory(
+        previous.success ? previous.data.customerMemory : undefined,
+        explicitFacts,
+      ),
+      assistantRow?.aiEnabled === true ? suppliedFacts : undefined,
     );
     const knownCustomerName =
       contact?.name ?? remembered.customerName?.value ?? patient.name ?? null;
@@ -415,6 +442,7 @@ export class PortfolioAutomationService {
         })
       ).whatsappE164;
 
+    let silentCourtesy = false;
     let introductionOnly = false;
     const firstContact =
       knownCustomerName === null && conversation.botState === 'IDLE';
@@ -497,6 +525,35 @@ export class PortfolioAutomationService {
         handoffReason =
           intent === 'TALK_TO_OWNER' ? 'OWNER_REQUESTED' : 'AI_FALLBACK';
       }
+    } else if (courtesyClose) {
+      // A completed request followed by thanks is not another inquiry.
+      // Keep the saved state intact and do not generate a lengthy bot reply.
+      silentCourtesy = true;
+      reply = '';
+    } else if (customerDetailsTurn && sourceMessageId) {
+      // Do not send this customer statement through the FAQ verifier. It is
+      // the user's own requirements, not a question about published facts.
+      // Save an owner-visible lead only after the signed webhook is committed.
+      if (remembered.businessName || remembered.requirement) {
+        await this.inquiries.recordInboundInTransaction(
+          tx,
+          conversation.clinicId,
+          {
+            sourceMessageId,
+            customerPhone: await customerPhone(),
+            ...(knownCustomerName ? { customerName: knownCustomerName } : {}),
+            subject: incoming.slice(0, 500),
+            receivedAt: occurredAt.toISOString(),
+          },
+          incoming,
+        );
+      }
+      next = initial;
+      reply = remembered.businessName
+        ? `I've noted your details for ${remembered.businessName.value}. Would you like to request a meeting or add anything else?`
+        : 'I have noted your requirements. Would you like to discuss them here or request a meeting?';
+      portfolioAiSource = sourceMessageId;
+      portfolioAiWorkflow = true;
     } else if (intent === 'TALK_TO_OWNER' && sourceMessageId) {
       // A customer asking to contact the owner creates a durable, owner-visible
       // case. It is NOT a staff takeover: the customer must still be able to
@@ -810,7 +867,7 @@ export class PortfolioAutomationService {
         preference.until <= preference.from ||
         !isFutureBookingPreference(preference, occurredAt, timezone)
       ) {
-        reply = meetingRequestDatePrompt;
+        reply = conflictingMeridiemPrompt(incoming) ?? meetingRequestDatePrompt;
       } else {
         // REQUEST_ONLY cannot expose verifiable live slots. Save the
         // preference as an owner-reviewed request, never a confirmed meeting.
@@ -1173,7 +1230,11 @@ export class PortfolioAutomationService {
         ? assistantRow.fallbackText
         : undefined;
     let replyToSend: string | undefined = reply;
-    if (bookingConfirmationNoticeOnly) {
+    if (silentCourtesy) {
+      replyToSend = undefined;
+      portfolioAiSource = undefined;
+      portfolioAiWorkflow = false;
+    } else if (bookingConfirmationNoticeOnly) {
       replyToSend = undefined;
       portfolioAiSource = undefined;
       portfolioAiWorkflow = false;
