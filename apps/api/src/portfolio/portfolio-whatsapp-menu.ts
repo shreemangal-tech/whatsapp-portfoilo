@@ -192,6 +192,11 @@ export function classifyPortfolioMenuInput(
   if (typeof input !== 'string' || input.length > 256) return 'UNKNOWN';
   const key = input.trim().toLowerCase();
   const command = Object.hasOwn(intents, key) ? key : normalizedQuestion(key);
+  // High-confidence greeting variants are the only natural-language forms
+  // intentionally handled without an AI call. Do not treat arbitrary short
+  // customer input as a greeting.
+  if (/^(?:h[iu]+|he+y+|he+l+o+|namaste|नमस्ते)$/iu.test(command))
+    return 'WELCOME';
   if (assistantIdentity.test(command)) return 'WELCOME';
   return Object.hasOwn(intents, command)
     ? (intents[command] ?? 'UNKNOWN')
