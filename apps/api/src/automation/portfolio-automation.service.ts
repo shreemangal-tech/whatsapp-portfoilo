@@ -396,7 +396,7 @@ export class PortfolioAutomationService {
         : undefined;
     const customerDetailsTurn =
       isMenu &&
-      routedMenu.intent === 'UNKNOWN' &&
+      intent === 'UNKNOWN' &&
       (Boolean(explicitFacts.businessName) ||
         (turnPlan?.intent === 'PROVIDE_DETAILS' &&
           Object.keys(suppliedFacts ?? {}).length > 0));
