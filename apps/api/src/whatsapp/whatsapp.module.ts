@@ -8,6 +8,7 @@ import { LiveEventsModule } from '../live-events/live-events.module.js';
 import { MailModule } from '../mail/mail.module.js';
 import { TenancyModule } from '../tenancy/tenancy.module.js';
 import { PortfolioOpenRouterService } from '../portfolio/portfolio-openrouter.service.js';
+import { PortfolioTurnPlannerService } from '../portfolio/portfolio-turn-planner.service.js';
 import { PortfolioInquiryModule } from '../portfolio/portfolio-inquiry.module.js';
 import { PortfolioHandoffEmailService } from '../portfolio/portfolio-handoff-email.service.js';
 
@@ -98,6 +99,7 @@ import { ReadReceiptWorker } from './read-receipts/read-receipt.worker.js';
     OutboundMessageDispatcher,
     OutboundMessageProcessor,
     PortfolioOpenRouterService,
+    PortfolioTurnPlannerService,
     PortfolioHandoffEmailService,
     OutboundMessageWorker,
     BullMqReadReceiptQueue,
