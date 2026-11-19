@@ -81,6 +81,7 @@ export class PortfolioAssistantService {
         saved?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
       fallbackText:
         saved?.fallbackText ?? defaultBusinessAssistantText.fallbackText,
+      businessInstructions: saved?.businessInstructions ?? '',
       responseTargetMinutes: saved?.responseTargetMinutes ?? null,
       handoffEmailEnabled: saved?.handoffEmailEnabled ?? false,
       items: saved?.itemsJson ?? [],
@@ -325,7 +326,7 @@ export class PortfolioAssistantService {
       ) {
         const answer = await selectBusinessAnswer(
           question,
-          buildBusinessFacts(draft.items, profile, meetingTypes),
+          buildBusinessFacts(draft.items, profile, meetingTypes, draft.businessInstructions ?? ''),
         );
         return answer
           ? { source: 'AI_MATCH', ...answer, intent, handoff: false, booking }
@@ -405,7 +406,7 @@ export class PortfolioAssistantService {
     if (route.useMenuAi) {
       const answer = await selectBusinessAnswer(
         question,
-        buildBusinessFacts(draft.items, profile, meetingTypes),
+        buildBusinessFacts(draft.items, profile, meetingTypes, draft.businessInstructions ?? ''),
       );
       if (answer)
         return { source: 'AI_MATCH', ...answer, intent, handoff: false };
@@ -460,6 +461,7 @@ export class PortfolioAssistantService {
           leadAnalysisEnabled: parsed.data.leadAnalysisEnabled ?? false,
           welcomeText: parsed.data.welcomeText,
           fallbackText: parsed.data.fallbackText,
+          businessInstructions: parsed.data.businessInstructions ?? '',
           responseTargetMinutes: parsed.data.responseTargetMinutes ?? null,
           handoffEmailEnabled: parsed.data.handoffEmailEnabled ?? false,
           itemsJson: parsed.data.items,
@@ -473,6 +475,9 @@ export class PortfolioAssistantService {
             : { leadAnalysisEnabled: parsed.data.leadAnalysisEnabled }),
           welcomeText: parsed.data.welcomeText,
           fallbackText: parsed.data.fallbackText,
+          ...(parsed.data.businessInstructions === undefined
+            ? {}
+            : { businessInstructions: parsed.data.businessInstructions }),
           ...(parsed.data.responseTargetMinutes === undefined
             ? {}
             : { responseTargetMinutes: parsed.data.responseTargetMinutes }),
@@ -489,6 +494,7 @@ export class PortfolioAssistantService {
         aiAvailable: isOpenRouterConfigured(),
         welcomeText: saved.welcomeText,
         fallbackText: saved.fallbackText,
+        businessInstructions: saved.businessInstructions,
         responseTargetMinutes: saved.responseTargetMinutes ?? null,
         handoffEmailEnabled: saved.handoffEmailEnabled,
         items: saved.itemsJson,
@@ -505,6 +511,7 @@ export class PortfolioAssistantService {
                 leadAnalysisEnabled: previous.leadAnalysisEnabled,
                 welcomeText: previous.welcomeText,
                 fallbackText: previous.fallbackText,
+                businessInstructions: previous.businessInstructions,
                 responseTargetMinutes: previous.responseTargetMinutes,
                 handoffEmailEnabled: previous.handoffEmailEnabled,
                 items: previous.itemsJson,
