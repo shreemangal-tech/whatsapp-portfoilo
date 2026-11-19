@@ -338,6 +338,8 @@ export class PortfolioAutomationService {
     const proposedIntent =
       sourceMessageId && turnPlan?.sourceMessageId === sourceMessageId &&
       routedMenu.intent === 'UNKNOWN' &&
+      // A date or detail inside an active form must not restart a meeting.
+      (isMenu || turnPlan.intent === 'OWNER') &&
       (turnPlan.intent === 'BOOK' || turnPlan.intent === 'OWNER' ||
        turnPlan.intent === 'INQUIRY')
         ? turnPlan.intent === 'OWNER' ? 'TALK_TO_OWNER' : turnPlan.intent
@@ -558,7 +560,7 @@ export class PortfolioAutomationService {
             inquirySubject: 'Meeting request',
             ...(knownName ? { inquiryName: knownName } : {}),
             ...(knownCompany ? { inquiryCompany: knownCompany } : {}),
-            ...(knownCompany && hasPreferredTime && preference &&
+            ...(hasPreferredTime && preference &&
               preference !== 'AMBIGUOUS'
               ? { inquiryPreference: preference }
               : {}),
@@ -612,12 +614,16 @@ export class PortfolioAutomationService {
         next = meetingRequest
           ? {
               ...next,
-              stage: next.inquiryCompany ? 'INQUIRY_DATE' : 'INQUIRY_COMPANY',
+              stage: next.inquiryCompany
+                ? next.inquiryPreference ? 'INQUIRY_DETAILS' : 'INQUIRY_DATE'
+                : 'INQUIRY_COMPANY',
               inquiryName: suppliedName,
             }
           : { ...initial, stage: turn.stage, inquiryName: suppliedName };
         if (meetingRequest) reply = next.inquiryCompany
-          ? meetingRequestDatePrompt
+          ? next.inquiryPreference
+            ? meetingRequestDetailsPrompt
+            : meetingRequestDatePrompt
           : meetingRequestCompanyPrompt;
       } else if (
         turn.stage === 'INQUIRY_DETAILS' &&
@@ -693,6 +699,14 @@ export class PortfolioAutomationService {
       next.inquiryPurpose === 'MEETING'
     ) {
       if (
+        preference && preference !== 'AMBIGUOUS' &&
+        preference.from !== undefined && preference.until !== undefined &&
+        isFutureBookingPreference(preference, occurredAt, timezone)
+      ) {
+        // Dates given before the company name are not mistaken for a name.
+        next = { ...next, inquiryPreference: preference };
+        reply = meetingRequestCompanyPrompt;
+      } else if (
         content.type !== 'TEXT' ||
         incoming.length < 2 ||
         incoming.length > 120 ||
@@ -709,10 +723,12 @@ export class PortfolioAutomationService {
       } else {
         next = {
           ...next,
-          stage: 'INQUIRY_DATE',
+          stage: next.inquiryPreference ? 'INQUIRY_DETAILS' : 'INQUIRY_DATE',
           inquiryCompany: remembered.businessName?.value ?? incoming,
         };
-        reply = meetingRequestDatePrompt;
+        reply = next.inquiryPreference
+          ? meetingRequestDetailsPrompt
+          : meetingRequestDatePrompt;
       }
     } else if (
       next.stage === 'INQUIRY_DATE' &&
