@@ -37,7 +37,7 @@ export function isNaturalBookingRequest(text: string): boolean {
   // This is not a general intent router: the action and object must both
   // appear. Negative/cancel/reschedule phrases are rejected above.
   if (
-    /^(?:yes[, ]+)?(?:i|we) (?:want|need|would like) to (?:request|book|schedule|arrange|have) (?:a |an )?(?:meeting|appointment|consultation|call)\b/u.test(input) ||
+    /^(?:yes[, ]+)?(?:i|we) (?:want|need|would like)(?: to (?:request|book|schedule|arrange|have))? (?:a |an )?(?:meeting|appointment|consultation|call)\b/u.test(input) ||
     /^(?:please )?request (?:a |an )?(?:meeting|appointment|consultation|call)\b/u.test(input)
   )
     return true;
