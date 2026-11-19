@@ -1088,7 +1088,7 @@ export class PortfolioOpenRouterService {
       .object({
         answerQuestion: z.object({
           source: z.string(),
-          text: z.string().min(1).max(600),
+          text: z.string().min(1).max(4096),
         }),
       })
       .safeParse(conversation.botContextJson);
