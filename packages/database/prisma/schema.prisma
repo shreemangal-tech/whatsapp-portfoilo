@@ -1350,6 +1350,7 @@ model PortfolioAssistant {
   responseTargetMinutes Int? @map("response_target_minutes")
   handoffEmailEnabled Boolean @default(false) @map("handoff_email_enabled")
   fallbackText String   @map("fallback_text")
+  businessInstructions String @default("") @map("business_instructions") @db.Text
   itemsJson    Json     @default("[]") @map("items_json") @db.JsonB
   /** AI-generated discovery metadata. Owner-approved FAQ/profile remain authoritative. */
   intentCatalogJson Json @default("{}") @map("intent_catalog_json") @db.JsonB
