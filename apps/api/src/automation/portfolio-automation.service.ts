@@ -574,11 +574,11 @@ export class PortfolioAutomationService {
           requestId: currentRequestId(),
         });
         next = initial;
-        // Meeting requests are already saved in the owner inquiry queue.
-        // Acknowledgement must be sent before any human takeover. Keeping
-        // BOT mode also avoids silently dropping the customer response.
-        handoff = !meetingRequest;
-        if (handoff) handoffReason = 'INQUIRY_SUBMITTED';
+        // The signed inquiry now exists in PostgreSQL. Deliver its receipt
+        // through the verified workflow worker; do not suppress it by moving
+        // this conversation to HUMAN before Meta has acknowledged the reply.
+        // The owner sees the case in Inquiries/Leads without a fake takeover.
+        handoff = false;
       }
     } else if (
       intent === 'SERVICES' ||
