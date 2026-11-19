@@ -394,17 +394,6 @@ export class WebhookEventProcessor {
     const lockedConversation = await transaction.conversation.findFirstOrThrow({
       where: { clinicId, id: conversation.id },
     });
-    // Model decisions are advisory and must be based on the precise state
-    // that will commit. A concurrently processed message causes a safe retry
-    // rather than executing a stale action.
-    if (turnPlan && (
-      turnPlan.sourceMessageId !== event.providerEventId ||
-      turnPlan.conversationId !== lockedConversation.id ||
-      turnPlan.observedLastInboundAt !==
-        (lockedConversation.lastInboundAt?.toISOString() ?? null)
-    )) {
-      throw new WebhookProcessingError('STALE_CONVERSATION_PLAN');
-    }
     const latestPersistedInbound = await transaction.message.findFirst({
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { createdAt: true },
@@ -414,6 +403,19 @@ export class WebhookEventProcessor {
         direction: 'INBOUND',
       },
     });
+    // New customer planning is permitted when the first inbound has not yet
+    // been persisted. Existing conversations must still match their observed
+    // version. This check happens under the same conversation advisory lock.
+    if (turnPlan && (
+      turnPlan.sourceMessageId !== event.providerEventId ||
+      (turnPlan.conversationId === null
+        ? latestPersistedInbound !== null
+        : turnPlan.conversationId !== lockedConversation.id ||
+          turnPlan.observedLastInboundAt !==
+            (lockedConversation.lastInboundAt?.toISOString() ?? null))
+    )) {
+      throw new WebhookProcessingError('STALE_CONVERSATION_PLAN');
+    }
     const latestStateDrivingAt =
       latestPersistedInbound?.createdAt ?? lockedConversation.lastInboundAt;
     const isLateInbound =
