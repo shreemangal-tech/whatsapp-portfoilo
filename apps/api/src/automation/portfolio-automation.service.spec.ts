@@ -1079,9 +1079,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.change',
     );
-    expect(result?.response).toBeUndefined();
-    // The owner can provide a custom reply; no canned booking-change note
-    // is sent when the owner has not published a custom fallback.
+    expect(result?.response).toMatchObject({
+      type: 'TEXT',
+      text: defaultBusinessAssistantText.fallbackText,
+    });
+    expect(result?.portfolioOwnerHandoffSource).toBe('wamid.change');
     expect(meetings.cancelForCustomer).not.toHaveBeenCalled();
     expect(meetings.rescheduleInTransaction).not.toHaveBeenCalled();
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
@@ -1918,7 +1920,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
   });
 
-  it('hands off without sending canned text when AI is unavailable', async () => {
+  it('does not invent an answer when there is no signed source and AI is unavailable', async () => {
     const { service, tx } = setup();
     tx.portfolioAssistant.findUnique.mockResolvedValue(null);
     const result = await service.process(
@@ -1930,7 +1932,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       },
       now,
     );
-    expect(result?.response).toBeUndefined();
+    expect(result?.response).toMatchObject({
+      type: 'TEXT',
+      text: defaultBusinessAssistantText.fallbackText,
+    });
+    expect(result?.portfolioOwnerHandoffSource).toBeUndefined();
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
