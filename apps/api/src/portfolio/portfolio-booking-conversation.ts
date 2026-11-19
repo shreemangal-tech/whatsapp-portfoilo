@@ -4,7 +4,10 @@ import type {
   BusinessAssistantIntent,
 } from '@clinic/contracts';
 import { z } from 'zod';
-import { isWorkflowHelpQuestion, looksLikeQuestion } from './portfolio-inquiry-flow.js';
+import {
+  isWorkflowHelpQuestion,
+  looksLikeQuestion,
+} from './portfolio-inquiry-flow.js';
 import { noUpcomingPortfolioMeetingsReply } from './portfolio-whatsapp-menu.js';
 
 export const bookingNumberPrompt =

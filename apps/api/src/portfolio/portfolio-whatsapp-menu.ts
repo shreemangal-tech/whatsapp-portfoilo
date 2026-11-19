@@ -250,14 +250,19 @@ function normalizedQuestion(raw: string): string {
 export function isPortfolioContactDetailsRequest(input: unknown): boolean {
   if (typeof input !== 'string' || input.length > 256) return false;
   const phrase = normalizedQuestion(input);
-  const mentionedContact = /\b(?:e ?mail|mail id|phone|mobile|contact (?:number|no|details)|whatsapp number)\b/u.test(
-    phrase,
+  const mentionedContact =
+    /\b(?:e ?mail|mail id|phone|mobile|contact (?:number|no|details)|whatsapp number)\b/u.test(
+      phrase,
+    );
+  const asksForContact =
+    /^(?:(?:please )?(?:share|send|provide|give|show|tell)(?: me)?|what(?: is| s)?|where(?: is| can i find)?|(?:can|could) you (?:share|send|provide|give|tell)|(?:can|could|may) i have|i need (?:your|the|business|owner)|(?:your )?(?:email|phone|mobile|contact number)(?: id| number| address)?)\b/u.test(
+      phrase,
+    );
+  return (
+    mentionedContact &&
+    asksForContact &&
+    !/\b(?:my email|my phone|my mobile|do not|don t|dont|never)\b/u.test(phrase)
   );
-  const asksForContact = /^(?:(?:please )?(?:share|send|provide|give|show|tell)(?: me)?|what(?: is| s)?|where(?: is| can i find)?|(?:can|could) you (?:share|send|provide|give|tell)|(?:can|could|may) i have|i need (?:your|the|business|owner)|(?:your )?(?:email|phone|mobile|contact number)(?: id| number| address)?)\b/u.test(
-    phrase,
-  );
-  return mentionedContact && asksForContact &&
-    !/\b(?:my email|my phone|my mobile|do not|don t|dont|never)\b/u.test(phrase);
 }
 
 /** Explicit menu IDs, numbered custom choices and free-text questions. */
@@ -435,36 +440,48 @@ export function buildPortfolioMenuReply(
     if (isPortfolioContactDetailsRequest(input)) {
       const requested = normalizedQuestion(String(input));
       const wantsAllContact = /\bcontact details\b/u.test(requested);
-      const wantsEmail = wantsAllContact || /\b(?:email|e mail|mail id)\b/u.test(requested);
-      const wantsPhone = wantsAllContact || /\b(?:phone|mobile|contact|whatsapp)\b/u.test(requested);
+      const wantsEmail =
+        wantsAllContact || /\b(?:email|e mail|mail id)\b/u.test(requested);
+      const wantsPhone =
+        wantsAllContact ||
+        /\b(?:phone|mobile|contact|whatsapp)\b/u.test(requested);
       // Owner-approved FAQ contact answers are valid published evidence too;
       // never invent details if neither profile nor published FAQ has them.
       const ownerContactAnswer = (kind: 'email' | 'phone'): string | null => {
-        const pattern = kind === 'email'
-          ? /\b(?:email|e mail|mail id)\b/u
-          : /\b(?:phone|mobile|contact number|whatsapp number)\b/u;
-        const item = assistant?.items.find((candidate) =>
-          candidate.enabled &&
-          pattern.test(normalizedQuestion(
-            [candidate.question, ...candidate.keywords].join(' '),
-          )),
+        const pattern =
+          kind === 'email'
+            ? /\b(?:email|e mail|mail id)\b/u
+            : /\b(?:phone|mobile|contact number|whatsapp number)\b/u;
+        const item = assistant?.items.find(
+          (candidate) =>
+            candidate.enabled &&
+            pattern.test(
+              normalizedQuestion(
+                [candidate.question, ...candidate.keywords].join(' '),
+              ),
+            ),
         );
         if (!item) return null;
-        const hasContactValue = kind === 'email'
-          ? /[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu.test(item.answer)
-          : /\+?\p{Nd}(?:[\p{Zs}().-]*\p{Nd}){6,}/u.test(item.answer);
+        const hasContactValue =
+          kind === 'email'
+            ? /[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu.test(item.answer)
+            : /\+?\p{Nd}(?:[\p{Zs}().-]*\p{Nd}){6,}/u.test(item.answer);
         return hasContactValue ? cleanMessage(item.answer, 1500) : null;
       };
       const contactDetails = [
         ...(wantsEmail
-          ? [labelledDetail('Email', clean(profile.email, 254)) ??
-              ownerContactAnswer('email') ??
-              'Business email: not published in contact settings or published FAQs']
+          ? [
+              labelledDetail('Email', clean(profile.email, 254)) ??
+                ownerContactAnswer('email') ??
+                'Business email: not published in contact settings or published FAQs',
+            ]
           : []),
         ...(wantsPhone
-          ? [labelledDetail('Phone', clean(profile.phone, 30)) ??
-              ownerContactAnswer('phone') ??
-              'Business phone: not published in contact settings or published FAQs']
+          ? [
+              labelledDetail('Phone', clean(profile.phone, 30)) ??
+                ownerContactAnswer('phone') ??
+                'Business phone: not published in contact settings or published FAQs',
+            ]
           : []),
       ];
       return {

@@ -407,37 +407,44 @@ export class OutboundMessageProcessor {
       !Array.isArray(rawHandoff) &&
       typeof rawHandoff.portfolioOwnerHandoffSource === 'string'
     ) {
-      const [handoff, latestInbound] = await Promise.all([
-        this.database.client.conversation.findFirst({
-          where: { clinicId: data.clinicId, id: message.conversationId },
-          select: {
-            mode: true,
-            handoffReason: true,
-            handoffRequestedAt: true,
-            takenOverAt: true,
-            automationRevision: true,
-          },
-        }),
-        this.database.client.message.findFirst({
-          where: {
-            clinicId: data.clinicId,
-            conversationId: message.conversationId,
-            direction: 'INBOUND',
-          },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          select: { providerMessageId: true },
-        }),
-      ]);
-      if (
-        handoff?.mode !== 'HUMAN' ||
-        !handoff.handoffRequestedAt ||
-        handoff.takenOverAt != null ||
-        !['OWNER_REQUESTED', 'AI_FALLBACK', 'BOOKING_CHANGE_HELP', 'INQUIRY_SUBMITTED'].includes(
-          handoff.handoffReason ?? '',
-        ) ||
-        handoff.automationRevision !== rawHandoff.portfolioOwnerHandoffRevision ||
-        latestInbound?.providerMessageId !== rawHandoff.portfolioOwnerHandoffSource
-      ) {
+      const authorizedHandoff = await this.database.client.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${data.clinicId}::uuid FOR SHARE`;
+          await tx.$queryRaw`SELECT id FROM conversations WHERE clinic_id = ${data.clinicId}::uuid AND id = ${message.conversationId}::uuid FOR UPDATE`;
+          const handoff = await tx.conversation.findFirst({
+            where: { clinicId: data.clinicId, id: message.conversationId },
+            select: {
+              mode: true,
+              handoffReason: true,
+              handoffRequestedAt: true,
+              takenOverAt: true,
+              automationRevision: true,
+            },
+          });
+          const latestInbound = await latestPortfolioInbound(
+            tx,
+            data.clinicId,
+            message.conversationId,
+          );
+          return !(
+            handoff?.mode !== 'HUMAN' ||
+            !handoff.handoffRequestedAt ||
+            handoff.takenOverAt != null ||
+            ![
+              'OWNER_REQUESTED',
+              'AI_FALLBACK',
+              'BOOKING_CHANGE_HELP',
+              'INQUIRY_SUBMITTED',
+            ].includes(handoff.handoffReason ?? '') ||
+            handoff.automationRevision !==
+              rawHandoff.portfolioOwnerHandoffRevision ||
+            !latestInbound?.verified ||
+            latestInbound.providerMessageId !==
+              rawHandoff.portfolioOwnerHandoffSource
+          );
+        },
+      );
+      if (!authorizedHandoff) {
         await this.fail(message.id, 'BUSINESS_HANDOFF_REPLY_SUPERSEDED');
         return;
       }
@@ -1061,3 +1068,4 @@ export class OutboundMessageProcessor {
     return providerInteractiveAction(action);
   }
 }
+import { latestPortfolioInbound } from './portfolio-latest-inbound.js';

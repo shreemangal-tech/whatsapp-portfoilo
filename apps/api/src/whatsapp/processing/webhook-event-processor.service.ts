@@ -167,7 +167,10 @@ export class WebhookEventProcessor {
                     ? { portfolioGreeting: true }
                     : {}),
                   ...(inbound.portfolioOwnerHandoffSource
-                    ? { portfolioOwnerHandoffSource: inbound.portfolioOwnerHandoffSource }
+                    ? {
+                        portfolioOwnerHandoffSource:
+                          inbound.portfolioOwnerHandoffSource,
+                      }
                     : {}),
                   ...(inbound.portfolioAiSource
                     ? {
@@ -457,7 +460,9 @@ export class WebhookEventProcessor {
         : {}),
       ...(automation.portfolioGreeting ? { portfolioGreeting: true } : {}),
       ...(automation.portfolioOwnerHandoffSource
-        ? { portfolioOwnerHandoffSource: automation.portfolioOwnerHandoffSource }
+        ? {
+            portfolioOwnerHandoffSource: automation.portfolioOwnerHandoffSource,
+          }
         : {}),
       ...(automation.response === undefined
         ? {}

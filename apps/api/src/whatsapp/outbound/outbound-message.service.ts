@@ -179,9 +179,18 @@ export class OutboundMessageService {
           select: { itemsJson: true, fallbackText: true },
         }),
       ]);
+      const handoffInbound = rawInput.portfolioOwnerHandoffSource
+        ? await latestPortfolioInbound(
+            transaction,
+            rawInput.clinicId,
+            rawInput.conversationId,
+          )
+        : undefined;
       const verifiedOwnerHandoff = Boolean(
         rawInput.portfolioOwnerHandoffSource &&
-        latestInbound?.providerMessageId === rawInput.portfolioOwnerHandoffSource &&
+        handoffInbound?.verified &&
+        handoffInbound.providerMessageId ===
+          rawInput.portfolioOwnerHandoffSource &&
         conversation.mode === 'HUMAN' &&
         conversation.handoffRequestedAt != null &&
         conversation.takenOverAt == null,
@@ -268,8 +277,10 @@ export class OutboundMessageService {
                       portfolioDirectReplyAuthorized: true,
                       ...(rawInput.portfolioOwnerHandoffSource
                         ? {
-                            portfolioOwnerHandoffSource: rawInput.portfolioOwnerHandoffSource,
-                            portfolioOwnerHandoffRevision: conversation.automationRevision,
+                            portfolioOwnerHandoffSource:
+                              rawInput.portfolioOwnerHandoffSource,
+                            portfolioOwnerHandoffRevision:
+                              conversation.automationRevision,
                           }
                         : {}),
                     }
@@ -324,3 +335,4 @@ export class OutboundMessageService {
     }
   }
 }
+import { latestPortfolioInbound } from './portfolio-latest-inbound.js';

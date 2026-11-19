@@ -231,9 +231,9 @@ describe('Business assistant owner isolation (code-only tests)', () => {
       question: 'book a meeting',
       draft: config,
     });
-    expect(result.source).toBe('FALLBACK');
-    expect(result.handoff).toBe(true);
-    expect(result.reply).toBe(config.fallbackText);
+    expect(result.source).toBe('BUILT_IN');
+    expect(result.handoff).toBe(false);
+    expect(result.inquiryStage).toBe('INQUIRY_NAME');
   });
 
   it('uses configured OpenRouter to compose a grounded answer for an unmatched preview', async () => {
@@ -317,9 +317,12 @@ describe('Business assistant owner isolation (code-only tests)', () => {
         ],
       },
     });
-    expect(result.source).toBe('FALLBACK');
-    expect(result.handoff).toBe(true);
-    expect(result.reply).toBe(config.fallbackText);
+    expect(result.source).toBe('BUILT_IN');
+    expect(result.handoff).toBe(false);
+    expect(result.reply).toContain('Owner-approved business information.');
+    expect(result.reply).not.toContain(
+      'Our published services are listed on our website.',
+    );
   });
 
   it('saves and audits only the owner’s business configuration', async () => {

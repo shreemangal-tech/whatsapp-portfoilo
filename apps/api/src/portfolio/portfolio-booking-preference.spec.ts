@@ -2,10 +2,42 @@ import { describe, expect, it } from 'vitest';
 import {
   filterPreferredSlots,
   parseBookingPreference,
+  formatBookingPreference,
+  isFutureBookingPreference,
 } from './portfolio-booking-preference.js';
 
 describe('Portfolio booking preferences', () => {
   const now = new Date('2026-11-17T20:00:00.000Z');
+
+  it('retains broad time windows and rejects elapsed same-day requests', () => {
+    expect(
+      formatBookingPreference({ date: '2026-11-18', from: 720, until: 1020 }),
+    ).toBe('2026-11-18 12:00–17:00');
+    expect(
+      formatBookingPreference({ date: '2026-11-18', from: 900, until: 901 }),
+    ).toBe('2026-11-18 15:00');
+    expect(
+      isFutureBookingPreference(
+        { date: '2026-11-17', from: 900, until: 901 },
+        now,
+        'UTC',
+      ),
+    ).toBe(false);
+    expect(
+      isFutureBookingPreference(
+        { date: '2026-11-17', from: 1260, until: 1261 },
+        now,
+        'UTC',
+      ),
+    ).toBe(true);
+    expect(
+      isFutureBookingPreference(
+        { date: '2026-11-17', from: 1020, until: 1440 },
+        now,
+        'UTC',
+      ),
+    ).toBe(true);
+  });
 
   it('interprets tomorrow relative to the business timezone', () => {
     expect(

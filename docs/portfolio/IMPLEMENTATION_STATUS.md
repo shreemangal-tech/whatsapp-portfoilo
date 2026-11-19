@@ -1,6 +1,14 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated 2026-11-19 for the Leads UI correction and AI orchestration reliability review.
+Updated 2026-11-19 for the meeting/contact flow branch review and local verification.
+
+## Meeting/contact flow review — 2026-11-19
+
+- Reviewed `codex/meeting-contact-flow-20261119` at `54c2186` against `main@7329d63`. Meeting-timing requests now enter a persisted owner-review inquiry when no bookable calendar is published; name/company/preferred time/purpose are captured without creating an appointment. Contact answers use published profile/FAQ facts; greetings do not gate ordinary FAQ answers on customer identity. Saved inquiry receipts retain BOT mode, while explicit owner requests persist HUMAN mode before their acknowledgement.
+- Corrected TypeScript/lint/format failures and operational owner-preview recovery. Rejected elapsed same-day preferences and preserved broad time ranges in saved inquiry details. Handoff source checks now require a tenant webhook, resolve tied Meta timestamps by webhook arrival order, and recheck conversation/revision/takeover state under the conversation lock before dispatch.
+- Passed frozen installation, Prisma generation, repository formatting, API lint/typecheck/build and all 582 API unit tests. All 278 API integration tests across 37 files plus 13 database integration tests passed using dedicated local PostgreSQL/Redis test configuration after applying the existing 55 migrations. The final 44-test outbound suite passed separately, including two provenance/timestamp cases added after the full run. All six API E2E tests and four Chromium owner/assistant-preview journeys passed, including desktop/mobile preview.
+- New database fixtures exercise the full meeting/contact screenshot journey without AI, a single persisted request, duplicate inbound/outbound processing, exact acknowledgement authorization, unsigned-source rejection, stale replies, manual takeover/resume and both directions of tied-timestamp freshness. Earlier failed test/type/lint attempts were corrected and are not passing evidence. No production database, Meta send, dependency or schema migration was introduced.
+- Local branch verification is complete. Hosted CI, deployment of matching API/worker images and a real Meta/OpenRouter pilot remain unverified. Owner preview still lacks the complete request-only company/date sequence contract; this documented limit and P-008/live V1 acceptance remain incomplete.
 
 ## Leads UI correction — 2026-11-19
 
@@ -8,8 +16,6 @@ Updated 2026-11-19 for the Leads UI correction and AI orchestration reliability 
 - Kept the desktop details panel below the sticky shell header with a bounded scroll area. On phones, table rows become stacked customer/requirement/status/activity cards, filters stay within the viewport, and detail actions wrap without clipping.
 - Local verification passed: admin lint, typecheck, production build and all 234 admin unit tests. The Leads browser journey passed at 390, 1440 and 1882 pixels, including keyboard selection, summary/header geometry, intact phone numbers, sticky-panel clearance, lead editing, error recovery, search and no page overflow. Scoped WCAG A/AA accessibility scans passed at all three widths after correcting the eyebrow text contrast. Desktop/mobile screenshots were visually reviewed.
 - Only admin presentation and browser checks changed; API/database behavior is unchanged. This is a local UI correction, with no deployment or new live-product acceptance claim.
-
-## AI orchestration reliability review — 2026-11-19
 
 ## AI orchestration reliability review — 2026-11-19
 

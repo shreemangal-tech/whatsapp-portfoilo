@@ -41,7 +41,9 @@ export function isNaturalBookingRequest(text: string): boolean {
       input,
     ) ||
     /^(?:can|could|may) (?:i|we) meet(?:\s+.*)?$/u.test(input) ||
-    /^(?:please )?(?:book|schedule|arrange) (?:a |an )?(?:meeting|consultation|discovery call|call)(?:\s+.*)?$/u.test(input)
+    /^(?:please )?(?:book|schedule|arrange) (?:a |an )?(?:meeting|consultation|discovery call|call)(?:\s+.*)?$/u.test(
+      input,
+    )
   );
 }
 
@@ -120,6 +122,32 @@ export function parseBookingPreference(
     return { date, from: 0, until: 720 };
   }
   return { date };
+}
+
+/** Preserve a requested time window instead of inventing one exact time. */
+export function formatBookingPreference(preference: BookingPreference): string {
+  const clock = (minute: number) =>
+    `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+  if (preference.from === undefined || preference.until === undefined)
+    return preference.date;
+  return `${preference.date} ${clock(preference.from)}${preference.until - preference.from > 1 ? `–${clock(preference.until)}` : ''}`;
+}
+
+export function isFutureBookingPreference(
+  preference: BookingPreference,
+  now: Date,
+  timezone: string,
+): boolean {
+  if (preference.from === undefined || preference.until === undefined)
+    return false;
+  const minute =
+    preference.until - preference.from > 1 ? preference.until : preference.from;
+  const day = DateTime.fromISO(preference.date, { zone: timezone });
+  const local =
+    minute === 1440
+      ? day.plus({ days: 1 }).startOf('day')
+      : day.set({ hour: Math.floor(minute / 60), minute: minute % 60 });
+  return local.isValid && local.toMillis() > now.getTime();
 }
 
 export function filterPreferredSlots(

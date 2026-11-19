@@ -41,8 +41,10 @@ describe('Business WhatsApp customer journey patterns', () => {
     'mujhe meeting chahiye',
     'I really need an appointment',
   ])('treats %s as a new meeting request', (message) => {
-    expect(isNaturalBookingRequest(message) ||
-      classifyPortfolioMenuInput(message) === 'BOOK').toBe(true);
+    expect(
+      isNaturalBookingRequest(message) ||
+        classifyPortfolioMenuInput(message) === 'BOOK',
+    ).toBe(true);
     expect(classifyPortfolioMenuInput(message)).toBe('BOOK');
   });
 
@@ -70,10 +72,13 @@ describe('Business WhatsApp customer journey patterns', () => {
     'Give me your mobile number',
     'Can I have your business email?',
     'Provide phone number',
-  ])('recognizes customer requests for published contact details: %s', (message) => {
-    expect(isPortfolioContactDetailsRequest(message)).toBe(true);
-    expect(classifyPortfolioMenuInput(message)).toBe('BUSINESS_INFO');
-  });
+  ])(
+    'recognizes customer requests for published contact details: %s',
+    (message) => {
+      expect(isPortfolioContactDetailsRequest(message)).toBe(true);
+      expect(classifyPortfolioMenuInput(message)).toBe('BUSINESS_INFO');
+    },
+  );
 
   it.each([
     'My email is customer@example.com',
@@ -82,9 +87,12 @@ describe('Business WhatsApp customer journey patterns', () => {
     'Do not give me your phone number',
     'I will send my email later',
     'My phone number changed',
-  ])('does not confuse personal contact data with a business contact request: %s', (message) => {
-    expect(isPortfolioContactDetailsRequest(message)).toBe(false);
-  });
+  ])(
+    'does not confuse personal contact data with a business contact request: %s',
+    (message) => {
+      expect(isPortfolioContactDetailsRequest(message)).toBe(false);
+    },
+  );
 
   const now = new Date('2026-11-19T08:00:00.000Z');
   it.each([
@@ -92,8 +100,9 @@ describe('Business WhatsApp customer journey patterns', () => {
     ['tomorrow afternoon', { date: '2026-11-20', from: 720, until: 1020 }],
     ['2026-12-01 15:30', { date: '2026-12-01', from: 930, until: 931 }],
   ] as const)('parses a clear preferred meeting time %s', (message, value) => {
-    expect(parseBookingPreference(message, now, 'Asia/Kolkata'))
-      .toMatchObject(value);
+    expect(parseBookingPreference(message, now, 'Asia/Kolkata')).toMatchObject(
+      value,
+    );
   });
 
   it.each([
@@ -101,21 +110,26 @@ describe('Business WhatsApp customer journey patterns', () => {
     ['2026-12-01 or 2026-12-02', 'AMBIGUOUS'],
     ['2026-11-18 3 PM', null],
     ['yesterday 3 PM', null],
-  ] as const)('does not quietly guess an unclear or past meeting time %s', (message, result) => {
-    expect(parseBookingPreference(message, now, 'Asia/Kolkata'))
-      .toBe(result);
-  });
+  ] as const)(
+    'does not quietly guess an unclear or past meeting time %s',
+    (message, result) => {
+      expect(parseBookingPreference(message, now, 'Asia/Kolkata')).toBe(result);
+    },
+  );
 
   const route = { intent: 'UNKNOWN' as const, text: 'No published answer' };
   it.each([
     ['How can I request?', 'INQUIRY_NAME'],
     ['How do I book?', 'INQUIRY_NAME'],
     ['what should I send?', 'INQUIRY_NAME'],
-  ] as const)('does not capture a help question as the customer name: %s', (message, stage) => {
-    const result = portfolioInquiryTurn(stage, message, true, route, true);
-    expect(result.stage).toBe(stage);
-    expect(result.reply).toContain('name');
-  });
+  ] as const)(
+    'does not capture a help question as the customer name: %s',
+    (message, stage) => {
+      const result = portfolioInquiryTurn(stage, message, true, route, true);
+      expect(result.stage).toBe(stage);
+      expect(result.reply).toContain('name');
+    },
+  );
 
   it('acknowledges meeting requests only after the validated inquiry is complete', () => {
     const result = portfolioInquiryTurn(

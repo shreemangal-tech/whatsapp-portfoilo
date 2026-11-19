@@ -50,9 +50,12 @@ describe('Deterministic WhatsApp menu', () => {
     'My email is customer@example.test',
     'I want to share my phone number',
     'Can you guarantee a discount?',
-  ])('does not mistake customer data or unrelated requests for business contact requests: %s', (input) => {
-    expect(classifyPortfolioMenuInput(input)).toBe('UNKNOWN');
-  });
+  ])(
+    'does not mistake customer data or unrelated requests for business contact requests: %s',
+    (input) => {
+      expect(classifyPortfolioMenuInput(input)).toBe('UNKNOWN');
+    },
+  );
 
   it('returns published phone and email without inventing contact details', () => {
     const input = 'Share the email id then or contact number';
@@ -73,14 +76,16 @@ describe('Deterministic WhatsApp menu', () => {
       {
         welcomeText: 'Hi',
         fallbackText: 'Ask me',
-        items: [{
-          id: '00000000-0000-4000-8000-000000000001',
-          question: 'What is your email address?',
-          answer: 'Reach us at published@example.test.',
-          keywords: ['support email'],
-          enabled: true,
-          showInMenu: false,
-        }],
+        items: [
+          {
+            id: '00000000-0000-4000-8000-000000000001',
+            question: 'What is your email address?',
+            answer: 'Reach us at published@example.test.',
+            keywords: ['support email'],
+            enabled: true,
+            showInMenu: false,
+          },
+        ],
       },
     );
     expect(reply.text).toContain('published@example.test');

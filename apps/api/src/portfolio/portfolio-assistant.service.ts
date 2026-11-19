@@ -89,8 +89,8 @@ export class PortfolioAssistantService {
 
   /**
    * Preview the same customer-facing policy as the outbound worker.
-   * The built-in preview is only a transaction-free state simulator: it is
-   * never returned as a customer reply except for greetings.
+   * The built-in preview is a transaction-free state simulator. It never
+   * dispatches messages or mutates customer state.
    */
   async preview(
     businessId: string,
@@ -117,7 +117,9 @@ export class PortfolioAssistantService {
       };
     }
     if (result.source === 'AI_MATCH') return result;
+    const workflow = result.source === 'BUILT_IN';
     if (!draft.aiEnabled || !isOpenRouterConfigured()) {
+      if (workflow) return result;
       if (
         result.source === 'SAVED_ANSWER' &&
         result.intent === 'CUSTOM' &&
@@ -141,12 +143,14 @@ export class PortfolioAssistantService {
           evidence: generated.evidence,
           handoff: false,
         }
-      : {
-          ...result,
-          source: 'FALLBACK',
-          reply: ownerAuthoredFallback ?? nothingSent,
-          handoff: true,
-        };
+      : workflow
+        ? result
+        : {
+            ...result,
+            source: 'FALLBACK',
+            reply: ownerAuthoredFallback ?? nothingSent,
+            handoff: true,
+          };
   }
 
   /** Read-only business workflow simulation; its canned draft is never sent. */
@@ -199,15 +203,20 @@ export class PortfolioAssistantService {
     }
     if (
       intent === 'WELCOME' &&
-      !['menu', 'portfolio:menu', 'start'].includes(question.trim().toLowerCase())
+      !['menu', 'portfolio:menu', 'start'].includes(
+        question.trim().toLowerCase(),
+      )
     ) {
       return {
         source: 'BUILT_IN',
         intent: 'WELCOME',
         handoff: false,
-        reply: draft.welcomeText !== defaultBusinessAssistantText.welcomeText
-          ? draft.welcomeText
-          : assistantWelcome(profile.name),
+        reply:
+          draft.welcomeText !== defaultBusinessAssistantText.welcomeText
+            ? draft.welcomeText
+            : assistantWelcome(profile.name),
+        ...(booking ? { booking } : {}),
+        ...(inquiryStage ? { inquiryStage } : {}),
       };
     }
     const explicitBook = ['book', 'portfolio:book'].includes(

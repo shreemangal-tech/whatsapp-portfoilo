@@ -1435,7 +1435,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       const otherContact = await database.client.patient.create({
         data: { clinicId: otherClinicId, whatsappE164: '+14155550100' },
       });
-      const introduction = await receive(paymentQuestion);
+      const introduction = await receive('My name is Priya Sharma');
       await processor.process(introduction.job);
       expect(openRouter).not.toHaveBeenCalled();
       await expect(
@@ -1448,7 +1448,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           'Mishti, the AI assistant for',
         ) as unknown,
       });
-      const unknown = await receive('My name is Priya Sharma');
+      const unknown = await receive(paymentQuestion);
       const jobCount = queue.jobs.size;
       await webhookProcessor.process({
         clinicId,
@@ -1765,6 +1765,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         }),
       ).resolves.toEqual({ customerName: 'Asha', subject: 'Weekend service' });
 
+      await app
+        .get(ConversationsService)
+        .handoff(clinicId, conversationId, platformOwnerId);
       await app
         .get(ConversationsService)
         .sendManualMessage(
@@ -2214,6 +2217,294 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       }
     },
   );
+  async function setupContactJourney() {
+    await database.client.clinic.update({
+      where: { id: clinicId },
+      data: {
+        businessWorkspace: true,
+        portfolioActivatedAt: new Date(),
+        timezone: 'UTC',
+        email: 'owner@example.test',
+        phone: '+14155550123',
+      },
+    });
+    await database.client.portfolioCalendar.deleteMany({ where: { clinicId } });
+    const assistant = {
+      aiEnabled: false,
+      welcomeText: defaultBusinessAssistantText.welcomeText,
+      fallbackText: defaultBusinessAssistantText.fallbackText,
+      itemsJson: [],
+    };
+    await database.client.portfolioAssistant.upsert({
+      where: { clinicId },
+      create: { clinicId, ...assistant },
+      update: assistant,
+    });
+    const conversation = await database.client.conversation.update({
+      where: { id: conversationId },
+      data: {
+        mode: 'BOT',
+        botState: 'IDLE',
+        botContextJson: {},
+        handoffReason: null,
+        handoffRequestedAt: null,
+        takenOverAt: null,
+        takenOverByUserId: null,
+      },
+    });
+    await database.client.patient.update({
+      where: { id: conversation.patientId },
+      data: { name: null },
+    });
+  }
+
+  async function receiveContactText(
+    text: string,
+    at?: Date,
+    receivedAt = new Date(),
+  ) {
+    const current = await database.client.conversation.findUniqueOrThrow({
+      where: { id: conversationId },
+    });
+    const occurredAt =
+      at ??
+      new Date(Math.max(Date.now(), current.lastInboundAt?.getTime() ?? 0) + 1);
+    const source = `wamid.contact.${randomUUID()}`;
+    const event = await database.client.webhookEvent.create({
+      data: {
+        clinicId,
+        eventKey: source,
+        payloadHash: randomUUID().replaceAll('-', ''),
+        provider: META_PROVIDER_NAME,
+        receivedAt,
+        whatsappConnectionId: connectionId,
+        payloadJson: {
+          type: 'INBOUND_MESSAGE',
+          providerEventId: source,
+          phoneNumberId: '800000000001',
+          fromE164: '+14155550100',
+          occurredAt: occurredAt.toISOString(),
+          content: { type: 'TEXT', text },
+        },
+      },
+    });
+    const oldJobs = new Set(queue.jobs.keys());
+    const input = {
+      clinicId,
+      webhookEventId: event.id,
+      whatsappConnectionId: connectionId,
+    };
+    await webhookProcessor.process(input);
+    await webhookProcessor.process(input);
+    const jobs = [...queue.jobs.values()].filter(
+      (job) => !oldJobs.has(job.messageId),
+    );
+    expect(jobs.length).toBeLessThanOrEqual(1);
+    return { source, job: jobs[0], occurredAt };
+  }
+
+  it('persists a request-only meeting and sends one receipt per signed turn without AI', async () => {
+    await setupContactJourney();
+    const model = vi.fn();
+    vi.stubGlobal('fetch', model);
+    vi.stubEnv('OPENROUTER_API_KEY', '');
+    try {
+      const requests = http.requests.length;
+      const steps = [
+        ['Hi', 'MENU'],
+        ['Meeting timings', 'INQUIRY_NAME'],
+        ['How can I request?', 'INQUIRY_NAME'],
+        ['Share the email id then or contact number', 'INQUIRY_NAME'],
+        ['Ravi', 'INQUIRY_COMPANY'],
+        ['Acme Digital', 'INQUIRY_DATE'],
+        ['tomorrow afternoon', 'INQUIRY_DETAILS'],
+        ['Discuss a business website', 'MENU'],
+      ] as const;
+      let lastSource = '';
+      for (const [index, [text, stage]] of steps.entries()) {
+        const turn = await receiveContactText(text);
+        if (!turn.job) throw new Error('Expected one queued workflow receipt.');
+        await processor.process(turn.job);
+        await processor.process(turn.job);
+        const message = await database.client.message.findUniqueOrThrow({
+          where: { id: turn.job.messageId },
+        });
+        expect(message.status).toBe('SENT');
+        expect(http.requests).toHaveLength(requests + index + 1);
+        await expect(
+          database.client.conversation.findUniqueOrThrow({
+            where: { id: conversationId },
+          }),
+        ).resolves.toMatchObject({ mode: 'BOT', botContextJson: { stage } });
+        if (index === 3) {
+          expect(message.textBody).toContain('owner@example.test');
+          expect(message.textBody).toContain('+14155550123');
+        }
+        if (index === steps.length - 1)
+          expect(message.textBody).toContain('not confirmed');
+        lastSource = turn.source;
+      }
+      const event =
+        await database.client.portfolioInquiryEvent.findUniqueOrThrow({
+          where: {
+            clinicId_sourceMessageId: { clinicId, sourceMessageId: lastSource },
+          },
+        });
+      expect(event.content).toContain('Company: Acme Digital');
+      expect(event.content).toContain('12:00–17:00');
+      expect(event.content).toContain('Purpose: Discuss a business website');
+      await expect(
+        database.client.portfolioInquiry.findUniqueOrThrow({
+          where: { id: event.inquiryId },
+        }),
+      ).resolves.toMatchObject({
+        customerName: 'Ravi',
+        subject: 'Meeting request',
+        status: 'NEW',
+      });
+      expect(
+        await database.client.portfolioInquiryEvent.count({
+          where: { clinicId, sourceMessageId: lastSource },
+        }),
+      ).toBe(1);
+      expect(
+        await database.client.portfolioMeeting.count({ where: { clinicId } }),
+      ).toBe(0);
+      expect(model).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    'current',
+    'new-inbound',
+    'staff',
+    'resume',
+    'tied-current',
+    'tied-stale',
+  ] as const)(
+    'checks signed handoff freshness and takeover before provider send: %s',
+    async (scenario) => {
+      await setupContactJourney();
+      if (scenario === 'tied-current') {
+        const older = await receiveContactText('Hi');
+        await database.client.message.updateMany({
+          where: { clinicId, providerMessageId: older.source },
+          data: { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff' },
+        });
+      }
+      const current = await database.client.conversation.findUniqueOrThrow({
+        where: { id: conversationId },
+      });
+      const tiedAt =
+        scenario === 'tied-current'
+          ? (current.lastInboundAt ?? undefined)
+          : undefined;
+      const turn = await receiveContactText(
+        'OWNER',
+        tiedAt,
+        new Date(Date.now() + 1000),
+      );
+      if (!turn.job)
+        throw new Error('Expected a queued owner acknowledgement.');
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+        }),
+      ).resolves.toMatchObject({
+        mode: 'HUMAN',
+        handoffReason: 'OWNER_REQUESTED',
+      });
+      if (scenario === 'new-inbound')
+        await receiveContactText('Please review my question');
+      if (scenario === 'tied-stale') {
+        await database.client.message.updateMany({
+          where: { clinicId, providerMessageId: turn.source },
+          data: { id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' },
+        });
+        await receiveContactText(
+          'A newer question',
+          turn.occurredAt,
+          new Date(Date.now() + 2000),
+        );
+      }
+      if (scenario === 'staff')
+        await database.client.conversation.update({
+          where: { id: conversationId },
+          data: { takenOverAt: new Date(), takenOverByUserId: platformOwnerId },
+        });
+      if (scenario === 'resume')
+        await database.client.conversation.update({
+          where: { id: conversationId },
+          data: { mode: 'BOT', automationRevision: { increment: 1 } },
+        });
+      const count = http.requests.length;
+      await processor.process(turn.job);
+      await processor.process(turn.job);
+      const deliver = scenario === 'current' || scenario === 'tied-current';
+      expect(http.requests).toHaveLength(count + (deliver ? 1 : 0));
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: turn.job.messageId },
+        }),
+      ).resolves.toMatchObject(
+        deliver
+          ? {
+              status: 'SENT',
+              textBody: defaultBusinessAssistantText.fallbackText,
+            }
+          : {
+              status: 'FAILED',
+              failureCode: 'BUSINESS_HANDOFF_REPLY_SUPERSEDED',
+            },
+      );
+    },
+  );
+
+  it('rejects a handoff source without its signed tenant webhook', async () => {
+    await setupContactJourney();
+    const source = `wamid.unsigned.${randomUUID()}`;
+    const at = new Date(Date.now() + 10_000);
+    await database.client.conversation.update({
+      where: { id: conversationId },
+      data: {
+        mode: 'HUMAN',
+        handoffReason: 'OWNER_REQUESTED',
+        handoffRequestedAt: at,
+        lastInboundAt: at,
+      },
+    });
+    await database.client.message.create({
+      data: {
+        clinicId,
+        conversationId,
+        providerMessageId: source,
+        direction: 'INBOUND',
+        senderType: 'PATIENT',
+        messageType: 'TEXT',
+        status: 'RECEIVED',
+        textBody: 'OWNER',
+        createdAt: at,
+      },
+    });
+    await expect(
+      database.client.$transaction((tx) =>
+        service.stageAutomationMessage(tx, {
+          clinicId,
+          conversationId,
+          senderType: 'BOT',
+          portfolioOwnerHandoffSource: source,
+          content: {
+            type: 'TEXT',
+            text: defaultBusinessAssistantText.fallbackText,
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'BUSINESS_HANDOFF_SOURCE_INVALID' });
+  });
+
   it('answers transliterated questions and records AI timeouts and limits without disabling automation', async () => {
     const published = 'We build business websites and customer-support tools.';
     vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
@@ -2352,7 +2643,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         await database.client.message.createMany({
           data: [
             ...Array.from({ length: 4 }, (_, index) => ({
-              textBody: `Website requirement ${String(index)}: buyer@example.test +919876543210 ${'x'.repeat(300)}`,
+              textBody: `Business websites requirement ${String(index)}: buyer@example.test +919876543210 ${'x'.repeat(300)}`,
               createdAt: new Date(historyTime - 4000 + index * 1000),
               conversationId,
               direction: 'INBOUND' as const,
@@ -2401,7 +2692,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           };
           expect(supplied.priorCustomerMessages).toHaveLength(3);
           supplied.priorCustomerMessages.forEach((text, index) => {
-            expect(text).toContain(`Website requirement ${String(index + 1)}`);
+            expect(text).toContain(
+              `Business websites requirement ${String(index + 1)}`,
+            );
             expect(text).toContain('[email] [number]');
             expect(text.length).toBeLessThanOrEqual(240);
           });
@@ -2470,16 +2763,16 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           where: { id: delayed.messageId },
         }),
       ).resolves.toMatchObject({
-        status: 'FAILED',
-        failureCode: 'BUSINESS_AI_DEADLINE',
-        failureMessage: expect.stringContaining('timed out') as unknown,
+        status: 'SENT',
+        textBody: defaultBusinessAssistantText.fallbackText,
+        failureCode: null,
       });
       await expect(
         database.client.conversation.findUniqueOrThrow({
           where: { id: conversationId },
         }),
       ).resolves.toMatchObject({ mode: 'BOT' });
-      expect(http.requests).toHaveLength(requests + 2);
+      expect(http.requests).toHaveLength(requests + 3);
       vi.stubEnv('PORTFOLIO_AI_DAILY_ATTEMPTS', '0');
       const blocked = await receive('Aap kis tarah ka kaam karte hain');
       const calls = model.mock.calls.length;
@@ -2490,8 +2783,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           where: { id: blocked.messageId },
         }),
       ).resolves.toMatchObject({
-        status: 'FAILED',
-        failureCode: 'BUSINESS_AI_BUDGET_UNAVAILABLE',
+        status: 'SENT',
+        textBody: defaultBusinessAssistantText.fallbackText,
+        failureCode: null,
       });
       await expect(
         database.client.conversation.findUniqueOrThrow({

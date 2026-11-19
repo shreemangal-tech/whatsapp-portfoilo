@@ -25,6 +25,8 @@ import {
   bookingPreferenceSchema,
   filterPreferredSlots,
   parseBookingPreference,
+  formatBookingPreference,
+  isFutureBookingPreference,
 } from '../portfolio/portfolio-booking-preference.js';
 import { PortfolioInquiryService } from '../portfolio/portfolio-inquiry.service.js';
 import {
@@ -340,8 +342,6 @@ export class PortfolioAutomationService {
         intent === 'INQUIRY' ||
         intent === 'SERVICES' ||
         intent === 'BUSINESS_INFO' ||
-        (intent === 'BUSINESS_INFO' &&
-          isPortfolioContactDetailsRequest(incoming)) ||
         (activeState !== null &&
           activeState.stage !== 'MENU' &&
           activeState.stage !== 'CONTACT_NAME'));
@@ -378,9 +378,7 @@ export class PortfolioAutomationService {
       next = {
         ...initial,
         stage: 'CONTACT_NAME',
-        ...(intent !== 'WELCOME' && incoming.length > 0
-          ? { pendingQuestion: incoming }
-          : {}),
+        ...(incoming.length > 0 ? { pendingQuestion: incoming } : {}),
       };
       reply = assistantIntroduction(publicProfile.name);
       introductionOnly = true;
@@ -432,8 +430,10 @@ export class PortfolioAutomationService {
           },
           incoming,
         );
-        reply = assistantRow?.fallbackText?.trim() ||
-          defaultBusinessAssistantText.fallbackText;
+        const configuredFallback = assistantRow?.fallbackText.trim();
+        reply = configuredFallback?.length
+          ? configuredFallback
+          : defaultBusinessAssistantText.fallbackText;
         portfolioAiSource = sourceMessageId;
         portfolioAiWorkflow = true;
       } else {
@@ -445,19 +445,24 @@ export class PortfolioAutomationService {
     } else if (intent === 'TALK_TO_OWNER' || intent === 'WELCOME') {
       // A casual Hello during an active booking must not discard the
       // collected company, date or slot. MENU remains an explicit reset.
-      if (intent !== 'WELCOME' || isMenu ||
-          ['menu', 'portfolio:menu', 'start'].includes(normalized)) {
+      if (
+        intent !== 'WELCOME' ||
+        isMenu ||
+        ['menu', 'portfolio:menu', 'start'].includes(normalized)
+      ) {
         next = initial;
       }
       // HI is a short greeting. The owner may replace it; the shipped menu
       // default is not a personalized welcome. MENU still lists options.
-      reply = intent === 'WELCOME' &&
-          !['menu', 'portfolio:menu', 'start'].includes(normalized)
-        ? assistantRow?.welcomeText &&
-          assistantRow.welcomeText !== defaultBusinessAssistantText.welcomeText
-          ? assistantRow.welcomeText
-          : assistantWelcome(publicProfile.name)
-        : menu.text;
+      reply =
+        intent === 'WELCOME' &&
+        !['menu', 'portfolio:menu', 'start'].includes(normalized)
+          ? assistantRow?.welcomeText &&
+            assistantRow.welcomeText !==
+              defaultBusinessAssistantText.welcomeText
+            ? assistantRow.welcomeText
+            : assistantWelcome(publicProfile.name)
+          : menu.text;
       handoff = menu.handoff;
       if (handoff) handoffReason = 'OWNER_REQUESTED';
     } else if (
@@ -564,7 +569,7 @@ export class PortfolioAutomationService {
               meetingRequest && next.inquiryCompany && next.inquiryPreference
                 ? [
                     `Company: ${next.inquiryCompany}`,
-                    `Preferred: ${next.inquiryPreference.date} ${String(Math.floor((next.inquiryPreference.from ?? 0) / 60)).padStart(2, '0')}:${String((next.inquiryPreference.from ?? 0) % 60).padStart(2, '0')} (${timezone}; not confirmed)`,
+                    `Preferred: ${formatBookingPreference(next.inquiryPreference)} (${timezone}; not confirmed)`,
                     `Purpose: ${incoming}`,
                   ].join('\n')
                 : incoming,
@@ -593,14 +598,18 @@ export class PortfolioAutomationService {
       intent === 'BUSINESS_INFO' ||
       intent === 'CUSTOM'
     ) {
-      const meetingStep = next.stage === 'INQUIRY_COMPANY'
-        ? meetingRequestCompanyPrompt
-        : next.stage === 'INQUIRY_DATE'
-          ? meetingRequestDatePrompt
-          : undefined;
-      reply = menu.text +
-        (intakePrompt || meetingStep ? '\n\n' + (intakePrompt ?? meetingStep) : '');
-    } else if (next.stage === 'INQUIRY_COMPANY' && next.inquiryPurpose === 'MEETING') {
+      const meetingStep =
+        next.stage === 'INQUIRY_COMPANY'
+          ? meetingRequestCompanyPrompt
+          : next.stage === 'INQUIRY_DATE'
+            ? meetingRequestDatePrompt
+            : undefined;
+      const stepPrompt = intakePrompt ?? meetingStep;
+      reply = menu.text + (stepPrompt ? '\n\n' + stepPrompt : '');
+    } else if (
+      next.stage === 'INQUIRY_COMPANY' &&
+      next.inquiryPurpose === 'MEETING'
+    ) {
       if (
         content.type !== 'TEXT' ||
         incoming.length < 2 ||
@@ -610,25 +619,37 @@ export class PortfolioAutomationService {
         /^(?:\+?[\d\s().-]{8,}|\d{4}-\d{2}-\d{2}.*)$/u.test(incoming) ||
         intent !== 'UNKNOWN' ||
         looksLikeQuestion(incoming) ||
-        ['help', 'skip', 'yes', 'no', 'inquiry', 'owner', 'book'].includes(normalized)
+        ['help', 'skip', 'yes', 'no', 'inquiry', 'owner', 'book'].includes(
+          normalized,
+        )
       ) {
         reply = meetingRequestCompanyPrompt;
       } else {
         next = { ...next, stage: 'INQUIRY_DATE', inquiryCompany: incoming };
         reply = meetingRequestDatePrompt;
       }
-    } else if (next.stage === 'INQUIRY_DATE' && next.inquiryPurpose === 'MEETING') {
+    } else if (
+      next.stage === 'INQUIRY_DATE' &&
+      next.inquiryPurpose === 'MEETING'
+    ) {
       if (
         content.type !== 'TEXT' ||
-        !preference || preference === 'AMBIGUOUS' ||
-        preference.from === undefined || preference.until === undefined ||
-        (preference.until <= preference.from)
+        !preference ||
+        preference === 'AMBIGUOUS' ||
+        preference.from === undefined ||
+        preference.until === undefined ||
+        preference.until <= preference.from ||
+        !isFutureBookingPreference(preference, occurredAt, timezone)
       ) {
         reply = meetingRequestDatePrompt;
       } else {
         // REQUEST_ONLY cannot expose verifiable live slots. Save the
         // preference as an owner-reviewed request, never a confirmed meeting.
-        next = { ...next, stage: 'INQUIRY_DETAILS', inquiryPreference: preference };
+        next = {
+          ...next,
+          stage: 'INQUIRY_DETAILS',
+          inquiryPreference: preference,
+        };
         reply = meetingRequestDetailsPrompt;
       }
     } else if (intakeInterruption) {
@@ -637,11 +658,13 @@ export class PortfolioAutomationService {
       isWorkflowHelpQuestion(incoming) &&
       ['TYPE', 'DATE', 'SLOT'].includes(next.stage)
     ) {
-      reply = next.stage === 'TYPE'
-        ? buildPortfolioMenuReply('book', publicProfile, types, assistant).text
-        : next.stage === 'DATE'
-          ? bookingDatePrompt
-          : bookingNumberPrompt;
+      reply =
+        next.stage === 'TYPE'
+          ? buildPortfolioMenuReply('book', publicProfile, types, assistant)
+              .text
+          : next.stage === 'DATE'
+            ? bookingDatePrompt
+            : bookingNumberPrompt;
     } else if (next.stage === 'BOOKINGS') {
       const bookingId = next.bookingChoices?.[Number(numberReply) - 1];
       if (!bookingId) {
@@ -987,7 +1010,8 @@ export class PortfolioAutomationService {
       portfolioAiWorkflow = false;
     } else if (!isGreeting) {
       if (handoff) {
-        replyToSend = ownerFallback ?? defaultBusinessAssistantText.fallbackText;
+        replyToSend =
+          ownerFallback ?? defaultBusinessAssistantText.fallbackText;
         portfolioOwnerHandoffSource = sourceMessageId;
       } else if (
         sourceMessageId &&
@@ -1005,7 +1029,8 @@ export class PortfolioAutomationService {
           handoff = true;
           handoffReason = 'AI_FALLBACK';
           next = initial;
-          replyToSend = ownerFallback ?? defaultBusinessAssistantText.fallbackText;
+          replyToSend =
+            ownerFallback ?? defaultBusinessAssistantText.fallbackText;
           portfolioOwnerHandoffSource = sourceMessageId;
         }
       }
@@ -1069,9 +1094,7 @@ export class PortfolioAutomationService {
         : {}),
       status: 'PROCESSED',
       ...(isGreeting ? { portfolioGreeting: true } : {}),
-      ...(portfolioOwnerHandoffSource
-        ? { portfolioOwnerHandoffSource }
-        : {}),
+      ...(portfolioOwnerHandoffSource ? { portfolioOwnerHandoffSource } : {}),
       ...(portfolioAiSource
         ? { portfolioAiSource, portfolioAiSideQuestion, portfolioAiWorkflow }
         : {}),

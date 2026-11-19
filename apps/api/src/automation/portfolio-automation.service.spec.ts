@@ -151,27 +151,30 @@ const setup = () => {
 };
 
 describe('Verified business WhatsApp flow (tests written only)', () => {
-  it.each(['hi', 'Hello', 'Hey', 'HELLO'])('greets %s in English without collecting a name', async (text) => {
-    const { service, tx } = setup();
-    tx.patient.findFirstOrThrow.mockResolvedValue({
-      name: null,
-      whatsappE164: '+919999999999',
-    });
-    const result = await service.process(
-      tx as never,
-      conversation,
-      { type: 'TEXT', text },
-      now,
-      `wamid.greeting.${text}`,
-    );
-    expect(result?.response).toMatchObject({
-      type: 'TEXT',
-      text: 'Hi! I’m Mishti, the AI assistant for Solo Studio. How can I assist you?',
-    });
-    expect(result?.portfolioGreeting).toBe(true);
-    expect(result?.portfolioAiSource).toBeUndefined();
-    expect(tx.patient.updateMany).not.toHaveBeenCalled();
-  });
+  it.each(['hi', 'Hello', 'Hey', 'HELLO'])(
+    'greets %s in English without collecting a name',
+    async (text) => {
+      const { service, tx } = setup();
+      tx.patient.findFirstOrThrow.mockResolvedValue({
+        name: null,
+        whatsappE164: '+919999999999',
+      });
+      const result = await service.process(
+        tx as never,
+        conversation,
+        { type: 'TEXT', text },
+        now,
+        `wamid.greeting.${text}`,
+      );
+      expect(result?.response).toMatchObject({
+        type: 'TEXT',
+        text: 'Hi! I’m Mishti, the AI assistant for Solo Studio. How can I assist you?',
+      });
+      expect(result?.portfolioGreeting).toBe(true);
+      expect(result?.portfolioAiSource).toBeUndefined();
+      expect(tx.patient.updateMany).not.toHaveBeenCalled();
+    },
+  );
 
   it('respects the business owner’s custom published welcome', async () => {
     const { service, tx } = setup();
@@ -1214,7 +1217,9 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       );
       expect(result?.response).toMatchObject({ type: 'TEXT' });
       expect(result?.portfolioAiWorkflow).toBe(true);
-      expect(result?.portfolioAiSource).toBe(`wamid.screenshot.${String(index)}`);
+      expect(result?.portfolioAiSource).toBe(
+        `wamid.screenshot.${String(index)}`,
+      );
       const updated = tx.conversation.updateMany.mock.lastCall?.[0] as {
         data: {
           mode?: string;
@@ -1323,39 +1328,43 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     'kal 3pm',
     '2026-12-01',
     '2026-11-01 3 PM',
+    'today 1 AM',
     'not sure',
     '2026-12-01 or 2026-12-02',
-  ])('does not assume a date/time from ambiguous or incomplete request %s', async (message) => {
-    const { service, tx, inquiries } = setup();
-    const result = await service.process(
-      tx as never,
-      {
-        ...conversation,
-        botState: 'PORTFOLIO_MENU',
-        botContextJson: {
-          flow: 'BUSINESS_WHATSAPP_V1',
-          stage: 'INQUIRY_DATE',
-          inquiryPurpose: 'MEETING',
-          inquiryName: 'Ravi',
-          inquiryCompany: 'Acme',
-          inquirySubject: 'Meeting request',
-          updatedAt: now.toISOString(),
+  ])(
+    'does not assume a date/time from ambiguous or incomplete request %s',
+    async (message) => {
+      const { service, tx, inquiries } = setup();
+      const result = await service.process(
+        tx as never,
+        {
+          ...conversation,
+          botState: 'PORTFOLIO_MENU',
+          botContextJson: {
+            flow: 'BUSINESS_WHATSAPP_V1',
+            stage: 'INQUIRY_DATE',
+            inquiryPurpose: 'MEETING',
+            inquiryName: 'Ravi',
+            inquiryCompany: 'Acme',
+            inquirySubject: 'Meeting request',
+            updatedAt: now.toISOString(),
+          },
         },
-      },
-      { type: 'TEXT', text: message },
-      now,
-      'wamid.invalid-time',
-    );
-    expect(result?.response).toHaveProperty(
-      'text',
-      expect.stringContaining('date and time') as unknown,
-    );
-    const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
-      data: { botContextJson: { stage: string } };
-    };
-    expect(update.data.botContextJson.stage).toBe('INQUIRY_DATE');
-    expect(inquiries.completeGuidedInquiry).not.toHaveBeenCalled();
-  });
+        { type: 'TEXT', text: message },
+        now,
+        'wamid.invalid-time',
+      );
+      expect(result?.response).toHaveProperty(
+        'text',
+        expect.stringContaining('date and time') as unknown,
+      );
+      const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
+        data: { botContextJson: { stage: string } };
+      };
+      expect(update.data.botContextJson.stage).toBe('INQUIRY_DATE');
+      expect(inquiries.completeGuidedInquiry).not.toHaveBeenCalled();
+    },
+  );
 
   it('preserves the slot/date step when a customer simply says hello', async () => {
     const { service, tx } = setup();
@@ -1897,7 +1906,6 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       }) as unknown,
     );
   });
-
 
   it('tags deterministic booking drafts for AI rewriting rather than direct send', async () => {
     const { service, tx } = setup();

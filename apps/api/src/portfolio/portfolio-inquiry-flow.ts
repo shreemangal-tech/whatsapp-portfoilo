@@ -54,9 +54,10 @@ export function portfolioInquiryTurn(
   meetingRequest = false,
 ): { stage: BusinessInquiryPreviewStage | 'MENU'; reply: string } {
   const { invalid, maxLength } = inquiryStages[stage];
-  const reminder = meetingRequest && stage === 'INQUIRY_DETAILS'
-    ? meetingRequestDetailsPrompt
-    : inquiryStages[stage].reminder;
+  const reminder =
+    meetingRequest && stage === 'INQUIRY_DETAILS'
+      ? meetingRequestDetailsPrompt
+      : inquiryStages[stage].reminder;
   if (['SERVICES', 'BUSINESS_INFO', 'CUSTOM'].includes(route.intent)) {
     return { stage, reply: route.text + '\n\n' + reminder };
   }
@@ -113,7 +114,8 @@ export function portfolioInquiryTurn(
     stage: 'MENU',
     reply: meetingRequest
       ? 'Your meeting request has been saved for the owner. They can contact you in this chat when available. The requested time is not confirmed yet.'
-      : 'Your inquiry has been saved in the business inbox. ' + ownerReplyExpectation,
+      : 'Your inquiry has been saved in the business inbox. ' +
+        ownerReplyExpectation,
   };
 }
 

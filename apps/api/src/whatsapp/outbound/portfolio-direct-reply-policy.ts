@@ -49,14 +49,21 @@ export function canSendDirectPortfolioBotText({
   // This canonical acknowledgement is permitted only after an explicit
   // tenant-scoped handoff was saved for the same verified inbound message.
   // No other canned wording is admitted through this direct-send exception.
+  const configuredFallback = ownerFallbackText?.trim();
+  const acknowledgement = configuredFallback?.length
+    ? configuredFallback
+    : defaultBusinessAssistantText.fallbackText;
   if (
     verifiedOwnerHandoff &&
-    ['OWNER_REQUESTED', 'AI_FALLBACK', 'BOOKING_CHANGE_HELP', 'INQUIRY_SUBMITTED'].includes(
-      handoffReason ?? '',
-    ) &&
-    text.trim() ===
-      (ownerFallbackText?.trim() || defaultBusinessAssistantText.fallbackText)
-  ) return true;
+    [
+      'OWNER_REQUESTED',
+      'AI_FALLBACK',
+      'BOOKING_CHANGE_HELP',
+      'INQUIRY_SUBMITTED',
+    ].includes(handoffReason ?? '') &&
+    text.trim() === acknowledgement
+  )
+    return true;
   return Boolean(
     ownerFallbackText &&
     ownerFallbackText !== defaultBusinessAssistantText.fallbackText &&

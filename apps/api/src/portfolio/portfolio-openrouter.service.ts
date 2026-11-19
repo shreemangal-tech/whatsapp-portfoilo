@@ -1087,9 +1087,10 @@ export class PortfolioOpenRouterService {
       // The shipped acknowledgement is safe only after a verified source
       // has been saved and the Inbox handoff is persisted transactionally.
       // It does not promise that an owner has already read the message.
-      const ownerFallback =
-        assistant?.fallbackText?.trim() ||
-        defaultBusinessAssistantText.fallbackText;
+      const configuredFallback = assistant?.fallbackText.trim();
+      const ownerFallback = configuredFallback?.length
+        ? configuredFallback
+        : defaultBusinessAssistantText.fallbackText;
       // This is the server-produced step persisted by signed inbound processing,
       // not the rejected model output or an answer inferred from customer text.
       // Keep the calendar usable when optional language generation fails.
