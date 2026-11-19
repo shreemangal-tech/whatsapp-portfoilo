@@ -40,11 +40,33 @@ export const customerMemorySchema = z.object({
 export type CustomerMemory = z.infer<typeof customerMemorySchema>;
 
 export interface ContextualTurnPlan {
+  clinicId: string;
   sourceMessageId: string;
   conversationId: string | null;
   observedLastInboundAt: string | null;
   intent: ModelPlan['intent'];
   facts: CustomerMemory;
+}
+
+/**
+ * A model proposal is never a transaction authorization. A different tenant,
+ * newer inbound, or mismatched source invalidates it before any side effect.
+ */
+export function isStaleContextualTurnPlan(
+  plan: ContextualTurnPlan,
+  current: {
+    clinicId: string;
+    sourceMessageId: string;
+    conversationId: string;
+    lastInboundAt: string | null;
+    hadPriorInbound: boolean;
+  },
+): boolean {
+  if (plan.clinicId !== current.clinicId ||
+      plan.sourceMessageId !== current.sourceMessageId) return true;
+  if (plan.conversationId === null) return current.hadPriorInbound;
+  return plan.conversationId !== current.conversationId ||
+    plan.observedLastInboundAt !== current.lastInboundAt;
 }
 
 const structuredFormat = {
@@ -302,6 +324,7 @@ export class PortfolioTurnPlannerService {
       const parsed = modelPlanSchema.safeParse(output);
       if (!parsed.success) return null;
       return {
+        clinicId,
         sourceMessageId,
         conversationId: conversation?.id ?? null,
         observedLastInboundAt: conversation?.lastInboundAt?.toISOString() ?? null,
