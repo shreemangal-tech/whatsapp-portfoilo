@@ -536,7 +536,7 @@ export async function requestStructuredAnswer(
   }
 }
 
-function prepareBusinessQuestion(
+export function prepareBusinessQuestion(
   question: string,
   facts: BusinessFact[],
   previousCustomerMessages: readonly string[] = [],
