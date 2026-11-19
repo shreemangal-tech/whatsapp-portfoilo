@@ -162,11 +162,15 @@ export class PortfolioTurnPlannerService {
     message: string;
   }): Promise<ContextualTurnPlan | null> {
     const { clinicId, message, sourceMessageId } = input;
+    const exactIntent = classifyPortfolioMenuInput(message);
     if (
       !isOpenRouterConfigured() ||
       !message.trim() ||
       message.length > 600 ||
-      ['WELCOME', 'MY_BOOKINGS'].includes(classifyPortfolioMenuInput(message))
+      ['WELCOME', 'MY_BOOKINGS'].includes(exactIntent) ||
+      // Known one-word/menu actions have no customer details to extract.
+      (message.length <= 40 && exactIntent !== 'UNKNOWN' &&
+       !/\b(?:my|our|name|business|company|tomorrow|today|kal|meeting at)\b/iu.test(message))
     ) return null;
     const [business, assistant, patient] = await Promise.all([
       this.database.client.clinic.findUnique({
