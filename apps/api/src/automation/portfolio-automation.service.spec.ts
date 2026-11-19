@@ -140,6 +140,7 @@ const setup = () => {
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const inquiries = {
     completeGuidedInquiry: vi.fn().mockResolvedValue('inquiry-id'),
+    recordInboundInTransaction: vi.fn().mockResolvedValue({ id: 'inquiry-id' }),
   };
   const service = new PortfolioAutomationService(
     meetings as never,
@@ -1614,8 +1615,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     }
   });
 
-  it('never answers an unpublished business claim from AI-off workflow recovery', async () => {
-    const { service, tx } = setup();
+  it('records an unsupported question in the owner Inbox before acknowledging it without AI', async () => {
+    const { service, tx, inquiries } = setup();
     tx.portfolioAssistant.findUnique.mockResolvedValue(null);
     vi.stubEnv('OPENROUTER_API_KEY', '');
     const result = await service.process(
@@ -1625,17 +1626,28 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.unknown-offline',
     );
-    expect(result?.response).toBeUndefined();
-    expect(result?.portfolioAiWorkflow).toBeUndefined();
-    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+    expect(inquiries.recordInboundInTransaction).toHaveBeenCalledWith(
+      tx,
+      clinicId,
       expect.objectContaining({
-        data: expect.objectContaining({
-          mode: 'HUMAN',
-          handoffReason: 'AI_FALLBACK',
-        }) as unknown,
+        sourceMessageId: 'wamid.unknown-offline',
+        subject: 'Can you guarantee a 50 percent discount?',
+      }) as unknown,
+      'Can you guarantee a 50 percent discount?',
+    );
+    expect(result?.response).toMatchObject({
+      type: 'TEXT',
+      text: defaultBusinessAssistantText.fallbackText,
+    });
+    expect(result?.portfolioAiSource).toBe('wamid.unknown-offline');
+    expect(result?.portfolioAiWorkflow).toBe(true);
+    expect(tx.conversation.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
       }) as unknown,
     );
   });
+
 
   it('tags deterministic booking drafts for AI rewriting rather than direct send', async () => {
     const { service, tx } = setup();
