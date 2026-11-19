@@ -1510,7 +1510,14 @@ export class PortfolioOpenRouterService {
     if (!current) return false;
     const { portfolioAssistant, ...currentKnowledge } = current;
     return (
-      isDeepStrictEqual(portfolioAssistant, assistant) &&
+      // Intent catalog indexing changes only derived lookup metadata, not
+      // approved business facts, AI consent, or an owner configuration revision.
+      // Do not cancel an otherwise valid in-flight WhatsApp reply while that
+      // background/indexing write is being published.
+      isDeepStrictEqual(
+        portfolioAssistant && { ...portfolioAssistant, intentCatalogJson: null },
+        assistant && { ...assistant, intentCatalogJson: null },
+      ) &&
       isDeepStrictEqual(currentKnowledge, knowledge)
     );
   }
