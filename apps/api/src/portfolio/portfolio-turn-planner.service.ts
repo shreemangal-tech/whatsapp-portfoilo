@@ -176,10 +176,20 @@ export function mergeCustomerMemory(
 const logger = new Logger('PortfolioTurnPlanner');
 
 /** Stable UUID-shaped budget bucket for new contacts before a conversation exists. */
-function firstContactBudgetId(tenant: string, phone: string, numberId: string): string {
+function firstContactBudgetId(
+  tenant: string,
+  phone: string,
+  numberId: string,
+): string {
   const hash = createHash('sha256')
     .update([tenant, phone, numberId].join('|')).digest('hex');
-  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+  return [
+    hash.slice(0, 8),
+    hash.slice(8, 12),
+    `5${hash.slice(13, 16)}`,
+    `a${hash.slice(17, 20)}`,
+    hash.slice(20, 32),
+  ].join('-');
 }
 
 /**
@@ -208,9 +218,14 @@ export class PortfolioTurnPlannerService {
       message.length > 600 ||
       ['WELCOME', 'MY_BOOKINGS'].includes(exactIntent) ||
       // Known one-word/menu actions have no customer details to extract.
-      (message.length <= 40 && exactIntent !== 'UNKNOWN' &&
-       !/\b(?:my|our|name|business|company|tomorrow|today|kal|meeting at)\b/iu.test(message))
-    ) return null;
+      (message.length <= 40 &&
+        exactIntent !== 'UNKNOWN' &&
+        !/\b(?:my|our|name|business|company|tomorrow|today|kal|meeting at)\b/iu.test(
+          message,
+        ))
+    ) {
+      return null;
+    }
     const [business, assistant, patient] = await Promise.all([
       this.database.client.clinic.findUnique({
         where: { id: clinicId },
@@ -230,14 +245,19 @@ export class PortfolioTurnPlannerService {
         select: { id: true },
       }),
     ]);
-    if (business?.status !== 'ACTIVE' || business.deletedAt ||
-        !business.portfolioActivatedAt || assistant?.aiEnabled !== true)
+    if (
+      business?.status !== 'ACTIVE' ||
+      business.deletedAt ||
+      !business.portfolioActivatedAt ||
+      assistant?.aiEnabled !== true
+    ) {
       return null;
+    }
     const conversation = patient
       ? await this.database.client.conversation.findFirst({
-      where: {
-        clinicId,
-          patientId: patient.id,
+          where: {
+            clinicId,
+            patientId: patient.id,
           whatsappPhoneNumberId: input.phoneNumberId,
         },
         select: {
@@ -252,21 +272,25 @@ export class PortfolioTurnPlannerService {
 
     const recent = conversation
       ? await this.database.client.message.findMany({
-      where: {
-        clinicId,
-        conversationId: conversation.id,
-        messageType: 'TEXT',
-        direction: { in: ['INBOUND', 'OUTBOUND'] },
-      },
-      select: { direction: true, textBody: true },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          where: {
+            clinicId,
+            conversationId: conversation.id,
+            messageType: 'TEXT',
+            direction: { in: ['INBOUND', 'OUTBOUND'] },
+          },
+          select: { direction: true, textBody: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 8,
         })
       : [];
     const priorContext = recent.reverse().flatMap((turn) =>
       turn.textBody
-        ? [{ role: turn.direction === 'INBOUND' ? 'customer' : 'assistant',
-             content: redactContactDetails(turn.textBody).slice(0, 320) }]
+        ? [
+            {
+              role: turn.direction === 'INBOUND' ? 'customer' : 'assistant',
+              content: redactContactDetails(turn.textBody).slice(0, 320),
+            },
+          ]
         : [],
     );
     const currentState = z.object({
@@ -276,7 +300,8 @@ export class PortfolioTurnPlannerService {
     const attempt = await reservePortfolioAiAttempt(
       this.database.client,
       clinicId,
-      conversation?.id ?? firstContactBudgetId(clinicId, input.fromE164, input.phoneNumberId),
+      conversation?.id ??
+        firstContactBudgetId(clinicId, input.fromE164, input.phoneNumberId),
     );
     if (!attempt) return null;
 
@@ -338,7 +363,14 @@ export class PortfolioTurnPlannerService {
       });
       return null;
     } finally {
-      await finishPortfolioAiAttempt(this.database.client, clinicId, attempt, usage);
+      await finishPortfolioAiAttempt(
+        this.database.client,
+        clinicId,
+        attempt,
+        usage,
+      ).catch(() => {
+        logger.warn('Could not close a contextual AI reservation; it will expire.');
+      });
     }
   }
 }
