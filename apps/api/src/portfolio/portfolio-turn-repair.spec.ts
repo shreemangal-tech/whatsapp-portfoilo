@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import {
+  conflictingMeridiemPrompt,
+  extractExplicitCustomerFacts,
+  isSimpleCourtesyClose,
+} from './portfolio-turn-repair.js';
+import { parseBookingPreference } from './portfolio-booking-preference.js';
+
+const now = new Date('2026-11-19T07:45:00.000Z');
+const zone = 'Asia/Kolkata';
+
+describe('Real WhatsApp screenshot regression: DMT, booking time and courtesy', () => {
+  it.each([
+    [
+      'I want a website like amazon type , my business name is DMT',
+      'DMT',
+    ],
+    ['Company name is DMT', 'DMT'],
+    ['My business is ZBW and I want ecommerce website', 'ZBW'],
+    ['my company name: Acme Digital', 'Acme Digital'],
+  ])('retains source-backed company in %s', (message, company) => {
+    expect(extractExplicitCustomerFacts(message, 'wamid.real')).toMatchObject({
+      businessName: { value: company, source: 'wamid.real' },
+    });
+  });
+
+  it.each([
+    'What is your business name?',
+    'I need an appointment tomorrow at 1 PM',
+    'Do you build websites for DMT?',
+    'Company name is unknown',
+    'My business is owner@example.com',
+    'My company name: 1234567890',
+  ])('does not guess a customer business from %s', (message) => {
+    expect(extractExplicitCustomerFacts(message, 'wamid.real').businessName)
+      .toBeUndefined();
+  });
+
+  it('captures explicit customer name without interpreting website requirements as a name', () => {
+    expect(extractExplicitCustomerFacts(
+      'My name is Rahul. I want a website',
+      'wamid.name',
+    ).customerName).toEqual({ value: 'Rahul', source: 'wamid.name' });
+    expect(extractExplicitCustomerFacts(
+      'I am looking for ecommerce website',
+      'wamid.name',
+    ).customerName).toBeUndefined();
+  });
+
+  it.each([
+    'Tomorrow morning 1 PM',
+    'Tomorrow evening 10 AM',
+    '2026-12-02 morning 1 PM',
+    'Tomorrow afternoon 11 AM',
+  ])('does not treat contradictory time description %s as a valid slot', (message) => {
+    expect(parseBookingPreference(message, now, zone)).toBe('AMBIGUOUS');
+    expect(conflictingMeridiemPrompt(message)).toContain('different times');
+  });
+
+  it('keeps an unambiguous preferred time and never invents availability', () => {
+    expect(parseBookingPreference('2026-12-02 4 PM', now, zone)).toEqual({
+      date: '2026-12-02',
+      from: 960,
+      until: 961,
+    });
+    expect(conflictingMeridiemPrompt('2026-12-02 4 PM')).toBeNull();
+  });
+
+  it.each(['Ok thanks', 'Thank you', 'thanks!', 'Shukriya'])(
+    'recognizes a conversation close %s without reopening lead qualification',
+    (message) => {
+      expect(isSimpleCourtesyClose(message)).toBe(true);
+    },
+  );
+
+  it.each([
+    'Thanks, can you book tomorrow?',
+    'Thank you, what is your price?',
+    'Okay, change the date to Friday',
+  ])('never drops a new request in a polite sentence: %s', (message) => {
+    expect(isSimpleCourtesyClose(message)).toBe(false);
+  });
+});
