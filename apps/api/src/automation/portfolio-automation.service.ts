@@ -86,6 +86,7 @@ import {
 } from '../portfolio/portfolio-whatsapp-menu.js';
 import type { ProviderInboundContent } from '../whatsapp/provider/messaging-provider.js';
 import type { OutboundMessageContent } from '../whatsapp/outbound/outbound-message.types.js';
+import { customerMemorySchema, mergeCustomerMemory, type ContextualTurnPlan } from '../portfolio/portfolio-turn-planner.service.js';
 
 const stateSchema = z.strictObject({
   flow: z.literal('BUSINESS_WHATSAPP_V1'),
@@ -114,6 +115,7 @@ const stateSchema = z.strictObject({
   inquiryCompany: z.string().trim().min(1).max(120).optional(),
   inquiryPreference: bookingPreferenceSchema.optional(),
   pendingQuestion: z.string().min(1).max(600).optional(),
+  customerMemory: customerMemorySchema.optional(),
   answerQuestion: z
     .object({
       text: z.string().min(1).max(600),
@@ -172,6 +174,7 @@ export class PortfolioAutomationService {
     content: ProviderInboundContent,
     occurredAt: Date,
     sourceMessageId?: string,
+    turnPlan?: ContextualTurnPlan,
   ): Promise<{
     response?: OutboundMessageContent;
     status: 'PROCESSED';
@@ -329,7 +332,18 @@ export class PortfolioAutomationService {
         preference,
       },
     );
-    const { intent, naturalBooking } = menu;
+    // Planner may reclassify a free-text request; menu/button choices are
+    // always handled by their exact signed UI identifiers. The model cannot
+    // authorize a booking, only ask the validated workflow to start.
+    const proposedIntent =
+      sourceMessageId && turnPlan?.sourceMessageId === sourceMessageId &&
+      menu.intent === 'UNKNOWN' &&
+      (turnPlan.intent === 'BOOK' || turnPlan.intent === 'OWNER' ||
+       turnPlan.intent === 'INQUIRY')
+        ? turnPlan.intent === 'OWNER' ? 'TALK_TO_OWNER' : turnPlan.intent
+        : undefined;
+    const intent = proposedIntent ?? menu.intent;
+    const naturalBooking = menu.naturalBooking || proposedIntent === 'BOOK';
     // Calendar and guided-form actions are validated by PostgreSQL workflows,
     // not by OpenRouter. Keep them available when AI wording is disabled or
     // its credentials are missing. The outbound worker will deliver only the
@@ -467,7 +481,7 @@ export class PortfolioAutomationService {
       if (handoff) handoffReason = 'OWNER_REQUESTED';
     } else if (
       intent === 'BOOK' &&
-      (isMenu || ['book', 'portfolio:book'].includes(normalized))
+      (isMenu || proposedIntent === 'BOOK' || ['book', 'portfolio:book'].includes(normalized))
     ) {
       const onlineBooking =
         !!policy && policy.mode !== 'REQUEST_ONLY' && types.length > 0;
@@ -1043,6 +1057,12 @@ export class PortfolioAutomationService {
     const reason = handoffReason ?? 'OWNER_REQUESTED';
     const savedState: State = {
       ...next,
+      customerMemory: mergeCustomerMemory(
+        previous.success ? previous.data.customerMemory : undefined,
+        sourceMessageId && turnPlan?.sourceMessageId === sourceMessageId
+          ? turnPlan.facts
+          : undefined,
+      ),
       ...(deferredQuestion ? { answerQuestion: deferredQuestion } : {}),
       updatedAt: occurredAt.toISOString(),
     };
