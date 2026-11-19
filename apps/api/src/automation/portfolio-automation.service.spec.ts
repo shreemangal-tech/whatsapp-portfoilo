@@ -151,6 +151,87 @@ const setup = () => {
 };
 
 describe('Verified business WhatsApp flow (tests written only)', () => {
+  it.each(['hi', 'Hello', 'Hey', 'HELLO'])('greets %s in English without collecting a name', async (text) => {
+    const { service, tx } = setup();
+    tx.patient.findFirstOrThrow.mockResolvedValue({
+      name: null,
+      whatsappE164: '+919999999999',
+    });
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text },
+      now,
+      `wamid.greeting.${text}`,
+    );
+    expect(result?.response).toMatchObject({
+      type: 'TEXT',
+      text: 'Hi! I’m Mishti, the AI assistant for Solo Studio. How can I assist you?',
+    });
+    expect(result?.portfolioGreeting).toBe(true);
+    expect(result?.portfolioAiSource).toBeUndefined();
+    expect(tx.patient.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('respects the business owner’s custom published welcome', async () => {
+    const { service, tx } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: true,
+      welcomeText: 'Welcome to Solo Studio! Tell us what you need.',
+      fallbackText: defaultBusinessAssistantText.fallbackText,
+      itemsJson: [],
+      updatedAt: now,
+    });
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'Hi' },
+      now,
+      'wamid.custom-welcome',
+    );
+    expect(result?.response).toMatchObject({
+      type: 'TEXT',
+      text: 'Welcome to Solo Studio! Tell us what you need.',
+    });
+    expect(result?.portfolioGreeting).toBe(true);
+  });
+
+  it('answers a new customer’s published FAQ without forcing name collection', async () => {
+    const { service, tx } = setup();
+    tx.patient.findFirstOrThrow.mockResolvedValue({
+      name: null,
+      whatsappE164: '+919999999999',
+    });
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: true,
+      welcomeText: defaultBusinessAssistantText.welcomeText,
+      fallbackText: defaultBusinessAssistantText.fallbackText,
+      itemsJson: [
+        {
+          id: 'e6452c50-c0a5-4c3a-b51d-b9d813131001',
+          enabled: true,
+          showInMenu: false,
+          question: 'Do you build business websites?',
+          answer: 'Yes, we build business websites.',
+          keywords: ['business websites'],
+        },
+      ],
+      updatedAt: now,
+    });
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'Do you build business websites?' },
+      now,
+      'wamid.faq-first-message',
+    );
+    expect(result?.response).toMatchObject({
+      type: 'TEXT',
+      text: 'Yes, we build business websites.',
+    });
+    expect(tx.patient.updateMany).not.toHaveBeenCalled();
+  });
+
   it('introduces a new contact, stores their name in this tenant and resumes the original booking request', async () => {
     const { service, tx, meetings, audit } = setup();
     tx.patient.findFirstOrThrow.mockResolvedValue({
