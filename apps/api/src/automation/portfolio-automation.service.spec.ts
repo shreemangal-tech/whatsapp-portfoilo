@@ -1116,8 +1116,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       ['Meeting timings', 'INQUIRY_NAME'],
       ['How can I request?', 'INQUIRY_NAME'],
       ['Share the email id then or contact number', 'INQUIRY_NAME'],
-      ['Ravi', 'INQUIRY_DETAILS'],
-      ['Friday afternoon to discuss a website', 'MENU'],
+      ['Ravi', 'INQUIRY_COMPANY'],
+      ['Acme Digital', 'INQUIRY_DATE'],
+      ['2026-12-01 3 PM', 'INQUIRY_DETAILS'],
+      ['Discuss building a website', 'MENU'],
     ] as const;
     for (const [index, [message, stage]] of sequence.entries()) {
       const result = await service.process(
@@ -1161,7 +1163,9 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       expect.objectContaining({
         subject: 'Meeting request',
         customerName: 'Ravi',
-        details: 'Friday afternoon to discuss a website',
+        details: expect.stringContaining(
+          'Company: Acme Digital\nPreferred: 2026-12-01 15:00',
+        ) as unknown,
       }) as unknown,
     );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
