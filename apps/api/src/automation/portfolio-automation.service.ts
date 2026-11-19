@@ -112,6 +112,7 @@ const stateSchema = z.strictObject({
     })
     .optional(),
   inquirySubject: z.string().trim().min(1).max(200).optional(),
+  inquiryPurpose: z.enum(['MEETING']).optional(),
   meetingTypeId: z.uuid().optional(),
   meetingCustomerName: z.string().min(1).max(120).optional(),
   meetingCustomerEmail: z.email().max(254).optional(),
@@ -434,6 +435,7 @@ export class PortfolioAutomationService {
             // Inquiry-only businesses can still capture a meeting request;
             // they must never advertise fake availability or create a booking.
             stage: knownName ? 'INQUIRY_DETAILS' : 'INQUIRY_NAME',
+            inquiryPurpose: 'MEETING',
             inquirySubject: 'Meeting request',
             ...(knownName ? { inquiryName: knownName } : {}),
           };
@@ -466,7 +468,7 @@ export class PortfolioAutomationService {
       next = initial;
       reply = closedPortfolioFormReply;
     } else if (inquiryStage) {
-      const meetingRequest = next.inquirySubject === 'Meeting request';
+      const meetingRequest = next.inquiryPurpose === 'MEETING';
       const turn = portfolioInquiryTurn(
         inquiryStage,
         incoming,
