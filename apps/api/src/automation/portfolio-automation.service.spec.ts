@@ -2690,6 +2690,34 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
 
+  it('clears a meeting offer when a new unrelated question supersedes it', async () => {
+    const { service, tx } = setup();
+    await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'MENU',
+          updatedAt: now.toISOString(),
+          pendingOffer: {
+            kind: 'MEETING_REQUEST',
+            sourceMessageId: 'wamid.old-offer',
+            expiresAt: new Date(now.getTime() + 60_000).toISOString(),
+          },
+        },
+      },
+      { type: 'TEXT', text: 'What is your pricing?' },
+      now,
+      'wamid.new-question',
+    );
+    const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: { pendingOffer?: unknown } };
+    };
+    expect(saved.data.botContextJson.pendingOffer).toBeUndefined();
+  });
+
   it('executes a meeting request and saves owner contact in one planned turn', async () => {
     const { service, tx, inquiries } = setup();
     tx.portfolioCalendar.findUnique.mockResolvedValue({
