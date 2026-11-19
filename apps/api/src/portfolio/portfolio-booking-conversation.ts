@@ -113,7 +113,7 @@ export const invalidMeetingPurpose =
 export const requestMeetingEmail =
   'What email address should the owner use for this meeting? Reply MENU to exit.';
 export const requestMeetingPurpose =
-  'What would you like to discuss in the meeting? Reply MENU to exit.';
+  'Which business or company are you representing, and what would you like to discuss? If this is personal, say Individual. Reply MENU to exit.';
 export const bookingSlotUnavailable =
   'That slot is no longer available. Please choose another date (YYYY-MM-DD).';
 export const bookingIntakeUnavailable =
