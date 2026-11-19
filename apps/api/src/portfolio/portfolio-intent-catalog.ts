@@ -14,7 +14,6 @@ import {
   buildBusinessFacts,
   isOpenRouterConfigured,
   requestStructuredAnswer,
-  type BusinessFact,
 } from './portfolio-openrouter.service.js';
 import { publicBusinessSelect, publicBusinessView } from './portfolio-whatsapp-menu.js';
 import {
