@@ -335,6 +335,8 @@ export class PortfolioAutomationService {
       (intent === 'BOOK' ||
         intent === 'MY_BOOKINGS' ||
         intent === 'INQUIRY' ||
+        intent === 'SERVICES' ||
+        intent === 'BUSINESS_INFO' ||
         (intent === 'BUSINESS_INFO' &&
           isPortfolioContactDetailsRequest(incoming)) ||
         (activeState !== null &&
@@ -411,10 +413,32 @@ export class PortfolioAutomationService {
       )
     ) {
       next = initial;
-      reply = '';
-      handoff = true;
-      handoffReason =
-        intent === 'TALK_TO_OWNER' ? 'OWNER_REQUESTED' : 'AI_FALLBACK';
+      if (intent !== 'TALK_TO_OWNER' && sourceMessageId) {
+        // Never say the owner has the question unless it has been durably
+        // recorded in the tenant's inbox. This transaction is the same one
+        // that accepts the signed Meta webhook and queues the reply.
+        await this.inquiries.recordInboundInTransaction(
+          tx,
+          conversation.clinicId,
+          {
+            sourceMessageId,
+            customerPhone: await customerPhone(),
+            ...(patient.name ? { customerName: patient.name } : {}),
+            subject: incoming.slice(0, 500),
+            receivedAt: occurredAt.toISOString(),
+          },
+          incoming,
+        );
+        reply = assistantRow?.fallbackText?.trim() ||
+          defaultBusinessAssistantText.fallbackText;
+        portfolioAiSource = sourceMessageId;
+        portfolioAiWorkflow = true;
+      } else {
+        reply = '';
+        handoff = true;
+        handoffReason =
+          intent === 'TALK_TO_OWNER' ? 'OWNER_REQUESTED' : 'AI_FALLBACK';
+      }
     } else if (intent === 'TALK_TO_OWNER' || intent === 'WELCOME') {
       next = initial;
       // HI is a short greeting. The owner may replace it; the shipped menu
