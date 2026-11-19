@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   validPublishedIntentCatalog,
   type PublishedIntent,
-} from './portfolio-intent-catalog.js';
+} from './portfolio-intent-catalog-model.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   findPortfolioAnswer,
