@@ -1109,7 +1109,7 @@ export class PortfolioOpenRouterService {
             portfolioActivatedAt: { not: null },
           },
         },
-        select: { id: true },
+        select: { id: true, botContextJson: true },
       });
       if (!current) return null;
       if (
@@ -1139,12 +1139,30 @@ export class PortfolioOpenRouterService {
         !answer && input.workflow && input.fallback.text.trim()
           ? input.fallback.text
           : undefined;
+      const needsOwnerCase = !answer && !workflowRecovery;
+      const parsedState = z
+        .object({
+          flow: z.literal('BUSINESS_WHATSAPP_V1'),
+          fallbackCount: z.number().int().min(0).max(3).optional(),
+        })
+        .passthrough()
+        .safeParse(current.botContextJson);
+      const priorFallbacks = parsedState.success
+        ? (parsedState.data.fallbackCount ?? 0)
+        : 0;
+      // First failure: truthful owner receipt. Second failure: actionable
+      // commands instead of repeating the same generic acknowledgement.
+      const recoveryText =
+        needsOwnerCase && priorFallbacks > 0
+          ? ownerFallback +
+            '\n\nI could not answer that automatically. Reply BOOK to request a meeting, SERVICES for published business information, or OWNER to contact the owner.'
+          : ownerFallback;
       const reply: TextReply | null = answer
         ? { type: 'TEXT', text: answer }
         : workflowRecovery
           ? { type: 'TEXT', text: workflowRecovery }
-          : ownerFallback
-            ? { type: 'TEXT', text: ownerFallback }
+          : recoveryText
+            ? { type: 'TEXT', text: recoveryText }
             : null;
       // This write is the final send authorization under the conversation lock.
       // An inbound or takeover that commits afterwards cannot retract an in-flight send.
@@ -1162,7 +1180,26 @@ export class PortfolioOpenRouterService {
         },
       });
       if (persisted.count !== 1) return null;
-      const needsOwnerCase = !answer && !workflowRecovery;
+      // Update only this conversation's durable fallback counter while the
+      // inbound source and automation revision are still locked and current.
+      if (parsedState.success && (needsOwnerCase || priorFallbacks > 0)) {
+        await tx.conversation.updateMany({
+          where: {
+            clinicId,
+            id: conversationId,
+            mode: 'BOT',
+            automationRevision: revision,
+          },
+          data: {
+            botContextJson: {
+              ...parsedState.data,
+              fallbackCount: needsOwnerCase
+                ? Math.min(3, priorFallbacks + 1)
+                : 0,
+            } as Prisma.InputJsonValue,
+          },
+        });
+      }
       // The fallback is only truthful when a persisted owner case exists.
       // AI failures must not silently turn BOT into HUMAN: a customer may
       // immediately correct the question or request an appointment.
