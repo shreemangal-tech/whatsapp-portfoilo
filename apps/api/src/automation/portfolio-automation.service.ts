@@ -129,11 +129,13 @@ const stateSchema = z.strictObject({
   // A decision requested by the bot is a durable workflow expectation, not
   // merely text in a recent-message transcript.
   fallbackCount: z.number().int().min(0).max(3).optional(),
-  pendingOffer: z.strictObject({
-    kind: z.literal('MEETING_REQUEST'),
-    sourceMessageId: z.string().min(1).max(1000),
-    expiresAt: z.iso.datetime(),
-  }).optional(),
+  pendingOffer: z
+    .strictObject({
+      kind: z.literal('MEETING_REQUEST'),
+      sourceMessageId: z.string().min(1).max(1000),
+      expiresAt: z.iso.datetime(),
+    })
+    .optional(),
   answerQuestion: z
     .object({
       text: z.string().min(1).max(600),
@@ -417,9 +419,12 @@ export class PortfolioAutomationService {
           ),
         }
       : routedMenu;
-    const intent = offerDecision === 'ACCEPT' ? 'BOOK' : proposedIntent ?? menu.intent;
+    const intent =
+      offerDecision === 'ACCEPT' ? 'BOOK' : (proposedIntent ?? menu.intent);
     const naturalBooking =
-      routedMenu.naturalBooking || proposedIntent === 'BOOK' || offerDecision === 'ACCEPT';
+      routedMenu.naturalBooking ||
+      proposedIntent === 'BOOK' ||
+      offerDecision === 'ACCEPT';
     // Calendar and guided-form actions are validated by PostgreSQL workflows,
     // not by OpenRouter. Keep them available when AI wording is disabled or
     // its credentials are missing. The outbound worker will deliver only the
