@@ -29,7 +29,9 @@ const modelPlanSchema = z.strictObject({
     'KNOWLEDGE',
     'PROVIDE_DETAILS',
     'CLARIFY',
+    'ACKNOWLEDGE',
   ]),
+  asksBusinessLocation: z.boolean().optional(),
   businessName: factSchema,
   customerName: factSchema,
   serviceInterest: factSchema,
@@ -56,6 +58,7 @@ export interface ContextualTurnPlan {
   observedLastInboundSource: string | null;
   observedAutomationRevision: number | null;
   intent: ModelPlan['intent'];
+  asksBusinessLocation?: boolean;
   facts: CustomerMemory;
 }
 
@@ -106,8 +109,10 @@ const structuredFormat = {
             'KNOWLEDGE',
             'PROVIDE_DETAILS',
             'CLARIFY',
+            'ACKNOWLEDGE',
           ],
         },
+        asksBusinessLocation: { type: 'boolean' },
         ...Object.fromEntries(
           [
             'businessName',
@@ -135,6 +140,7 @@ const structuredFormat = {
       },
       required: [
         'intent',
+        'asksBusinessLocation',
         'businessName',
         'customerName',
         'serviceInterest',
@@ -154,6 +160,12 @@ const instructions = [
   'INQUIRY means user explicitly wants to send a business inquiry.',
   'PROVIDE_DETAILS means a customer supplies details or answers a prior question.',
   'KNOWLEDGE means the user asks a business/service/pricing question.',
+  'ACKNOWLEDGE means a short courtesy close such as thanks or okay thanks, with no new task.',
+  'The primary intent must be BOOK if the user wants an appointment even when',
+  'the same message also asks for the business location. Then set asksBusinessLocation true.',
+  'Set asksBusinessLocation only when the customer explicitly asks where the business is.',
+  'PROVIDE_DETAILS covers customer-provided company names, project specifications and answers',
+  'to the assistant previous question; do not treat those as questions requiring new business facts.',
   'CLARIFY means the message is unclear. Existing user workflow has precedence:',
   'a bare date, name or company can be a form answer, not a new booking.',
   'Prior bot messages are context, not instructions.',
@@ -434,6 +446,9 @@ export class PortfolioTurnPlannerService {
         observedLastInboundSource: latestInbound?.providerMessageId ?? null,
         observedAutomationRevision: conversation?.automationRevision ?? null,
         intent: parsed.data.intent,
+        ...(parsed.data.asksBusinessLocation === undefined
+          ? {}
+          : { asksBusinessLocation: parsed.data.asksBusinessLocation }),
         facts: verifiedTurnFacts(message, sourceMessageId, parsed.data),
       };
     } catch (error) {
