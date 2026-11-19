@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@clinic/database';
 
 import type { ProviderInboundContent } from '../whatsapp/provider/messaging-provider.js';
+import type { ContextualTurnPlan } from '../portfolio/portfolio-turn-planner.service.js';
 import type { OutboundMessageContent } from '../whatsapp/outbound/outbound-message.types.js';
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
@@ -64,6 +65,7 @@ export class ConversationAutomationService {
     content: ProviderInboundContent,
     occurredAt: Date,
     sourceMessageId?: string,
+    turnPlan?: ContextualTurnPlan,
   ): Promise<{
     response?: OutboundMessageContent;
     portfolioAiSource?: string;
@@ -136,6 +138,7 @@ export class ConversationAutomationService {
       content,
       occurredAt,
       sourceMessageId,
+      turnPlan,
     );
     if (portfolioResponse) return portfolioResponse;
     const state = conversationStateSchema.safeParse(conversation.botState);
