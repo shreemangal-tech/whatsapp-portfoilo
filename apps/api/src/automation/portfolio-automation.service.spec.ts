@@ -1424,6 +1424,138 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
   });
 
+  it('uses the contextual planner to save an owner request without disabling the bot', async () => {
+    const { service, tx, inquiries } = setup();
+    const source = 'wamid.natural-owner';
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'No thanks I just want contact with your owner' },
+      now,
+      source,
+      {
+        sourceMessageId: source,
+        conversationId: conversation.id,
+        observedLastInboundAt: null,
+        intent: 'OWNER',
+        facts: {},
+      },
+    );
+    expect(inquiries.recordInboundInTransaction).toHaveBeenCalledWith(
+      tx,
+      clinicId,
+      expect.objectContaining({
+        sourceMessageId: source,
+        subject: 'Customer requested contact with the owner',
+      }) as unknown,
+      'No thanks I just want contact with your owner',
+    );
+    expect(result?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('saved') as unknown,
+    );
+    expect(result?.portfolioAiWorkflow).toBe(true);
+    const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { mode?: string };
+    };
+    expect(update.data.mode).toBeUndefined();
+  });
+
+  it('reuses customer name, business and explicit time when starting a meeting', async () => {
+    const { service, tx, meetings } = setup();
+    tx.portfolioCalendar.findUnique.mockResolvedValue({
+      policyJson: { ...policy, mode: 'REQUEST_ONLY' },
+    });
+    const source = 'wamid.booking-context';
+    const prior = {
+      ...conversation,
+      botState: 'PORTFOLIO_MENU',
+      botContextJson: {
+        flow: 'BUSINESS_WHATSAPP_V1',
+        stage: 'MENU',
+        updatedAt: now.toISOString(),
+        customerMemory: {
+          customerName: { value: 'Rahul', source: 'wamid.customer-name' },
+          businessName: { value: 'ZBW', source: 'wamid.company' },
+          serviceInterest: {
+            value: 'Amazon type website',
+            source: 'wamid.website',
+          },
+        },
+      },
+    };
+    const result = await service.process(
+      tx as never,
+      prior,
+      {
+        type: 'TEXT',
+        text: 'Yes, could you make my appointment tomorrow at 12 pm?',
+      },
+      now,
+      source,
+      {
+        sourceMessageId: source,
+        conversationId: conversation.id,
+        observedLastInboundAt: null,
+        intent: 'BOOK',
+        facts: {},
+      },
+    );
+    expect(result?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('discuss') as unknown,
+    );
+    const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: {
+        botContextJson: {
+          stage: string;
+          inquiryName: string;
+          inquiryCompany: string;
+          inquiryPreference: { date: string; from: number };
+          customerMemory: { serviceInterest: { value: string } };
+        };
+      };
+    };
+    expect(update.data.botContextJson).toMatchObject({
+      stage: 'INQUIRY_DETAILS',
+      inquiryName: 'Rahul',
+      inquiryCompany: 'ZBW',
+      inquiryPreference: {
+        date: '2026-11-11',
+        from: 720,
+      },
+      customerMemory: {
+        serviceInterest: { value: 'Amazon type website' },
+      },
+    });
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a plan for a different Meta source and cannot change the owner workflow', async () => {
+    const { service, tx, inquiries } = setup();
+    await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'No thanks I just want contact with your owner' },
+      now,
+      'wamid.current',
+      {
+        sourceMessageId: 'wamid.stale',
+        conversationId: conversation.id,
+        observedLastInboundAt: null,
+        intent: 'OWNER',
+        facts: {
+          businessName: { value: 'Invented Company', source: 'wamid.stale' },
+        },
+      },
+    );
+    expect(inquiries.recordInboundInTransaction).not.toHaveBeenCalled();
+    const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: { customerMemory?: { businessName?: unknown } } };
+    };
+    expect(update.data.botContextJson.customerMemory?.businessName).toBeUndefined();
+  });
+
   it('does not advertise bookable slots in inquiry-only mode', async () => {
     const { service, tx, meetings } = setup();
     tx.portfolioCalendar.findUnique.mockResolvedValue({
