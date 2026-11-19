@@ -119,6 +119,48 @@ describe('AI contextual understanding outside webhook transactions', () => {
     expect(reservePortfolioAiAttempt).not.toHaveBeenCalled();
   });
 
+  it('understands a first-ever customer message before any patient or conversation exists', async () => {
+    const { service, client } = setup();
+    client.patient.findUnique.mockResolvedValueOnce(null);
+    vi.mocked(requestStructuredAnswer).mockResolvedValueOnce({
+      intent: 'BOOK',
+      businessName: null,
+      customerName: null,
+      serviceInterest: null,
+      requirement: null,
+    });
+    const plan = await service.prepare({
+      ...input,
+      sourceMessageId: 'wamid.first',
+      message: 'Yes, could you make my appointment tomorrow?',
+    });
+    expect(plan).toMatchObject({
+      sourceMessageId: 'wamid.first',
+      conversationId: null,
+      observedLastInboundAt: null,
+      intent: 'BOOK',
+    });
+    expect(client.message.findMany).not.toHaveBeenCalled();
+    expect(reservePortfolioAiAttempt).toHaveBeenCalledWith(
+      client,
+      clinicId,
+      expect.stringMatching(/^[a-f0-9]{8}-[a-f0-9]{4}-5[a-f0-9]{3}-a[a-f0-9]{3}-[a-f0-9]{12}$/) as unknown,
+    );
+  });
+
+  it('preserves meeting dates while redacting phone numbers from model input', async () => {
+    const { service } = setup();
+    await service.prepare({
+      ...input,
+      message: 'Please book 2026-12-01 3 PM. My phone is +919876543210.',
+    });
+    const args = vi.mocked(requestStructuredAnswer).mock.calls[0];
+    const data = args?.[5] as { currentMessage: string };
+    expect(data.currentMessage).toContain('2026-12-01');
+    expect(data.currentMessage).toContain('[number]');
+    expect(data.currentMessage).not.toContain('+919876543210');
+  });
+
   it('never plans a HUMAN-owned conversation', async () => {
     const { service, client } = setup();
     client.conversation.findFirst.mockResolvedValueOnce({
