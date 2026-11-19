@@ -434,8 +434,9 @@ export function buildPortfolioMenuReply(
   if (intent === 'BUSINESS_INFO') {
     if (isPortfolioContactDetailsRequest(input)) {
       const requested = normalizedQuestion(String(input));
-      const wantsEmail = /\b(?:email|e mail|mail id)\b/u.test(requested);
-      const wantsPhone = /\b(?:phone|mobile|contact|whatsapp)\b/u.test(requested);
+      const wantsAllContact = /\bcontact details\b/u.test(requested);
+      const wantsEmail = wantsAllContact || /\b(?:email|e mail|mail id)\b/u.test(requested);
+      const wantsPhone = wantsAllContact || /\b(?:phone|mobile|contact|whatsapp)\b/u.test(requested);
       // Owner-approved FAQ contact answers are valid published evidence too;
       // never invent details if neither profile nor published FAQ has them.
       const ownerContactAnswer = (kind: 'email' | 'phone'): string | null => {
