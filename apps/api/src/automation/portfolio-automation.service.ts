@@ -555,7 +555,8 @@ export class PortfolioAutomationService {
         ? ` (${remembered.requirement.value})`
         : '';
       reply = remembered.businessName
-        ? `I've saved the details you shared for ${remembered.businessName.value}${projectContext}. Would you like to request a meeting or add anything else?`
+        ? `I've saved the details you shared for ${remembered.businessName.value}${projectContext}. ` +
+          'Would you like to request a meeting or add anything else?'
         : 'I have noted your requirements. Would you like to discuss them here or request a meeting?';
       portfolioAiSource = sourceMessageId;
       portfolioAiWorkflow = true;
