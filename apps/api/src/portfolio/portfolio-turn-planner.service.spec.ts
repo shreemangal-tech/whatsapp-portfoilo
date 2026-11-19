@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isStaleContextualTurnPlan,
   mergeCustomerMemory,
   verifiedTurnFacts,
 } from './portfolio-turn-planner.service.js';
@@ -12,6 +13,48 @@ const noFacts = {
 };
 
 describe('Customer-source-verified AI conversation memory', () => {
+  it('rejects stale messages, wrong tenants, and recycled source IDs before actions', () => {
+    const plan = {
+      clinicId: 'business-1',
+      sourceMessageId: 'wamid.1',
+      conversationId: 'conversation-1',
+      observedLastInboundAt: '2026-11-19T10:00:00.000Z',
+      intent: 'BOOK' as const,
+      facts: {},
+    };
+    const current = {
+      clinicId: 'business-1',
+      sourceMessageId: 'wamid.1',
+      conversationId: 'conversation-1',
+      lastInboundAt: '2026-11-19T10:00:00.000Z',
+      hadPriorInbound: true,
+    };
+    expect(isStaleContextualTurnPlan(plan, current)).toBe(false);
+    expect(isStaleContextualTurnPlan(plan, {
+      ...current, clinicId: 'business-2',
+    })).toBe(true);
+    expect(isStaleContextualTurnPlan(plan, {
+      ...current, sourceMessageId: 'wamid.2',
+    })).toBe(true);
+    expect(isStaleContextualTurnPlan(plan, {
+      ...current, lastInboundAt: '2026-11-19T10:00:01.000Z',
+    })).toBe(true);
+    expect(isStaleContextualTurnPlan({
+      ...plan,
+      conversationId: null,
+      observedLastInboundAt: null,
+    }, {
+      ...current, hadPriorInbound: false,
+    })).toBe(false);
+    expect(isStaleContextualTurnPlan({
+      ...plan,
+      conversationId: null,
+      observedLastInboundAt: null,
+    }, {
+      ...current, hadPriorInbound: true,
+    })).toBe(true);
+  });
+
   it('accepts only customer-supplied details present in exact quoted evidence', () => {
     const input = 'My business name is ZBW and I want an Amazon type website.';
     const facts = verifiedTurnFacts(input, 'wamid.source.1', {
