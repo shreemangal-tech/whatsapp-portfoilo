@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { PortfolioTurnPlannerService, type ContextualTurnPlan } from '../../portfolio/portfolio-turn-planner.service.js';
+import { PortfolioTurnPlannerService, isStaleContextualTurnPlan, type ContextualTurnPlan } from '../../portfolio/portfolio-turn-planner.service.js';
 import {
   customerServiceWindowClosed,
   nextDeliveryStatus,
@@ -416,14 +416,13 @@ export class WebhookEventProcessor {
     // New customer planning is permitted when the first inbound has not yet
     // been persisted. Existing conversations must still match their observed
     // version. This check happens under the same conversation advisory lock.
-    if (turnPlan && (
-      turnPlan.sourceMessageId !== event.providerEventId ||
-      (turnPlan.conversationId === null
-        ? latestPersistedInbound !== null
-        : turnPlan.conversationId !== lockedConversation.id ||
-          turnPlan.observedLastInboundAt !==
-            (lockedConversation.lastInboundAt?.toISOString() ?? null))
-    )) {
+    if (turnPlan && isStaleContextualTurnPlan(turnPlan, {
+      clinicId,
+      sourceMessageId: event.providerEventId,
+      conversationId: lockedConversation.id,
+      lastInboundAt: lockedConversation.lastInboundAt?.toISOString() ?? null,
+      hadPriorInbound: latestPersistedInbound !== null,
+    })) {
       throw new WebhookProcessingError('STALE_CONVERSATION_PLAN');
     }
     const latestStateDrivingAt =
