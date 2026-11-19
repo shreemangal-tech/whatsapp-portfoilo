@@ -448,7 +448,11 @@ export function buildPortfolioMenuReply(
             [candidate.question, ...candidate.keywords].join(' '),
           )),
         );
-        return item ? cleanMessage(item.answer, 1500) : null;
+        if (!item) return null;
+        const hasContactValue = kind === 'email'
+          ? /[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu.test(item.answer)
+          : /\+?\p{Nd}(?:[\p{Zs}().-]*\p{Nd}){6,}/u.test(item.answer);
+        return hasContactValue ? cleanMessage(item.answer, 1500) : null;
       };
       const contactDetails = [
         ...(wantsEmail
