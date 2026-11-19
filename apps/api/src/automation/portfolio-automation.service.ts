@@ -247,6 +247,7 @@ export class PortfolioAutomationService {
         assistantRow?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
       fallbackText:
         assistantRow?.fallbackText ?? defaultBusinessAssistantText.fallbackText,
+      businessInstructions: assistantRow?.businessInstructions ?? '',
       responseTargetMinutes: assistantRow?.responseTargetMinutes ?? null,
       items: assistantRow?.itemsJson ?? [],
       updatedAt: (assistantRow?.updatedAt ?? occurredAt).toISOString(),
