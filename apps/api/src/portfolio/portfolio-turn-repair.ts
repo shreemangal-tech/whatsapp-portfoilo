@@ -92,7 +92,11 @@ export function conflictingMeridiemPrompt(text: string): string | null {
     (morning && afternoon) ||
     (morning && evening)
   ) {
-    return 'You mentioned two different times of day. Please confirm one exact date and time (for example, tomorrow at 11 AM or tomorrow at 1 PM). Your meeting is not confirmed yet.';
+    return [
+      'You mentioned two different times of day.',
+      'Please confirm one exact date and time (for example, tomorrow at 11 AM or tomorrow at 1 PM).',
+      'Your meeting is not confirmed yet.',
+    ].join(' ');
   }
   return null;
 }
