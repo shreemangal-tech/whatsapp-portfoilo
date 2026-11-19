@@ -136,7 +136,29 @@ export class PortfolioAssistantService {
         handoff: true,
       };
     }
-    const generated = await selectWorkflowAnswer(question, result.reply);
+    // Preview the same published facts as the live worker when a customer
+    // asks about pricing/services alongside a calendar or inquiry step.
+    // The canonical workflow result remains the only source of booking state.
+    const published = workflow
+      ? await this.database.client.clinic.findUnique({
+          where: { id: businessId },
+          select: publicBusinessSelect,
+        })
+      : null;
+    const knowledge = published ? publicBusinessView(published) : null;
+    const facts = knowledge
+      ? buildBusinessFacts(
+          draft.items,
+          knowledge.profile,
+          knowledge.meetingTypes,
+          draft.businessInstructions ?? '',
+        )
+      : [];
+    const generated = await selectWorkflowAnswer(
+      question,
+      result.reply,
+      facts,
+    );
     return generated
       ? {
           ...result,
