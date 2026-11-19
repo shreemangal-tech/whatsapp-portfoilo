@@ -1,4 +1,10 @@
-import { createHash } from 'node:crypto';
+import {
+  publishedKnowledgeHash,
+  validPublishedIntentCatalog,
+  type PublishedIntentCatalog,
+} from './portfolio-intent-catalog-model.js';
+export { publishedKnowledgeHash, validPublishedIntentCatalog } from './portfolio-intent-catalog-model.js';
+export type { PublishedIntent, PublishedIntentCatalog } from './portfolio-intent-catalog-model.js';
 import { Logger } from '@nestjs/common';
 import type { Prisma, PrismaClient } from '@clinic/database';
 import { businessAssistantItemSchema } from '@clinic/contracts';
@@ -18,20 +24,6 @@ import {
 } from './portfolio-ai-budget.js';
 
 const logger = new Logger('PortfolioIntentCatalog');
-const intentSchema = z.strictObject({
-  id: z.string().min(1).max(80),
-  sourceFactId: z.number().int().positive(),
-  name: z.string().trim().min(2).max(80),
-  meaning: z.string().trim().min(8).max(220),
-});
-const catalogSchema = z.strictObject({
-  version: z.literal(1),
-  sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
-  intents: z.array(intentSchema).max(300),
-});
-export type PublishedIntent = z.infer<typeof intentSchema>;
-export type PublishedIntentCatalog = z.infer<typeof catalogSchema>;
-
 const compilationSchema = z.strictObject({
   intents: z.array(
     z.strictObject({
@@ -84,31 +76,6 @@ const compilationInstructions = [
   'Return every sourceFactId at least once and at most three times.',
   'Keep the entries grouped by their original source order.',
 ].join(' ');
-
-/** Hash exactly the currently published, tenant-scoped facts, never customer chat. */
-export function publishedKnowledgeHash(facts: readonly BusinessFact[]): string {
-  return createHash('sha256').update(JSON.stringify(facts)).digest('hex');
-}
-
-/** Reject old or forged metadata. Intent labels never replace the source facts. */
-export function validPublishedIntentCatalog(
-  raw: unknown,
-  facts: readonly BusinessFact[],
-): PublishedIntentCatalog | null {
-  const parsed = catalogSchema.safeParse(raw);
-  if (!parsed.success || parsed.data.sourceHash !== publishedKnowledgeHash(facts))
-    return null;
-  const ids = new Set<string>();
-  const counts = new Map<number, number>();
-  for (const intent of parsed.data.intents) {
-    const count = counts.get(intent.sourceFactId) ?? 0;
-    if (intent.sourceFactId > facts.length || ids.has(intent.id) || count >= 3)
-      return null;
-    ids.add(intent.id);
-    counts.set(intent.sourceFactId, count + 1);
-  }
-  return counts.size === facts.length ? parsed.data : null;
-}
 
 async function loadPublishedKnowledge(client: PrismaClient, clinicId: string) {
   const business = await client.clinic.findUnique({
