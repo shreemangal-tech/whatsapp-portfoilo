@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   findPortfolioAnswer,
-  portfolioHandoffDueAt,
   publicBusinessSelect,
   publicBusinessView,
   type PortfolioMenuProfile,
@@ -1114,10 +1113,6 @@ export class PortfolioOpenRouterService {
         (input.workflow === true || assistant?.aiEnabled === true) &&
         (await this.sameConfiguration(tx, clinicId, knowledge, assistant));
       if (!unchanged) return null;
-      const temporaryFailure =
-        !answer &&
-        (isTransientBusinessAiFailure(aiOutcome) ||
-          failureReason === 'budget_unavailable');
       // Unanswered business questions require an owner-authored fallback.
       // Workflow recovery below is limited to the persisted validated step.
       // The shipped acknowledgement is safe only after a verified source
