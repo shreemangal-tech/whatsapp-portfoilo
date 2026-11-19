@@ -90,6 +90,16 @@ export class WebhookEventProcessor {
       try {
         const event = parseStoredProviderEvent(webhookEvent.payloadJson);
         if (event.type === 'INBOUND_MESSAGE' && event.content.type === 'TEXT') {
+          const connection = await this.database.client.whatsAppConnection.findFirst({
+            where: {
+              clinicId: data.clinicId,
+              id: data.whatsappConnectionId,
+            },
+            select: { phoneNumberId: true },
+          });
+          if (connection?.phoneNumberId !== event.phoneNumberId) {
+            throw new WebhookProcessingError('WEBHOOK_CONNECTION_MISMATCH');
+          }
           turnPlan = await this.turnPlanner.prepare({
             clinicId: data.clinicId,
             phoneNumberId: event.phoneNumberId,
