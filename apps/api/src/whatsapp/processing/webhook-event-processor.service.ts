@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { PortfolioTurnPlannerService, type ContextualTurnPlan } from '../../portfolio/portfolio-turn-planner.service.js';
 import {
   customerServiceWindowClosed,
   nextDeliveryStatus,
@@ -58,6 +59,7 @@ export class WebhookEventProcessor {
     private readonly liveEvents: ConversationLiveEventBus,
     @Inject(READ_RECEIPT_QUEUE)
     private readonly readReceipts: ReadReceiptQueue,
+    @Optional() private readonly turnPlanner?: PortfolioTurnPlannerService,
   ) {}
 
   async process(data: WebhookJobData): Promise<void> {
@@ -81,6 +83,25 @@ export class WebhookEventProcessor {
       data.clinicId,
       ['whatsapp', 'automation'],
     );
+    // AI planning runs outside the webhook DB transaction and all row locks.
+    // Plan failure is non-fatal: the existing verified workflow stays usable.
+    let turnPlan: ContextualTurnPlan | null = null;
+    if (automationAllowed && this.turnPlanner) {
+      try {
+        const event = parseStoredProviderEvent(webhookEvent.payloadJson);
+        if (event.type === 'INBOUND_MESSAGE' && event.content.type === 'TEXT') {
+          turnPlan = await this.turnPlanner.prepare({
+            clinicId: data.clinicId,
+            phoneNumberId: event.phoneNumberId,
+            fromE164: event.fromE164,
+            sourceMessageId: event.providerEventId,
+            message: event.content.text,
+          });
+        }
+      } catch {
+        turnPlan = null;
+      }
+    }
     try {
       const outboundJob = await this.database.client.$transaction(
         async (transaction): Promise<OutboundMessageJobData | null> => {
@@ -143,6 +164,7 @@ export class WebhookEventProcessor {
               lockedEvent.payloadJson,
               connection.clinic.status === 'ACTIVE',
               automationAllowed,
+              turnPlan,
             );
             if (inbound.response !== undefined) {
               const conversation =
@@ -308,6 +330,7 @@ export class WebhookEventProcessor {
     providerPayload: Prisma.JsonValue,
     clinicIsActive: boolean,
     automationAllowed: boolean,
+    turnPlan?: ContextualTurnPlan | null,
   ): Promise<InboundPersistenceResult> {
     const existingMessage = await transaction.message.findUnique({
       where: {
@@ -371,6 +394,17 @@ export class WebhookEventProcessor {
     const lockedConversation = await transaction.conversation.findFirstOrThrow({
       where: { clinicId, id: conversation.id },
     });
+    // Model decisions are advisory and must be based on the precise state
+    // that will commit. A concurrently processed message causes a safe retry
+    // rather than executing a stale action.
+    if (turnPlan && (
+      turnPlan.sourceMessageId !== event.providerEventId ||
+      turnPlan.conversationId !== lockedConversation.id ||
+      turnPlan.observedLastInboundAt !==
+        (lockedConversation.lastInboundAt?.toISOString() ?? null)
+    )) {
+      throw new WebhookProcessingError('STALE_CONVERSATION_PLAN');
+    }
     const latestPersistedInbound = await transaction.message.findFirst({
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { createdAt: true },
@@ -444,6 +478,7 @@ export class WebhookEventProcessor {
       event.content,
       occurredAt,
       event.providerEventId,
+      turnPlan ?? undefined,
     );
     return {
       ignored: false,
