@@ -192,7 +192,7 @@ export class PortfolioTurnPlannerService {
     const [business, assistant, patient] = await Promise.all([
       this.database.client.clinic.findUnique({
         where: { id: clinicId },
-        select: { portfolioActivatedAt: true },
+        select: { portfolioActivatedAt: true, status: true, deletedAt: true },
       }),
       this.database.client.portfolioAssistant.findUnique({
         where: { clinicId },
@@ -208,7 +208,8 @@ export class PortfolioTurnPlannerService {
         select: { id: true },
       }),
     ]);
-    if (!business?.portfolioActivatedAt || assistant?.aiEnabled !== true)
+    if (business?.status !== 'ACTIVE' || business.deletedAt ||
+        !business.portfolioActivatedAt || assistant?.aiEnabled !== true)
       return null;
     const conversation = patient
       ? await this.database.client.conversation.findFirst({
