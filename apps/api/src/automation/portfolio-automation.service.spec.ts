@@ -1282,6 +1282,139 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
   });
 
+  it.each([
+    'john@example.com',
+    '+919876543210',
+    '2026-12-01 3 PM',
+    'How can I request?',
+    'I need an appointment',
+    'help',
+  ])('does not store %s as a company name', async (message) => {
+    const { service, tx, inquiries } = setup();
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'INQUIRY_COMPANY',
+          inquiryPurpose: 'MEETING',
+          inquiryName: 'Ravi',
+          inquirySubject: 'Meeting request',
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: message },
+      now,
+      'wamid.invalid-company',
+    );
+    expect(result?.response?.type).toBe('TEXT');
+    const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: { stage: string } };
+    };
+    expect(update.data.botContextJson.stage).toBe('INQUIRY_COMPANY');
+    expect(inquiries.completeGuidedInquiry).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'kal 3pm',
+    '2026-12-01',
+    '2026-11-01 3 PM',
+    'not sure',
+    '2026-12-01 or 2026-12-02',
+  ])('does not assume a date/time from ambiguous or incomplete request %s', async (message) => {
+    const { service, tx, inquiries } = setup();
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'INQUIRY_DATE',
+          inquiryPurpose: 'MEETING',
+          inquiryName: 'Ravi',
+          inquiryCompany: 'Acme',
+          inquirySubject: 'Meeting request',
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: message },
+      now,
+      'wamid.invalid-time',
+    );
+    expect(result?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('date and time') as unknown,
+    );
+    const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: { stage: string } };
+    };
+    expect(update.data.botContextJson.stage).toBe('INQUIRY_DATE');
+    expect(inquiries.completeGuidedInquiry).not.toHaveBeenCalled();
+  });
+
+  it('preserves the slot/date step when a customer simply says hello', async () => {
+    const { service, tx } = setup();
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'DATE',
+          meetingTypeId: typeId,
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'Hello' },
+      now,
+      'wamid.hello-during-booking',
+    );
+    expect(result?.portfolioGreeting).toBe(true);
+    expect(result?.portfolioAiSource).toBeUndefined();
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          botContextJson: expect.objectContaining({ stage: 'DATE' }) as unknown,
+        }) as unknown,
+      }) as unknown,
+    );
+  });
+
+  it('explains meeting type selection without resetting the active booking', async () => {
+    const { service, tx } = setup();
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'TYPE',
+          typeChoices: [typeId],
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'How can I request?' },
+      now,
+      'wamid.booking-help',
+    );
+    expect(result?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Consultation') as unknown,
+    );
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          botContextJson: expect.objectContaining({ stage: 'TYPE' }) as unknown,
+        }) as unknown,
+      }) as unknown,
+    );
+  });
+
   it('does not advertise bookable slots in inquiry-only mode', async () => {
     const { service, tx, meetings } = setup();
     tx.portfolioCalendar.findUnique.mockResolvedValue({
