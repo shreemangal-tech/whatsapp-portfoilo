@@ -3,6 +3,7 @@ import {
   buildPortfolioMenuReply,
   classifyPortfolioMenuInput,
   findPortfolioAnswer,
+  isPortfolioAiQuestion,
 } from './portfolio-whatsapp-menu.js';
 
 const profile = {
@@ -18,6 +19,17 @@ const types = [
 ];
 
 describe('Deterministic WhatsApp menu', () => {
+  it('routes long multi-topic customer messages to AI without hardcoded fallthrough', () => {
+    const longRequest =
+      'Can you explain website development and SEO pricing? ' +
+      'I also want to ask about discount and meeting dates. '.repeat(18);
+    expect(longRequest.length).toBeGreaterThan(600);
+    expect(longRequest.length).toBeLessThanOrEqual(4096);
+    expect(isPortfolioAiQuestion(longRequest)).toBe(true);
+    expect(
+      isPortfolioAiQuestion('Can you explain pricing? ' + 'X'.repeat(4096)),
+    ).toBe(false);
+  });
   it('recognizes welcome messages and numbered options', () => {
     expect(classifyPortfolioMenuInput(' HI ')).toBe('WELCOME');
     expect(classifyPortfolioMenuInput('1')).toBe('BOOK');
