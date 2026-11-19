@@ -39,6 +39,7 @@ export interface QueueOutboundMessageInput {
   portfolioAiSideQuestion?: boolean;
   portfolioAiWorkflow?: boolean;
   portfolioGreeting?: boolean;
+  portfolioOwnerHandoffSource?: string;
 }
 
 export const businessReplyManualRequired = 'BUSINESS_REPLY_MANUAL_REQUIRED';
@@ -171,13 +172,23 @@ export class OutboundMessageService {
             direction: 'INBOUND',
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          select: { textBody: true },
+          select: { textBody: true, providerMessageId: true },
         }),
         transaction.portfolioAssistant.findUnique({
           where: { clinicId: rawInput.clinicId },
           select: { itemsJson: true, fallbackText: true },
         }),
       ]);
+      const verifiedOwnerHandoff = Boolean(
+        rawInput.portfolioOwnerHandoffSource &&
+        latestInbound?.providerMessageId === rawInput.portfolioOwnerHandoffSource &&
+        conversation.mode === 'HUMAN' &&
+        conversation.handoffRequestedAt != null &&
+        conversation.takenOverAt == null,
+      );
+      if (rawInput.portfolioOwnerHandoffSource && !verifiedOwnerHandoff) {
+        throw new OutboundMessageError('BUSINESS_HANDOFF_SOURCE_INVALID');
+      }
       const enabledAnswers = z
         .array(businessAssistantItemSchema)
         .safeParse(assistant?.itemsJson);
@@ -185,6 +196,8 @@ export class OutboundMessageService {
         !canSendDirectPortfolioBotText({
           latestInboundText: latestInbound?.textBody,
           verifiedGreeting: rawInput.portfolioGreeting === true,
+          verifiedOwnerHandoff,
+          handoffReason: conversation.handoffReason,
           introductionText: assistantIntroduction(clinic.name),
           welcomeText: assistantWelcome(clinic.name),
           text: parsed.data.text,
@@ -251,7 +264,15 @@ export class OutboundMessageService {
                     }
                   : {}),
                 ...(authorizedDirectPortfolioReply
-                  ? { portfolioDirectReplyAuthorized: true }
+                  ? {
+                      portfolioDirectReplyAuthorized: true,
+                      ...(rawInput.portfolioOwnerHandoffSource
+                        ? {
+                            portfolioOwnerHandoffSource: rawInput.portfolioOwnerHandoffSource,
+                            portfolioOwnerHandoffRevision: conversation.automationRevision,
+                          }
+                        : {}),
+                    }
                   : {}),
                 ...(rawInput.portfolioAiSideQuestion
                   ? { portfolioAiSideQuestion: true }
