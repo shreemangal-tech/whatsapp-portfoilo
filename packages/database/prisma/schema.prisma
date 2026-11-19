@@ -1351,6 +1351,8 @@ model PortfolioAssistant {
   handoffEmailEnabled Boolean @default(false) @map("handoff_email_enabled")
   fallbackText String   @map("fallback_text")
   itemsJson    Json     @default("[]") @map("items_json") @db.JsonB
+  /** AI-generated discovery metadata. Owner-approved FAQ/profile remain authoritative. */
+  intentCatalogJson Json @default("{}") @map("intent_catalog_json") @db.JsonB
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
