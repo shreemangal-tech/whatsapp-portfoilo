@@ -136,6 +136,7 @@ export function buildBusinessFacts(
   items: readonly BusinessAssistantItem[],
   profile: Partial<PortfolioMenuProfile>,
   meetingTypes: readonly PortfolioMenuMeetingType[] = [],
+  businessInstructions = '',
 ): BusinessFact[] {
   const facts: BusinessFact[] = items
     .filter((item) => item.enabled)
@@ -181,6 +182,14 @@ export function buildBusinessFacts(
         question: `What meeting types are offered and how long is ${type.name}? / duration / kitne minute / समय`,
         answer: `${type.name} lasts ${String(type.durationMinutes)} minutes.`,
       });
+  }
+  if (businessInstructions.trim()) {
+    // This is explicitly owner-published customer-facing guidance, never a
+    // private TODO, customer claim, or model-generated policy.
+    facts.push({
+      question: 'Owner-approved customer response policies and instructions',
+      answer: businessInstructions.trim(),
+    });
   }
   return facts;
 }
@@ -1066,6 +1075,7 @@ export class PortfolioOpenRouterService {
       items.success ? items.data : [],
       profile,
       meetingTypes,
+      assistant?.businessInstructions ?? '',
     );
     const saved =
       !input.workflow && customerQuestion && items.success
