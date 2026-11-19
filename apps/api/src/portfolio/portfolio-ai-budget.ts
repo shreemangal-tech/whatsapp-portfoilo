@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@clinic/database';
 
-export const generationCompletionLimit = 420;
+// Leave room for a single reply covering several independently verified topics.
+export const generationCompletionLimit = 720;
 export const verificationCompletionLimit = 40;
 const reservedCompletionTokens =
   generationCompletionLimit + verificationCompletionLimit;
