@@ -1219,6 +1219,23 @@ export class PortfolioAutomationService {
       reply = menu.text;
     }
 
+    // A customer may request a meeting and ask for the business location
+    // in the same turn. Never discard the second question or invent an office.
+    const wantsBusinessLocation =
+      intent === 'BOOK' &&
+      ((turnPlan?.clinicId === conversation.clinicId &&
+        turnPlan.sourceMessageId === sourceMessageId &&
+        turnPlan.asksBusinessLocation === true) ||
+        /\bwhere\s+(?:are|is)\s+(?:you|your\s+(?:office|business)|the\s+(?:office|business))\b/iu.test(
+          incoming,
+        ));
+    if (wantsBusinessLocation) {
+      const address = publicProfile.address?.trim().slice(0, 300);
+      reply += address
+        ? `\n\nPublished business address: ${address}`
+        : '\n\nThe business has not published a physical address. You can continue your meeting request here.';
+    }
+
     // Prefer AI wording of the deterministic workflow outcome. The worker can
     // recover with this validated step if generation fails; it must never send
     // an unverified model answer or invent business facts to fill a gap.
