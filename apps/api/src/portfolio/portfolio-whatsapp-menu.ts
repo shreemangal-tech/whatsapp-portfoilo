@@ -127,6 +127,13 @@ const intents: Readonly<Record<string, PortfolioMenuIntent>> = {
   appointment: 'BOOK',
   meeting: 'BOOK',
   meetings: 'BOOK',
+  // Match the actual visible WhatsApp menu label and natural time requests.
+  'meeting timings': 'BOOK',
+  'meetings timings': 'BOOK',
+  'meeting and timings': 'BOOK',
+  'meetings and timings': 'BOOK',
+  'appointment timings': 'BOOK',
+  'appointment slots': 'BOOK',
   'book a meeting': 'BOOK',
   'book an appointment': 'BOOK',
   'i need an appointment': 'BOOK',
@@ -190,7 +197,9 @@ export function classifyPortfolioMenuInput(
     ? (intents[command] ?? 'UNKNOWN')
     : isNaturalBookingRequest(input)
       ? 'BOOK'
-      : 'UNKNOWN';
+      : isPortfolioContactDetailsRequest(input)
+        ? 'BUSINESS_INFO'
+        : 'UNKNOWN';
 }
 
 function clean(
@@ -231,6 +240,24 @@ function normalizedQuestion(raw: string): string {
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim()
     .replace(/\s+/g, ' ');
+}
+
+/**
+ * High-precision routing of requests for the business's published contact
+ * details. Customer-supplied emails and phone numbers are not such requests.
+ * No contact data or tenant-specific phrases are hardcoded here.
+ */
+export function isPortfolioContactDetailsRequest(input: unknown): boolean {
+  if (typeof input !== 'string' || input.length > 256) return false;
+  const phrase = normalizedQuestion(input);
+  const mentionedContact = /\\b(?:e ?mail|mail id|phone|mobile|contact (?:number|no|details)|whatsapp number)\\b/u.test(
+    phrase,
+  );
+  const asksForContact = /^(?:(?:please )?(?:share|send|provide|give|show|tell)(?: me)?|what(?: is| s)?|where(?: is| can i find)?|(?:can|could) you (?:share|send|provide|give|tell)|(?:can|could|may) i have|i need (?:your|the|business|owner)|(?:your )?(?:email|phone|mobile|contact number)(?: id| number| address)?)\\b/u.test(
+    phrase,
+  );
+  return mentionedContact && asksForContact &&
+    !/\\b(?:my email|my phone|my mobile|do not|don t|dont|never)\\b/u.test(phrase);
 }
 
 /** Explicit menu IDs, numbered custom choices and free-text questions. */
@@ -346,7 +373,9 @@ export function buildPortfolioMenuReply(
       intent,
       handoff: false,
       choices: [{ id: 'portfolio:owner', title: 'Talk to Owner' }],
-      text: 'This business accepts inquiries only. Please choose Talk to Owner to request a time.',
+      // The customer can actually submit a meeting request through the
+      // existing persisted inquiry flow rather than being sent in circles.
+      text: inquiryStartPrompt,
     };
   }
   if (intent === 'BOOK') {
@@ -399,6 +428,28 @@ export function buildPortfolioMenuReply(
     };
   }
   if (intent === 'BUSINESS_INFO') {
+    if (isPortfolioContactDetailsRequest(input)) {
+      const requested = normalizedQuestion(String(input));
+      const wantsEmail = /\\b(?:email|e mail|mail id)\\b/u.test(requested);
+      const wantsPhone = /\\b(?:phone|mobile|contact|whatsapp)\\b/u.test(requested);
+      const contactDetails = [
+        ...(wantsEmail
+          ? [labelledDetail('Email', clean(profile.email, 254)) ?? 'Business email: not published']
+          : []),
+        ...(wantsPhone
+          ? [labelledDetail('Phone', clean(profile.phone, 30)) ?? 'Business phone: not published']
+          : []),
+      ];
+      return {
+        intent,
+        handoff: false,
+        choices: [
+          { id: 'portfolio:menu', title: 'Main Menu' },
+          { id: 'portfolio:owner', title: 'Talk to Owner' },
+        ],
+        text: `${name}\\n${contactDetails.join('\\n')}\\nYou can continue in this WhatsApp chat. Reply INQUIRY to send a request or OWNER for a personal reply.`,
+      };
+    }
     const fields = [
       labelledDetail('Owner', clean(profile.ownerName, 120)),
       clean(profile.description, 500),
