@@ -357,7 +357,9 @@ export class PortfolioAutomationService {
     if (
       firstContact &&
       !contact &&
-      !['TALK_TO_OWNER', 'MY_BOOKINGS'].includes(intent) &&
+      // A new customer may ask a fact without sharing their name. Ask for
+      // identity only when a real meeting/inquiry needs it, never for FAQs.
+      intent === 'BOOK' &&
       !isPortfolioContactDetailsRequest(incoming) &&
       content.type === 'TEXT' &&
       incoming.length <= 600
@@ -409,7 +411,15 @@ export class PortfolioAutomationService {
         intent === 'TALK_TO_OWNER' ? 'OWNER_REQUESTED' : 'AI_FALLBACK';
     } else if (intent === 'TALK_TO_OWNER' || intent === 'WELCOME') {
       next = initial;
-      reply = menu.text;
+      // HI is a short greeting. The owner may replace it; the shipped menu
+      // default is not a personalized welcome. MENU still lists options.
+      reply = intent === 'WELCOME' &&
+          !['menu', 'portfolio:menu', 'start'].includes(normalized)
+        ? assistantRow?.welcomeText &&
+          assistantRow.welcomeText !== defaultBusinessAssistantText.welcomeText
+          ? assistantRow.welcomeText
+          : assistantWelcome(publicProfile.name)
+        : menu.text;
       handoff = menu.handoff;
       if (handoff) handoffReason = 'OWNER_REQUESTED';
     } else if (
