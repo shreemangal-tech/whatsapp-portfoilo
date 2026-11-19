@@ -3,6 +3,7 @@ import {
   buildBusinessFacts,
   isTransientBusinessAiFailure,
   needsCustomerContext,
+  prepareBusinessQuestion,
   retrieveBusinessFacts,
   selectBusinessAnswer,
   selectWorkflowAnswer,
@@ -46,6 +47,31 @@ function provider(result: unknown, verdict: unknown = { supported: true }) {
 }
 
 describe('Grounded FAQ reply generation', () => {
+  it('uses the last bot question and customer replies as context, not published facts', () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-model');
+    const prepared = prepareBusinessQuestion(
+      'Ecommerce type',
+      [{ question: 'Do you build ecommerce sites?', answer: 'We build business websites.' }],
+      ['I want a website'],
+      [
+        { role: 'business', text: 'What kind of website do you need?' },
+        { role: 'customer', text: 'My contact is buyer@example.test +919876543210' },
+      ],
+    );
+    expect(prepared?.conversationTurns).toHaveLength(2);
+    expect(prepared?.conversationTurns[0]?.text).toContain('What kind');
+    expect(prepared?.conversationTurns[1]?.text).toContain('[email]');
+    expect(prepared?.conversationTurns[1]?.text).toContain('[number]');
+    expect(JSON.stringify(prepared?.conversationTurns)).not.toContain('+919876543210');
+    expect(prepared?.candidates).toContainEqual(
+      expect.objectContaining({
+        answer: 'We build business websites.',
+      }) as unknown,
+    );
+    vi.unstubAllEnvs();
+  });
+
   it.each([
     ['Iski pricing kitni hai?', true],
     ['And what about that?', true],
