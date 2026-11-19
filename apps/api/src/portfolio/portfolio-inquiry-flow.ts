@@ -23,8 +23,12 @@ const inquiryStages = {
 } satisfies Record<BusinessInquiryPreviewStage, object>;
 
 /** Canonical operational prompt; AI may rewrite it but cannot invent slots. */
+export const meetingRequestCompanyPrompt =
+  'What is your business or company name? If this is personal, reply Individual. Reply MENU to exit.';
+export const meetingRequestDatePrompt =
+  'What date and time would you prefer? For example, 2026-12-01 3 PM or tomorrow afternoon. Availability is not confirmed until the owner reviews it. Reply MENU to exit.';
 export const meetingRequestDetailsPrompt =
-  'Please share your preferred meeting date, time and purpose. The owner will review your request here. Reply MENU to exit.';
+  'What would you like to discuss? Please give a short reason for the meeting. The owner will review your preferred time, which is not confirmed yet. Reply MENU to exit.';
 
 export const closedPortfolioFormReply =
   'The current form has been closed. Reply MENU to start again.';
