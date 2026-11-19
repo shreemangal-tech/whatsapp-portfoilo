@@ -16,6 +16,7 @@ import type { ClinicModel, PortfolioProfileModel } from '@clinic/database';
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
 import { DatabaseService } from '../database/database.service.js';
+import { rebuildPublishedIntentCatalog } from './portfolio-intent-catalog.js';
 
 type ClinicWithProfile = ClinicModel & {
   portfolioProfile: PortfolioProfileModel | null;
@@ -158,7 +159,7 @@ export class PortfolioProfileService {
       ...(address !== undefined ? { address } : {}),
       ...(timezone !== undefined ? { timezone } : {}),
     };
-    return this.database.client.$transaction(async (tx) => {
+    const saved = await this.database.client.$transaction(async (tx) => {
       // Serialize first-time setup and concurrent partial edits for this tenant.
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
       const clinic = await tx.clinic.findUniqueOrThrow({
@@ -236,5 +237,10 @@ export class PortfolioProfileService {
       });
       return after;
     });
+    // Compile outside the transaction: no model/network call may hold DB locks.
+    // If the provider is unavailable, the approved owner data remains saved;
+    // live grounded FAQ answering and safe owner handoff still work.
+    await rebuildPublishedIntentCatalog(this.database.client, clinicId);
+    return saved;
   }
 }
