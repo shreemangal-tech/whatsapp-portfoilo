@@ -52,6 +52,9 @@ export function extractExplicitCustomerFacts(
         .exec(message)?.[1]
         ?.trim()
         .replace(/\s+(?:and|but)\s+(?:my|our)\b.*$/iu, '')
+        // "I want a fintech website my business is Typological" contains
+        // two separate facts, even without "and" between the clauses.
+        .replace(/\s+(?:(?:and|but)\s+)?(?:my|our)\s+(?:business|company)(?:\s+name)?\s+is\b.*$/iu, '')
         .trim();
     if (
       requirement &&
@@ -64,6 +67,39 @@ export function extractExplicitCustomerFacts(
     }
   }
   return result;
+}
+
+/**
+ * Resolve an answer ONLY when the bot has a persisted meeting offer.
+ * A bare "yes" must never create a booking in a context-free conversation.
+ * Explicit requests without an offer are handled by the booking intent path.
+ */
+export function meetingOfferDecision(
+  message: string,
+): 'ACCEPT' | 'DECLINE' | null {
+  const input = message
+    .normalize('NFKC')
+    .toLowerCase()
+    .trim()
+    .replace(/[.!?]+$/gu, '')
+    .replace(/\s+/gu, ' ');
+  if (!input || input.length > 180) return null;
+  if (
+    /^(?:no|no thanks|not now|maybe later|later|nahin|nahi|abhi nahi|नहीं|अभी नहीं|नहीं धन्यवाद)$/u.test(
+      input,
+    )
+  )
+    return 'DECLINE';
+  if (
+    /^(?:yes|yeah|yep|sure|okay|ok|please do|go ahead|haan|han|ha|ji|haan ji|bilkul|हाँ|हां|जी|बिल्कुल)(?:[, ]+(?:please|thanks|thank you|let's do it))?$/u.test(
+      input,
+    ) ||
+    /^(?:yes|haan|हाँ|sure)[, ]+(?:i |we )?(?:want|need|would like)(?: to (?:request|book|schedule|have))? (?:a |an )?(?:meeting|appointment|call|consultation)\b.*$/u.test(
+      input,
+    )
+  )
+    return 'ACCEPT';
+  return null;
 }
 
 /** A courtesy close is not a new question, business action or invitation to restart a form. */
