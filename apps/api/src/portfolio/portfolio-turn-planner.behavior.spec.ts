@@ -248,4 +248,73 @@ describe('AI contextual understanding outside webhook transactions', () => {
     expect(await service.prepare({ ...input, message: 'Hu' })).toBeNull();
     expect(requestStructuredAnswer).not.toHaveBeenCalled();
   });
+  it('enables contextual interpretation by default for configured AI tenants', async () => {
+    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', '');
+    const { service } = setup();
+    await expect(service.prepare(input)).resolves.toMatchObject({
+      intent: 'PROVIDE_DETAILS',
+    });
+    expect(requestStructuredAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes an unexpired meeting offer to the AI and keeps actions structured', async () => {
+    const { service, client } = setup();
+    client.conversation.findFirst.mockResolvedValueOnce({
+      id: conversationId,
+      mode: 'BOT',
+      automationRevision: 0,
+      lastInboundAt: occurredAt,
+      botContextJson: {
+        stage: 'MENU',
+        pendingOffer: {
+          kind: 'MEETING_REQUEST',
+          sourceMessageId: 'wamid.offer',
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        },
+      },
+    });
+    vi.mocked(requestStructuredAnswer).mockResolvedValueOnce({
+      intent: 'BOOK',
+      actions: ['BOOK', 'OWNER'],
+      asksBusinessLocation: false,
+      businessName: null,
+      customerName: null,
+      serviceInterest: null,
+      requirement: null,
+    });
+    const plan = await service.prepare({ ...input, message: 'Yes' });
+    expect(plan).toMatchObject({
+      intent: 'BOOK',
+      actions: ['BOOK', 'OWNER'],
+    });
+    const prompt = vi.mocked(requestStructuredAnswer).mock.calls[0]?.[5] as {
+      pendingOffer: string | null;
+    };
+    expect(prompt.pendingOffer).toBe('MEETING_REQUEST');
+  });
+
+  it('sanitizes a model requirement that overlaps a separate business name', async () => {
+    const { service } = setup();
+    vi.mocked(requestStructuredAnswer).mockResolvedValueOnce({
+      intent: 'PROVIDE_DETAILS',
+      actions: [],
+      asksBusinessLocation: false,
+      businessName: { value: 'typological', evidence: 'my business is typological' },
+      customerName: null,
+      serviceInterest: null,
+      requirement: {
+        value: 'fintech website my business is typological',
+        evidence: 'fintech website my business is typological',
+      },
+    });
+    const plan = await service.prepare({
+      ...input,
+      message: 'I want fintech website my business is typological',
+    });
+    expect(plan?.facts).toMatchObject({
+      businessName: { value: 'typological' },
+      requirement: { value: 'fintech website' },
+    });
+  });
+
 });
