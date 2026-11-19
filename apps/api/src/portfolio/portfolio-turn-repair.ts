@@ -1,5 +1,13 @@
 import type { CustomerMemory } from './portfolio-turn-planner.service.js';
 
+/** A project requirement must not absorb a separate company-identity clause. */
+export function cleanProjectRequirement(value: string): string {
+  return value
+    .replace(/\s+(?:(?:and|but)\s+)?(?:my|our)\s+(?:business|company)(?:\s+name)?\s+is\b.*$/iu, '')
+    .replace(/\s+(?:and|but)\s+(?:my|our)\b.*$/iu, '')
+    .trim();
+}
+
 /**
  * Narrow, source-verified recovery when AI planning is unavailable.
  * This is NOT a keyword-based business intent router: only explicit
