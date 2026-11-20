@@ -915,13 +915,14 @@ export async function selectBusinessAnswer(
   question: string,
   facts: BusinessFact[],
   previousCustomerMessages: readonly string[] = [],
+  reportCall?: ReportCall,
 ): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
   const prepared = prepareBusinessQuestion(
     question,
     facts,
     previousCustomerMessages,
   );
-  return prepared ? (await generateBusinessAnswer(prepared)).answer : null;
+  return prepared ? (await generateBusinessAnswer(prepared, reportCall)).answer : null;
 }
 
 /** Preview uses the same verified, non-canned workflow composer as live WhatsApp. */
@@ -930,6 +931,7 @@ export async function selectWorkflowAnswer(
   canonicalOutcome: string,
   publishedFacts: BusinessFact[] = [],
   publishedIntents: readonly PublishedIntent[] = [],
+  reportCall?: ReportCall,
 ): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
   const prepared = prepareWorkflowReply(
     question,
@@ -940,7 +942,7 @@ export async function selectWorkflowAnswer(
   if (!prepared) return null;
   // A preview must never label a rejected/unverified internal workflow draft
   // as an AI answer. Null means no approved customer reply was generated.
-  return (await generateBusinessAnswer(prepared, undefined, true)).answer;
+  return (await generateBusinessAnswer(prepared, reportCall, true)).answer;
 }
 
 /**
