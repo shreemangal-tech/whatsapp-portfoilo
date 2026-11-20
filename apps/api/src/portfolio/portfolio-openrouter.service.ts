@@ -1154,6 +1154,29 @@ interface PendingReply {
   workflow?: boolean;
 }
 
+/**
+ * Derived indexing progress is NOT an owner edit. Index workers update this
+ * metadata during AI generation, and must never invalidate a live reply.
+ * All owner-authored and consent fields remain in the comparison.
+ */
+export function comparablePublishedAssistantConfig(
+  assistant: PortfolioAssistantModel | null,
+): Record<string, unknown> | null {
+  if (!assistant) return null;
+  const derivedFields = new Set([
+    'intentCatalogJson',
+    'intentIndexRequestedAt',
+    'intentIndexClaimedAt',
+    'intentIndexNextAttemptAt',
+    'intentIndexAttempts',
+    'intentIndexWorkJson',
+    'intentIndexLastError',
+  ]);
+  return Object.fromEntries(
+    Object.entries(assistant).filter(([field]) => !derivedFields.has(field)),
+  );
+}
+
 @Injectable()
 export class PortfolioOpenRouterService {
   private readonly verifiedReplies = new Map<
@@ -1700,29 +1723,6 @@ export class PortfolioOpenRouterService {
       `;
     return latest?.provider_message_id;
   }
-
-/**
- * Derived indexing progress is NOT an owner edit. Index workers update this
- * metadata during AI generation, and must never invalidate a live reply.
- * All owner-authored and consent fields remain in the comparison.
- */
-export function comparablePublishedAssistantConfig(
-  assistant: PortfolioAssistantModel | null,
-): Record<string, unknown> | null {
-  if (!assistant) return null;
-  const derivedFields = new Set([
-    'intentCatalogJson',
-    'intentIndexRequestedAt',
-    'intentIndexClaimedAt',
-    'intentIndexNextAttemptAt',
-    'intentIndexAttempts',
-    'intentIndexWorkJson',
-    'intentIndexLastError',
-  ]);
-  return Object.fromEntries(
-    Object.entries(assistant).filter(([field]) => !derivedFields.has(field)),
-  );
-}
 
   private async sameConfiguration(
     tx: Prisma.TransactionClient,
