@@ -72,7 +72,7 @@ export async function reservePortfolioAiAttempt(
   client: PrismaClient,
   clinicId: string,
   conversationId: string,
-  purpose: 'CUSTOMER_REPLY' | 'LEAD_ANALYSIS' | 'INTENT_COMPILATION' = 'CUSTOMER_REPLY',
+  purpose: 'CUSTOMER_REPLY' | 'LEAD_ANALYSIS' | 'INTENT_COMPILATION' | 'OWNER_PREVIEW' = 'CUSTOMER_REPLY',
   callCompletionTokens = reservedCompletionTokens,
 ): Promise<string | null> {
   // Every catalog batch reserves its own provider call and output capacity.
