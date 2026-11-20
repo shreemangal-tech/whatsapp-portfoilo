@@ -76,6 +76,15 @@ export class PortfolioAssistantService {
       aiEnabled: saved?.aiEnabled ?? false,
       leadAnalysisEnabled: saved?.leadAnalysisEnabled ?? false,
       aiAvailable: isOpenRouterConfigured(),
+      intentLearningStatus: saved?.aiEnabled !== true
+        ? 'DISABLED'
+        : saved.intentIndexRequestedAt
+          ? 'UPDATING'
+          : saved.intentCatalogJson &&
+              typeof saved.intentCatalogJson === 'object' &&
+              'version' in saved.intentCatalogJson
+            ? 'READY'
+            : 'NOT_COMPILED',
       welcomeText:
         saved?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
       fallbackText:
@@ -521,6 +530,7 @@ export class PortfolioAssistantService {
         aiEnabled: saved.aiEnabled,
         leadAnalysisEnabled: saved.leadAnalysisEnabled,
         aiAvailable: isOpenRouterConfigured(),
+        intentLearningStatus: saved.aiEnabled ? 'UPDATING' : 'DISABLED',
         welcomeText: saved.welcomeText,
         fallbackText: saved.fallbackText,
         businessInstructions: saved.businessInstructions,
