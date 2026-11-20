@@ -16,7 +16,6 @@ import type { ClinicModel, PortfolioProfileModel } from '@clinic/database';
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
 import { DatabaseService } from '../database/database.service.js';
-import { rebuildPublishedIntentCatalog } from './portfolio-intent-catalog.js';
 
 type ClinicWithProfile = ClinicModel & {
   portfolioProfile: PortfolioProfileModel | null;
@@ -225,6 +224,17 @@ export class PortfolioProfileService {
         ...updatedClinic,
         portfolioProfile: profile,
       });
+      await tx.portfolioAssistant.updateMany({
+        where: { clinicId },
+        data: {
+          intentIndexRequestedAt: new Date(),
+          intentIndexNextAttemptAt: new Date(),
+          intentIndexClaimedAt: null,
+          intentIndexWorkJson: {},
+          intentIndexAttempts: 0,
+          intentIndexLastError: null,
+        },
+      });
       await this.audit.record(tx, {
         action: 'BUSINESS_PROFILE_UPDATED',
         actorUserId,
@@ -237,10 +247,6 @@ export class PortfolioProfileService {
       });
       return after;
     });
-    // Compile outside the transaction: no model/network call may hold DB locks.
-    // If the provider is unavailable, the approved owner data remains saved;
-    // live grounded FAQ answering and safe owner handoff still work.
-    await rebuildPublishedIntentCatalog(this.database.client, clinicId);
     return saved;
   }
 }
