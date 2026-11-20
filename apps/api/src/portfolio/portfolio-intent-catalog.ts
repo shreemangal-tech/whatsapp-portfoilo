@@ -76,7 +76,7 @@ const compilationInstructions = [
   'Keep the entries grouped by their original source order.',
 ].join(' ');
 
-async function loadPublishedKnowledge(client: PrismaClient, clinicId: string) {
+async function loadPublishedKnowledge(client: PrismaClient | Prisma.TransactionClient, clinicId: string) {
   const business = await client.clinic.findUnique({
     where: { id: clinicId },
     select: { ...publicBusinessSelect, portfolioAssistant: true },
@@ -95,44 +95,86 @@ async function loadPublishedKnowledge(client: PrismaClient, clinicId: string) {
 }
 
 /**
- * Run after an authorized owner publishes FAQ/profile changes, outside the
- * request's PostgreSQL transaction. A failure does NOT lose owner data or
- * authorize stale model suggestions. Only a complete catalog is published.
- * Owner-private tasks and customer messages are intentionally excluded.
+ * Durable catalog indexing progresses one bounded model call per worker claim.
+ * Owner writes enqueue the revision within their own database transaction.
+ * The index never authorizes booking, pricing, or other customer-facing facts.
  */
-export async function rebuildPublishedIntentCatalog(
-  client: PrismaClient,
-  clinicId: string,
-): Promise<boolean> {
-  // An owner-published FAQ/profile change has already committed by the time
-  // this is called. All failures, including a failed reservation or DB read,
-  // must be isolated from the owner Save response.
-  try {
-    return await compilePublishedIntentCatalog(client, clinicId);
-  } catch (error) {
-    logger.warn({
-      event: 'PORTFOLIO_INTENT_COMPILATION_UNAVAILABLE',
-      failure: error instanceof Error ? error.name : 'unknown',
-    });
-    return false;
+const workSchema = z.strictObject({
+  version: z.literal(1),
+  sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
+  nextFactId: z.number().int().positive(),
+  intents: z.array(
+    z.strictObject({
+      id: z.string().min(1).max(80),
+      sourceFactId: z.number().int().positive(),
+      name: z.string().trim().min(2).max(80),
+      meaning: z.string().trim().min(8).max(220),
+    }),
+  ).max(600),
+});
+const batchFactCount = 4;
+const batchCompletionTokens = 2400;
+
+export function validateCompiledIntentBatch(
+  raw: unknown,
+  sourceIds: readonly number[],
+): z.infer<typeof compilationSchema>['intents'] | null {
+  const parsed = compilationSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const expected = new Set(sourceIds);
+  const counts = new Map<number, number>();
+  for (const intent of parsed.data.intents) {
+    if (!expected.has(intent.sourceFactId)) return null;
+    const count = (counts.get(intent.sourceFactId) ?? 0) + 1;
+    if (count > 3) return null;
+    counts.set(intent.sourceFactId, count);
   }
+  return counts.size === expected.size ? parsed.data.intents : null;
 }
 
-async function compilePublishedIntentCatalog(
+export type IntentCompileOutcome = 'DONE' | 'PROGRESS' | 'RETRY' | 'STALE';
+
+/** This function is only called by the worker with an atomically claimed row. */
+export async function compilePublishedIntentBatch(
   client: PrismaClient,
   clinicId: string,
-): Promise<boolean> {
-  if (!isOpenRouterConfigured()) return false;
+  claimStamp: Date,
+): Promise<IntentCompileOutcome> {
   const snapshot = await loadPublishedKnowledge(client, clinicId);
-  if (!snapshot?.assistant?.aiEnabled || !isOpenRouterConfigured()) return false;
-  if (validPublishedIntentCatalog(snapshot.assistant.intentCatalogJson, snapshot.facts))
-    return true;
-
-  const hash = publishedKnowledgeHash(snapshot.facts);
+  if (!snapshot?.assistant?.aiEnabled) return 'DONE';
   const facts = snapshot.facts;
-  if (facts.length === 0) return false;
-  const attempt = await reservePortfolioAiAttempt(client, clinicId, clinicId);
-  if (!attempt) return false;
+  if (validPublishedIntentCatalog(snapshot.assistant.intentCatalogJson, facts))
+    return 'DONE';
+  if (!isOpenRouterConfigured()) return 'RETRY';
+
+  const sourceHash = publishedKnowledgeHash(facts);
+  const stored = workSchema.safeParse(snapshot.assistant.intentIndexWorkJson);
+  const work = stored.success && stored.data.sourceHash === sourceHash
+    ? stored.data
+    : { version: 1 as const, sourceHash, nextFactId: 1, intents: [] as PublishedIntentCatalog['intents'] };
+
+  if (work.nextFactId > facts.length + 1) return 'RETRY';
+  const sources = facts
+    .slice(work.nextFactId - 1, work.nextFactId - 1 + batchFactCount)
+    .map((fact, index) => ({
+      sourceFactId: work.nextFactId + index,
+      question: fact.question,
+      answer: fact.answer,
+    }));
+
+  const key = process.env.OPENROUTER_API_KEY?.trim();
+  const model = process.env.OPENROUTER_MODEL?.trim();
+  if (!key || !model) return 'RETRY';
+  const reservation = sources.length
+    ? await reservePortfolioAiAttempt(
+        client,
+        clinicId,
+        clinicId,
+        'INTENT_COMPILATION',
+        batchCompletionTokens,
+      )
+    : null;
+  if (sources.length && !reservation) return 'RETRY';
   const usage: PortfolioAiUsage = {
     providerCalls: 0,
     meteredCalls: 0,
@@ -141,100 +183,102 @@ async function compilePublishedIntentCatalog(
     costReportedCalls: 0,
     providerCostCredits: 0,
   };
+  let compiled: z.infer<typeof compilationSchema>['intents'] = [];
   try {
-    const key = process.env.OPENROUTER_API_KEY?.trim();
-    const model = process.env.OPENROUTER_MODEL?.trim();
-    if (!key || !model) return false;
-    const batches: { sourceFactId: number; question: string; answer: string }[][] = [];
-    for (let index = 0; index < facts.length; index += 20) {
-      batches.push(facts.slice(index, index + 20).map((fact, offset) => ({
-        sourceFactId: index + offset + 1,
-        question: fact.question,
-        answer: fact.answer,
-      })));
+    if (sources.length && reservation) {
+      const raw = await requestStructuredAnswer(
+        key,
+        model,
+        AbortSignal.timeout(12_000),
+        compilationFormat,
+        compilationInstructions,
+        { sources },
+        batchCompletionTokens,
+        (call) => {
+          usage.providerCalls += 1;
+          usage.generationOutcome = call.outcome;
+          usage.generationDurationMs = call.durationMs;
+          if (!call.usage) return;
+          usage.meteredCalls += 1;
+          usage.promptTokens += call.usage.prompt_tokens;
+          usage.completionTokens += call.usage.completion_tokens;
+          if (call.usage.cost != null) {
+            usage.costReportedCalls += 1;
+            usage.providerCostCredits += call.usage.cost;
+          }
+        },
+      );
+      const validated = validateCompiledIntentBatch(
+        raw,
+        sources.map(({ sourceFactId }) => sourceFactId),
+      );
+      if (!validated) return 'RETRY';
+      compiled = validated;
     }
-    const results: z.infer<typeof compilationSchema>['intents'] = [];
-    // Bounded two-way concurrency avoids a burst of cost/network calls.
-    for (let index = 0; index < batches.length; index += 2) {
-      const outputs = await Promise.all(batches.slice(index, index + 2).map(async (sources) => {
-        const raw = await requestStructuredAnswer(
-          key,
-          model,
-          AbortSignal.timeout(12_000),
-          compilationFormat,
-          compilationInstructions,
-          { sources },
-          2400,
-          (call) => {
-            usage.providerCalls += 1;
-            usage.generationOutcome = call.outcome;
-            usage.generationDurationMs = call.durationMs;
-            if (!call.usage) return;
-            usage.meteredCalls += 1;
-            usage.promptTokens += call.usage.prompt_tokens;
-            usage.completionTokens += call.usage.completion_tokens;
-            if (call.usage.cost != null) {
-              usage.costReportedCalls += 1;
-              usage.providerCostCredits += call.usage.cost;
-            }
-          },
-        );
-        const validated = compilationSchema.safeParse(raw);
-        if (!validated.success) return null;
-        const expected = new Set(sources.map(({ sourceFactId }) => sourceFactId));
-        const counts = new Map<number, number>();
-        for (const { sourceFactId } of validated.data.intents) {
-          if (!expected.has(sourceFactId)) return null;
-          const count = (counts.get(sourceFactId) ?? 0) + 1;
-          if (count > 3) return null;
-          counts.set(sourceFactId, count);
-        }
-        if (counts.size !== expected.size) return null;
-        return validated.data.intents;
-      }));
-      if (outputs.some((output) => output === null)) return false;
-      for (const output of outputs) if (output) results.push(...output);
-    }
-    const catalog: PublishedIntentCatalog = {
-      version: 1,
-      sourceHash: hash,
-      intents: results.map(({ sourceFactId, name, meaning }, index) => ({
-        id: 'fact:' + String(sourceFactId) + ':' + String(index),
-        sourceFactId,
-        name,
-        meaning,
-      })),
-    };
-    if (!validPublishedIntentCatalog(catalog, facts)) return false;
+  } finally {
+    if (reservation)
+      await finishPortfolioAiAttempt(client, clinicId, reservation, usage).catch(() => {
+        logger.warn('Could not close intent index AI cost reservation');
+      });
+  }
 
-    return client.$transaction(async (tx) => {
-      // Protect against a profile or FAQ edit made while the model was running.
-      await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
-      const current = await loadPublishedKnowledge(tx as PrismaClient, clinicId);
-      if (
-        !current?.assistant?.aiEnabled ||
-        publishedKnowledgeHash(current.facts) !== hash
-      ) return false;
+  return client.$transaction(async (tx) => {
+    // An owner edit can interrupt indexing; never publish a catalog for
+    // a superseded FAQ/profile/calendar revision.
+    await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+    const current = await loadPublishedKnowledge(tx as Prisma.TransactionClient, clinicId);
+    if (
+      !current?.assistant ||
+      !current.assistant.aiEnabled ||
+      current.assistant.intentIndexClaimedAt?.getTime() !== claimStamp.getTime() ||
+      publishedKnowledgeHash(current.facts) !== sourceHash
+    ) return 'STALE' as const;
+    const merged = [
+      ...work.intents,
+      ...compiled.map((intent, index) => ({
+        ...intent,
+        id: 'fact:' + String(intent.sourceFactId) + ':' + String(index),
+      })),
+    ];
+    const nextFactId = work.nextFactId + sources.length;
+    const finished = nextFactId > facts.length;
+    if (finished) {
+      const catalog: PublishedIntentCatalog = {
+        version: 1,
+        sourceHash,
+        intents: merged,
+      };
+      if (!validPublishedIntentCatalog(catalog, current.facts)) return 'RETRY' as const;
       await tx.portfolioAssistant.update({
         where: { clinicId },
         data: {
           intentCatalogJson: catalog as Prisma.InputJsonValue,
-          // Catalog indexing is not an owner configuration edit. Preserve the
-          // owner revision used for pending reply freshness and lead scans.
+          intentIndexWorkJson: {},
+          intentIndexRequestedAt: null,
+          intentIndexNextAttemptAt: null,
+          intentIndexClaimedAt: null,
+          intentIndexAttempts: 0,
+          intentIndexLastError: null,
           updatedAt: current.assistant.updatedAt,
         },
       });
-      return true;
+      return 'DONE' as const;
+    }
+    await tx.portfolioAssistant.update({
+      where: { clinicId },
+      data: {
+        intentIndexWorkJson: {
+          version: 1,
+          sourceHash,
+          nextFactId,
+          intents: merged,
+        } as Prisma.InputJsonValue,
+        intentIndexNextAttemptAt: new Date(Date.now() + 20_000),
+        intentIndexClaimedAt: null,
+        intentIndexLastError: null,
+        updatedAt: current.assistant.updatedAt,
+      },
     });
-  } catch (error) {
-    logger.warn({
-      event: 'PORTFOLIO_INTENT_COMPILATION_UNAVAILABLE',
-      failure: error instanceof Error ? error.name : 'unknown',
-    });
-    return false;
-  } finally {
-    await finishPortfolioAiAttempt(client, clinicId, attempt, usage).catch(() => {
-      logger.warn('Unable to close intent compilation AI usage reservation');
-    });
-  }
+    return 'PROGRESS' as const;
+  });
 }
