@@ -938,16 +938,9 @@ export async function selectWorkflowAnswer(
     publishedIntents,
   );
   if (!prepared) return null;
-  const generated = await generateBusinessAnswer(prepared, undefined, true);
-  return (
-    generated.answer ?? {
-      reply: canonicalOutcome.trim(),
-      evidence: prepared.candidates.map(({ question, answer }) => ({
-        question,
-        answer,
-      })),
-    }
-  );
+  // A preview must never label a rejected/unverified internal workflow draft
+  // as an AI answer. Null means no approved customer reply was generated.
+  return (await generateBusinessAnswer(prepared, undefined, true)).answer;
 }
 
 /**
