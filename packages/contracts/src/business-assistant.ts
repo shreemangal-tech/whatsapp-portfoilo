@@ -116,7 +116,7 @@ export const updateBusinessAssistantConfigSchema =
 export const businessAssistantConfigSchema = editableFields
   .extend({
     aiAvailable: z.boolean().optional(),
-    intentLearningStatus: z.enum(['READY', 'UPDATING', 'DISABLED', 'NOT_COMPILED']).optional(),
+    intentLearningStatus: z.enum(['READY', 'UPDATING', 'RETRYING', 'DISABLED', 'NOT_COMPILED']).optional(),
     businessId: z.uuid(),
     updatedAt: z.iso.datetime(),
   })
