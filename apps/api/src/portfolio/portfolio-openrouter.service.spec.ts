@@ -5,6 +5,8 @@ import {
   needsCustomerContext,
   prepareBusinessQuestion,
   retrieveBusinessFacts,
+  retrieveCompoundBusinessFacts,
+  requiredReplyCompletionTokens,
   selectBusinessAnswer,
   selectWorkflowAnswer,
 } from './portfolio-openrouter.service.js';
@@ -937,6 +939,95 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
       [{ question: 'Website price', answer: 'Websites start at ₹15000.' }],
     );
     expect(result?.reply).toBe(canonical);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Evidence and long-message response boundaries', () => {
+  it('indexes independent owner policies rather than hiding all instructions in one generic fact', () => {
+    const compiled = buildBusinessFacts(
+      [],
+      {},
+      [],
+      'Website projects start at ₹15000. Meeting requests are reviewed by the owner.\nDiscount must be approved by the owner.',
+    );
+    const instructions = compiled.filter((fact) =>
+      fact.question.startsWith('Owner-published customer instruction'),
+    );
+    expect(instructions).toHaveLength(3);
+    expect(instructions[0]?.answer).toContain('₹15000');
+    expect(instructions[1]?.answer).toContain('Meeting requests');
+    expect(instructions[2]?.answer).toContain('Discount');
+  });
+
+  it('retrieves from separate subquestions, not just the highest ranking paragraph', () => {
+    const knowledge = [
+      { question: 'Website pricing', answer: 'Website from ₹15000.' },
+      { question: 'SEO pricing', answer: 'SEO plans start at ₹5000.' },
+      { question: 'Meeting requests', answer: 'The team will connect about meetings.' },
+      { question: 'Refund eligibility', answer: 'Refund policy is subject to written approval.' },
+    ];
+    const result = retrieveCompoundBusinessFacts(
+      'Tell me website pricing. SEO pricing too? Also can we arrange a meeting; I have a refund question.',
+      knowledge,
+    );
+    expect(result.map((fact) => fact.id)).toContain(1);
+    expect(result.map((fact) => fact.id)).toContain(2);
+    expect(result.map((fact) => fact.id)).toContain(3);
+    expect(result.map((fact) => fact.id)).toContain(4);
+  });
+
+  it('scales generation tokens only when more complex messages need them', () => {
+    expect(requiredReplyCompletionTokens(2, 50)).toBe(720);
+    expect(requiredReplyCompletionTokens(8, 200)).toBe(1600);
+    expect(requiredReplyCompletionTokens(2, 800)).toBe(1600);
+  });
+
+  it('permits a customer-provided budget only with exact source evidence', async () => {
+    const question = 'I want a website and my budget is ₹20,000.';
+    const reply = 'Aapka ₹20,000 budget note kiya. Websites ₹15000 se start hoti hain.';
+    const fetchMock = provider({
+      factIds: [1],
+      reply,
+      complete: true,
+      missingTopics: [],
+      matchedIntentIds: [],
+      ownerFollowUpRequired: false,
+      customerFactQuotes: ['my budget is ₹20,000'],
+      requestCoverage: [
+        {
+          excerpt: 'I want a website',
+          disposition: 'ANSWERED',
+          factIds: [1],
+        },
+        {
+          excerpt: 'my budget is ₹20,000',
+          disposition: 'ANSWERED',
+          factIds: [1],
+        },
+      ],
+    });
+    await expect(
+      selectBusinessAnswer(question, [
+        { question: 'Website pricing', answer: 'Websites ₹15000 se start hoti hain.' },
+      ]),
+    ).resolves.toMatchObject({ reply });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects model-invented customer budget evidence', async () => {
+    const fetchMock = provider({
+      factIds: [1],
+      reply: 'Aapka budget ₹20,000 hai.',
+      complete: true,
+      missingTopics: [],
+      matchedIntentIds: [],
+      ownerFollowUpRequired: false,
+      customerFactQuotes: ['my budget is ₹20,000'],
+    });
+    await expect(
+      selectBusinessAnswer('What is the website price?', facts),
+    ).resolves.toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
