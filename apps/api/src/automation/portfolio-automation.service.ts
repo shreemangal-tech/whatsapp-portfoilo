@@ -444,6 +444,15 @@ export class PortfolioAutomationService {
         preference,
       },
     );
+    // A published FAQ's exact wording may itself require an owner to confirm
+    // a discount/meeting or include other customer requests. Only verified
+    // menu/button choices may use a direct answer; every free-text question
+    // must go through the complete AI evidence + owner-handoff workflow.
+    const freeTextFaqNeedsAi =
+      aiForQuestion &&
+      content.type === 'TEXT' &&
+      routedMenu.intent === 'CUSTOM' &&
+      !/^(?:portfolio:answer:|\d+[.)]?$)/iu.test(incoming.trim());
     // Planner may reclassify a free-text request; menu/button choices are
     // always handled by their exact signed UI identifiers. The model cannot
     // authorize a booking, only ask the validated workflow to start.
@@ -459,7 +468,7 @@ export class PortfolioAutomationService {
       assistantRow?.aiEnabled === true &&
       turnPlan?.clinicId === conversation.clinicId &&
       turnPlan.sourceMessageId === sourceMessageId &&
-      routedMenu.intent === 'UNKNOWN' &&
+      (routedMenu.intent === 'UNKNOWN' || freeTextFaqNeedsAi) &&
       // A date or detail inside an active form must not restart a meeting.
       (isMenu || requestedPlanAction === 'OWNER') &&
       (requestedPlanAction === 'BOOK' ||
@@ -487,7 +496,9 @@ export class PortfolioAutomationService {
             assistant,
           ),
         }
-      : routedMenu;
+      : freeTextFaqNeedsAi
+        ? { ...routedMenu, intent: 'UNKNOWN' as const, useMenuAi: true }
+        : routedMenu;
     const intent =
       offerDecision === 'ACCEPT' ? 'BOOK' : (proposedIntent ?? menu.intent);
     const naturalBooking =
