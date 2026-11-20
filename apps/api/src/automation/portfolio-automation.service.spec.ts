@@ -153,6 +153,34 @@ const setup = () => {
 };
 
 describe('Verified business WhatsApp flow (tests written only)', () => {
+  it.each([
+    [{ type: 'IMAGE', mediaId: 'media-image' }, 'image'],
+    [{ type: 'AUDIO', mediaId: 'media-audio' }, 'audio'],
+    [{ type: 'DOCUMENT', mediaId: 'media-doc', filename: 'requirements.pdf' }, 'document'],
+    [{ type: 'LOCATION', latitude: 28.6, longitude: 77.2 }, 'location'],
+    [{ type: 'UNSUPPORTED', providerType: 'sticker' }, 'unsupported'],
+  ])('hands non-text WhatsApp %s directly to owner instead of inventing facts', async (message, _kind) => {
+    const { service, tx, inquiries } = setup();
+    const result = await service.process(
+      tx as never,
+      conversation,
+      message as never,
+      now,
+      'wamid.media.' + String(message.type),
+    );
+    expect(result?.response).toMatchObject({
+      type: 'TEXT',
+      text: defaultBusinessAssistantText.fallbackText,
+    });
+    expect(result?.portfolioOwnerHandoffSource).toBe(
+      'wamid.media.' + String(message.type),
+    );
+    expect(inquiries.recordInboundInTransaction).toHaveBeenCalledOnce();
+    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ mode: 'HUMAN' }) }) as unknown,
+    );
+  });
+
   it.each(['hi', 'Hello', 'Hey', 'HELLO'])(
     'greets %s in English without collecting a name',
     async (text) => {
