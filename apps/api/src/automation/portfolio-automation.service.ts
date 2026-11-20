@@ -336,7 +336,10 @@ export class PortfolioAutomationService {
       });
       return {
         status: 'PROCESSED',
-        response: { type: 'TEXT', text: assistant.fallbackText },
+        ...(assistant.fallbackText &&
+        assistant.fallbackText !== defaultBusinessAssistantText.fallbackText
+          ? { response: { type: 'TEXT' as const, text: assistant.fallbackText } }
+          : {}),
         portfolioOwnerHandoffSource: sourceMessageId,
       };
     }
@@ -1422,8 +1425,8 @@ export class PortfolioAutomationService {
       portfolioAiWorkflow = false;
     } else if (!isGreeting) {
       if (handoff) {
-        replyToSend =
-          ownerFallback ?? defaultBusinessAssistantText.fallbackText;
+        // A stored handoff does not authorize a shipped canned acknowledgement.
+        replyToSend = ownerFallback;
         portfolioOwnerHandoffSource = sourceMessageId;
       } else if (
         sourceMessageId &&
@@ -1441,8 +1444,7 @@ export class PortfolioAutomationService {
           handoff = true;
           handoffReason = 'AI_FALLBACK';
           next = initial;
-          replyToSend =
-            ownerFallback ?? defaultBusinessAssistantText.fallbackText;
+          replyToSend = ownerFallback;
           portfolioOwnerHandoffSource = sourceMessageId;
         }
       }
