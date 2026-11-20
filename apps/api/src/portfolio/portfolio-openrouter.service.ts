@@ -422,7 +422,7 @@ export function retrieveBusinessFacts(
   const uncovered = new Set(tokens);
   const selected: { id: number; question: string; answer: string }[] = [];
   let remaining = 14_000;
-  while (selected.length < 12 && remainingFacts.length > 0) {
+  while (selected.length < 24 && remainingFacts.length > 0) {
     const score = (entry: (typeof remainingFacts)[number]) =>
       entry.matches.reduce(
         (sum, { token, weight }) =>
@@ -456,6 +456,32 @@ export function retrieveBusinessFacts(
     }
   }
   return selected;
+}
+
+/** Retrieve facts per independent customer clause, then deduplicate by source ID.
+ * This is language-neutral segmentation, not a catalog of hardcoded intents.
+ * One complex message must not let its first clause crowd out later requests.
+ */
+export function retrieveCompoundBusinessFacts(
+  question: string,
+  facts: readonly BusinessFact[],
+  intents: readonly PublishedIntent[] = [],
+): { id: number; question: string; answer: string }[] {
+  const clauses = question
+    .split(/(?:\r?\n|;|(?<=[.!?।])\s+|\s+(?:and|aur|also)\s+)/iu)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .slice(0, 24);
+  const chosen = new Map<number, { id: number; question: string; answer: string }>();
+  for (const clause of clauses) {
+    for (const candidate of retrieveBusinessFacts(clause, facts, false, intents).slice(0, 3)) {
+      chosen.set(candidate.id, candidate);
+    }
+  }
+  // Semantic/no-overlap fallback only after the clause-specific evidence.
+  for (const candidate of retrieveBusinessFacts(question, facts, true, intents))
+    chosen.set(candidate.id, candidate);
+  return [...chosen.values()];
 }
 
 /**
@@ -699,14 +725,13 @@ export function prepareBusinessQuestion(
     .filter(({ text }) => text.length > 0);
   const candidates = withBusinessCoreCard(
     facts,
-    retrieveBusinessFacts(
+    retrieveCompoundBusinessFacts(
       [
         sanitized,
         ...conversationContext,
         ...conversationTurns.map(({ text }) => text),
       ].join(' '),
       facts,
-      true,
       intents,
     ),
   );
