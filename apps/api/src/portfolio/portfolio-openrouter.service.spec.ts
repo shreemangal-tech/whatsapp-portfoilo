@@ -1076,3 +1076,52 @@ describe('Owner revision vs derived intent indexing', () => {
     );
   });
 });
+
+describe('No-knowledge customer handoff is still an AI-verified reply', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('answers an unknown question without claiming unsupported business facts', async () => {
+    const question = 'Can you offer a discount?';
+    const reply = 'Discount ke liye business owner se confirmation chahiye.';
+    const fetchMock = provider({
+      factIds: [],
+      reply,
+      complete: false,
+      missingTopics: [question],
+      ownerFollowUpRequired: true,
+      matchedIntentIds: [],
+      customerFactQuotes: [],
+      requestCoverage: [{
+        excerpt: question,
+        disposition: 'OWNER_REQUIRED',
+        factIds: [],
+      }],
+    });
+    await expect(selectBusinessAnswer(question, [])).resolves.toEqual({
+      reply,
+      missingTopics: [question],
+      ownerFollowUpRequired: true,
+      evidence: [],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not permit invented quotes or complete=true with zero published facts', async () => {
+    const rejected = provider({
+      factIds: [],
+      reply: 'You have a guaranteed discount of ₹9999.',
+      complete: false,
+      missingTopics: ['Can you offer a discount?'],
+      ownerFollowUpRequired: true,
+      matchedIntentIds: [],
+    });
+    await expect(
+      selectBusinessAnswer('Can you offer a discount?', []),
+    ).resolves.toBeNull();
+    expect(rejected).toHaveBeenCalledTimes(1);
+  });
+});
