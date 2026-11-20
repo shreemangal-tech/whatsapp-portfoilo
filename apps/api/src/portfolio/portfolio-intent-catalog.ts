@@ -275,6 +275,9 @@ export async function compilePublishedIntentBatch(
         } as Prisma.InputJsonValue,
         intentIndexNextAttemptAt: new Date(Date.now() + 20_000),
         intentIndexClaimedAt: null,
+        // Count consecutive failures, not completed batches; otherwise a
+        // large FAQ catalog would wait 30 minutes after its first late failure.
+        intentIndexAttempts: 0,
         intentIndexLastError: null,
         updatedAt: current.assistant.updatedAt,
       },
