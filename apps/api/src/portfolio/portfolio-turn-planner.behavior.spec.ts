@@ -248,11 +248,13 @@ describe('AI contextual understanding outside webhook transactions', () => {
     expect(await service.prepare({ ...input, message: 'Hu' })).toBeNull();
     expect(requestStructuredAnswer).not.toHaveBeenCalled();
   });
-  it('requires explicit rollout enablement for configured AI tenants', async () => {
+  it('enables consented multi-intent planning by default with an explicit opt-out switch', async () => {
     vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', '');
     const { service } = setup();
-    await expect(service.prepare(input)).resolves.toBeNull();
-    expect(requestStructuredAnswer).not.toHaveBeenCalled();
+    await expect(service.prepare(input)).resolves.toMatchObject({
+      intent: 'PROVIDE_DETAILS',
+    });
+    expect(requestStructuredAnswer).toHaveBeenCalledOnce();
   });
 
   it('passes an unexpired meeting offer to the AI and keeps actions structured', async () => {
