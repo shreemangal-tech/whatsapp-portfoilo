@@ -28,7 +28,6 @@ import { parseBookingPreference } from './portfolio-booking-preference.js';
 import {
   bookingIntakeInterruption,
   bookingIntakeReminder,
-  bookingSideQuestionFallback,
   isBookingIntakeStage,
   portfolioBookingsList,
 } from './portfolio-booking-conversation.js';
