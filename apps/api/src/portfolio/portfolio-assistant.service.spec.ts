@@ -346,6 +346,64 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 
+  it('keeps a verified multi-intent answer visible in preview even when owner follow-up is required', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'testing-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'testing-model');
+    const question = 'Is delivery free for orders over ₹500? Can I get a discount?';
+    const reply = 'Delivery is free over ₹500. Discount ke liye owner confirm karenge.';
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        choices: [{
+          finish_reason: 'stop',
+          message: { content: JSON.stringify({
+            factIds: [1],
+            reply,
+            complete: false,
+            missingTopics: ['Can I get a discount?'],
+            matchedIntentIds: [],
+            ownerFollowUpRequired: true,
+            customerFactQuotes: [],
+            requestCoverage: [
+              {
+                excerpt: 'Is delivery free for orders over ₹500?',
+                disposition: 'ANSWERED',
+                factIds: [1],
+              },
+              {
+                excerpt: 'Can I get a discount?',
+                disposition: 'OWNER_REQUIRED',
+                factIds: [],
+              },
+            ],
+          }) },
+        }],
+      }),
+    }).mockResolvedValueOnce({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        choices: [{
+          finish_reason: 'stop',
+          message: { content: JSON.stringify({ supported: true }) },
+        }],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { service } = setup();
+    const result = await service.preview(clinicId, 'OWNER', {
+      question,
+      draft: { ...config, aiEnabled: true },
+    });
+    expect(result).toMatchObject({
+      source: 'AI_MATCH',
+      reply,
+      handoff: true,
+      ownerFollowUpRequired: true,
+      missingTopics: ['Can I get a discount?'],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('uses the owner fallback when the AI provider is unavailable', async () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'testing-key');
     vi.stubEnv('OPENROUTER_MODEL', 'testing-model');
