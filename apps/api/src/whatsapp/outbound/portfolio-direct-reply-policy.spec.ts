@@ -94,48 +94,42 @@ describe('Portfolio customer replies are never canned outside greetings', () => 
     ).toBe(false);
   });
 
-  it('authorizes only the persisted default acknowledgement for a valid owner handoff', () => {
+  it('rejects the shipped default even after a valid owner handoff', () => {
     const input = {
       ...context,
       text: defaultBusinessAssistantText.fallbackText,
       ownerFallbackText: defaultBusinessAssistantText.fallbackText,
     };
-    expect(canSendDirectPortfolioBotText(input)).toBe(false);
-    expect(
-      canSendDirectPortfolioBotText({
+    for (const reason of [
+      'OWNER_REQUESTED',
+      'AI_FALLBACK',
+      'INQUIRY_SUBMITTED',
+    ]) {
+      expect(canSendDirectPortfolioBotText({
         ...input,
         verifiedOwnerHandoff: true,
-        handoffReason: 'OWNER_REQUESTED',
-      }),
-    ).toBe(true);
-    expect(
-      canSendDirectPortfolioBotText({
-        ...input,
-        verifiedOwnerHandoff: true,
-        handoffReason: 'AI_FALLBACK',
-      }),
-    ).toBe(true);
-    expect(
-      canSendDirectPortfolioBotText({
-        ...input,
-        verifiedOwnerHandoff: true,
-        handoffReason: 'INQUIRY_SUBMITTED',
-      }),
-    ).toBe(true);
-    for (const [reason, text] of [
-      ['UNKNOWN', defaultBusinessAssistantText.fallbackText],
-      ['OWNER_REQUESTED', 'Your meeting has been confirmed.'],
-      ['OWNER_REQUESTED', 'We guarantee a reply within 5 minutes.'],
-    ] as const) {
-      expect(
-        canSendDirectPortfolioBotText({
-          ...input,
-          verifiedOwnerHandoff: true,
-          handoffReason: reason,
-          text,
-        }),
-      ).toBe(false);
+        handoffReason: reason,
+      })).toBe(false);
     }
+  });
+
+  it('authorizes only this business owner-authored acknowledgement', () => {
+    const input = {
+      ...context,
+      text: 'Our team will review the message.',
+      ownerFallbackText: 'Our team will review the message.',
+    };
+    expect(canSendDirectPortfolioBotText({
+      ...input,
+      verifiedOwnerHandoff: true,
+      handoffReason: 'OWNER_REQUESTED',
+    })).toBe(true);
+    expect(canSendDirectPortfolioBotText({
+      ...input,
+      verifiedOwnerHandoff: true,
+      handoffReason: 'OWNER_REQUESTED',
+      text: 'Your booking was confirmed.',
+    })).toBe(false);
   });
 
   it('rejects fixed booking prompts and invented confirmations', () => {
