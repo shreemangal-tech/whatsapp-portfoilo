@@ -47,6 +47,9 @@ describe('PostgreSQL business profile', () => {
         findUnique: vi.fn().mockResolvedValue(null),
         update: vi.fn().mockResolvedValue({}),
       },
+      portfolioAssistant: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
       portfolioProfile: {
         create: vi.fn().mockImplementation(({ data }: { data: object }) => ({
           ...data,
