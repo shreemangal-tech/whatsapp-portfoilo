@@ -273,17 +273,14 @@ describe('Deterministic WhatsApp menu', () => {
       ],
     };
     expect(
-      findPortfolioAnswer('Could you share your opening hours?', assistant)
-        ?.answer,
+      findPortfolioAnswer('opening hours', assistant)?.answer,
     ).toContain('9 AM');
     expect(
-      buildPortfolioMenuReply(
-        'Could you share your opening hours?',
-        profile,
-        types,
-        assistant,
-      ).text,
-    ).toContain('9 AM');
+      findPortfolioAnswer('Could you share your opening hours?', assistant),
+    ).toBeNull();
+    expect(
+      findPortfolioAnswer('opening hours and delivery costs?', assistant),
+    ).toBeNull();
     expect(
       buildPortfolioMenuReply(
         'portfolio:answer:b4673da9-a756-428d-b385-5bfa36b33a90',
