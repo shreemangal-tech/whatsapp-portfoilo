@@ -129,7 +129,14 @@ export class PortfolioAssistantService {
     if (result.source === 'AI_MATCH') return result;
     const workflow = result.source === 'BUILT_IN';
     if (!draft.aiEnabled || !isOpenRouterConfigured()) {
-      if (workflow) return result;
+      if (workflow) {
+        return {
+          ...result,
+          source: 'FALLBACK',
+          reply: ownerAuthoredFallback ?? nothingSent,
+          handoff: true,
+        };
+      }
       if (
         result.source === 'SAVED_ANSWER' &&
         result.intent === 'CUSTOM' &&
@@ -175,14 +182,12 @@ export class PortfolioAssistantService {
           evidence: generated.evidence,
           handoff: false,
         }
-      : workflow
-        ? result
-        : {
-            ...result,
-            source: 'FALLBACK',
-            reply: ownerAuthoredFallback ?? nothingSent,
-            handoff: true,
-          };
+      : {
+          ...result,
+          source: 'FALLBACK',
+          reply: ownerAuthoredFallback ?? nothingSent,
+          handoff: true,
+        };
   }
 
   /** Read-only business workflow simulation; its canned draft is never sent. */
