@@ -9,6 +9,7 @@ import { PortfolioProfileController } from './portfolio-profile.controller.js';
 import { PortfolioWorkspaceController } from './portfolio-workspace.controller.js';
 import { PortfolioWorkspaceService } from './portfolio-workspace.service.js';
 import { PortfolioProfileService } from './portfolio-profile.service.js';
+import { PortfolioIntentIndexerService } from './portfolio-intent-indexer.service.js';
 import { PortfolioMeetingsService } from './portfolio-meetings.service.js';
 
 @Module({
@@ -20,6 +21,7 @@ import { PortfolioMeetingsService } from './portfolio-meetings.service.js';
   ],
   providers: [
     PortfolioProfileService,
+    PortfolioIntentIndexerService,
     PortfolioAssistantService,
     PortfolioWorkspaceService,
     PortfolioMeetingsService,
