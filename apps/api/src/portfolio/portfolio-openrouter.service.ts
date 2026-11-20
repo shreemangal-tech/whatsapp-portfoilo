@@ -188,12 +188,25 @@ export function buildBusinessFacts(
       });
   }
   if (businessInstructions.trim()) {
-    // This is explicitly owner-published customer-facing guidance, never a
-    // private TODO, customer claim, or model-generated policy.
-    facts.push({
-      question: 'Owner-approved customer response policies and instructions',
-      answer: businessInstructions.trim(),
-    });
+    // Each owner-authored sentence/line is a separate authoritative source.
+    // This is generic text segmentation, NOT a business-specific hardcoded
+    // intent. A 5000-char instruction field may describe many unrelated goals.
+    const statements = businessInstructions
+      .trim()
+      .split(/(?:\r?\n|;|(?<=[.!?।])\s+)/u)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const chunks = statements.flatMap((statement) =>
+      statement.length <= 800
+        ? [statement]
+        : statement.match(/[\s\S]{1,800}/gu) ?? [],
+    );
+    for (const [index, statement] of chunks.entries()) {
+      facts.push({
+        question: 'Owner-published customer instruction ' + String(index + 1),
+        answer: statement,
+      });
+    }
   }
   return facts;
 }
