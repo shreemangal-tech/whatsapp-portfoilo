@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { shouldDeferLeadAnalysis } from './portfolio-ai-budget.js';
+import { describe, expect, it, vi } from 'vitest';
+import { reservePortfolioAiAttempt, shouldDeferLeadAnalysis } from './portfolio-ai-budget.js';
 
 describe('Customer reply quota protection for opt-in background lead analysis', () => {
   it('reserves plan-aware daily attempt headroom for live WhatsApp replies', () => {
@@ -23,5 +23,68 @@ describe('Customer reply quota protection for opt-in background lead analysis', 
   it('clamps invalid percent boundaries rather than exceeding the plan limit', () => {
     expect(shouldDeferLeadAnalysis(0, 10, 0, 3, 1000)).toBe(true);
     expect(shouldDeferLeadAnalysis(9, 10, 0, 3, -100)).toBe(true);
+  });
+});
+
+describe('Every model call receives its own accurate reservation', () => {
+  const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
+  const setup = (completionLimit = 5000) => {
+    const tx = {
+      $queryRaw: vi.fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{
+          daily: 0,
+          burst: 0,
+          active: 0,
+          completion: 0n,
+          promptThresholdReached: false,
+          costThresholdReached: false,
+        }]),
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      businessSubscription: {
+        findUnique: vi.fn().mockResolvedValue({
+          startsAt: new Date('2025-01-01'),
+          endsAt: new Date('2035-01-01'),
+          status: 'ACTIVE',
+          plan: {
+            aiDailyReplyLimit: 100,
+            aiDailyCompletionTokenLimit: completionLimit,
+            aiDailyPromptTokenThreshold: null,
+            aiDailyCostThresholdMicros: null,
+          },
+        }),
+      },
+    };
+    const client = {
+      $transaction: vi.fn(async (fn: (tx: typeof tx) => Promise<unknown>) =>
+        fn(tx)),
+    };
+    return { tx, client };
+  };
+
+  it('reserves the actual 2400 tokens for each individual compilation batch', async () => {
+    const { client, tx } = setup();
+    const reserved = await reservePortfolioAiAttempt(
+      client as never, clinicId, clinicId, 'INTENT_COMPILATION', 2400,
+    );
+    expect(reserved).toBeTypeOf('string');
+    const insert = tx.$executeRaw.mock.calls[1] as unknown[];
+    expect(insert).toContain(2400);
+  });
+
+  it('blocks index compilation when a tenant has insufficient plan headroom', async () => {
+    const { client, tx } = setup(1500);
+    await expect(reservePortfolioAiAttempt(
+      client as never, clinicId, clinicId, 'INTENT_COMPILATION', 2400,
+    )).resolves.toBeNull();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid per-call reservations instead of silently undercounting', async () => {
+    const { client } = setup();
+    await expect(reservePortfolioAiAttempt(
+      client as never, clinicId, clinicId, 'INTENT_COMPILATION', 20000,
+    )).resolves.toBeNull();
+    expect(client.$transaction).not.toHaveBeenCalled();
   });
 });
