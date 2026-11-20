@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { reportAiRejection } from './portfolio-ai-diagnostics.js';
 import {
   validPublishedIntentCatalog,
   type PublishedIntent,
@@ -289,9 +290,17 @@ const GROUNDING_INSTRUCTIONS = [
   'This is an authorized follow-up process statement, NOT a factual promise',
   'about pricing, business capabilities or when a human will reply.',
   'Never say the owner has already replied or promised a deadline.',
+  'Exception for an underspecified customer requirement: you may ONLY ask a',
+  'short clarification about what the customer needs, without claiming the',
+  'business offers any service, price, availability or owner commitment.',
+  'For this clarification-only response use factIds=[], complete=false,',
+  'missingTopics=[], ownerFollowUpRequired=false, and mark EVERY exact customer',
+  'request excerpt NEEDS_CLARIFICATION with no fact references.',
+  'Do not use this exception to evade a question about business facts or policy.',
   'Return JSON with exactly: factIds (up to 10 fact IDs), reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage, customerFactQuotes.',
   'If complete=true missingTopics MUST be empty. If complete=false and a reply is',
-  'provided, missingTopics MUST be nonempty and the reply MUST acknowledge the gaps.',
+  'provided, missingTopics MUST be nonempty and the reply MUST acknowledge the gaps,',
+  'except for the clarification-only response described above.',
   'Cite only IDs you used. Do not expose IDs or JSON to the customer.',
 ].join(' ');
 
@@ -690,11 +699,16 @@ const verificationSchema = z.strictObject({ supported: z.boolean() });
 
 const verificationInstructions = [
   'Check every independent customer request, including multiple topics in one message.',
-  'When complete=false, require all unanswered requests to be acknowledged as',
+  'When complete=false and clarificationOnly is not true, require unanswered requests to be acknowledged as',
   'pending owner confirmation; reject invented answers or false confirmation.',
   'When complete=true, reject missing customer requests.',
   'Zero cited facts are allowed only when complete=false and the reply',
-  'contains no business claim beyond the pending owner-review process.',
+  'contains no business claim beyond the pending owner-review process, OR',
+  'clarificationOnly=true and it ONLY asks for missing customer requirements.',
+  'A clarification-only reply must contain no claim about business services,',
+  'prices, availability, booking state or promised owner action. Reject it if',
+  'it evades a customer question about business facts, pricing or policy.',
+  'For clarificationOnly=true, complete=false does not require owner follow-up.',
   'Check requestCoverage against the full customer question. Do not accept',
   'a reply that silently omits a question, requirement or correction.',
   'Each ANSWERED request must cite the owner facts that prove its claims.',
@@ -774,6 +788,12 @@ export async function requestStructuredAnswer(
           : response.status >= 500
             ? 'transport_error'
             : 'provider_rejected';
+      logger.warn({
+        event: 'BUSINESS_AI_PROVIDER_FAILURE',
+        stage,
+        outcome,
+        status: response.status,
+      });
       return null;
     }
     outcome = 'invalid_response';
@@ -782,10 +802,49 @@ export async function requestStructuredAnswer(
     if (reported.success) usage = reported.data.usage;
     signal.throwIfAborted();
     const output = responseSchema.safeParse(payload);
-    if (!output.success) return null;
-    const result: unknown = JSON.parse(
-      output.data.choices[0]?.message.content ?? '',
-    );
+    if (!output.success) {
+      const finish = z
+        .object({
+          choices: z
+            .array(
+              z.object({
+                finish_reason: z
+                  .enum([
+                    'stop',
+                    'length',
+                    'content_filter',
+                    'tool_calls',
+                    'error',
+                  ])
+                  .nullable(),
+              }),
+            )
+            .max(4),
+        })
+        .safeParse(payload);
+      logger.warn({
+        event: 'BUSINESS_AI_PROVIDER_FAILURE',
+        stage,
+        outcome,
+        reason: 'response_envelope',
+        finishReasons: finish.success
+          ? finish.data.choices.map((choice) => choice.finish_reason)
+          : [],
+      });
+      return null;
+    }
+    let result: unknown;
+    try {
+      result = JSON.parse(output.data.choices[0]?.message.content ?? '');
+    } catch {
+      logger.warn({
+        event: 'BUSINESS_AI_PROVIDER_FAILURE',
+        stage,
+        outcome,
+        reason: 'invalid_json',
+      });
+      return null;
+    }
     outcome = 'response_received';
     return result;
   } finally {
@@ -1089,7 +1148,12 @@ async function generateBusinessAnswer(
       captureCall,
     );
     const generated = generatedReplySchema.safeParse(output);
-    if (!generated.success)
+    if (!generated.success) {
+      reportAiRejection(
+        'generation',
+        'response_schema',
+        generated.error.issues,
+      );
       return {
         answer: null,
         outcome: providerState.retryableFailure
@@ -1098,6 +1162,7 @@ async function generateBusinessAnswer(
             ? 'insufficient_evidence'
             : 'generation_unusable',
       };
+    }
     const byId = new Map(
       candidates.map((candidate) => [candidate.id, candidate]),
     );
@@ -1115,16 +1180,34 @@ async function generateBusinessAnswer(
             .toLowerCase()
             .includes(excerpt.normalize('NFKC').toLowerCase()),
       )
-    )
+    ) {
+      reportAiRejection('generation', 'customer_quote_not_in_message');
       return { answer: null, outcome: 'invalid_evidence' };
+    }
     const quoted = sanitized.normalize('NFKC').toLowerCase();
+    // Asking what the customer needs asserts no business fact. This narrow
+    // case still requires complete source-quoted coverage and independent
+    // verification; it can never replace a validated booking workflow step.
+    const clarificationOnly =
+      !workflow &&
+      !complete &&
+      factIds.length === 0 &&
+      missingTopics.length === 0 &&
+      !ownerFollowUpRequired &&
+      coverage.length > 0 &&
+      coverage.every(
+        ({ disposition, factIds: refs }) =>
+          disposition === 'NEEDS_CLARIFICATION' && refs.length === 0,
+      );
     // A valid JSON response can still omit clauses. Refuse a partial answer
     // if its coverage map silently drops an independent customer request.
     if (
       coverage.length > 0 &&
       uncoveredCustomerClauses(sanitized, coverage).length > 0
-    )
+    ) {
+      reportAiRejection('generation', 'customer_request_not_covered');
       return { answer: null, outcome: 'generation_unusable' };
+    }
     if (
       coverage.some(
         ({ excerpt, disposition, factIds: refs }) =>
@@ -1133,48 +1216,67 @@ async function generateBusinessAnswer(
           (disposition === 'ANSWERED' && refs.length === 0) ||
           (disposition === 'OWNER_REQUIRED' && !ownerFollowUpRequired),
       )
-    )
+    ) {
+      reportAiRejection('generation', 'coverage_quote_or_reference');
       return { answer: null, outcome: 'invalid_evidence' };
+    }
     const allowedIntents = new Set(intents.map(({ id }) => id));
     if (
       new Set(matched).size !== matched.length ||
       matched.some((id) => !allowedIntents.has(id))
-    )
+    ) {
+      reportAiRejection('generation', 'unknown_or_duplicate_intent');
       return { answer: null, outcome: 'invalid_evidence' };
+    }
     // Never accept an unreported gap or an empty answer as a verified reply.
     // Missing topics must be traceable to the actual customer message.
-    if (
-      (complete && missingTopics.length > 0) ||
-      (complete && factIds.length === 0) ||
-      (!complete && missingTopics.length === 0) ||
-      (factIds.length === 0 && !ownerFollowUpRequired) ||
-      (missingTopics.length > 0 &&
-        generated.data.ownerFollowUpRequired === false) ||
-      (workflow && !factIds.includes(1)) ||
-      missingTopics.some(
-        (topic) =>
-          !sanitized
-            .normalize('NFKC')
-            .toLowerCase()
-            .includes(topic.normalize('NFKC').toLowerCase()),
-      )
-    ) {
+    const completionFailure =
+      complete && missingTopics.length > 0
+        ? 'complete_reply_has_missing_topics'
+        : complete && factIds.length === 0
+          ? 'complete_reply_has_no_facts'
+          : !complete && missingTopics.length === 0 && !clarificationOnly
+            ? 'incomplete_reply_has_no_missing_topics'
+            : factIds.length === 0 &&
+                !ownerFollowUpRequired &&
+                !clarificationOnly
+              ? 'source_free_reply_has_no_owner_review'
+              : missingTopics.length > 0 &&
+                  generated.data.ownerFollowUpRequired === false
+                ? 'missing_topics_without_owner_review'
+                : workflow && !factIds.includes(1)
+                  ? 'workflow_result_not_cited'
+                  : missingTopics.some(
+                        (topic) =>
+                          !sanitized
+                            .normalize('NFKC')
+                            .toLowerCase()
+                            .includes(topic.normalize('NFKC').toLowerCase()),
+                      )
+                    ? 'missing_topic_not_in_message'
+                    : null;
+    if (completionFailure) {
+      reportAiRejection('generation', completionFailure);
       return { answer: null, outcome: 'generation_unusable' };
     }
     const evidence = factIds.flatMap((id) => byId.get(id) ?? []);
     if (
       evidence.length !== factIds.length ||
       new Set(factIds).size !== factIds.length
-    )
+    ) {
+      reportAiRejection('generation', 'unknown_or_duplicate_fact');
       return { answer: null, outcome: 'invalid_evidence' };
+    }
     if (
       !supportedNumbersAndLinks(
         reply,
         evidence.map(({ answer }) => answer).join('\n'),
         customerFactQuotes,
       )
-    )
+    ) {
+      reportAiRejection('generation', 'unsupported_number_or_link');
       return { answer: null, outcome: 'invalid_evidence' };
+    }
 
     // Generation must not consume the verifier's entire time allowance.
     signal = AbortSignal.timeout(timeoutMs);
@@ -1197,6 +1299,7 @@ async function generateBusinessAnswer(
         complete,
         missingTopics,
         ownerFollowUpRequired,
+        clarificationOnly,
         requestCoverage: coverage,
         customerFactQuotes,
         matchedIntentIds: matched,
@@ -1207,15 +1310,23 @@ async function generateBusinessAnswer(
       captureCall,
     );
     const verified = verificationSchema.safeParse(verdict);
-    if (!verified.success)
+    if (!verified.success) {
+      reportAiRejection(
+        'verification',
+        'response_schema',
+        verified.error.issues,
+      );
       return {
         answer: null,
         outcome: providerState.retryableFailure
           ? 'provider_error'
           : 'verification_unusable',
       };
-    if (!verified.data.supported)
+    }
+    if (!verified.data.supported) {
+      reportAiRejection('verification', 'unsupported_reply');
       return { answer: null, outcome: 'verification_rejected' };
+    }
     return {
       answer: {
         reply,

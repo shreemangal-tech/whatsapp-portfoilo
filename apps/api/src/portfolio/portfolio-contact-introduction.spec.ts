@@ -26,6 +26,11 @@ describe('Contact name collection', () => {
     'owner',
     'I want a meeting',
     'pricing please',
+    'I am looking for a website',
+    "I'm interested in a project",
+    'I am searching for help',
+    'looking for a consultation',
+    'I am planning to discuss a project',
   ])('never saves a command or question as a name: %s', (input) => {
     expect(parseContactName(input)).toBeNull();
   });

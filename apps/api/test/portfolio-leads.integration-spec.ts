@@ -130,6 +130,7 @@ describe('PostgreSQL leads and background analysis', () => {
   function model(
     beforeVerification?: () => Promise<void>,
     invalidEvidence = false,
+    verdict: unknown = { supported: true },
   ) {
     const fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
       if (typeof init?.body !== 'string')
@@ -149,7 +150,7 @@ describe('PostgreSQL leads and background analysis', () => {
       );
       if (verification) await beforeVerification?.();
       const answer = verification
-        ? { supported: true }
+        ? verdict
         : {
             isLead: true,
             purpose: 'Discuss project',
@@ -177,6 +178,44 @@ describe('PostgreSQL leads and background analysis', () => {
     vi.stubGlobal('fetch', fetch);
     return fetch;
   }
+  it.each(['unsupported', 'malformed'] as const)(
+    'records %s lead verification without mislabeling generation or sending messages',
+    async (scenario) => {
+      const f = await fixture();
+      const fetch = model(
+        undefined,
+        false,
+        scenario === 'unsupported'
+          ? { supported: false }
+          : { supported: 'invalid' },
+      );
+      await f.service().reconcile(f.now);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      await expect(
+        db.client.portfolioAiReplyAttempt.findFirstOrThrow({
+          where: { clinicId: f.business.id },
+        }),
+      ).resolves.toMatchObject({
+        generationOutcome: 'response_received',
+        verificationOutcome: 'response_received',
+        replyOutcome:
+          scenario === 'unsupported'
+            ? 'verification_rejected'
+            : 'verification_unusable',
+      });
+      expect(
+        await db.client.portfolioInquiry.count({
+          where: { clinicId: f.business.id },
+        }),
+      ).toBe(0);
+      expect(
+        await db.client.message.count({
+          where: { clinicId: f.business.id, direction: 'OUTBOUND' },
+        }),
+      ).toBe(0);
+    },
+  );
+
   it('coalesces 50 messages, leases concurrent workers and preserves owner edits with an audit', async () => {
     const f = await fixture();
     const existing = await db.client.portfolioInquiry.create({

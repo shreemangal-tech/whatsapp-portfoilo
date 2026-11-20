@@ -51,6 +51,90 @@ function provider(result: unknown, verdict: unknown = { supported: true }) {
 }
 
 describe('Grounded FAQ reply generation', () => {
+  it('verifies a clarification of a customer requirement without inventing business facts', async () => {
+    const question = 'I am looking for a website';
+    const reply = 'What kind of website do you need?';
+    const model = provider({
+      factIds: [],
+      reply,
+      complete: false,
+      missingTopics: [],
+      ownerFollowUpRequired: false,
+      matchedIntentIds: [],
+      customerFactQuotes: [],
+      requestCoverage: [
+        { excerpt: question, disposition: 'NEEDS_CLARIFICATION', factIds: [] },
+      ],
+    });
+    await expect(selectBusinessAnswer(question, [])).resolves.toEqual({
+      reply,
+      evidence: [],
+    });
+    expect(model).toHaveBeenCalledTimes(2);
+  });
+  it('still rejects ungrounded business claims through independent verification', async () => {
+    const question = 'I am looking for a website';
+    const model = provider(
+      {
+        factIds: [],
+        reply: 'We build every kind of website. What do you need?',
+        complete: false,
+        missingTopics: [],
+        ownerFollowUpRequired: false,
+        requestCoverage: [
+          {
+            excerpt: question,
+            disposition: 'NEEDS_CLARIFICATION',
+            factIds: [],
+          },
+        ],
+      },
+      { supported: false },
+    );
+    await expect(selectBusinessAnswer(question, [])).resolves.toBeNull();
+    expect(model).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    'missing-coverage',
+    'omitted-request',
+    'invented-price',
+    'workflow',
+  ])(
+    'does not allow clarification to bypass the %s safety check',
+    async (scenario) => {
+      const base = 'I am looking for a website';
+      const question =
+        scenario === 'omitted-request'
+          ? base + ' and what is your warranty?'
+          : base;
+      const model = provider({
+        factIds: [],
+        reply:
+          scenario === 'invented-price'
+            ? 'Our price is ₹500. What kind do you need?'
+            : 'What kind of website do you need?',
+        complete: false,
+        missingTopics: [],
+        ownerFollowUpRequired: false,
+        requestCoverage:
+          scenario === 'missing-coverage'
+            ? []
+            : [
+                {
+                  excerpt: base,
+                  disposition: 'NEEDS_CLARIFICATION',
+                  factIds: [],
+                },
+              ],
+      });
+      await expect(
+        scenario === 'workflow'
+          ? selectWorkflowAnswer(question, 'Your meeting request is PENDING.')
+          : selectBusinessAnswer(question, []),
+      ).resolves.toBeNull();
+      expect(model).toHaveBeenCalledTimes(1);
+    },
+  );
   it('always includes the published business core card for Hinglish discovery', () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
     vi.stubEnv('OPENROUTER_MODEL', 'test-model');

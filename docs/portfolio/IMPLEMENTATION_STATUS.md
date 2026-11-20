@@ -1,6 +1,14 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated 2026-11-20 for the dynamic multi-intent engine review and local verification.
+Updated 2026-11-20 for website-requirement reply recovery and safe validation diagnostics.
+
+## Website requirement validation and diagnostics — 2026-11-20
+
+- Production evidence supplied by the owner showed successful provider responses followed by `invalid_evidence`/`generation_unusable`; the intent catalog had completed with eight entries. The original model response was not recorded, so the exact cause of those historical live failures is not established.
+- Reproduced and corrected two concrete local failures: a new customer's `I am looking for a website` was parsed as a name and replaced by MENU, and a source-free requirements clarification was rejected before independent verification. Activity phrases now remain requests. Clarification is permitted only outside booking workflows, with complete source-quoted NEEDS_CLARIFICATION coverage, no factual citations, no owner commitment and a successful independent verifier. Existing numeric/link grounding, missing-request, owner-review and transactional booking checks remain enforced.
+- Added bounded warning-level diagnostics for schema/evidence/coverage/completion/verifier rejection and provider HTTP/envelope/JSON failures. Diagnostics omit prompts, generated replies, credentials and unrecognized field names. Lead-analysis verifier failures now retain `verification_rejected`/`verification_unusable` rather than being overwritten as generation failure; index compilation distinguishes budget rejection from invalid source batches in logs.
+- Regression coverage includes exact website phrasing, preserving an unknown customer name, duplicate-safe verified delivery, rejected claims and unsupported prices routing to a saved owner case, no appointment creation, lead verification outcome accuracy and diagnostic privacy/truncation. Passed repository formatting, API lint/typecheck/build, all 728 API unit tests, a fresh dedicated PostgreSQL/Redis run of all 299 API integration tests across 37 files plus 13 database tests, six API E2E tests and four Chromium owner/assistant journeys including mobile. The initial clarification regression and first new-worker run failed before correction; those runs are not passing evidence.
+- No new dependency, migration, automatic retry, token allowance increase or model change. This is a locally reproduced correction and diagnostic improvement, not proof that every production rejection is resolved. Hosted CI and a fresh real WhatsApp/OpenRouter retest remain pending; P-008/full live V1 acceptance remain incomplete.
 
 ## Dynamic multi-intent engine review — 2026-11-20
 

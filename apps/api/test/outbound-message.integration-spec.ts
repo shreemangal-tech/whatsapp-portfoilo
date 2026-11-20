@@ -2812,6 +2812,120 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     }
   });
 
+  it.each(['clarification', 'verifier-rejected', 'unsupported-price'] as const)(
+    'handles website requirements with %s through signed intake and duplicate-safe delivery',
+    async (scenario) => {
+      await setupContactJourney();
+      await database.client.portfolioAssistant.update({
+        where: { clinicId },
+        data: { aiEnabled: true },
+      });
+      vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'false');
+      vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
+      vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+      vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
+      const question = 'I am looking for a website';
+      const clarification = 'What kind of website do you need?';
+      const model = vi.fn((_url: unknown, init?: RequestInit) => {
+        const request = JSON.parse(init?.body as string) as {
+          response_format: { json_schema: { name: string } };
+        };
+        const verification =
+          request.response_format.json_schema.name ===
+          'business_reply_verification';
+        const result = verification
+          ? { supported: scenario !== 'verifier-rejected' }
+          : {
+              factIds: [],
+              complete: false,
+              missingTopics: [],
+              ownerFollowUpRequired: false,
+              reply:
+                scenario === 'unsupported-price'
+                  ? 'Our website price is ₹1234567.'
+                  : clarification,
+              matchedIntentIds: [],
+              customerFactQuotes: [],
+              requestCoverage: [
+                {
+                  excerpt: question,
+                  disposition: 'NEEDS_CLARIFICATION',
+                  factIds: [],
+                },
+              ],
+            };
+        return Promise.resolve(
+          Response.json({
+            usage: { prompt_tokens: 10, completion_tokens: 10, cost: 0.001 },
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: { content: JSON.stringify(result) },
+              },
+            ],
+          }),
+        );
+      });
+      vi.stubGlobal('fetch', model);
+      try {
+        const before = http.requests.length;
+        const turn = await receiveContactText(question);
+        if (!turn.job) throw new Error('Expected a queued requirement reply.');
+        await processor.process(turn.job);
+        await processor.process(turn.job);
+        expect(http.requests).toHaveLength(before + 1);
+        expect(model).toHaveBeenCalledTimes(
+          scenario === 'unsupported-price' ? 1 : 2,
+        );
+        await expect(
+          database.client.message.findUniqueOrThrow({
+            where: { id: turn.job.messageId },
+          }),
+        ).resolves.toMatchObject({
+          status: 'SENT',
+          textBody:
+            scenario === 'clarification'
+              ? clarification
+              : 'Your request has been saved. The owner can reply here.',
+        });
+        await expect(
+          database.client.conversation.findUniqueOrThrow({
+            where: { id: conversationId },
+          }),
+        ).resolves.toMatchObject({ mode: 'BOT' });
+        const customer = await database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+          select: { patient: { select: { name: true } } },
+        });
+        expect(customer.patient.name).toBeNull();
+        expect(
+          await database.client.portfolioInquiryEvent.count({
+            where: { clinicId, sourceMessageId: turn.source },
+          }),
+        ).toBe(scenario === 'clarification' ? 0 : 1);
+        expect(
+          await database.client.portfolioMeeting.count({ where: { clinicId } }),
+        ).toBe(0);
+        await expect(
+          database.client.portfolioAiReplyAttempt.findFirstOrThrow({
+            where: { clinicId, conversationId },
+            orderBy: { createdAt: 'desc' },
+          }),
+        ).resolves.toMatchObject({
+          replyOutcome:
+            scenario === 'clarification'
+              ? 'verified'
+              : scenario === 'verifier-rejected'
+                ? 'verification_rejected'
+                : 'invalid_evidence',
+        });
+      } finally {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it.each(['publish', 'owner-edit'] as const)(
     'claims intent compilation once across workers and handles %s safely',
     async (scenario) => {

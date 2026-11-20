@@ -5,6 +5,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { reportAiRejection } from './portfolio-ai-diagnostics.js';
 import { z } from 'zod';
 
 import { DatabaseService } from '../database/database.service.js';
@@ -414,7 +415,10 @@ export class PortfolioLeadIntelligenceService
         report,
       );
       const lead = validateLeadExtraction(raw, messages);
-      if (!lead) return;
+      if (!lead) {
+        reportAiRejection('lead_extraction', 'schema_or_source_evidence');
+        return;
+      }
       if (lead.isLead) {
         const verified = await requestStructuredAnswer(
           key,
@@ -426,11 +430,21 @@ export class PortfolioLeadIntelligenceService
           55,
           report,
         );
-        if (
-          !verificationSchema.safeParse(verified).success ||
-          !verificationSchema.parse(verified).supported
-        )
+        const verdict = verificationSchema.safeParse(verified);
+        if (!verdict.success) {
+          usage.replyOutcome = 'verification_unusable';
+          reportAiRejection(
+            'lead_verification',
+            'response_schema',
+            verdict.error.issues,
+          );
           return;
+        }
+        if (!verdict.data.supported) {
+          usage.replyOutcome = 'verification_rejected';
+          reportAiRejection('lead_verification', 'unsupported_extraction');
+          return;
+        }
       }
       await this.persist(
         candidate,
@@ -442,7 +456,7 @@ export class PortfolioLeadIntelligenceService
       valid = true;
       usage.replyOutcome = 'verified';
     } finally {
-      if (!valid) usage.replyOutcome = 'generation_unusable';
+      if (!valid) usage.replyOutcome ??= 'generation_unusable';
       await finishPortfolioAiAttempt(
         this.database.client,
         clinicId,

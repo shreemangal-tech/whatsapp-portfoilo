@@ -12,6 +12,7 @@ export type {
   PublishedIntentCatalog,
 } from './portfolio-intent-catalog-model.js';
 import { Logger } from '@nestjs/common';
+import { reportAiRejection } from './portfolio-ai-diagnostics.js';
 import type { Prisma, PrismaClient } from '@clinic/database';
 import { businessAssistantItemSchema } from '@clinic/contracts';
 import { z } from 'zod';
@@ -198,7 +199,10 @@ export async function compilePublishedIntentBatch(
         batchCompletionTokens,
       )
     : null;
-  if (sources.length && !reservation) return 'RETRY';
+  if (sources.length && !reservation) {
+    reportAiRejection('intent_compilation', 'budget_unavailable');
+    return 'RETRY';
+  }
   const usage: PortfolioAiUsage = {
     providerCalls: 0,
     meteredCalls: 0,
@@ -236,7 +240,10 @@ export async function compilePublishedIntentBatch(
         raw,
         sources.map(({ sourceFactId }) => sourceFactId),
       );
-      if (!validated) return 'RETRY';
+      if (!validated) {
+        reportAiRejection('intent_compilation', 'invalid_source_batch');
+        return 'RETRY';
+      }
       compiled = validated;
     }
   } finally {

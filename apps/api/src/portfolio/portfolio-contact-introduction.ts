@@ -18,6 +18,15 @@ export function parseContactName(input: string): {
   const text = input
     .trim()
     .replace(/^(?:my name is|i am|i’m|i'm|this is)\s+/iu, '');
+  // "I am looking for ..." describes a request, not the customer's name.
+  // Keep requirements in the normal conversation path rather than replacing
+  // them with MENU and saving the whole sentence as an identity.
+  if (
+    /^(?:(?:looking|searching)\s+for|interested\s+in|(?:trying|planning|hoping)\s+to)\b/iu.test(
+      text,
+    )
+  )
+    return null;
   const [name = '', ...rest] = text.split(/\s+(?:and|also)\s+|[,;]\s*/iu);
   if (
     name.length > 120 ||
