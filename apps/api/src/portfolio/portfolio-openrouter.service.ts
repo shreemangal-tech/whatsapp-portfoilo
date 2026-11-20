@@ -1731,6 +1731,29 @@ export class PortfolioOpenRouterService {
     return latest?.provider_message_id;
   }
 
+/**
+ * Derived indexing progress is NOT an owner edit. Index workers update this
+ * metadata during AI generation, and must never invalidate a live reply.
+ * All owner-authored and consent fields remain in the comparison.
+ */
+export function comparablePublishedAssistantConfig(
+  assistant: PortfolioAssistantModel | null,
+): Record<string, unknown> | null {
+  if (!assistant) return null;
+  const derivedFields = new Set([
+    'intentCatalogJson',
+    'intentIndexRequestedAt',
+    'intentIndexClaimedAt',
+    'intentIndexNextAttemptAt',
+    'intentIndexAttempts',
+    'intentIndexWorkJson',
+    'intentIndexLastError',
+  ]);
+  return Object.fromEntries(
+    Object.entries(assistant).filter(([field]) => !derivedFields.has(field)),
+  );
+}
+
   private async sameConfiguration(
     tx: Prisma.TransactionClient,
     clinicId: string,
@@ -1744,13 +1767,11 @@ export class PortfolioOpenRouterService {
     if (!current) return false;
     const { portfolioAssistant, ...currentKnowledge } = current;
     return (
-      // Intent catalog indexing changes only derived lookup metadata, not
-      // approved business facts, AI consent, or an owner configuration revision.
-      // Do not cancel an otherwise valid in-flight WhatsApp reply while that
-      // background/indexing write is being published.
+      // Index catalog AND its resumable outbox are derived tenant metadata.
+      // Comparing those would drop legitimate replies during every index pass.
       isDeepStrictEqual(
-        portfolioAssistant && { ...portfolioAssistant, intentCatalogJson: null },
-        assistant && { ...assistant, intentCatalogJson: null },
+        comparablePublishedAssistantConfig(portfolioAssistant),
+        comparablePublishedAssistantConfig(assistant),
       ) &&
       isDeepStrictEqual(currentKnowledge, knowledge)
     );
