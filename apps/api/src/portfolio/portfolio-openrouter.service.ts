@@ -92,6 +92,7 @@ const generatedReplySchema = z.strictObject({
   missingTopics: z.array(z.string().trim().min(1).max(160)).max(10).optional(),
   matchedIntentIds: z.array(z.string().max(80)).max(10).optional(),
   ownerFollowUpRequired: z.boolean().optional(),
+  customerFactQuotes: z.array(z.string().trim().min(1).max(160)).max(12).optional(),
   requestCoverage: z.array(z.strictObject({
     excerpt: z.string().trim().min(1).max(220),
     disposition: z.enum(['ANSWERED', 'OWNER_REQUIRED', 'NEEDS_CLARIFICATION']),
@@ -252,6 +253,9 @@ const GROUNDING_INSTRUCTIONS = [
   'when one specific customer detail must be requested before answering.',
   'Each coverage fact ID must appear in the top-level factIds array.',
   'Do not silently discard any topic just because a different topic was answered.',
+  'If the reply repeats a number supplied ONLY by the customer (for example',
+  'their own budget), add its exact customer-message excerpt in customerFactQuotes.',
+  'These quotes are customer context, NOT permission to invent business prices.',
   'Match semantic customer requests to the provided AI-compiled intentCatalog.',
   'That catalog is a routing hint, NOT proof of prices, policies or other facts.',
   'Return matchedIntentIds from that catalog, or [] if there is no match.',
@@ -267,7 +271,7 @@ const GROUNDING_INSTRUCTIONS = [
   'Do not claim an owner has replied or promise a date for that follow-up.',
   'If none of the requested facts is supported, return an empty reply with no fact IDs,',
   'complete=false and the missing topics; the server will save an owner follow-up.',
-  'Return JSON with exactly: factIds (up to 10 fact IDs), reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage.',
+  'Return JSON with exactly: factIds (up to 10 fact IDs), reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage, customerFactQuotes.',
   'If complete=true missingTopics MUST be empty. If complete=false and a reply is',
   'provided, missingTopics MUST be nonempty and the reply MUST acknowledge the gaps.',
   'Cite only IDs you used. Do not expose IDs or JSON to the customer.',
@@ -285,6 +289,11 @@ const groundingResponseFormat = {
         reply: { type: 'string' },
         complete: { type: 'boolean' },
         ownerFollowUpRequired: { type: 'boolean' },
+        customerFactQuotes: {
+          type: 'array',
+          items: { type: 'string', maxLength: 160 },
+          maxItems: 12,
+        },
         requestCoverage: {
           type: 'array',
           minItems: 1,
@@ -314,7 +323,7 @@ const groundingResponseFormat = {
           maxItems: 10,
         },
       },
-      required: ['factIds', 'reply', 'complete', 'missingTopics', 'matchedIntentIds', 'ownerFollowUpRequired', 'requestCoverage'],
+      required: ['factIds', 'reply', 'complete', 'missingTopics', 'matchedIntentIds', 'ownerFollowUpRequired', 'requestCoverage', 'customerFactQuotes'],
       additionalProperties: false,
     },
   },
@@ -587,7 +596,7 @@ function oneEditApart(left: string, right: string): boolean {
   );
 }
 
-function supportedNumbersAndLinks(reply: string, source: string): boolean {
+function supportedNumbersAndLinks(reply: string, source: string, customerQuotes: readonly string[] = []): boolean {
   const values = (text: string) =>
     (
       normalizeDevanagariDigits(text).match(/\p{Nd}+(?:[.,]\p{Nd}+)*/gu) ?? []
@@ -597,7 +606,10 @@ function supportedNumbersAndLinks(reply: string, source: string): boolean {
         /^(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})(?:\.[0-9]+)?$/u;
       return grouped.test(value) ? value.replaceAll(',', '') : value;
     });
-  const allowed = new Set(values(source));
+  // Model-cited customer quotes are checked against the latest exact customer
+  // message before reaching this guard. They may only support attribution,
+  // never become a published business price or availability claim.
+  const allowed = new Set([...values(source), ...customerQuotes.flatMap(values)]);
   if (values(reply).some((value) => !allowed.has(value))) return false;
   const links = (text: string) =>
     (text.match(/https?:\/\/[^\s<>()"']+/gi) ?? []).map((url) =>
@@ -641,6 +653,9 @@ const verificationInstructions = [
   'policy requires the owner to contact or confirm for this request, or there',
   'are missingTopics. Never treat a policy explanation as a completed handoff.',
   'Reject unsupported owner-follow-up claims.',
+  'CustomerFactQuotes may justify only faithful, explicitly customer-attributed',
+  'restatements (e.g. their budget), never quotes, deadlines, availability',
+  'or pricing offered by the business. Reject misattribution.',
   'Judge whether every business claim follows directly from the cited facts.',
   'Check other facts for contradictions. Preserve amounts, units,',
   'conditions, exclusions, uncertainty and ranges. Reject unsupported promises,',
@@ -852,7 +867,7 @@ function prepareWorkflowReply(
 
 const WORKFLOW_GENERATION_INSTRUCTIONS = [
   'You are Mishti, the AI assistant for this business.',
-  'Return JSON with exactly factIds, reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage.',
+  'Return JSON with exactly factIds, reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage, customerFactQuotes.',
   'Provide one coverage entry per independent customer request; every excerpt',
   'must occur verbatim in the latest customer question.',
   'Always cite fact 1. It is the server-validated workflow result and must remain'
@@ -883,7 +898,9 @@ const WORKFLOW_VERIFICATION_INSTRUCTIONS = [
   'Other facts may answer additional questions ONLY when owner-published and cited.',
   'If complete=false, each unknown customer request must be acknowledged for owner follow-up.',
   'If complete=true, reject replies that ignore independent customer requests.',
-  'Verify every requestCoverage entry is addressed by the reply, with',
+  'CustomerFactQuotes are customer evidence only, never authoritative',
+  'booking/pricing facts. Reject a customer budget presented as a business quote.',
+  'Verify every requestCoverage entry is addressed by the reply, with
   'correct owner fact references and no missing independent customer request.',
   'Verify ownerFollowUpRequired=true when a cited policy needs owner confirmation,
   'or the reply contains missingTopics.',
@@ -1013,6 +1030,12 @@ async function generateBusinessAnswer(
     const ownerFollowUpRequired = generated.data.ownerFollowUpRequired ?? false;
     const matched = generated.data.matchedIntentIds ?? [];
     const coverage = generated.data.requestCoverage ?? [];
+    const customerFactQuotes = generated.data.customerFactQuotes ?? [];
+    if (customerFactQuotes.some((excerpt) =>
+      !sanitized.normalize('NFKC').toLowerCase().includes(
+        excerpt.normalize('NFKC').toLowerCase(),
+      )
+    )) return { answer: null, outcome: 'invalid_evidence' };
     const quoted = sanitized.normalize('NFKC').toLowerCase();
     if (coverage.some(({ excerpt, disposition, factIds: refs }) =>
       !quoted.includes(excerpt.normalize('NFKC').toLowerCase()) ||
@@ -1052,6 +1075,7 @@ async function generateBusinessAnswer(
       !supportedNumbersAndLinks(
         reply,
         evidence.map(({ answer }) => answer).join('\n'),
+        customerFactQuotes,
       )
     )
       return { answer: null, outcome: 'invalid_evidence' };
@@ -1078,6 +1102,7 @@ async function generateBusinessAnswer(
         missingTopics,
         ownerFollowUpRequired,
         requestCoverage: coverage,
+        customerFactQuotes,
         matchedIntentIds: matched,
         intentCatalog: intents,
         facts: candidates,
