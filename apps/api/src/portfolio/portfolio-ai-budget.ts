@@ -72,8 +72,11 @@ export async function reservePortfolioAiAttempt(
   client: PrismaClient,
   clinicId: string,
   conversationId: string,
-  purpose: 'CUSTOMER_REPLY' | 'LEAD_ANALYSIS' = 'CUSTOMER_REPLY',
+  purpose: 'CUSTOMER_REPLY' | 'LEAD_ANALYSIS' | 'INTENT_COMPILATION' = 'CUSTOMER_REPLY',
+  callCompletionTokens = reservedCompletionTokens,
 ): Promise<string | null> {
+  // Every catalog batch reserves its own provider call and output capacity.
+  if (!Number.isSafeInteger(callCompletionTokens) || callCompletionTokens < 1 || callCompletionTokens > 8000) return null;
   // Planning shares the exact same customer-reply allowance as generation.
   // A feature flag must never silently increase the business's spend ceiling.
   const daily = positiveLimit(process.env.PORTFOLIO_AI_DAILY_ATTEMPTS, 100);
@@ -127,7 +130,7 @@ export async function reservePortfolioAiAttempt(
       limit === 0 ||
       promptThreshold === 0 ||
       costThreshold === 0 ||
-      (completionLimit != null && completionLimit < reservedCompletionTokens)
+      (completionLimit != null && completionLimit < callCompletionTokens)
     ) {
       return null;
     }
@@ -158,7 +161,7 @@ export async function reservePortfolioAiAttempt(
                WHEN finished_at IS NOT NULL AND provider_calls > 0
                     AND provider_calls = metered_calls
                THEN completion_tokens
-               ELSE GREATEST(completion_tokens, ${reservedCompletionTokens}::int)
+               ELSE GREATEST(completion_tokens, reserved_completion_tokens)
              END), 0) AS completion,
              CASE WHEN ${promptThreshold}::int IS NULL THEN false
                ELSE COALESCE(sum(prompt_tokens), 0) >= ${promptThreshold}::int
@@ -178,7 +181,7 @@ export async function reservePortfolioAiAttempt(
     );
     if (
       !counts ||
-      (purpose === 'LEAD_ANALYSIS' &&
+      (purpose !== 'CUSTOMER_REPLY' &&
         shouldDeferLeadAnalysis(
           counts.daily,
           limit,
@@ -192,15 +195,15 @@ export async function reservePortfolioAiAttempt(
       counts.promptThresholdReached ||
       counts.costThresholdReached ||
       (completionLimit != null &&
-        counts.completion + BigInt(reservedCompletionTokens) >
+        counts.completion + BigInt(callCompletionTokens) >
           BigInt(completionLimit))
     ) {
       return null;
     }
     const id = randomUUID();
     await tx.$executeRaw`
-      INSERT INTO portfolio_ai_reply_attempts (id, clinic_id, conversation_id, created_at)
-      VALUES (${id}::uuid, ${clinicId}::uuid, ${conversationId}::uuid, clock_timestamp())
+      INSERT INTO portfolio_ai_reply_attempts (id, clinic_id, conversation_id, created_at, reserved_completion_tokens)
+      VALUES (${id}::uuid, ${clinicId}::uuid, ${conversationId}::uuid, clock_timestamp(), ${callCompletionTokens})
     `;
     return id;
   });
