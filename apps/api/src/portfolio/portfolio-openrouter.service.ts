@@ -900,9 +900,9 @@ const WORKFLOW_VERIFICATION_INSTRUCTIONS = [
   'If complete=true, reject replies that ignore independent customer requests.',
   'CustomerFactQuotes are customer evidence only, never authoritative',
   'booking/pricing facts. Reject a customer budget presented as a business quote.',
-  'Verify every requestCoverage entry is addressed by the reply, with
+  'Verify every requestCoverage entry is addressed by the reply, with',
   'correct owner fact references and no missing independent customer request.',
-  'Verify ownerFollowUpRequired=true when a cited policy needs owner confirmation,
+  'Verify ownerFollowUpRequired=true when a cited policy needs owner confirmation,',
   'or the reply contains missingTopics.',
   'A confirmed booking may be stated ONLY when the source explicitly says CONFIRMED;',
   'a pending request may NEVER be presented as confirmed.',
