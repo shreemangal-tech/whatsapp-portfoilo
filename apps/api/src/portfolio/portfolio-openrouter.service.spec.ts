@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildBusinessFacts,
   comparablePublishedAssistantConfig,
+  uncoveredCustomerClauses,
   isTransientBusinessAiFailure,
   needsCustomerContext,
   prepareBusinessQuestion,
@@ -1123,5 +1124,50 @@ describe('No-knowledge customer handoff is still an AI-verified reply', () => {
       selectBusinessAnswer('Can you offer a discount?', []),
     ).resolves.toBeNull();
     expect(rejected).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Per-clause long-message coverage guard', () => {
+  it('does not accept a complete answer when the third independent request is missing', () => {
+    expect(uncoveredCustomerClauses(
+      'Website pricing? SEO timeline? Kal meeting possible hai?',
+      [
+        { excerpt: 'Website pricing?' },
+        { excerpt: 'SEO timeline?' },
+      ],
+    )).toEqual(['Kal meeting possible hai?']);
+  });
+
+  it('accepts every source-quoted clause without hardcoded industry intents', () => {
+    expect(uncoveredCustomerClauses(
+      'Bhai website chahiye and SEO bhi aur meeting kal?',
+      [
+        { excerpt: 'website chahiye' },
+        { excerpt: 'SEO bhi' },
+        { excerpt: 'meeting kal?' },
+      ],
+    )).toEqual([]);
+  });
+
+  it('rejects an AI answer that omits one clause even if its verifier might accept it', async () => {
+    const fetchMock = provider({
+      factIds: [1],
+      reply: 'Website ₹15000 se start hoti hai.',
+      complete: true,
+      missingTopics: [],
+      ownerFollowUpRequired: false,
+      matchedIntentIds: [],
+      customerFactQuotes: [],
+      requestCoverage: [{
+        excerpt: 'Website price?',
+        disposition: 'ANSWERED',
+        factIds: [1],
+      }],
+    });
+    await expect(selectBusinessAnswer(
+      'Website price? What is the delivery timeline?',
+      facts,
+    )).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
