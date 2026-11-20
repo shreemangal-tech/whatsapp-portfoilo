@@ -5,7 +5,6 @@ import {
 } from './portfolio-intent-catalog-model.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  findPortfolioAnswer,
   publicBusinessSelect,
   publicBusinessView,
   type PortfolioMenuProfile,
