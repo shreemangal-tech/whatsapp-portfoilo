@@ -101,6 +101,45 @@ describe('Business assistant owner isolation (code-only tests)', () => {
       where: { clinicId },
     });
   });
+  it('never claims AI indexing is ready for an invalid/stale source hash', async () => {
+    const { service, client } = setup();
+    client.portfolioAssistant.findUnique.mockResolvedValue({
+      ...config,
+      clinicId,
+      itemsJson: config.items,
+      aiEnabled: true,
+      businessInstructions: '',
+      intentCatalogJson: {
+        version: 1,
+        sourceHash: '0'.repeat(64),
+        intents: [],
+      },
+      updatedAt: new Date('2026-11-20T10:00:00.000Z'),
+      intentIndexRequestedAt: null,
+    });
+    await expect(service.get(clinicId, 'OWNER')).resolves.toMatchObject({
+      intentLearningStatus: 'NOT_COMPILED',
+    });
+  });
+
+  it('shows a retrying index after provider/quota trouble without losing FAQs', async () => {
+    const { service, client } = setup();
+    client.portfolioAssistant.findUnique.mockResolvedValue({
+      ...config,
+      clinicId,
+      itemsJson: config.items,
+      aiEnabled: true,
+      businessInstructions: '',
+      updatedAt: new Date('2026-11-20T10:00:00.000Z'),
+      intentIndexRequestedAt: new Date('2026-11-20T10:00:00.000Z'),
+      intentIndexLastError: 'MODEL_OR_BUDGET_UNAVAILABLE',
+    });
+    await expect(service.get(clinicId, 'OWNER')).resolves.toMatchObject({
+      intentLearningStatus: 'RETRYING',
+      items: config.items,
+    });
+  });
+
   it('never enables background lead extraction without an explicit owner opt-in and working AI', async () => {
     const { service, tx } = setup();
     await expect(
