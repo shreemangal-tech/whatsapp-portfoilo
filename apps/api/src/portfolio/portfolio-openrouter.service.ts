@@ -513,10 +513,10 @@ function withBusinessCoreCard(
     (fact, index, all) => all.findIndex(({ id }) => id === fact.id) === index,
   );
   const result: typeof selected = [];
-  let budget = 14_000;
+  let budget = 24_000;
   for (const fact of selected) {
     const size = JSON.stringify(fact).length + 1;
-    if (result.length >= 12 || size > budget) continue;
+    if (result.length >= 24 || size > budget) continue;
     result.push(fact);
     budget -= size;
   }
