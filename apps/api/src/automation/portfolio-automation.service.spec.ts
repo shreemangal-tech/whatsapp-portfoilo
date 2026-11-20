@@ -228,7 +228,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(result?.portfolioGreeting).toBe(true);
   });
 
-  it('answers a new customer’s published FAQ without forcing name collection', async () => {
+  it('routes a new customer’s free-text FAQ to verified AI without name collection', async () => {
     const { service, tx } = setup();
     tx.patient.findFirstOrThrow.mockResolvedValue({
       name: null,
@@ -257,10 +257,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.faq-first-message',
     );
-    expect(result?.response).toMatchObject({
-      type: 'TEXT',
-      text: 'Yes, we build business websites.',
-    });
+    expect(result?.portfolioAiSource).toBe('wamid.faq-first-message');
+    // The incoming exact FAQ no longer skips the model/owner-follow-up
+    // verification just because its title matched exactly.
+    expect(result?.response?.type).toBe('TEXT');
     expect(tx.patient.updateMany).not.toHaveBeenCalled();
   });
 
