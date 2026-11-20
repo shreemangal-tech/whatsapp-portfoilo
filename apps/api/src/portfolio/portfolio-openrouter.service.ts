@@ -54,7 +54,7 @@ interface ProviderCall {
 }
 type ReportCall = (call: ProviderCall) => void;
 
-interface VerifiedBusinessAnswer {
+export interface VerifiedBusinessAnswer {
   reply: string;
   evidence: BusinessFact[];
   /** Customer questions for which no published business answer was found. */
@@ -948,7 +948,7 @@ export async function selectBusinessAnswer(
   facts: BusinessFact[],
   previousCustomerMessages: readonly string[] = [],
   reportCall?: ReportCall,
-): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
+): Promise<VerifiedBusinessAnswer | null> {
   const prepared = prepareBusinessQuestion(
     question,
     facts,
@@ -964,7 +964,7 @@ export async function selectWorkflowAnswer(
   publishedFacts: BusinessFact[] = [],
   publishedIntents: readonly PublishedIntent[] = [],
   reportCall?: ReportCall,
-): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
+): Promise<VerifiedBusinessAnswer | null> {
   const prepared = prepareWorkflowReply(
     question,
     canonicalOutcome,
