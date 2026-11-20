@@ -1490,29 +1490,22 @@ export class PortfolioOpenRouterService {
         source
       )
         return null;
-      // Verified calendar/form steps are safe to recover even if an owner
-      // disables AI or the provider is not configured. Business Q&A is not.
+      // Only server-validated actions survive an AI outage. Their internal
+      // draft wording MUST NOT be sent automatically to the customer.
       const unchanged =
         (input.workflow === true || assistant?.aiEnabled === true) &&
         (await this.sameConfiguration(tx, clinicId, knowledge, assistant));
       if (!unchanged) return null;
-      // Unanswered business questions require an owner-authored fallback.
-      // Workflow recovery below is limited to the persisted validated step.
-      // The shipped acknowledgement is safe only after a verified source
-      // has been saved and the Inbox handoff is persisted transactionally.
-      // It does not promise that an owner has already read the message.
+      // Never send the application's shipped fallback or a code-written
+      // booking prompt. An owner-custom reply is permitted after the inbound
+      // question is recorded in Inbox; otherwise leave the message unsent.
       const configuredFallback = assistant?.fallbackText.trim();
-      const ownerFallback = configuredFallback?.length
-        ? configuredFallback
-        : defaultBusinessAssistantText.fallbackText;
-      // This is the server-produced step persisted by signed inbound processing,
-      // not the rejected model output or an answer inferred from customer text.
-      // Keep the calendar usable when optional language generation fails.
-      const workflowRecovery =
-        !answer && input.workflow && input.fallback.text.trim()
-          ? input.fallback.text
-          : undefined;
-      const isFallbackFailure = !answer && !workflowRecovery;
+      const ownerFallback =
+        configuredFallback &&
+        configuredFallback !== defaultBusinessAssistantText.fallbackText
+          ? configuredFallback
+          : null;
+      const isFallbackFailure = !answer;
       const needsOwnerCase =
         isFallbackFailure ||
         unresolvedTopics.length > 0 ||
@@ -1557,20 +1550,13 @@ export class PortfolioOpenRouterService {
         ) === index &&
         inbound.createdAt.getTime() - Date.parse(item.createdAt) < 24 * 60 * 60_000,
       ).slice(-24);
-      // First failure: truthful owner receipt. Second failure: actionable
-      // commands instead of repeating the same generic acknowledgement.
-      const recoveryText =
-        isFallbackFailure && priorFallbacks > 0
-          ? ownerFallback +
-            '\n\nI could not answer that automatically. Reply BOOK to request a meeting, SERVICES for published business information, or OWNER to contact the owner.'
-          : ownerFallback;
+      // If generation cannot verify wording, do not expose the internal
+      // transactional workflow draft. An owner may always reply from Inbox.
       const reply: TextReply | null = answer
         ? { type: 'TEXT', text: answer }
-        : workflowRecovery
-          ? { type: 'TEXT', text: workflowRecovery }
-          : recoveryText
-            ? { type: 'TEXT', text: recoveryText }
-            : null;
+        : ownerFallback
+          ? { type: 'TEXT', text: ownerFallback }
+          : null;
       // This write is the final send authorization under the conversation lock.
       // An inbound or takeover that commits afterwards cannot retract an in-flight send.
       const persisted = await tx.message.updateMany({
@@ -1660,18 +1646,7 @@ export class PortfolioOpenRouterService {
         });
       }
       const handedOff = false;
-      if (workflowRecovery) {
-        await this.audit.record(tx, {
-          action: 'PORTFOLIO_WORKFLOW_REPLY_RECOVERED',
-          actorType: 'SYSTEM',
-          before: { mode: 'BOT' },
-          after: { reason: failureReason ?? 'generation_unavailable', source },
-          clinicId,
-          entityId: conversationId,
-          entityType: 'CONVERSATION',
-          requestId: currentRequestId(),
-        });
-      }
+      // No internal workflow draft is delivered as a canned customer reply.
       return {
         content: reply,
         handedOff,
