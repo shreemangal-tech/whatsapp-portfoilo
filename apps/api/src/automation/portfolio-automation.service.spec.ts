@@ -168,10 +168,9 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.media.' + String(message.type),
     );
-    expect(result?.response).toMatchObject({
-      type: 'TEXT',
-      text: defaultBusinessAssistantText.fallbackText,
-    });
+    // No unapproved shipped message is emitted. The Inbox handoff is still
+    // persisted atomically with the signed inbound media event.
+    expect(result?.response).toBeUndefined();
     expect(result?.portfolioOwnerHandoffSource).toBe(
       'wamid.media.' + String(message.type),
     );
@@ -2549,10 +2548,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       },
       now,
     );
-    expect(result?.response).toMatchObject({
-      type: 'TEXT',
-      text: defaultBusinessAssistantText.fallbackText,
-    });
+    expect(result?.response).toBeUndefined();
     expect(result?.portfolioOwnerHandoffSource).toBeUndefined();
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
