@@ -301,6 +301,10 @@ export function findPortfolioAnswer(
       : null;
   }
   const question = normalizedQuestion(input);
+  // Retain API compatibility with callers that previously requested
+  // exact-only matching. All free-text direct FAQ delivery now requires an
+  // exact match: substring matches can silently drop other customer intents.
+  void exactOnly;
   if (question.length < 3) return null;
   let winner: BusinessAssistantItem | null = null;
   let bestScore = 0;
@@ -309,15 +313,9 @@ export function findPortfolioAnswer(
     for (const raw of [item.question, ...item.keywords]) {
       const trigger = normalizedQuestion(raw);
       const exact = question === trigger;
-      const phrase =
-        !exactOnly &&
-        trigger.length >= 4 &&
-        (' ' + question + ' ').includes(' ' + trigger + ' ');
-      const score = exact
-        ? 10000 + trigger.length
-        : phrase
-          ? trigger.length
-          : 0;
+      // Paraphrases, multi-clause enquiries and overlapping FAQ triggers
+      // belong to the verified AI multi-intent route, not a keyword shortcut.
+      const score = exact ? 10000 + trigger.length : 0;
       if (score > bestScore) {
         winner = item;
         bestScore = score;
