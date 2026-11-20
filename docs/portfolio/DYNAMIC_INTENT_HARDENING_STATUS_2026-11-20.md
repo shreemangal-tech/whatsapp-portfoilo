@@ -27,7 +27,7 @@ families are finite, server-owned workflow operations, never AI-authored code.
 | Index worker | PostgreSQL durable claim, source-fingerprint checks, small resumable batches, retries/lease expiry | Old intents cannot silently replace new owner facts |
 | AI budget | Per-provider-call completion-token reservations; low priority for index and owner preview | Avoid indexing/preview stealing customer reply capacity |
 | Intent matching | AI-generated catalog and source-linked semantic aliases; no developer-defined business-specific intent list | Onboard different kinds of businesses |
-| Free-text FAQ | Exact published FAQ/keyword shortcuts no longer bypass AI for a free-text customer message | Combined questions and owner-approval policies cannot be swallowed |
+| Free-text FAQ | Both inbound and outbound exact FAQ shortcuts are now restricted: free-text questions always require grounded AI; explicit owner-published menu selections remain direct | Avoid silent bypass of owner-required lead persistence and multi-intent verification |
 | Message retrieval | Independent generic sentence/clause retrieval, bounded fact evidence | Handle long mixed questions |
 | Coverage | Schema evidence IDs, per-request source excerpts, grounded verification and server-side clause coverage guard | Reject replies that ignore customer subquestions |
 | Unknown questions | Verified AI handoff with zero invented business facts and empty citations allowed | Owner can answer even when FAQ is empty |
@@ -36,7 +36,7 @@ families are finite, server-owned workflow operations, never AI-authored code.
 | AI/config revision | Compare owner-authored fields, ignoring only derived indexing progress | Avoid dropping valid replies while worker indexes |
 | Non-text | Unsupported media becomes a safe owner case, not pretend image/audio understanding | Avoid fabricated claims |
 | Direct messaging | Reject shipped fallback or unverified internal booking draft as a customer reply | Only greeting, owner-authored text or verified AI/approved template |
-| Owner Preview | Requires tenant AI reservation and real usage metering; workflow draft cannot masquerade as AI answer | Protect cost and preview accuracy |
+| Owner Preview | Requires tenant AI reservation and real usage metering; verified partial answers retain pending owner actions; internal workflow draft cannot masquerade as AI answer | Protect cost and preview/live parity |
 | Dashboard | Validates catalog source hash for READY; shows UPDATING and RETRYING | Transparent indexing readiness |
 
 ## Explicitly retained
@@ -81,7 +81,7 @@ families are finite, server-owned workflow operations, never AI-authored code.
 - `pnpm lint`, `pnpm typecheck`
 - `pnpm --filter @clinic/api build`
 - `pnpm --filter @clinic/api test`
-- `pnpm test:integration` (dedicated **test** PostgreSQL and Redis only)
+- `pnpm test:integration` (dedicated **test** PostgreSQL and Redis only; update old recovery assumptions)
 - `pnpm test:e2e` and admin Chromium journeys
 - Apply Prisma migrations to a fresh test DB and validate rollback plan.
 - Run the real Meta staging number with tenant-scoped owner-published FAQs.
