@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildBusinessFacts,
+  comparablePublishedAssistantConfig,
   isTransientBusinessAiFailure,
   needsCustomerContext,
   prepareBusinessQuestion,
@@ -1029,5 +1030,49 @@ describe('Evidence and long-message response boundaries', () => {
       selectBusinessAnswer('What is the website price?', facts),
     ).resolves.toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Owner revision vs derived intent indexing', () => {
+  const owner = {
+    clinicId: 'a66c1172-46d1-42ba-a173-10407f9c44e3',
+    aiEnabled: true,
+    businessInstructions: 'Owner confirms discounts',
+    itemsJson: [],
+    updatedAt: new Date('2026-11-20T05:00:00.000Z'),
+    intentCatalogJson: { version: 1 },
+    intentIndexRequestedAt: new Date('2026-11-20T05:01:00.000Z'),
+    intentIndexClaimedAt: null,
+    intentIndexNextAttemptAt: new Date('2026-11-20T05:02:00.000Z'),
+    intentIndexAttempts: 0,
+    intentIndexWorkJson: {},
+    intentIndexLastError: null,
+  };
+
+  it('ignores background catalog progress when checking live reply freshness', () => {
+    const indexed = {
+      ...owner,
+      intentCatalogJson: { version: 1, intents: [{ name: 'policy' }] },
+      intentIndexClaimedAt: new Date('2026-11-20T05:03:00.000Z'),
+      intentIndexRequestedAt: null,
+      intentIndexAttempts: 3,
+      intentIndexWorkJson: { nextFactId: 8 },
+      intentIndexLastError: 'OLD_PROVIDER_ERROR',
+    };
+    expect(comparablePublishedAssistantConfig(owner as never)).toEqual(
+      comparablePublishedAssistantConfig(indexed as never),
+    );
+  });
+
+  it('rejects owner FAQ changes and AI consent edits', () => {
+    expect(comparablePublishedAssistantConfig(owner as never)).not.toEqual(
+      comparablePublishedAssistantConfig({
+        ...owner,
+        itemsJson: [{ question: 'New price', answer: '₹25000' }],
+      } as never),
+    );
+    expect(comparablePublishedAssistantConfig(owner as never)).not.toEqual(
+      comparablePublishedAssistantConfig({ ...owner, aiEnabled: false } as never),
+    );
   });
 });
