@@ -48,7 +48,6 @@ import {
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
 import { DatabaseService } from '../database/database.service.js';
-import { rebuildPublishedIntentCatalog } from './portfolio-intent-catalog.js';
 
 function requireOwner(role: string): void {
   if (role !== 'OWNER')
@@ -487,6 +486,8 @@ export class PortfolioAssistantService {
           responseTargetMinutes: parsed.data.responseTargetMinutes ?? null,
           handoffEmailEnabled: parsed.data.handoffEmailEnabled ?? false,
           itemsJson: parsed.data.items,
+          intentIndexRequestedAt: new Date(),
+          intentIndexNextAttemptAt: new Date(),
         },
         update: {
           ...(parsed.data.aiEnabled === undefined
@@ -507,6 +508,12 @@ export class PortfolioAssistantService {
             ? {}
             : { handoffEmailEnabled: parsed.data.handoffEmailEnabled }),
           itemsJson: parsed.data.items,
+          intentIndexRequestedAt: new Date(),
+          intentIndexNextAttemptAt: new Date(),
+          intentIndexClaimedAt: null,
+          intentIndexWorkJson: {},
+          intentIndexAttempts: 0,
+          intentIndexLastError: null,
         },
       });
       const after = businessAssistantConfigSchema.parse({
@@ -552,10 +559,8 @@ export class PortfolioAssistantService {
       });
       return after;
     });
-    // Compile outside the transaction: no model/network call may hold DB locks.
-    // If the provider is unavailable, the approved owner data remains saved;
-    // live grounded FAQ answering and safe owner handoff still work.
-    await rebuildPublishedIntentCatalog(this.database.client, businessId);
+    // Durable intent-index work was enqueued in the same PostgreSQL commit.
+    // Publishing must never block on a model call.
     return saved;
   }
 }
