@@ -84,7 +84,9 @@ const responseSchema = z.object({
  * grounded numbers/URLs, message length and tenant-scoped business knowledge.
  */
 const generatedReplySchema = z.strictObject({
-  factIds: z.array(z.number().int().positive()).min(1).max(10),
+  // An entirely unknown enquiry may cite zero owner facts, provided the
+  // reply ONLY acknowledges the unresolved questions for owner follow-up.
+  factIds: z.array(z.number().int().positive()).max(10),
   reply: z.string().trim().min(1).max(2800),
   complete: z.boolean(),
   // Empty for a fully answered request. A partial reply must name every
@@ -269,8 +271,12 @@ const GROUNDING_INSTRUCTIONS = [
   'For unknown requests set complete=false, list their exact short excerpts in missingTopics,',
   'and explain naturally that the owner needs to confirm those details.',
   'Do not claim an owner has replied or promise a date for that follow-up.',
-  'If none of the requested facts is supported, return an empty reply with no fact IDs,',
-  'complete=false and the missing topics; the server will save an owner follow-up.',
+  'If none of the requested facts is supported, return zero factIds and a brief',
+  'natural-language message explaining that the owner needs to confirm;',
+  'set complete=false, ownerFollowUpRequired=true and include exact missingTopics.',
+  'This is an authorized follow-up process statement, NOT a factual promise',
+  'about pricing, business capabilities or when a human will reply.',
+  'Never say the owner has already replied or promised a deadline.',
   'Return JSON with exactly: factIds (up to 10 fact IDs), reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage, customerFactQuotes.',
   'If complete=true missingTopics MUST be empty. If complete=false and a reply is',
   'provided, missingTopics MUST be nonempty and the reply MUST acknowledge the gaps.',
@@ -646,6 +652,8 @@ const verificationInstructions = [
   'When complete=false, require all unanswered requests to be acknowledged as',
   'pending owner confirmation; reject invented answers or false confirmation.',
   'When complete=true, reject missing customer requests.',
+  'Zero cited facts are allowed only when complete=false and the reply',
+  'contains no business claim beyond the pending owner-review process.',
   'Check requestCoverage against the full customer question. Do not accept',
   'a reply that silently omits a question, requirement or correction.',
   'Each ANSWERED request must cite the owner facts that prove its claims.',
@@ -759,7 +767,7 @@ export function prepareBusinessQuestion(
 ) {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   const model = process.env.OPENROUTER_MODEL?.trim();
-  if (!key || !model || facts.length === 0 || question.length > 4096)
+  if (!key || !model || question.length > 4096)
     return null;
 
   // Contact details are redacted; only the last few same-tenant customer
@@ -794,7 +802,8 @@ export function prepareBusinessQuestion(
       intents,
     ),
   );
-  if (candidates.length === 0) return null;
+  // An empty published knowledge base must still allow a truthful,
+  // verified owner-follow-up response, not a silent/no-reply failure.
   return {
     key,
     model,
@@ -1047,7 +1056,9 @@ async function generateBusinessAnswer(
     // Missing topics must be traceable to the actual customer message.
     if (
       (complete && missingTopics.length > 0) ||
+      (complete && factIds.length === 0) ||
       (!complete && missingTopics.length === 0) ||
+      (factIds.length === 0 && !ownerFollowUpRequired) ||
       (missingTopics.length > 0 &&
         generated.data.ownerFollowUpRequired === false) ||
       (workflow && !factIds.includes(1)) ||
