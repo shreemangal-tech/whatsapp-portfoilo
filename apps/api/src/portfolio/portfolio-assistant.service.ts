@@ -20,6 +20,7 @@ import {
   isOpenRouterConfigured,
   selectBusinessAnswer,
   selectWorkflowAnswer,
+  type BusinessFact,
 } from './portfolio-openrouter.service.js';
 import { parseBookingPreference } from './portfolio-booking-preference.js';
 import {
@@ -48,6 +49,13 @@ import {
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
 import { DatabaseService } from '../database/database.service.js';
+import {
+  finishPortfolioAiAttempt,
+  reservePortfolioAiAttempt,
+  type PortfolioAiUsage,
+  verificationCompletionLimit,
+} from './portfolio-ai-budget.js';
+import { longMultiIntentCompletionLimit } from './portfolio-openrouter.service.js';
 
 function requireOwner(role: string): void {
   if (role !== 'OWNER')
@@ -62,6 +70,83 @@ export class PortfolioAssistantService {
     private readonly audit: AuditService,
     private readonly meetings: PortfolioMeetingsService,
   ) {}
+
+  /**
+   * Owner Preview is a real provider call. Use the tenant's existing
+   * per-call AI budget, not the HTTP throttle alone, and meter each generation
+   * and verification request. No customer conversation is changed here.
+   */
+  private async previewWithBudget(
+    businessId: string,
+    run: (
+      report: NonNullable<Parameters<typeof selectBusinessAnswer>[3]>,
+    ) => Promise<{ reply: string; evidence: BusinessFact[] } | null>,
+  ): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
+    const attempt = await reservePortfolioAiAttempt(
+      this.database.client,
+      businessId,
+      businessId,
+      'CUSTOMER_REPLY',
+      longMultiIntentCompletionLimit + verificationCompletionLimit,
+    );
+    if (!attempt) return null;
+    const usage: PortfolioAiUsage = {
+      providerCalls: 0,
+      meteredCalls: 0,
+      promptTokens: 0,
+      completionTokens: 0,
+      costReportedCalls: 0,
+      providerCostCredits: 0,
+    };
+    try {
+      return await run((call) => {
+        usage.providerCalls += 1;
+        if (call.stage === 'business_reply_verification') {
+          usage.verificationOutcome = call.outcome;
+          usage.verificationDurationMs = call.durationMs;
+        } else {
+          usage.generationOutcome = call.outcome;
+          usage.generationDurationMs = call.durationMs;
+        }
+        if (!call.usage) return;
+        usage.meteredCalls += 1;
+        usage.promptTokens += call.usage.prompt_tokens;
+        usage.completionTokens += call.usage.completion_tokens;
+        if (call.usage.cost != null) {
+          usage.costReportedCalls += 1;
+          usage.providerCostCredits += call.usage.cost;
+        }
+      });
+    } finally {
+      await finishPortfolioAiAttempt(
+        this.database.client,
+        businessId,
+        attempt,
+        usage,
+      );
+    }
+  }
+
+  private async previewBusinessAnswer(
+    businessId: string,
+    question: string,
+    facts: BusinessFact[],
+  ) {
+    return this.previewWithBudget(businessId, (report) =>
+      selectBusinessAnswer(question, facts, [], report),
+    );
+  }
+
+  private async previewWorkflowAnswer(
+    businessId: string,
+    question: string,
+    canonicalOutcome: string,
+    facts: BusinessFact[],
+  ) {
+    return this.previewWithBudget(businessId, (report) =>
+      selectWorkflowAnswer(question, canonicalOutcome, facts, [], report),
+    );
+  }
 
   async get(
     businessId: string,
@@ -169,7 +254,8 @@ export class PortfolioAssistantService {
           draft.businessInstructions ?? '',
         )
       : [];
-    const generated = await selectWorkflowAnswer(
+    const generated = await this.previewWorkflowAnswer(
+      businessId,
       question,
       result.reply,
       facts,
@@ -359,7 +445,8 @@ export class PortfolioAssistantService {
         (booking.stage === 'TYPE' || preference === null) &&
         looksLikeQuestion(question)
       ) {
-        const answer = await selectBusinessAnswer(
+        const answer = await this.previewBusinessAnswer(
+          businessId,
           question,
           buildBusinessFacts(draft.items, profile, meetingTypes, draft.businessInstructions ?? ''),
         );
@@ -439,7 +526,8 @@ export class PortfolioAssistantService {
     if (intent !== 'UNKNOWN')
       return { source: 'BUILT_IN', reply: route.text, intent, handoff };
     if (route.useMenuAi) {
-      const answer = await selectBusinessAnswer(
+      const answer = await this.previewBusinessAnswer(
+        businessId,
         question,
         buildBusinessFacts(draft.items, profile, meetingTypes, draft.businessInstructions ?? ''),
       );
