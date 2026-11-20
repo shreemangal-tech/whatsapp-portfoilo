@@ -153,7 +153,7 @@ export function SettingsBusinessAssistant({
 
   const knowledgeIndexing =
     state.status === 'ready' &&
-    state.saved.intentLearningStatus === 'UPDATING';
+    ['UPDATING', 'RETRYING'].includes(state.saved.intentLearningStatus ?? '');
   useEffect(() => {
     if (!knowledgeIndexing) return;
     const controller = new AbortController();
