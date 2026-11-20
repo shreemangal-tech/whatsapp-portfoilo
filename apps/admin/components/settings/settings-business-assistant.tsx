@@ -523,7 +523,9 @@ export function SettingsBusinessAssistant({
               ? 'AI has indexed your published business knowledge.'
               : saved.intentLearningStatus === 'UPDATING'
                 ? 'Your business knowledge is saved. AI is learning the new information in the background; verified FAQs remain available meanwhile.'
-                : 'AI knowledge index is not ready. Verified owner answers and owner follow-up remain available.'}
+                : saved.intentLearningStatus === 'RETRYING'
+                  ? 'AI indexing is retrying after a provider or quota issue. Your saved FAQs remain available; no information is lost.'
+                  : 'AI knowledge index is not ready. Verified owner answers and owner follow-up remain available.'}
           </small>
         )}
         <SettingsCard
