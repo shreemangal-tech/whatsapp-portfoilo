@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   publishedKnowledgeHash,
   validPublishedIntentCatalog,
+  validateCompiledIntentBatch,
 } from './portfolio-intent-catalog.js';
 
 const firstTenantFacts = [
@@ -127,5 +128,45 @@ describe('Tenant-scoped generated intent publication', () => {
     // still cite and verify owner facts. Reading it cannot alter those facts.
     expect(validPublishedIntentCatalog(mistaken, firstTenantFacts)).not.toBeNull();
     expect(JSON.stringify(firstTenantFacts)).toBe(before);
+  });
+});
+
+describe('Compiled intent batch provenance', () => {
+  const records = [
+    {
+      sourceFactId: 3,
+      name: 'Website price enquiry',
+      meaning: 'Customer asks what a business website costs.',
+    },
+    {
+      sourceFactId: 4,
+      name: 'Meeting contact request',
+      meaning: 'Customer wants to connect with the business team.',
+    },
+  ];
+
+  it('allows AI-created names without a predefined business-specific intent enum', () => {
+    expect(validateCompiledIntentBatch({ intents: records }, [3, 4])).toEqual(
+      records,
+    );
+  });
+
+  it('rejects invented sources, missing sources, duplicate source overflow and invalid text', () => {
+    expect(validateCompiledIntentBatch({ intents: records }, [3, 4, 5])).toBeNull();
+    expect(validateCompiledIntentBatch({
+      intents: [...records, { ...records[0], sourceFactId: 999 }],
+    }, [3, 4])).toBeNull();
+    expect(validateCompiledIntentBatch({
+      intents: [records[0], records[0], records[0], records[0], records[1]],
+    }, [3, 4])).toBeNull();
+    expect(validateCompiledIntentBatch({
+      intents: [{ ...records[0], meaning: '' }, records[1]],
+    }, [3, 4])).toBeNull();
+  });
+
+  it('rejects attempting to smuggle executable actions or arbitrary JSON commands', () => {
+    expect(validateCompiledIntentBatch({
+      intents: [{ ...records[0], action: 'confirm_bookings_without_db' }, records[1]],
+    }, [3, 4])).toBeNull();
   });
 });
