@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import {
   businessAssistantConfigSchema,
+  businessAssistantItemSchema,
   businessAssistantPreviewRequestSchema,
   type BusinessAssistantPreviewResponse,
   defaultBusinessAssistantText,
@@ -56,6 +57,7 @@ import {
   verificationCompletionLimit,
 } from './portfolio-ai-budget.js';
 import { longMultiIntentCompletionLimit } from './portfolio-openrouter.service.js';
+import { validPublishedIntentCatalog } from './portfolio-intent-catalog-model.js';
 
 function requireOwner(role: string): void {
   if (role !== 'OWNER')
@@ -156,6 +158,29 @@ export class PortfolioAssistantService {
     const saved = await this.database.client.portfolioAssistant.findUnique({
       where: { clinicId: businessId },
     });
+    let catalogReady = false;
+    if (saved?.aiEnabled && !saved.intentIndexRequestedAt) {
+      // A stale source hash must never make the dashboard claim AI learned
+      // the latest business policy. This uses the same published fact builder
+      // as live customer answers and the indexing worker.
+      const business = await this.database.client.clinic.findUnique({
+        where: { id: businessId },
+        select: publicBusinessSelect,
+      });
+      if (business) {
+        const { profile, meetingTypes } = publicBusinessView(business);
+        const parsedItems = z.array(businessAssistantItemSchema)
+          .safeParse(saved.itemsJson);
+        const facts = buildBusinessFacts(
+          parsedItems.success ? parsedItems.data : [],
+          profile,
+          meetingTypes,
+          saved.businessInstructions,
+        );
+        catalogReady =
+          validPublishedIntentCatalog(saved.intentCatalogJson, facts) !== null;
+      }
+    }
     return businessAssistantConfigSchema.parse({
       businessId,
       aiEnabled: saved?.aiEnabled ?? false,
@@ -165,9 +190,7 @@ export class PortfolioAssistantService {
         ? 'DISABLED'
         : saved.intentIndexRequestedAt
           ? 'UPDATING'
-          : saved.intentCatalogJson &&
-              typeof saved.intentCatalogJson === 'object' &&
-              'version' in saved.intentCatalogJson
+          : catalogReady
             ? 'READY'
             : 'NOT_COMPILED',
       welcomeText:
