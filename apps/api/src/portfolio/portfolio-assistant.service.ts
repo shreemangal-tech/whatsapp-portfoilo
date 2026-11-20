@@ -189,7 +189,7 @@ export class PortfolioAssistantService {
       intentLearningStatus: saved?.aiEnabled !== true
         ? 'DISABLED'
         : saved.intentIndexRequestedAt
-          ? 'UPDATING'
+          ? saved.intentIndexLastError ? 'RETRYING' : 'UPDATING'
           : catalogReady
             ? 'READY'
             : 'NOT_COMPILED',
