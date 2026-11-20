@@ -151,6 +151,40 @@ export function SettingsBusinessAssistant({
     };
   }, [clinicId, revision, token]);
 
+  const knowledgeIndexing =
+    state.status === 'ready' &&
+    state.saved.intentLearningStatus === 'UPDATING';
+  useEffect(() => {
+    if (!knowledgeIndexing) return;
+    const controller = new AbortController();
+    const interval = setInterval(() => {
+      void apiRequest('/business/current/assistant', businessAssistantConfigSchema, {
+        clinicId,
+        token,
+        signal: controller.signal,
+      }).then((saved) => {
+        if (controller.signal.aborted) return;
+        setState((previous) => {
+          if (previous.status !== 'ready') return previous;
+          const hasLocalEdits =
+            JSON.stringify(normalize(previous.draft)) !==
+            JSON.stringify(normalize(asDraft(previous.saved)));
+          return {
+            status: 'ready',
+            saved,
+            draft: hasLocalEdits ? previous.draft : asDraft(saved),
+          };
+        });
+      }).catch(() => {
+        // Temporary refresh outages do not destroy unpublished owner edits.
+      });
+    }, 15_000);
+    return () => {
+      clearInterval(interval);
+      controller.abort();
+    };
+  }, [clinicId, knowledgeIndexing, token]);
+
   if (state.status === 'loading') {
     return (
       <div role="status" className={styles.loading}>
