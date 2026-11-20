@@ -1308,9 +1308,23 @@ export class PortfolioOpenRouterService {
           ]
         : [],
     );
-    const previousCustomerMessages = recentTurns
-      .filter((turn) => turn.role === 'customer')
-      .map((turn) => turn.text);
+    const pendingState = z.object({
+      pendingOwnerTopics: z.array(z.object({
+        excerpt: z.string().max(160),
+        source: z.string().max(1000),
+        createdAt: z.iso.datetime(),
+      })).max(24).optional(),
+    }).safeParse(conversation.botContextJson);
+    const pendingContext = pendingState.success
+      ? (pendingState.data.pendingOwnerTopics ?? []).filter((item) =>
+          inbound.createdAt.getTime() - Date.parse(item.createdAt) < 24 * 60 * 60_000 &&
+          inbound.createdAt.getTime() >= Date.parse(item.createdAt),
+        ).map((item) => item.excerpt)
+      : [];
+    const previousCustomerMessages = [
+      ...recentTurns.filter((turn) => turn.role === 'customer').map((turn) => turn.text),
+      ...pendingContext.slice(-3),
+    ];
     const compiledCatalog = validPublishedIntentCatalog(
       assistant?.intentCatalogJson,
       facts,
@@ -1507,12 +1521,42 @@ export class PortfolioOpenRouterService {
         .object({
           flow: z.literal('BUSINESS_WHATSAPP_V1'),
           fallbackCount: z.number().int().min(0).max(3).optional(),
+          pendingOwnerTopics: z.array(z.object({
+            excerpt: z.string().trim().min(1).max(160),
+            source: z.string().min(1).max(1000),
+            createdAt: z.iso.datetime(),
+          })).max(24).optional(),
         })
         .loose()
         .safeParse(current.botContextJson);
       const priorFallbacks = parsedState.success
         ? (parsedState.data.fallbackCount ?? 0)
         : 0;
+      const pendingUpdates = [
+        ...unresolvedTopics.map((excerpt) => ({
+          excerpt,
+          source,
+          createdAt: inbound.createdAt.toISOString(),
+        })),
+        ...(ownerFollowUpRequired && unresolvedTopics.length === 0
+          ? [{
+              excerpt: customerQuestion.slice(0, 160),
+              source,
+              createdAt: inbound.createdAt.toISOString(),
+            }]
+          : []),
+      ];
+      const pendingTopics = [
+        ...(parsedState.success
+          ? parsedState.data.pendingOwnerTopics ?? []
+          : []),
+        ...pendingUpdates,
+      ].filter((item, index, all) =>
+        all.findLastIndex((other) =>
+          other.source === item.source && other.excerpt === item.excerpt,
+        ) === index &&
+        inbound.createdAt.getTime() - Date.parse(item.createdAt) < 24 * 60 * 60_000,
+      ).slice(-24);
       // First failure: truthful owner receipt. Second failure: actionable
       // commands instead of repeating the same generic acknowledgement.
       const recoveryText =
@@ -1556,6 +1600,7 @@ export class PortfolioOpenRouterService {
           data: {
             botContextJson: {
               ...parsedState.data,
+              ...(pendingTopics.length ? { pendingOwnerTopics: pendingTopics } : {}),
               // A verified owner-policy reply is not an AI failure.
               fallbackCount: isFallbackFailure
                 ? Math.min(3, priorFallbacks + 1)
