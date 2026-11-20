@@ -266,8 +266,75 @@ export class PortfolioAutomationService {
         id: conversation.patientId,
         deletedAt: null,
       },
-      select: { name: true },
+      select: { name: true, whatsappE164: true },
     });
+    // Images, audio, documents and locations are not textual business facts.
+    // Never pretend a text-only AI inspected their contents; create a durable,
+    // owner-visible case and hand over without inventing a description.
+    if (
+      content.type !== 'TEXT' &&
+      content.type !== 'BUTTON_REPLY' &&
+      content.type !== 'LIST_REPLY'
+    ) {
+      if (!sourceMessageId) return { status: 'PROCESSED' };
+      const subject = 'Customer shared ' + content.type.toLowerCase() +
+        ' requiring owner review';
+      const messageDetails = [
+        subject,
+        'WhatsApp media/content type: ' + content.type,
+        'caption' in content && typeof content.caption === 'string'
+          ? 'Customer caption: ' + content.caption
+          : '',
+        'filename' in content && typeof content.filename === 'string'
+          ? 'Filename: ' + content.filename
+          : '',
+      ].filter(Boolean).join('\n');
+      await this.inquiries.recordInboundInTransaction(
+        tx,
+        conversation.clinicId,
+        {
+          sourceMessageId,
+          customerPhone: patient.whatsappE164,
+          ...(patient.name ? { customerName: patient.name } : {}),
+          subject,
+          receivedAt: occurredAt.toISOString(),
+        },
+        messageDetails,
+      );
+      await tx.conversation.updateMany({
+        where: {
+          clinicId: conversation.clinicId,
+          id: conversation.id,
+          mode: 'BOT',
+        },
+        data: {
+          mode: 'HUMAN',
+          handoffRequestedAt: occurredAt,
+          handoffNotifiedAt: null,
+          handoffEmailAttemptAt: null,
+          handoffReason: 'AI_FALLBACK',
+          handoffDueAt: portfolioHandoffDueAt(
+            occurredAt,
+            parsedAssistant.data?.responseTargetMinutes,
+          ),
+        },
+      });
+      await this.audit.record(tx, {
+        action: 'CONVERSATION_HANDOFF_REQUESTED',
+        actorType: 'PATIENT',
+        before: { mode: 'BOT' },
+        after: { mode: 'HUMAN', reason: 'NON_TEXT_OWNER_REVIEW' },
+        clinicId: conversation.clinicId,
+        entityId: conversation.id,
+        entityType: 'CONVERSATION',
+        requestId: currentRequestId(),
+      });
+      return {
+        status: 'PROCESSED',
+        response: { type: 'TEXT', text: assistant.fallbackText },
+        portfolioOwnerHandoffSource: sourceMessageId,
+      };
+    }
     const previous = stateSchema.safeParse(conversation.botContextJson);
     const awaitingName =
       previous.success &&
