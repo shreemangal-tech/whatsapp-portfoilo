@@ -1321,12 +1321,11 @@ export class PortfolioOpenRouterService {
       meetingTypes,
       assistant?.businessInstructions ?? '',
     );
-    const saved =
-      !input.workflow && customerQuestion && items.success
-        ? findPortfolioAnswer(customerQuestion, { items: items.data }, true)
-            ?.answer
-        : undefined;
-    let answer = saved ?? null;
+    // Never short-circuit a free-text customer message to a single FAQ
+    // answer. Even an exact FAQ question may request a human confirmation,
+    // contain multiple intents, or require an owner case. Explicit owner
+    // menu selections are authorized separately by the direct reply policy.
+    let answer: string | null = null;
     const earlier =
       !answer && assistant?.aiEnabled && !input.workflow
         ? await this.database.client.message.findMany({
