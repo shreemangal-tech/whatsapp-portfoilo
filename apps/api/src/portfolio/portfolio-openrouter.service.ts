@@ -900,6 +900,29 @@ const WORKFLOW_GENERATION_INSTRUCTIONS = [
   'Never include invented prices, dates, booking states, phone numbers or links.',
 ].join(' ');
 
+/**
+ * Generic sentence/clause coverage accounting. No business-specific
+ * intent names or keyword rules: every meaningful part must have at least
+ * one source-quoted disposition before a multi-intent answer is delivered.
+ */
+export function uncoveredCustomerClauses(
+  text: string,
+  coverage: readonly { excerpt: string }[],
+): string[] {
+  const clauses = text.split(
+    /(?:\r?\n|;|(?<=[.!?।])\s+|\s+(?:and|aur|also)\s+)/iu,
+  ).map((part) => part.normalize('NFKC').trim()).filter(Boolean);
+  if (clauses.length > 24) return clauses.slice(24);
+  return clauses.filter((clause) => {
+    const lowered = clause.toLowerCase();
+    return !coverage.some(({ excerpt }) => {
+      const fragment = excerpt.normalize('NFKC').trim().toLowerCase();
+      return fragment.length >= Math.min(4, clause.length) &&
+        lowered.includes(fragment);
+    });
+  });
+}
+
 const WORKFLOW_VERIFICATION_INSTRUCTIONS = [
   'Fact 1 is an authenticated application workflow result; it has higher precedence',
   'than every other fact. The reply MUST preserve its essential choices, numbers,',
@@ -1041,6 +1064,11 @@ async function generateBusinessAnswer(
       )
     )) return { answer: null, outcome: 'invalid_evidence' };
     const quoted = sanitized.normalize('NFKC').toLowerCase();
+    // A valid JSON response can still omit clauses. Refuse a partial answer
+    // if its coverage map silently drops an independent customer request.
+    if (coverage.length > 0 &&
+        uncoveredCustomerClauses(sanitized, coverage).length > 0)
+      return { answer: null, outcome: 'generation_unusable' };
     if (coverage.some(({ excerpt, disposition, factIds: refs }) =>
       !quoted.includes(excerpt.normalize('NFKC').toLowerCase()) ||
       refs.some((id) => !factIds.includes(id)) ||
