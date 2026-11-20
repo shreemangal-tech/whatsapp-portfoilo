@@ -22,6 +22,7 @@ import {
   selectBusinessAnswer,
   selectWorkflowAnswer,
   type BusinessFact,
+  type VerifiedBusinessAnswer,
 } from './portfolio-openrouter.service.js';
 import { parseBookingPreference } from './portfolio-booking-preference.js';
 import {
@@ -82,8 +83,8 @@ export class PortfolioAssistantService {
     businessId: string,
     run: (
       report: NonNullable<Parameters<typeof selectBusinessAnswer>[3]>,
-    ) => Promise<{ reply: string; evidence: BusinessFact[] } | null>,
-  ): Promise<{ reply: string; evidence: BusinessFact[] } | null> {
+    ) => Promise<VerifiedBusinessAnswer | null>,
+  ): Promise<VerifiedBusinessAnswer | null> {
     const attempt = await reservePortfolioAiAttempt(
       this.database.client,
       businessId,
@@ -235,6 +236,12 @@ export class PortfolioAssistantService {
       };
     }
     if (result.source === 'AI_MATCH') return result;
+    // Signed interactive FAQ selections are already exact owner-published
+    // text. Free-text FAQ questions must still pass complete AI intent review.
+    if (
+      result.source === 'SAVED_ANSWER' &&
+      /^(?:portfolio:answer:|\d+[.)]?$)/iu.test(question.trim())
+    ) return result;
     const workflow = result.source === 'BUILT_IN';
     if (!draft.aiEnabled || !isOpenRouterConfigured()) {
       if (workflow) {
@@ -262,12 +269,10 @@ export class PortfolioAssistantService {
     // Preview the same published facts as the live worker when a customer
     // asks about pricing/services alongside a calendar or inquiry step.
     // The canonical workflow result remains the only source of booking state.
-    const published = workflow
-      ? await this.database.client.clinic.findUnique({
-          where: { id: businessId },
-          select: publicBusinessSelect,
-        })
-      : null;
+    const published = await this.database.client.clinic.findUnique({
+      where: { id: businessId },
+      select: publicBusinessSelect,
+    });
     const knowledge = published ? publicBusinessView(published) : null;
     const facts = knowledge
       ? buildBusinessFacts(
@@ -277,19 +282,30 @@ export class PortfolioAssistantService {
           draft.businessInstructions ?? '',
         )
       : [];
-    const generated = await this.previewWorkflowAnswer(
-      businessId,
-      question,
-      result.reply,
-      facts,
-    );
+    const generated = workflow
+      ? await this.previewWorkflowAnswer(
+          businessId,
+          question,
+          result.reply,
+          facts,
+        )
+      : await this.previewBusinessAnswer(businessId, question, facts);
     return generated
       ? {
           ...result,
           source: 'AI_MATCH',
           reply: generated.reply,
           evidence: generated.evidence,
-          handoff: false,
+          ...(generated.missingTopics?.length
+            ? { missingTopics: generated.missingTopics }
+            : {}),
+          ...(generated.ownerFollowUpRequired
+            ? { ownerFollowUpRequired: true }
+            : {}),
+          handoff: Boolean(
+            generated.ownerFollowUpRequired ||
+            generated.missingTopics?.length,
+          ),
         }
       : {
           ...result,
@@ -474,7 +490,9 @@ export class PortfolioAssistantService {
           buildBusinessFacts(draft.items, profile, meetingTypes, draft.businessInstructions ?? ''),
         );
         return answer
-          ? { source: 'AI_MATCH', ...answer, intent, handoff: false, booking }
+          ? { source: 'AI_MATCH', ...answer, intent,
+              handoff: Boolean(answer.ownerFollowUpRequired || answer.missingTopics?.length),
+              booking }
           : {
               source: 'FALLBACK',
               reply: bookingSideQuestionFallback,
