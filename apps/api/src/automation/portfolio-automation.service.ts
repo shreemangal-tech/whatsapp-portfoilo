@@ -126,6 +126,11 @@ const stateSchema = z.strictObject({
   inquiryPreference: bookingPreferenceSchema.optional(),
   pendingQuestion: z.string().min(1).max(4096).optional(),
   customerMemory: customerMemorySchema.optional(),
+  pendingOwnerTopics: z.array(z.strictObject({
+    excerpt: z.string().trim().min(1).max(160),
+    source: z.string().min(1).max(1000),
+    createdAt: z.iso.datetime(),
+  })).max(24).optional(),
   // A decision requested by the bot is a durable workflow expectation, not
   // merely text in a recent-message transcript.
   fallbackCount: z.number().int().min(0).max(3).optional(),
