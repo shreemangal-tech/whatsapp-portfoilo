@@ -227,6 +227,10 @@ export class PortfolioAssistantService {
         : null;
     const nothingSent =
       'No automatic customer message is sent. The business owner needs to reply in Inbox.';
+    // An answer can be verified AND still require the owner to confirm a
+    // detail. Never discard a verified partial answer just because it has a
+    // durable handoff requirement.
+    if (result.source === 'AI_MATCH') return result;
     if (result.handoff === true) {
       return {
         ...result,
@@ -235,7 +239,6 @@ export class PortfolioAssistantService {
         handoff: true,
       };
     }
-    if (result.source === 'AI_MATCH') return result;
     // Signed interactive FAQ selections are already exact owner-published
     // text. Free-text FAQ questions must still pass complete AI intent review.
     if (
@@ -252,13 +255,9 @@ export class PortfolioAssistantService {
           handoff: true,
         };
       }
-      if (
-        result.source === 'SAVED_ANSWER' &&
-        result.intent === 'CUSTOM' &&
-        result.booking === undefined &&
-        result.inquiryStage === undefined
-      )
-        return result;
+      // Owner-selected structured FAQ buttons remain direct exact answers,
+      // but free-text questions cannot silently bypass the multi-intent
+      // checker when AI is disabled; show owner review instead.
       return {
         ...result,
         source: 'FALLBACK',
@@ -495,9 +494,9 @@ export class PortfolioAssistantService {
               booking }
           : {
               source: 'FALLBACK',
-              reply: bookingSideQuestionFallback,
+              reply: 'No automatic customer message is sent. The business owner needs to reply in Inbox.',
               intent,
-              handoff: false,
+              handoff: true,
               booking,
             };
       }
@@ -573,7 +572,14 @@ export class PortfolioAssistantService {
         buildBusinessFacts(draft.items, profile, meetingTypes, draft.businessInstructions ?? ''),
       );
       if (answer)
-        return { source: 'AI_MATCH', ...answer, intent, handoff: false };
+        return {
+          source: 'AI_MATCH',
+          ...answer,
+          intent,
+          handoff: Boolean(
+            answer.ownerFollowUpRequired || answer.missingTopics?.length,
+          ),
+        };
       return {
         source: 'FALLBACK',
         reply: portfolioAiFallback(draft),
