@@ -85,7 +85,7 @@ const responseSchema = z.object({
  */
 const generatedReplySchema = z.strictObject({
   factIds: z.array(z.number().int().positive()).min(1).max(10),
-  reply: z.string().trim().min(1).max(1200),
+  reply: z.string().trim().min(1).max(2800),
   complete: z.boolean(),
   // Empty for a fully answered request. A partial reply must name every
   // unresolved topic so the server can record an owner-visible follow-up.
@@ -209,6 +209,16 @@ export function buildBusinessFacts(
     }
   }
   return facts;
+}
+
+export const longMultiIntentCompletionLimit = 1600;
+export function requiredReplyCompletionTokens(
+  candidateCount: number,
+  questionLength: number,
+): number {
+  return candidateCount >= 8 || questionLength > 600
+    ? longMultiIntentCompletionLimit
+    : generationCompletionLimit;
 }
 
 const GROUNDING_INSTRUCTIONS = [
@@ -944,7 +954,7 @@ async function generateBusinessAnswer(
         facts: candidates,
         intentCatalog: intents,
       },
-      generationCompletionLimit,
+      requiredReplyCompletionTokens(candidates.length, sanitized.length),
       captureCall,
     );
     const generated = generatedReplySchema.safeParse(output);
@@ -1299,6 +1309,11 @@ export class PortfolioOpenRouterService {
             this.database.client,
             clinicId,
             conversationId,
+            'CUSTOMER_REPLY',
+            requiredReplyCompletionTokens(
+              prepared.candidates.length,
+              prepared.sanitized.length,
+            ) + verificationCompletionLimit,
           );
       if (!answer && !attempt) failureReason = 'budget_unavailable';
       if (attempt) {
