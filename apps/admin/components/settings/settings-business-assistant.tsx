@@ -483,6 +483,15 @@ export function SettingsBusinessAssistant({
             ))}
           </div>
         )}
+        {saved.aiEnabled && (
+          <small aria-live="polite">
+            {saved.intentLearningStatus === 'READY'
+              ? 'AI has indexed your published business knowledge.'
+              : saved.intentLearningStatus === 'UPDATING'
+                ? 'Your business knowledge is saved. AI is learning the new information in the background; verified FAQs remain available meanwhile.'
+                : 'AI knowledge index is not ready. Verified owner answers and owner follow-up remain available.'}
+          </small>
+        )}
         <SettingsCard
           title="AI replies"
           description={
