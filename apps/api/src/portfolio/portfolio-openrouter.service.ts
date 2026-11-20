@@ -72,7 +72,7 @@ const responseSchema = z.object({
     .array(
       z.object({
         finish_reason: z.literal('stop'),
-        message: z.object({ content: z.string().max(6000) }),
+        message: z.object({ content: z.string().max(15_000) }),
       }),
     )
     .min(1)
@@ -96,7 +96,7 @@ const generatedReplySchema = z.strictObject({
     excerpt: z.string().trim().min(1).max(220),
     disposition: z.enum(['ANSWERED', 'OWNER_REQUIRED', 'NEEDS_CLARIFICATION']),
     factIds: z.array(z.number().int().positive()).max(10),
-  })).max(24).optional(),
+  })).min(1).max(24).optional(),
 });
 const incompleteReplySchema = z.strictObject({
   factIds: z.tuple([]),
@@ -287,6 +287,7 @@ const groundingResponseFormat = {
         ownerFollowUpRequired: { type: 'boolean' },
         requestCoverage: {
           type: 'array',
+          minItems: 1,
           maxItems: 24,
           items: {
             type: 'object',
