@@ -86,7 +86,7 @@ export class PortfolioAssistantService {
       this.database.client,
       businessId,
       businessId,
-      'CUSTOMER_REPLY',
+      'OWNER_PREVIEW',
       longMultiIntentCompletionLimit + verificationCompletionLimit,
     );
     if (!attempt) return null;
