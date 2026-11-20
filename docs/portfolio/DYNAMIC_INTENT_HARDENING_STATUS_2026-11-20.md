@@ -1,100 +1,109 @@
-# Dynamic WhatsApp AI — Hardened Implementation Status
-Date: 2026-11-20
-Pull request: https://github.com/shreemangal-tech/whatsapp-portfoilo/pull/12
+# WhatsApp Portfolio — Dynamic Intent Hardening and Release Gate
+
+Date: **2026-11-20**
 Branch: `codex/dynamic-multi-intent-engine-20261120`
-Decision: **DRAFT / BLOCK RELEASE UNTIL VALIDATED**
+PR: https://github.com/shreemangal-tech/whatsapp-portfoilo/pull/12
+**Release decision: DRAFT / BLOCKED. Changes are committed but full tests and real Meta/OpenRouter acceptance are not verified.**
 
-## Implemented in the branch (code changes, NOT verified production results)
+## Product contract
 
-- Owner business profile, FAQ, AI instructions and booking policy changes
-  transactionally enqueue indexing work without waiting on OpenRouter.
-- PostgreSQL tracks index requests, per-tenant claims, resumable partial
-  compilation state, failures and next retry. Only queue workers run indexing.
-  Worker claims are atomic; duplicate workers cannot process the same claim.
-- Catalog compilation processes four authoritative source facts per model call,
-  validates all source IDs, and persists complete catalog revisions only
-  after verifying the owner-data fingerprint and claim freshness.
-- Every model call receives its own cost reservation, including its actual
-  completion-token ceiling. Low-priority indexing yields capacity to incoming
-  customer replies and plan thresholds.
-- Contextual customer action planner is on for AI-enabled tenants by default,
-  with an explicit `PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED=false` kill switch.
-  Generic BOOK/OWNER/INQUIRY actions remain server allowlisted; a model never
-  executes an arbitrary action or confirms a booking on its own.
-- Long messages (up to 4,096 chars) are routed to AI; retrieval analyzes
-  generic sentence/clause boundaries and uses owner-published intent aliases.
-- Multiple fact citations, unresolved request excerpts, per-subrequest
-  coverage and explicit human-follow-up requirements are present in
-  structured responses and secondary verification.
-- Owner-confirmation requests are saved to tenant-scoped Inbox events even
-  if the business policy was correctly explained.
-- Client-stated facts (e.g. budget) have exact quote provenance and remain
-  separate from owner-approved prices/booking claims.
-- Open owner requests persist in bounded, source-linked conversation memory
-  for follow-up context (not business knowledge); older entries expire.
-- Non-text image/audio/document/location/unsupported messages are not
-  fabricated into text understanding. They create owner Inbox handoffs.
-- Owner dashboard exposes AI learning status and refreshes it without
-  overwriting unsaved FAQ edits.
+Owner publishes business profile, FAQs, service rules, meeting policy and optional
+natural-language instructions. AI compiles **descriptive semantic intents** from
+this approved tenant data (not from private TODOs or customer chats). For every
+customer message, the assistant understands all independent requests, retrieves
+only owner-published evidence, composes a concise multilingual answer, and
+persists an Inbox/Leads case for questions requiring the owner.
 
-## Tests written in the branch (NOT executed/verified)
+Dynamic intent labels do not grant arbitrary actions. Booking, cancellation,
+rescheduling, tenant access, rate limits and messaging window are always
+verified by the existing server/database. The only supported executable action
+families are finite, server-owned workflow operations, never AI-authored code.
 
-- Per-tenant intent catalog hash/provenance and invalid JSON rejection.
-- Compiled batch forgery, duplicates, invented action rejection.
-- Index worker atomic claim, stale completion, backoff/retry/progress.
-- Cost reservations at 2,400 tokens, small-plan budget rejection.
-- Long message routing and default-on opt-in contextual planner.
-- Dynamic retrieval over multiple clauses, instructions split, and
-  customer-attributed budget evidence validation.
-- Owner-policy required follow-up and verified partial answers.
-- Non-text WhatsApp media handoffs.
-- Existing booking/profile service fixtures updated for new outbox fields.
+## Key hardening changes
 
-## Remaining important gates
+| Component | Implemented change | Reason |
+| --- | --- | --- |
+| Owner publishing | FAQ, business profile and calendar changes enqueue indexing within their DB transaction | Save never waits for an LLM call |
+| Index worker | PostgreSQL durable claim, source-fingerprint checks, small resumable batches, retries/lease expiry | Old intents cannot silently replace new owner facts |
+| AI budget | Per-provider-call completion-token reservations; low priority for index and owner preview | Avoid indexing/preview stealing customer reply capacity |
+| Intent matching | AI-generated catalog and source-linked semantic aliases; no developer-defined business-specific intent list | Onboard different kinds of businesses |
+| Free-text FAQ | Exact published FAQ/keyword shortcuts no longer bypass AI for a free-text customer message | Combined questions and owner-approval policies cannot be swallowed |
+| Message retrieval | Independent generic sentence/clause retrieval, bounded fact evidence | Handle long mixed questions |
+| Coverage | Schema evidence IDs, per-request source excerpts, grounded verification and server-side clause coverage guard | Reject replies that ignore customer subquestions |
+| Unknown questions | Verified AI handoff with zero invented business facts and empty citations allowed | Owner can answer even when FAQ is empty |
+| Human follow-up | Persist partial, unknown and owner-confirmation requests before WhatsApp dispatch | Do not promise owner action without a real Inbox case |
+| Memory | Bounded, tenant-scoped, source-linked pending owner topics, separate from authoritative business knowledge | Handle follow-up context |
+| AI/config revision | Compare owner-authored fields, ignoring only derived indexing progress | Avoid dropping valid replies while worker indexes |
+| Non-text | Unsupported media becomes a safe owner case, not pretend image/audio understanding | Avoid fabricated claims |
+| Direct messaging | Reject shipped fallback or unverified internal booking draft as a customer reply | Only greeting, owner-authored text or verified AI/approved template |
+| Owner Preview | Requires tenant AI reservation and real usage metering; workflow draft cannot masquerade as AI answer | Protect cost and preview accuracy |
+| Dashboard | Validates catalog source hash for READY; shows UPDATING and RETRYING | Transparent indexing readiness |
 
-1. **CI / build**: GitHub Actions `validate` and `admin-browser` have
-   repeatedly failed without executing steps. No successful typecheck,
-   format/lint, Prisma migration, unit tests or E2E tests can be asserted.
-2. **Hardcoded text**: Legacy WhatsApp booking, menu, inquiry and fallback
-   layers still contain deterministic, customer-facing operational wording.
-   The product does NOT yet satisfy a literal rule of "only the greeting is
-   hardcoded." Never delete booking truth/state safety just to remove text:
-   separate validated workflow state from its message composer, and require
-   owner-published fallback when AI is unavailable.
-3. **Preview spend**: Owner preview currently invokes model calls without the
-   complete live WhatsApp per-call reservation path. Add protected preview
-   quotas before unrestricted external rollout.
-4. **Preview parity**: Draft preview and live routing share knowledge/fact
-   generation but do not yet share identical full conversation state,
-   compiler revision and side-effect-free action planning.
-5. **Coverage**: Per-request coverage is a model-reported structured field
-   plus local provenance checks and an AI verifier. A passing unit test does
-   not prove exhaustive recall across every language or 10+ topics.
-6. **Pilot**: Perform signed Meta webhook, owner Handoff/Inbox, calendar,
-   OpenRouter throttling/timeout, multi-tenant and rollback pilots. The
-   production data migration must be tested against an isolated database.
+## Explicitly retained
 
-## Non-negotiable invariants
+- Signed Meta webhook parser, idempotency keys and outbound worker.
+- PostgreSQL owner isolation and authorization.
+- Transactional booking/calendar state machine with real availability checks.
+- Explicit human takeover and Inbox/Leads storage.
+- Owner-published fallback and Meta-approved template delivery.
+- Generic workflow action types. These finite types are **security controls**,
+  not a hardcoded library of business-specific intentions.
 
-- **No hardcoded business intent categories**: business-specific semantic
-  labels come from published owner data; server-owned action types are a
-  safe, finite allowlist, not customer-facing response templates.
-- **No unsourced business claims**: every price/policy/service must cite
-  current owner-approved knowledge. Customer messages and private TODO notes
-  must not modify it.
-- **No fabricated booking**: only validated transactions establish a booking.
-- **No orphaned owner requests**: a reply that says the owner must confirm
-  must also persist an idempotent Inbox case.
-- **No network calls inside owner Save transactions**: indexing is durable
-  background work with retry, bounded spend, revisions and tenant locks.
-- **No automatic merge without verification**: keep PR #12 draft until the
-  executed gates produce evidence.
+## Important constraints: do not misrepresent as done
 
-## References used in design validation
+1. **CI validation unavailable.** GitHub `validate` and `admin-browser` runs
+   fail before any steps execute. No passing lint/typecheck/build/unit,
+   database integration, browser journey, migration or pilot evidence exists
+   for the current PR tip. Do not merge on source inspection alone.
+2. **Only greeting is exempt from dynamic customer-reply policy.** Legacy
+   booking/menu/inquiry prompt text remains **internal workflow evidence**
+   for AI composition. During an AI outage with no owner-authored fallback,
+   the request is kept for owner review rather than automatically sending
+   these internal drafts. This is a deliberate fail-closed UX trade-off,
+   not a claim that an AI outage can produce a natural reply for free.
+3. **Real customer coverage has not been benchmarked.** Clause guards plus
+   a verifier can prevent many omissions, but cannot mathematically prove
+   every intent is understood across all languages/slang/typos.
+4. **Media meaning is not AI processed.** Audio transcription/image vision
+   were not introduced; such messages are handed to owner, with no invented
+   interpretation.
+5. **Preview is a safe simulation, not a real booked appointment.** The
+   booking calendar is authoritative and a live pilot is necessary.
+6. **Existing saved message queues require staging/release audit.** Test a
+   rollout with old queued BOT drafts, pending HUMAN takeover, owner edits
+   during generation and Meta send failures before production.
 
-- OpenRouter structured output: https://openrouter.ai/blog/tutorials/structured-output-llm/
-- OWASP Prompt Injection Prevention:
+## Acceptance tests to execute on a real checkout
+
+- `pnpm install --frozen-lockfile`
+- `pnpm db:generate`
+- `pnpm format:check`
+- `pnpm lint`, `pnpm typecheck`
+- `pnpm --filter @clinic/api build`
+- `pnpm --filter @clinic/api test`
+- `pnpm test:integration` (dedicated **test** PostgreSQL and Redis only)
+- `pnpm test:e2e` and admin Chromium journeys
+- Apply Prisma migrations to a fresh test DB and validate rollback plan.
+- Run the real Meta staging number with tenant-scoped owner-published FAQs.
+  Compare `main` versus PR on the same English, Hindi, Hinglish, long,
+  compound, contradictory, injected and unknown conversation cases.
+
+**Required invariants:** 0 fabricated bookings/discounts/policies; 0
+cross-tenant knowledge leaks; 0 owner-required requests without a durable
+Inbox case; no duplicated webhook leads/meetings; no canned non-greeting
+delivery; full verified-source/consent/revision checks before sending.
+
+## Research and architecture references
+
+- OpenRouter structured JSON Schema with strict provider selection:
+  https://openrouter.ai/blog/tutorials/structured-output-llm/
+- OWASP prompt injection + RAG source isolation:
   https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html
-- BullMQ idempotency: https://docs.bullmq.io/patterns/idempotent-jobs
-- Prisma ORM `@updatedAt`: https://www.prisma.io/docs/orm/v7/reference/prisma-schema-reference
-- Meta WhatsApp Business: https://developers.facebook.com/documentation/business-messaging/whatsapp/overview
+  https://cheatsheetseries.owasp.org/cheatsheets/RAG_Security_Cheat_Sheet.html
+- Rasa CALM: model understands natural language, server-owned flow determines actions:
+  https://rasa.com/faq/rasa-playground
+- BullMQ idempotent work, backoff and durability:
+  https://docs.bullmq.io/patterns/idempotent-jobs
+  https://docs.bullmq.io/guide/retrying-failing-jobs
+- Prisma updatedAt and revision correctness:
+  https://www.prisma.io/docs/orm/v7/reference/prisma-schema-reference
