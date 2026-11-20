@@ -169,6 +169,19 @@ export class PortfolioBookingService {
           policyJson,
         },
       });
+      // Booking types/mode are also AI-published facts, so policy edits must
+      // invalidate any previously compiled semantic intent catalog.
+      await tx.portfolioAssistant.updateMany({
+        where: { clinicId },
+        data: {
+          intentIndexRequestedAt: new Date(),
+          intentIndexNextAttemptAt: new Date(),
+          intentIndexClaimedAt: null,
+          intentIndexWorkJson: {},
+          intentIndexAttempts: 0,
+          intentIndexLastError: null,
+        },
+      });
       await this.audit.record(tx, {
         action: 'BUSINESS_BOOKING_POLICY_UPDATED',
         actorUserId,
