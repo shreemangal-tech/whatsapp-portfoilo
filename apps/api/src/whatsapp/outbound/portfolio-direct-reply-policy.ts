@@ -46,13 +46,14 @@ export function canSendDirectPortfolioBotText({
     return true;
   if (publishedAnswers.some((item) => item.enabled && item.answer === text))
     return true;
-  // This canonical acknowledgement is permitted only after an explicit
-  // tenant-scoped handoff was saved for the same verified inbound message.
-  // No other canned wording is admitted through this direct-send exception.
+  // A handoff may acknowledge the customer only with text expressly
+  // written by this owner. A shipped default is never auto-authorized.
   const configuredFallback = ownerFallbackText?.trim();
-  const acknowledgement = configuredFallback?.length
-    ? configuredFallback
-    : defaultBusinessAssistantText.fallbackText;
+  const acknowledgement =
+    configuredFallback &&
+    configuredFallback !== defaultBusinessAssistantText.fallbackText
+      ? configuredFallback
+      : null;
   if (
     verifiedOwnerHandoff &&
     [
@@ -61,6 +62,7 @@ export function canSendDirectPortfolioBotText({
       'BOOKING_CHANGE_HELP',
       'INQUIRY_SUBMITTED',
     ].includes(handoffReason ?? '') &&
+    acknowledgement !== null &&
     text.trim() === acknowledgement
   )
     return true;
