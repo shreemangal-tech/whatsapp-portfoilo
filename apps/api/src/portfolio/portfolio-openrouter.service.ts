@@ -92,6 +92,11 @@ const generatedReplySchema = z.strictObject({
   missingTopics: z.array(z.string().trim().min(1).max(160)).max(10).optional(),
   matchedIntentIds: z.array(z.string().max(80)).max(10).optional(),
   ownerFollowUpRequired: z.boolean().optional(),
+  requestCoverage: z.array(z.strictObject({
+    excerpt: z.string().trim().min(1).max(220),
+    disposition: z.enum(['ANSWERED', 'OWNER_REQUIRED', 'NEEDS_CLARIFICATION']),
+    factIds: z.array(z.number().int().positive()).max(10),
+  })).max(24).optional(),
 });
 const incompleteReplySchema = z.strictObject({
   factIds: z.tuple([]),
@@ -239,6 +244,14 @@ const GROUNDING_INSTRUCTIONS = [
   'Never claim a meeting was created, cancelled or changed. Booking is handled',
   'by a separate verified calendar workflow.',
   'Identify each independent request, including multiple topics inside long messages.',
+  'Return requestCoverage with one entry for EVERY independent meaningful',
+  'customer request, including requirements and corrections. excerpt must be',
+  'an exact substring of the latest customer message, never a paraphrase.',
+  'Use disposition ANSWERED when cited owner facts support the answer,',
+  'OWNER_REQUIRED when a human decision is needed, and NEEDS_CLARIFICATION',
+  'when one specific customer detail must be requested before answering.',
+  'Each coverage fact ID must appear in the top-level factIds array.',
+  'Do not silently discard any topic just because a different topic was answered.',
   'Match semantic customer requests to the provided AI-compiled intentCatalog.',
   'That catalog is a routing hint, NOT proof of prices, policies or other facts.',
   'Return matchedIntentIds from that catalog, or [] if there is no match.',
@@ -254,7 +267,7 @@ const GROUNDING_INSTRUCTIONS = [
   'Do not claim an owner has replied or promise a date for that follow-up.',
   'If none of the requested facts is supported, return an empty reply with no fact IDs,',
   'complete=false and the missing topics; the server will save an owner follow-up.',
-  'Return JSON with exactly: factIds (up to 10 fact IDs), reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired.',
+  'Return JSON with exactly: factIds (up to 10 fact IDs), reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage.',
   'If complete=true missingTopics MUST be empty. If complete=false and a reply is',
   'provided, missingTopics MUST be nonempty and the reply MUST acknowledge the gaps.',
   'Cite only IDs you used. Do not expose IDs or JSON to the customer.',
@@ -272,6 +285,23 @@ const groundingResponseFormat = {
         reply: { type: 'string' },
         complete: { type: 'boolean' },
         ownerFollowUpRequired: { type: 'boolean' },
+        requestCoverage: {
+          type: 'array',
+          maxItems: 24,
+          items: {
+            type: 'object',
+            properties: {
+              excerpt: { type: 'string', maxLength: 220 },
+              disposition: {
+                type: 'string',
+                enum: ['ANSWERED', 'OWNER_REQUIRED', 'NEEDS_CLARIFICATION'],
+              },
+              factIds: { type: 'array', items: { type: 'integer' }, maxItems: 10 },
+            },
+            required: ['excerpt', 'disposition', 'factIds'],
+            additionalProperties: false,
+          },
+        },
         missingTopics: {
           type: 'array',
           items: { type: 'string', maxLength: 160 },
@@ -283,7 +313,7 @@ const groundingResponseFormat = {
           maxItems: 10,
         },
       },
-      required: ['factIds', 'reply', 'complete', 'missingTopics', 'matchedIntentIds', 'ownerFollowUpRequired'],
+      required: ['factIds', 'reply', 'complete', 'missingTopics', 'matchedIntentIds', 'ownerFollowUpRequired', 'requestCoverage'],
       additionalProperties: false,
     },
   },
@@ -603,7 +633,10 @@ const verificationInstructions = [
   'When complete=false, require all unanswered requests to be acknowledged as',
   'pending owner confirmation; reject invented answers or false confirmation.',
   'When complete=true, reject missing customer requests.',
-  'The ownerFollowUpRequired flag must be true whenever the cited approved',
+  'Check requestCoverage against the full customer question. Do not accept',
+  'a reply that silently omits a question, requirement or correction.',
+  'Each ANSWERED request must cite the owner facts that prove its claims.',
+  'The ownerFollowUpRequired flag must be true whenever the cited approved'
   'policy requires the owner to contact or confirm for this request, or there',
   'are missingTopics. Never treat a policy explanation as a completed handoff.',
   'Reject unsupported owner-follow-up claims.',
@@ -818,7 +851,9 @@ function prepareWorkflowReply(
 
 const WORKFLOW_GENERATION_INSTRUCTIONS = [
   'You are Mishti, the AI assistant for this business.',
-  'Return JSON with exactly factIds, reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired.',
+  'Return JSON with exactly factIds, reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage.',
+  'Provide one coverage entry per independent customer request; every excerpt',
+  'must occur verbatim in the latest customer question.',
   'Always cite fact 1. It is the server-validated workflow result and must remain'
   'the PRIMARY content of the reply, retaining every required next action.',
   'Other facts, if supplied, are owner-published knowledge, not booking authorization.',
@@ -847,7 +882,9 @@ const WORKFLOW_VERIFICATION_INSTRUCTIONS = [
   'Other facts may answer additional questions ONLY when owner-published and cited.',
   'If complete=false, each unknown customer request must be acknowledged for owner follow-up.',
   'If complete=true, reject replies that ignore independent customer requests.',
-  'Verify ownerFollowUpRequired=true when a cited policy needs owner confirmation,',
+  'Verify every requestCoverage entry is addressed by the reply, with',
+  'correct owner fact references and no missing independent customer request.',
+  'Verify ownerFollowUpRequired=true when a cited policy needs owner confirmation,
   'or the reply contains missingTopics.',
   'A confirmed booking may be stated ONLY when the source explicitly says CONFIRMED;',
   'a pending request may NEVER be presented as confirmed.',
@@ -974,6 +1011,14 @@ async function generateBusinessAnswer(
     const missingTopics = generated.data.missingTopics ?? [];
     const ownerFollowUpRequired = generated.data.ownerFollowUpRequired ?? false;
     const matched = generated.data.matchedIntentIds ?? [];
+    const coverage = generated.data.requestCoverage ?? [];
+    const quoted = sanitized.normalize('NFKC').toLowerCase();
+    if (coverage.some(({ excerpt, disposition, factIds: refs }) =>
+      !quoted.includes(excerpt.normalize('NFKC').toLowerCase()) ||
+      refs.some((id) => !factIds.includes(id)) ||
+      (disposition === 'ANSWERED' && refs.length === 0) ||
+      (disposition === 'OWNER_REQUIRED' && !ownerFollowUpRequired)
+    )) return { answer: null, outcome: 'invalid_evidence' };
     const allowedIntents = new Set(intents.map(({ id }) => id));
     if (
       new Set(matched).size !== matched.length ||
@@ -1031,6 +1076,7 @@ async function generateBusinessAnswer(
         complete,
         missingTopics,
         ownerFollowUpRequired,
+        requestCoverage: coverage,
         matchedIntentIds: matched,
         intentCatalog: intents,
         facts: candidates,
