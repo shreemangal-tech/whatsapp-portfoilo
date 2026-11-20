@@ -1354,6 +1354,13 @@ model PortfolioAssistant {
   itemsJson    Json     @default("[]") @map("items_json") @db.JsonB
   /** AI-generated discovery metadata. Owner-approved FAQ/profile remain authoritative. */
   intentCatalogJson Json @default("{}") @map("intent_catalog_json") @db.JsonB
+  /** Durable, retryable indexing outbox. Derived metadata is not owner knowledge. */
+  intentIndexRequestedAt DateTime? @map("intent_index_requested_at") @db.Timestamptz(3)
+  intentIndexClaimedAt DateTime? @map("intent_index_claimed_at") @db.Timestamptz(3)
+  intentIndexNextAttemptAt DateTime? @map("intent_index_next_attempt_at") @db.Timestamptz(3)
+  intentIndexAttempts Int @default(0) @map("intent_index_attempts")
+  intentIndexWorkJson Json @default("{}") @map("intent_index_work_json") @db.JsonB
+  intentIndexLastError String? @map("intent_index_last_error") @db.VarChar(120)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
@@ -1476,6 +1483,7 @@ model PortfolioAiReplyAttempt {
   meteredCalls Int @default(0) @map("metered_calls")
   promptTokens Int @default(0) @map("prompt_tokens")
   completionTokens Int @default(0) @map("completion_tokens")
+  reservedCompletionTokens Int @default(760) @map("reserved_completion_tokens")
   costReportedCalls Int @default(0) @map("cost_reported_calls")
   providerCostCredits Decimal @default(0) @map("provider_cost_credits") @db.Decimal(18, 9)
   generationDurationMs   Int?     @map("generation_duration_ms")
