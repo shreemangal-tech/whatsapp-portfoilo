@@ -300,7 +300,7 @@ describe('Grounded FAQ reply generation', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('replaces invented workflow prices or options with the validated step', async () => {
+  it('blocks invented workflow prices or options without exposing the unverified draft', async () => {
     const canonical = '1. Consultation (30 min). Choose 1 to continue.';
     const fetchMock = provider({
       factIds: [1],
@@ -309,7 +309,7 @@ describe('Grounded FAQ reply generation', () => {
     });
     await expect(
       selectWorkflowAnswer('Book a meeting', canonical),
-    ).resolves.toMatchObject({ reply: canonical });
+    ).resolves.toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -939,7 +939,7 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
       canonical,
       [{ question: 'Website price', answer: 'Websites start at ₹15000.' }],
     );
-    expect(result?.reply).toBe(canonical);
+    expect(result).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
