@@ -1997,7 +1997,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     'misconfigured',
     'missing-assistant',
   ])(
-    'delivers appointment intake once and stays automatic when AI verification is %s',
+    'keeps validated booking state and respects no-canned-reply rules when AI is %s',
     async (verdict) => {
       const typeId = randomUUID();
       const business = await database.client.clinic.findUniqueOrThrow({
@@ -2186,28 +2186,35 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           mode: 'BOT',
           botContextJson: { stage: 'TYPE' },
         });
-        if (verdict !== 'accepted') {
-          expect(
-            await database.client.auditLog.count({
-              where: {
-                clinicId,
-                entityId: conversationId,
-                action: 'PORTFOLIO_WORKFLOW_REPLY_RECOVERED',
-              },
-            }),
-          ).toBeGreaterThan(0);
-        }
-        expect(http.requests).toHaveLength(requestCount + 1);
+        // A verified workflow still starts, but its draft prompt must not
+        // become customer-visible text when generation is rejected or down.
+        expect(
+          await database.client.auditLog.count({
+            where: {
+              clinicId,
+              entityId: conversationId,
+              action: 'PORTFOLIO_WORKFLOW_REPLY_RECOVERED',
+            },
+          }),
+        ).toBe(0);
+        const noOwnerFallback = verdict === 'missing-assistant';
+        expect(http.requests).toHaveLength(
+          requestCount + (noOwnerFallback ? 0 : 1),
+        );
         await expect(
           database.client.message.findUniqueOrThrow({
             where: { id: job.messageId },
           }),
-        ).resolves.toMatchObject({
-          status: 'SENT',
-          textBody: expect.stringContaining(
-            'Published consultation',
-          ) as unknown,
-        });
+        ).resolves.toMatchObject(
+          verdict === 'accepted'
+            ? {
+                status: 'SENT',
+                textBody: expect.stringContaining('Published consultation') as unknown,
+              }
+            : noOwnerFallback
+              ? { status: 'FAILED' }
+              : { status: 'SENT', textBody: 'The owner can reply.' },
+        );
         expect(
           await database.client.portfolioMeeting.count({ where: { clinicId } }),
         ).toBe(beforeMeetings);
