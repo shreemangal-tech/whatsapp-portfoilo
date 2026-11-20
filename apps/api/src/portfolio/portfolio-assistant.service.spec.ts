@@ -1,6 +1,15 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PortfolioAssistantService } from './portfolio-assistant.service.js';
+import {
+  reservePortfolioAiAttempt,
+  finishPortfolioAiAttempt,
+} from './portfolio-ai-budget.js';
+
+vi.mock('./portfolio-ai-budget.js', () => ({
+  reservePortfolioAiAttempt: vi.fn().mockResolvedValue('preview-ai-attempt'),
+  finishPortfolioAiAttempt: vi.fn().mockResolvedValue(undefined),
+}));
 
 const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
 const config = {
@@ -208,6 +217,22 @@ describe('Business assistant owner isolation (code-only tests)', () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(client.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('enforces a budget before contacting OpenRouter for AI previews', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-model');
+    vi.mocked(reservePortfolioAiAttempt).mockResolvedValueOnce(null);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { service } = setup();
+    const preview = await service.preview(clinicId, 'OWNER', {
+      question: 'Can you book a meeting?',
+      draft: { ...config, aiEnabled: true },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(finishPortfolioAiAttempt).not.toHaveBeenCalled();
+    expect(preview).toMatchObject({ source: 'FALLBACK', handoff: true });
   });
 
   it('previews configured fallback without a provider call when AI is disabled', async () => {
