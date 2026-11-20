@@ -3,8 +3,14 @@ import {
   validPublishedIntentCatalog,
   type PublishedIntentCatalog,
 } from './portfolio-intent-catalog-model.js';
-export { publishedKnowledgeHash, validPublishedIntentCatalog } from './portfolio-intent-catalog-model.js';
-export type { PublishedIntent, PublishedIntentCatalog } from './portfolio-intent-catalog-model.js';
+export {
+  publishedKnowledgeHash,
+  validPublishedIntentCatalog,
+} from './portfolio-intent-catalog-model.js';
+export type {
+  PublishedIntent,
+  PublishedIntentCatalog,
+} from './portfolio-intent-catalog-model.js';
 import { Logger } from '@nestjs/common';
 import type { Prisma, PrismaClient } from '@clinic/database';
 import { businessAssistantItemSchema } from '@clinic/contracts';
@@ -15,7 +21,10 @@ import {
   isOpenRouterConfigured,
   requestStructuredAnswer,
 } from './portfolio-openrouter.service.js';
-import { publicBusinessSelect, publicBusinessView } from './portfolio-whatsapp-menu.js';
+import {
+  publicBusinessSelect,
+  publicBusinessView,
+} from './portfolio-whatsapp-menu.js';
 import {
   finishPortfolioAiAttempt,
   reservePortfolioAiAttempt,
@@ -24,13 +33,15 @@ import {
 
 const logger = new Logger('PortfolioIntentCatalog');
 const compilationSchema = z.strictObject({
-  intents: z.array(
-    z.strictObject({
-      sourceFactId: z.number().int().positive(),
-      name: z.string().trim().min(2).max(80),
-      meaning: z.string().trim().min(8).max(220),
-    }),
-  ).max(60),
+  intents: z
+    .array(
+      z.strictObject({
+        sourceFactId: z.number().int().positive(),
+        name: z.string().trim().min(2).max(80),
+        meaning: z.string().trim().min(8).max(220),
+      }),
+    )
+    .max(60),
 });
 const compilationFormat = {
   type: 'json_schema',
@@ -76,7 +87,10 @@ const compilationInstructions = [
   'Keep the entries grouped by their original source order.',
 ].join(' ');
 
-async function loadPublishedKnowledge(client: PrismaClient | Prisma.TransactionClient, clinicId: string) {
+async function loadPublishedKnowledge(
+  client: PrismaClient | Prisma.TransactionClient,
+  clinicId: string,
+) {
   const business = await client.clinic.findUnique({
     where: { id: clinicId },
     select: { ...publicBusinessSelect, portfolioAssistant: true },
@@ -84,7 +98,9 @@ async function loadPublishedKnowledge(client: PrismaClient | Prisma.TransactionC
   if (!business) return null;
   const { portfolioAssistant: assistant, ...profileData } = business;
   const { profile, meetingTypes } = publicBusinessView(profileData);
-  const items = z.array(businessAssistantItemSchema).safeParse(assistant?.itemsJson);
+  const items = z
+    .array(businessAssistantItemSchema)
+    .safeParse(assistant?.itemsJson);
   const facts = buildBusinessFacts(
     items.success ? items.data : [],
     profile,
@@ -103,14 +119,16 @@ const workSchema = z.strictObject({
   version: z.literal(1),
   sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
   nextFactId: z.number().int().positive(),
-  intents: z.array(
-    z.strictObject({
-      id: z.string().min(1).max(80),
-      sourceFactId: z.number().int().positive(),
-      name: z.string().trim().min(2).max(80),
-      meaning: z.string().trim().min(8).max(220),
-    }),
-  ).max(600),
+  intents: z
+    .array(
+      z.strictObject({
+        id: z.string().min(1).max(80),
+        sourceFactId: z.number().int().positive(),
+        name: z.string().trim().min(2).max(80),
+        meaning: z.string().trim().min(8).max(220),
+      }),
+    )
+    .max(600),
 });
 const batchFactCount = 4;
 const batchCompletionTokens = 2400;
@@ -149,9 +167,15 @@ export async function compilePublishedIntentBatch(
 
   const sourceHash = publishedKnowledgeHash(facts);
   const stored = workSchema.safeParse(snapshot.assistant.intentIndexWorkJson);
-  const work = stored.success && stored.data.sourceHash === sourceHash
-    ? stored.data
-    : { version: 1 as const, sourceHash, nextFactId: 1, intents: [] as PublishedIntentCatalog['intents'] };
+  const work =
+    stored.success && stored.data.sourceHash === sourceHash
+      ? stored.data
+      : {
+          version: 1 as const,
+          sourceHash,
+          nextFactId: 1,
+          intents: [] as PublishedIntentCatalog['intents'],
+        };
 
   if (work.nextFactId > facts.length + 1) return 'RETRY';
   const sources = facts
@@ -217,7 +241,12 @@ export async function compilePublishedIntentBatch(
     }
   } finally {
     if (reservation)
-      await finishPortfolioAiAttempt(client, clinicId, reservation, usage).catch(() => {
+      await finishPortfolioAiAttempt(
+        client,
+        clinicId,
+        reservation,
+        usage,
+      ).catch(() => {
         logger.warn('Could not close intent index AI cost reservation');
       });
   }
@@ -226,13 +255,15 @@ export async function compilePublishedIntentBatch(
     // An owner edit can interrupt indexing; never publish a catalog for
     // a superseded FAQ/profile/calendar revision.
     await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
-    const current = await loadPublishedKnowledge(tx as Prisma.TransactionClient, clinicId);
+    const current = await loadPublishedKnowledge(tx, clinicId);
     if (
       !current?.assistant ||
       !current.assistant.aiEnabled ||
-      current.assistant.intentIndexClaimedAt?.getTime() !== claimStamp.getTime() ||
+      current.assistant.intentIndexClaimedAt?.getTime() !==
+        claimStamp.getTime() ||
       publishedKnowledgeHash(current.facts) !== sourceHash
-    ) return 'STALE' as const;
+    )
+      return 'STALE' as const;
     const merged = [
       ...work.intents,
       ...compiled.map((intent, index) => ({
@@ -248,11 +279,12 @@ export async function compilePublishedIntentBatch(
         sourceHash,
         intents: merged,
       };
-      if (!validPublishedIntentCatalog(catalog, current.facts)) return 'RETRY' as const;
+      if (!validPublishedIntentCatalog(catalog, current.facts))
+        return 'RETRY' as const;
       await tx.portfolioAssistant.update({
         where: { clinicId },
         data: {
-          intentCatalogJson: catalog as Prisma.InputJsonValue,
+          intentCatalogJson: catalog,
           intentIndexWorkJson: {},
           intentIndexRequestedAt: null,
           intentIndexNextAttemptAt: null,
@@ -272,7 +304,7 @@ export async function compilePublishedIntentBatch(
           sourceHash,
           nextFactId,
           intents: merged,
-        } as Prisma.InputJsonValue,
+        },
         intentIndexNextAttemptAt: new Date(Date.now() + 20_000),
         intentIndexClaimedAt: null,
         // Count consecutive failures, not completed batches; otherwise a

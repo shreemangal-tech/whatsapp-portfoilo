@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PortfolioIntentIndexerService, nextIntentRetryDelayMs } from './portfolio-intent-indexer.service.js';
+import {
+  PortfolioIntentIndexerService,
+  nextIntentRetryDelayMs,
+} from './portfolio-intent-indexer.service.js';
 import { compilePublishedIntentBatch } from './portfolio-intent-catalog.js';
 
 vi.mock('./portfolio-intent-catalog.js', () => ({
@@ -15,9 +18,9 @@ function setup(claimed = true) {
     portfolioAssistant: {
       findMany: vi.fn().mockResolvedValue([{ clinicId }]),
     },
-    $queryRaw: vi.fn().mockResolvedValue(
-      claimed ? [{ claimedAt: now, attempts: 1 }] : [],
-    ),
+    $queryRaw: vi
+      .fn()
+      .mockResolvedValue(claimed ? [{ claimedAt: now, attempts: 1 }] : []),
     $executeRaw: vi.fn().mockResolvedValue(1),
   };
   return {
@@ -46,11 +49,7 @@ describe('Durable intent indexing worker', () => {
     compile.mockResolvedValueOnce('DONE');
     const { service, client } = setup();
     await service.reconcile(now);
-    expect(compile).toHaveBeenCalledWith(
-      client,
-      clinicId,
-      now,
-    );
+    expect(compile).toHaveBeenCalledWith(client, clinicId, now);
     expect(client.$executeRaw).toHaveBeenCalledOnce();
     const args = client.$executeRaw.mock.calls[0] as unknown[];
     expect(args).toContain(clinicId);

@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { reservePortfolioAiAttempt, shouldDeferLeadAnalysis } from './portfolio-ai-budget.js';
+import {
+  reservePortfolioAiAttempt,
+  shouldDeferLeadAnalysis,
+} from './portfolio-ai-budget.js';
 
 describe('Customer reply quota protection for opt-in background lead analysis', () => {
   it('reserves plan-aware daily attempt headroom for live WhatsApp replies', () => {
@@ -30,16 +33,19 @@ describe('Every model call receives its own accurate reservation', () => {
   const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
   const setup = (completionLimit = 5000) => {
     const tx = {
-      $queryRaw: vi.fn()
+      $queryRaw: vi
+        .fn()
         .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([{
-          daily: 0,
-          burst: 0,
-          active: 0,
-          completion: 0n,
-          promptThresholdReached: false,
-          costThresholdReached: false,
-        }]),
+        .mockResolvedValueOnce([
+          {
+            daily: 0,
+            burst: 0,
+            active: 0,
+            completion: 0n,
+            promptThresholdReached: false,
+            costThresholdReached: false,
+          },
+        ]),
       $executeRaw: vi.fn().mockResolvedValue(1),
       businessSubscription: {
         findUnique: vi.fn().mockResolvedValue({
@@ -56,8 +62,9 @@ describe('Every model call receives its own accurate reservation', () => {
       },
     };
     const client = {
-      $transaction: vi.fn(async (fn: (tx: typeof tx) => Promise<unknown>) =>
-        fn(tx)),
+      $transaction: vi.fn(
+        async (fn: (transaction: typeof tx) => Promise<unknown>) => fn(tx),
+      ),
     };
     return { tx, client };
   };
@@ -65,7 +72,11 @@ describe('Every model call receives its own accurate reservation', () => {
   it('reserves the actual 2400 tokens for each individual compilation batch', async () => {
     const { client, tx } = setup();
     const reserved = await reservePortfolioAiAttempt(
-      client as never, clinicId, clinicId, 'INTENT_COMPILATION', 2400,
+      client as never,
+      clinicId,
+      clinicId,
+      'INTENT_COMPILATION',
+      2400,
     );
     expect(reserved).toBeTypeOf('string');
     const insert = tx.$executeRaw.mock.calls[1] as unknown[];
@@ -74,17 +85,29 @@ describe('Every model call receives its own accurate reservation', () => {
 
   it('blocks index compilation when a tenant has insufficient plan headroom', async () => {
     const { client, tx } = setup(1500);
-    await expect(reservePortfolioAiAttempt(
-      client as never, clinicId, clinicId, 'INTENT_COMPILATION', 2400,
-    )).resolves.toBeNull();
+    await expect(
+      reservePortfolioAiAttempt(
+        client as never,
+        clinicId,
+        clinicId,
+        'INTENT_COMPILATION',
+        2400,
+      ),
+    ).resolves.toBeNull();
     expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
   it('rejects invalid per-call reservations instead of silently undercounting', async () => {
     const { client } = setup();
-    await expect(reservePortfolioAiAttempt(
-      client as never, clinicId, clinicId, 'INTENT_COMPILATION', 20000,
-    )).resolves.toBeNull();
+    await expect(
+      reservePortfolioAiAttempt(
+        client as never,
+        clinicId,
+        clinicId,
+        'INTENT_COMPILATION',
+        20000,
+      ),
+    ).resolves.toBeNull();
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 });

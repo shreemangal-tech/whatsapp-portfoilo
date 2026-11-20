@@ -126,11 +126,16 @@ const stateSchema = z.strictObject({
   inquiryPreference: bookingPreferenceSchema.optional(),
   pendingQuestion: z.string().min(1).max(4096).optional(),
   customerMemory: customerMemorySchema.optional(),
-  pendingOwnerTopics: z.array(z.strictObject({
-    excerpt: z.string().trim().min(1).max(160),
-    source: z.string().min(1).max(1000),
-    createdAt: z.iso.datetime(),
-  })).max(24).optional(),
+  pendingOwnerTopics: z
+    .array(
+      z.strictObject({
+        excerpt: z.string().trim().min(1).max(160),
+        source: z.string().min(1).max(1000),
+        createdAt: z.iso.datetime(),
+      }),
+    )
+    .max(24)
+    .optional(),
   // A decision requested by the bot is a durable workflow expectation, not
   // merely text in a recent-message transcript.
   fallbackCount: z.number().int().min(0).max(3).optional(),
@@ -282,7 +287,9 @@ export class PortfolioAutomationService {
       content.type !== 'LIST_REPLY'
     ) {
       if (!sourceMessageId) return { status: 'PROCESSED' };
-      const subject = 'Customer shared ' + content.type.toLowerCase() +
+      const subject =
+        'Customer shared ' +
+        content.type.toLowerCase() +
         ' requiring owner review';
       const messageDetails = [
         subject,
@@ -293,7 +300,9 @@ export class PortfolioAutomationService {
         'filename' in content && typeof content.filename === 'string'
           ? 'Filename: ' + content.filename
           : '',
-      ].filter(Boolean).join('\n');
+      ]
+        .filter(Boolean)
+        .join('\n');
       await this.inquiries.recordInboundInTransaction(
         tx,
         conversation.clinicId,
@@ -306,29 +315,17 @@ export class PortfolioAutomationService {
         },
         messageDetails,
       );
-      await tx.conversation.updateMany({
-        where: {
-          clinicId: conversation.clinicId,
-          id: conversation.id,
-          mode: 'BOT',
-        },
-        data: {
-          mode: 'HUMAN',
-          handoffRequestedAt: occurredAt,
-          handoffNotifiedAt: null,
-          handoffEmailAttemptAt: null,
-          handoffReason: 'AI_FALLBACK',
-          handoffDueAt: portfolioHandoffDueAt(
-            occurredAt,
-            parsedAssistant.data?.responseTargetMinutes,
-          ),
-        },
-      });
+      // Owner review is not a manual takeover. Preserve BOT and any active
+      // intake so the customer's next text can continue the conversation.
       await this.audit.record(tx, {
-        action: 'CONVERSATION_HANDOFF_REQUESTED',
+        action: 'BUSINESS_AI_OWNER_FOLLOWUP_SAVED',
         actorType: 'PATIENT',
         before: { mode: 'BOT' },
-        after: { mode: 'HUMAN', reason: 'NON_TEXT_OWNER_REVIEW' },
+        after: {
+          mode: 'BOT',
+          reason: 'NON_TEXT_OWNER_REVIEW',
+          source: sourceMessageId,
+        },
         clinicId: conversation.clinicId,
         entityId: conversation.id,
         entityType: 'CONVERSATION',
@@ -336,11 +333,6 @@ export class PortfolioAutomationService {
       });
       return {
         status: 'PROCESSED',
-        ...(assistant.fallbackText &&
-        assistant.fallbackText !== defaultBusinessAssistantText.fallbackText
-          ? { response: { type: 'TEXT' as const, text: assistant.fallbackText } }
-          : {}),
-        portfolioOwnerHandoffSource: sourceMessageId,
       };
     }
     const previous = stateSchema.safeParse(conversation.botContextJson);

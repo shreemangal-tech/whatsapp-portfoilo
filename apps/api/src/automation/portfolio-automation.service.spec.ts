@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '@clinic/database';
+import type * as AiBudgetModule from '../portfolio/portfolio-ai-budget.js';
+vi.mock('../portfolio/portfolio-ai-budget.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof AiBudgetModule>()),
+  reservePortfolioAiAttempt: vi.fn().mockResolvedValue('preview-attempt'),
+  finishPortfolioAiAttempt: vi.fn().mockResolvedValue(undefined),
+}));
 import {
   defaultBusinessAssistantText,
   type BusinessAssistantPreviewResponse,
@@ -156,29 +162,31 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
   it.each([
     [{ type: 'IMAGE', mediaId: 'media-image' }, 'image'],
     [{ type: 'AUDIO', mediaId: 'media-audio' }, 'audio'],
-    [{ type: 'DOCUMENT', mediaId: 'media-doc', filename: 'requirements.pdf' }, 'document'],
+    [
+      { type: 'DOCUMENT', mediaId: 'media-doc', filename: 'requirements.pdf' },
+      'document',
+    ],
     [{ type: 'LOCATION', latitude: 28.6, longitude: 77.2 }, 'location'],
     [{ type: 'UNSUPPORTED', providerType: 'sticker' }, 'unsupported'],
-  ])('hands non-text WhatsApp %s directly to owner instead of inventing facts', async (message, _kind) => {
-    const { service, tx, inquiries } = setup();
-    const result = await service.process(
-      tx as never,
-      conversation,
-      message as never,
-      now,
-      'wamid.media.' + String(message.type),
-    );
-    // No unapproved shipped message is emitted. The Inbox handoff is still
-    // persisted atomically with the signed inbound media event.
-    expect(result?.response).toBeUndefined();
-    expect(result?.portfolioOwnerHandoffSource).toBe(
-      'wamid.media.' + String(message.type),
-    );
-    expect(inquiries.recordInboundInTransaction).toHaveBeenCalledOnce();
-    expect(tx.conversation.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ mode: 'HUMAN' }) }) as unknown,
-    );
-  });
+  ])(
+    'hands non-text WhatsApp %s directly to owner instead of inventing facts',
+    async (message, _kind) => {
+      const { service, tx, inquiries } = setup();
+      const result = await service.process(
+        tx as never,
+        conversation,
+        message as never,
+        now,
+        'wamid.media.' + message.type,
+      );
+      // No unapproved shipped message is emitted. The Inbox handoff is still
+      // persisted atomically with the signed inbound media event.
+      expect(result?.response).toBeUndefined();
+      expect(result?.portfolioOwnerHandoffSource).toBeUndefined();
+      expect(inquiries.recordInboundInTransaction).toHaveBeenCalledOnce();
+      expect(tx.conversation.updateMany).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(['hi', 'Hello', 'Hey', 'HELLO'])(
     'greets %s in English without collecting a name',
@@ -1109,10 +1117,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.change',
     );
-    expect(result?.response).toMatchObject({
-      type: 'TEXT',
-      text: defaultBusinessAssistantText.fallbackText,
-    });
+    expect(result?.response).toBeUndefined();
     expect(result?.portfolioOwnerHandoffSource).toBe('wamid.change');
     expect(meetings.cancelForCustomer).not.toHaveBeenCalled();
     expect(meetings.rescheduleInTransaction).not.toHaveBeenCalled();
@@ -2108,7 +2113,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(audit.record).toHaveBeenCalled();
   });
-  it('answers a configured customer question through the existing outbound response', async () => {
+  it('answers an explicit configured menu selection through the existing outbound response', async () => {
     const { service, tx, meetings } = setup();
     tx.portfolioAssistant.findUnique.mockResolvedValue({
       welcomeText: 'Welcome!',
@@ -2130,7 +2135,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       conversation,
       {
         type: 'TEXT',
-        text: 'Can you tell me the delivery cost?',
+        text: 'portfolio:answer:b4673da9-a756-428d-b385-5bfa36b33a90',
       },
       now,
     );
@@ -2143,6 +2148,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
   it('preserves the booking date step when a customer asks a saved side question', async () => {
     const { service, tx } = setup();
     tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: true,
       welcomeText: 'Welcome!',
       fallbackText: 'The owner can reply.',
       updatedAt: now,
@@ -2172,10 +2178,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.side-question',
     );
-    expect(result?.response).toHaveProperty(
-      'text',
-      'Delivery is free over ₹500.',
-    );
+    expect(result?.portfolioAiSource).toBe('wamid.side-question');
+    expect(
+      result?.response?.type === 'TEXT' ? result.response.text : '',
+    ).not.toBe('Delivery is free over ₹500.');
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

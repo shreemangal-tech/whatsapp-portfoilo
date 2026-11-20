@@ -105,11 +105,13 @@ describe('Portfolio customer replies are never canned outside greetings', () => 
       'AI_FALLBACK',
       'INQUIRY_SUBMITTED',
     ]) {
-      expect(canSendDirectPortfolioBotText({
-        ...input,
-        verifiedOwnerHandoff: true,
-        handoffReason: reason,
-      })).toBe(false);
+      expect(
+        canSendDirectPortfolioBotText({
+          ...input,
+          verifiedOwnerHandoff: true,
+          handoffReason: reason,
+        }),
+      ).toBe(false);
     }
   });
 
@@ -119,17 +121,21 @@ describe('Portfolio customer replies are never canned outside greetings', () => 
       text: 'Our team will review the message.',
       ownerFallbackText: 'Our team will review the message.',
     };
-    expect(canSendDirectPortfolioBotText({
-      ...input,
-      verifiedOwnerHandoff: true,
-      handoffReason: 'OWNER_REQUESTED',
-    })).toBe(true);
-    expect(canSendDirectPortfolioBotText({
-      ...input,
-      verifiedOwnerHandoff: true,
-      handoffReason: 'OWNER_REQUESTED',
-      text: 'Your booking was confirmed.',
-    })).toBe(false);
+    expect(
+      canSendDirectPortfolioBotText({
+        ...input,
+        verifiedOwnerHandoff: true,
+        handoffReason: 'OWNER_REQUESTED',
+      }),
+    ).toBe(true);
+    expect(
+      canSendDirectPortfolioBotText({
+        ...input,
+        verifiedOwnerHandoff: true,
+        handoffReason: 'OWNER_REQUESTED',
+        text: 'Your booking was confirmed.',
+      }),
+    ).toBe(false);
   });
 
   it('rejects fixed booking prompts and invented confirmations', () => {

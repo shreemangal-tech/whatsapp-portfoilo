@@ -7,6 +7,8 @@ import {
 } from './portfolio-ai-budget.js';
 
 vi.mock('./portfolio-ai-budget.js', () => ({
+  verificationCompletionLimit: 40,
+  generationCompletionLimit: 720,
   reservePortfolioAiAttempt: vi.fn().mockResolvedValue('preview-ai-attempt'),
   finishPortfolioAiAttempt: vi.fn().mockResolvedValue(undefined),
 }));
@@ -79,6 +81,9 @@ describe('Business assistant owner isolation (code-only tests)', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    vi.mocked(reservePortfolioAiAttempt).mockResolvedValue(
+      'preview-ai-attempt',
+    );
   });
 
   it('denies non-owner reads and updates without querying', async () => {
@@ -214,16 +219,16 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     });
     expect(result).toMatchObject({
       intent: 'BOOK',
-      handoff: false,
+      handoff: true,
       inquiryStage: 'INQUIRY_NAME',
     });
-    expect(result.reply).toContain('What name should the business use');
+    expect(result.reply).toBe(config.fallbackText);
   });
 
   it('previews draft answers without publishing or modifying conversations', async () => {
     const { service, client } = setup();
     const result = await service.preview(clinicId, 'OWNER', {
-      question: 'Could you tell me the delivery cost?',
+      question: 'portfolio:answer:b4673da9-a756-428d-b385-5bfa36b33a90',
       draft: config,
     });
     expect(result).toEqual({
@@ -349,45 +354,56 @@ describe('Business assistant owner isolation (code-only tests)', () => {
   it('keeps a verified multi-intent answer visible in preview even when owner follow-up is required', async () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'testing-key');
     vi.stubEnv('OPENROUTER_MODEL', 'testing-model');
-    const question = 'Is delivery free for orders over ₹500? Can I get a discount?';
-    const reply = 'Delivery is free over ₹500. Discount ke liye owner confirm karenge.';
-    const fetchMock = vi.fn().mockResolvedValueOnce({
-      ok: true,
-      json: vi.fn().mockResolvedValue({
-        choices: [{
-          finish_reason: 'stop',
-          message: { content: JSON.stringify({
-            factIds: [1],
-            reply,
-            complete: false,
-            missingTopics: ['Can I get a discount?'],
-            matchedIntentIds: [],
-            ownerFollowUpRequired: true,
-            customerFactQuotes: [],
-            requestCoverage: [
-              {
-                excerpt: 'Is delivery free for orders over ₹500?',
-                disposition: 'ANSWERED',
-                factIds: [1],
+    const question =
+      'Is delivery free for orders over ₹500? Can I get a discount?';
+    const reply =
+      'Delivery is free over ₹500. Discount ke liye owner confirm karenge.';
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn().mockResolvedValue({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: {
+                content: JSON.stringify({
+                  factIds: [1],
+                  reply,
+                  complete: false,
+                  missingTopics: ['Can I get a discount?'],
+                  matchedIntentIds: [],
+                  ownerFollowUpRequired: true,
+                  customerFactQuotes: [],
+                  requestCoverage: [
+                    {
+                      excerpt: 'Is delivery free for orders over ₹500?',
+                      disposition: 'ANSWERED',
+                      factIds: [1],
+                    },
+                    {
+                      excerpt: 'Can I get a discount?',
+                      disposition: 'OWNER_REQUIRED',
+                      factIds: [],
+                    },
+                  ],
+                }),
               },
-              {
-                excerpt: 'Can I get a discount?',
-                disposition: 'OWNER_REQUIRED',
-                factIds: [],
-              },
-            ],
-          }) },
-        }],
-      }),
-    }).mockResolvedValueOnce({
-      ok: true,
-      json: vi.fn().mockResolvedValue({
-        choices: [{
-          finish_reason: 'stop',
-          message: { content: JSON.stringify({ supported: true }) },
-        }],
-      }),
-    });
+            },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn().mockResolvedValue({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: JSON.stringify({ supported: true }) },
+            },
+          ],
+        }),
+      });
     vi.stubGlobal('fetch', fetchMock);
     const { service } = setup();
     const result = await service.preview(clinicId, 'OWNER', {
@@ -421,7 +437,7 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     });
   });
 
-  it('previews the built-in services menu ahead of an overlapping FAQ', async () => {
+  it('requires verified AI wording for services even with an overlapping FAQ', async () => {
     const { service } = setup();
     const result = await service.preview(clinicId, 'OWNER', {
       question: 'What services do you offer?',
@@ -440,9 +456,9 @@ describe('Business assistant owner isolation (code-only tests)', () => {
         ],
       },
     });
-    expect(result.source).toBe('BUILT_IN');
-    expect(result.handoff).toBe(false);
-    expect(result.reply).toContain('Owner-approved business information.');
+    expect(result.source).toBe('FALLBACK');
+    expect(result.handoff).toBe(true);
+    expect(result.reply).toBe(config.fallbackText);
     expect(result.reply).not.toContain(
       'Our published services are listed on our website.',
     );

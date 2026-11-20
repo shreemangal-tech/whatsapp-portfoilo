@@ -93,12 +93,25 @@ const generatedReplySchema = z.strictObject({
   missingTopics: z.array(z.string().trim().min(1).max(160)).max(10).optional(),
   matchedIntentIds: z.array(z.string().max(80)).max(10).optional(),
   ownerFollowUpRequired: z.boolean().optional(),
-  customerFactQuotes: z.array(z.string().trim().min(1).max(160)).max(12).optional(),
-  requestCoverage: z.array(z.strictObject({
-    excerpt: z.string().trim().min(1).max(220),
-    disposition: z.enum(['ANSWERED', 'OWNER_REQUIRED', 'NEEDS_CLARIFICATION']),
-    factIds: z.array(z.number().int().positive()).max(10),
-  })).min(1).max(24).optional(),
+  customerFactQuotes: z
+    .array(z.string().trim().min(1).max(160))
+    .max(12)
+    .optional(),
+  requestCoverage: z
+    .array(
+      z.strictObject({
+        excerpt: z.string().trim().min(1).max(220),
+        disposition: z.enum([
+          'ANSWERED',
+          'OWNER_REQUIRED',
+          'NEEDS_CLARIFICATION',
+        ]),
+        factIds: z.array(z.number().int().positive()).max(10),
+      }),
+    )
+    .min(1)
+    .max(24)
+    .optional(),
 });
 const incompleteReplySchema = z.strictObject({
   factIds: z.tuple([]),
@@ -206,7 +219,7 @@ export function buildBusinessFacts(
     const chunks = statements.flatMap((statement) =>
       statement.length <= 800
         ? [statement]
-        : statement.match(/[\s\S]{1,800}/gu) ?? [],
+        : (statement.match(/[\s\S]{1,800}/gu) ?? []),
     );
     for (const [index, statement] of chunks.entries()) {
       facts.push({
@@ -311,7 +324,11 @@ const groundingResponseFormat = {
                 type: 'string',
                 enum: ['ANSWERED', 'OWNER_REQUIRED', 'NEEDS_CLARIFICATION'],
               },
-              factIds: { type: 'array', items: { type: 'integer' }, maxItems: 10 },
+              factIds: {
+                type: 'array',
+                items: { type: 'integer' },
+                maxItems: 10,
+              },
             },
             required: ['excerpt', 'disposition', 'factIds'],
             additionalProperties: false,
@@ -328,7 +345,16 @@ const groundingResponseFormat = {
           maxItems: 10,
         },
       },
-      required: ['factIds', 'reply', 'complete', 'missingTopics', 'matchedIntentIds', 'ownerFollowUpRequired', 'requestCoverage', 'customerFactQuotes'],
+      required: [
+        'factIds',
+        'reply',
+        'complete',
+        'missingTopics',
+        'matchedIntentIds',
+        'ownerFollowUpRequired',
+        'requestCoverage',
+        'customerFactQuotes',
+      ],
       additionalProperties: false,
     },
   },
@@ -422,10 +448,11 @@ export function retrieveBusinessFacts(
     id: index + 1,
     // LLM-created intent aliases improve multilingual/semantic recall, but
     // response evidence remains the original owner-approved answer.
-    title: new Set(normalizedTokens([
-      fact.question,
-      ...(aliases.get(index + 1) ?? []),
-    ].join(' '))),
+    title: new Set(
+      normalizedTokens(
+        [fact.question, ...(aliases.get(index + 1) ?? [])].join(' '),
+      ),
+    ),
     detail: new Set(normalizedTokens(fact.answer)),
     primaryQuestion: normalizedTokens(fact.question.split(' / ')[0] ?? '').join(
       ' ',
@@ -527,9 +554,17 @@ export function retrieveCompoundBusinessFacts(
     .map((part) => part.trim())
     .filter(Boolean)
     .slice(0, 24);
-  const chosen = new Map<number, { id: number; question: string; answer: string }>();
+  const chosen = new Map<
+    number,
+    { id: number; question: string; answer: string }
+  >();
   for (const clause of clauses) {
-    for (const candidate of retrieveBusinessFacts(clause, facts, false, intents).slice(0, 3)) {
+    for (const candidate of retrieveBusinessFacts(
+      clause,
+      facts,
+      false,
+      intents,
+    ).slice(0, 3)) {
       chosen.set(candidate.id, candidate);
     }
   }
@@ -601,7 +636,11 @@ function oneEditApart(left: string, right: string): boolean {
   );
 }
 
-function supportedNumbersAndLinks(reply: string, source: string, customerQuotes: readonly string[] = []): boolean {
+function supportedNumbersAndLinks(
+  reply: string,
+  source: string,
+  customerQuotes: readonly string[] = [],
+): boolean {
   const values = (text: string) =>
     (
       normalizeDevanagariDigits(text).match(/\p{Nd}+(?:[.,]\p{Nd}+)*/gu) ?? []
@@ -614,7 +653,10 @@ function supportedNumbersAndLinks(reply: string, source: string, customerQuotes:
   // Model-cited customer quotes are checked against the latest exact customer
   // message before reaching this guard. They may only support attribution,
   // never become a published business price or availability claim.
-  const allowed = new Set([...values(source), ...customerQuotes.flatMap(values)]);
+  const allowed = new Set([
+    ...values(source),
+    ...customerQuotes.flatMap(values),
+  ]);
   if (values(reply).some((value) => !allowed.has(value))) return false;
   const links = (text: string) =>
     (text.match(/https?:\/\/[^\s<>()"']+/gi) ?? []).map((url) =>
@@ -656,7 +698,7 @@ const verificationInstructions = [
   'Check requestCoverage against the full customer question. Do not accept',
   'a reply that silently omits a question, requirement or correction.',
   'Each ANSWERED request must cite the owner facts that prove its claims.',
-  'The ownerFollowUpRequired flag must be true whenever the cited approved'
+  'The ownerFollowUpRequired flag must be true whenever the cited approved',
   'policy requires the owner to contact or confirm for this request, or there',
   'are missingTopics. Never treat a policy explanation as a completed handoff.',
   'Reject unsupported owner-follow-up claims.',
@@ -766,8 +808,7 @@ export function prepareBusinessQuestion(
 ) {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   const model = process.env.OPENROUTER_MODEL?.trim();
-  if (!key || !model || question.length > 4096)
-    return null;
+  if (!key || !model || question.length > 4096) return null;
 
   // Contact details are redacted; only the last few same-tenant customer
   // messages are supplied as context, never as evidence of business claims.
@@ -847,11 +888,13 @@ function prepareWorkflowReply(
   const otherFacts = withBusinessCoreCard(
     publishedFacts,
     retrieveBusinessFacts(question, publishedFacts, true, publishedIntents),
-  ).slice(0, 10).map(({ id, question: title, answer }) => ({
-    id: id + 1,
-    question: title,
-    answer,
-  }));
+  )
+    .slice(0, 10)
+    .map(({ id, question: title, answer }) => ({
+      id: id + 1,
+      question: title,
+      answer,
+    }));
   return {
     key,
     model,
@@ -859,7 +902,9 @@ function prepareWorkflowReply(
     conversationContext: [] as string[],
     conversationTurns: [] as { role: 'customer' | 'business'; text: string }[],
     intents: publishedIntents
-      .filter(({ sourceFactId }) => otherFacts.some(({ id }) => id === sourceFactId + 1))
+      .filter(({ sourceFactId }) =>
+        otherFacts.some(({ id }) => id === sourceFactId + 1),
+      )
       .map((intent) => ({ ...intent, sourceFactId: intent.sourceFactId + 1 })),
     candidates: [
       {
@@ -878,7 +923,7 @@ const WORKFLOW_GENERATION_INSTRUCTIONS = [
   'Return JSON with exactly factIds, reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage, customerFactQuotes.',
   'Provide one coverage entry per independent customer request; every excerpt',
   'must occur verbatim in the latest customer question.',
-  'Always cite fact 1. It is the server-validated workflow result and must remain'
+  'Always cite fact 1. It is the server-validated workflow result and must remain',
   'the PRIMARY content of the reply, retaining every required next action.',
   'Other facts, if supplied, are owner-published knowledge, not booking authorization.',
   'When the customer also asks independent business questions, answer those that are',
@@ -908,16 +953,19 @@ export function uncoveredCustomerClauses(
   text: string,
   coverage: readonly { excerpt: string }[],
 ): string[] {
-  const clauses = text.split(
-    /(?:\r?\n|;|(?<=[.!?।])\s+|\s+(?:and|aur|also)\s+)/iu,
-  ).map((part) => part.normalize('NFKC').trim()).filter(Boolean);
+  const clauses = text
+    .split(/(?:\r?\n|;|(?<=[.!?।])\s+|\s+(?:and|aur|also)\s+)/iu)
+    .map((part) => part.normalize('NFKC').trim())
+    .filter(Boolean);
   if (clauses.length > 24) return clauses.slice(24);
   return clauses.filter((clause) => {
     const lowered = clause.toLowerCase();
     return !coverage.some(({ excerpt }) => {
       const fragment = excerpt.normalize('NFKC').trim().toLowerCase();
-      return fragment.length >= Math.min(4, clause.length) &&
-        lowered.includes(fragment);
+      return (
+        fragment.length >= Math.min(4, clause.length) &&
+        lowered.includes(fragment)
+      );
     });
   });
 }
@@ -953,7 +1001,9 @@ export async function selectBusinessAnswer(
     facts,
     previousCustomerMessages,
   );
-  return prepared ? (await generateBusinessAnswer(prepared, reportCall)).answer : null;
+  return prepared
+    ? (await generateBusinessAnswer(prepared, reportCall)).answer
+    : null;
 }
 
 /** Preview uses the same verified, non-canned workflow composer as live WhatsApp. */
@@ -1057,28 +1107,40 @@ async function generateBusinessAnswer(
     const matched = generated.data.matchedIntentIds ?? [];
     const coverage = generated.data.requestCoverage ?? [];
     const customerFactQuotes = generated.data.customerFactQuotes ?? [];
-    if (customerFactQuotes.some((excerpt) =>
-      !sanitized.normalize('NFKC').toLowerCase().includes(
-        excerpt.normalize('NFKC').toLowerCase(),
+    if (
+      customerFactQuotes.some(
+        (excerpt) =>
+          !sanitized
+            .normalize('NFKC')
+            .toLowerCase()
+            .includes(excerpt.normalize('NFKC').toLowerCase()),
       )
-    )) return { answer: null, outcome: 'invalid_evidence' };
+    )
+      return { answer: null, outcome: 'invalid_evidence' };
     const quoted = sanitized.normalize('NFKC').toLowerCase();
     // A valid JSON response can still omit clauses. Refuse a partial answer
     // if its coverage map silently drops an independent customer request.
-    if (coverage.length > 0 &&
-        uncoveredCustomerClauses(sanitized, coverage).length > 0)
+    if (
+      coverage.length > 0 &&
+      uncoveredCustomerClauses(sanitized, coverage).length > 0
+    )
       return { answer: null, outcome: 'generation_unusable' };
-    if (coverage.some(({ excerpt, disposition, factIds: refs }) =>
-      !quoted.includes(excerpt.normalize('NFKC').toLowerCase()) ||
-      refs.some((id) => !factIds.includes(id)) ||
-      (disposition === 'ANSWERED' && refs.length === 0) ||
-      (disposition === 'OWNER_REQUIRED' && !ownerFollowUpRequired)
-    )) return { answer: null, outcome: 'invalid_evidence' };
+    if (
+      coverage.some(
+        ({ excerpt, disposition, factIds: refs }) =>
+          !quoted.includes(excerpt.normalize('NFKC').toLowerCase()) ||
+          refs.some((id) => !factIds.includes(id)) ||
+          (disposition === 'ANSWERED' && refs.length === 0) ||
+          (disposition === 'OWNER_REQUIRED' && !ownerFollowUpRequired),
+      )
+    )
+      return { answer: null, outcome: 'invalid_evidence' };
     const allowedIntents = new Set(intents.map(({ id }) => id));
     if (
       new Set(matched).size !== matched.length ||
       matched.some((id) => !allowedIntents.has(id))
-    ) return { answer: null, outcome: 'invalid_evidence' };
+    )
+      return { answer: null, outcome: 'invalid_evidence' };
     // Never accept an unreported gap or an empty answer as a verified reply.
     // Missing topics must be traceable to the actual customer message.
     if (
@@ -1091,9 +1153,10 @@ async function generateBusinessAnswer(
       (workflow && !factIds.includes(1)) ||
       missingTopics.some(
         (topic) =>
-          !sanitized.normalize('NFKC').toLowerCase().includes(
-            topic.normalize('NFKC').toLowerCase(),
-          ),
+          !sanitized
+            .normalize('NFKC')
+            .toLowerCase()
+            .includes(topic.normalize('NFKC').toLowerCase()),
       )
     ) {
       return { answer: null, outcome: 'generation_unusable' };
@@ -1326,7 +1389,7 @@ export class PortfolioOpenRouterService {
     // menu selections are authorized separately by the direct reply policy.
     let answer: string | null = null;
     const earlier =
-      !answer && assistant?.aiEnabled && !input.workflow
+      assistant?.aiEnabled && !input.workflow
         ? await this.database.client.message.findMany({
             where: {
               clinicId,
@@ -1363,59 +1426,67 @@ export class PortfolioOpenRouterService {
           ]
         : [],
     );
-    const pendingState = z.object({
-      pendingOwnerTopics: z.array(z.object({
-        excerpt: z.string().max(160),
-        source: z.string().max(1000),
-        createdAt: z.iso.datetime(),
-      })).max(24).optional(),
-    }).safeParse(conversation.botContextJson);
+    const pendingState = z
+      .object({
+        pendingOwnerTopics: z
+          .array(
+            z.object({
+              excerpt: z.string().max(160),
+              source: z.string().max(1000),
+              createdAt: z.iso.datetime(),
+            }),
+          )
+          .max(24)
+          .optional(),
+      })
+      .safeParse(conversation.botContextJson);
     const pendingContext = pendingState.success
-      ? (pendingState.data.pendingOwnerTopics ?? []).filter((item) =>
-          inbound.createdAt.getTime() - Date.parse(item.createdAt) < 24 * 60 * 60_000 &&
-          inbound.createdAt.getTime() >= Date.parse(item.createdAt),
-        ).map((item) => item.excerpt)
+      ? (pendingState.data.pendingOwnerTopics ?? [])
+          .filter(
+            (item) =>
+              inbound.createdAt.getTime() - Date.parse(item.createdAt) <
+                24 * 60 * 60_000 &&
+              inbound.createdAt.getTime() >= Date.parse(item.createdAt),
+          )
+          .map((item) => item.excerpt)
       : [];
     const previousCustomerMessages = [
-      ...recentTurns.filter((turn) => turn.role === 'customer').map((turn) => turn.text),
+      ...recentTurns
+        .filter((turn) => turn.role === 'customer')
+        .map((turn) => turn.text),
       ...pendingContext.slice(-3),
     ];
     const compiledCatalog = validPublishedIntentCatalog(
       assistant?.intentCatalogJson,
       facts,
     );
-    const prepared =
-      !answer && assistant?.aiEnabled
-        ? input.workflow
-          ? prepareWorkflowReply(
-              customerQuestion,
-              input.fallback.text,
-              facts,
-              compiledCatalog?.intents ?? [],
-            )
-          : prepareBusinessQuestion(
-              customerQuestion,
-              facts,
-              previousCustomerMessages,
-              recentTurns,
-              compiledCatalog?.intents ?? [],
-            )
-        : null;
-    let failureReason =
-      !prepared && !answer ? 'configuration_unavailable' : undefined;
-    if (
-      !prepared &&
-      !answer &&
-      assistant?.aiEnabled &&
-      isOpenRouterConfigured()
-    )
+    const prepared = assistant?.aiEnabled
+      ? input.workflow
+        ? prepareWorkflowReply(
+            customerQuestion,
+            input.fallback.text,
+            facts,
+            compiledCatalog?.intents ?? [],
+          )
+        : prepareBusinessQuestion(
+            customerQuestion,
+            facts,
+            previousCustomerMessages,
+            recentTurns,
+            compiledCatalog?.intents ?? [],
+          )
+      : null;
+    let failureReason = !prepared ? 'configuration_unavailable' : undefined;
+    if (!prepared && assistant?.aiEnabled && isOpenRouterConfigured())
       failureReason = 'no_eligible_facts';
-    let verifiedReplyToCache: {
-      cacheKey: string;
-      reply: string;
-      missingTopics: string[];
-      ownerFollowUpRequired: boolean;
-    } | undefined;
+    let verifiedReplyToCache:
+      | {
+          cacheKey: string;
+          reply: string;
+          missingTopics: string[];
+          ownerFollowUpRequired: boolean;
+        }
+      | undefined;
     let unresolvedTopics: string[] = [];
     let ownerFollowUpRequired = false;
     if (prepared) {
@@ -1493,14 +1564,17 @@ export class PortfolioOpenRouterService {
           unresolvedTopics = generated.answer?.missingTopics ?? [];
           ownerFollowUpRequired =
             generated.answer?.ownerFollowUpRequired === true;
-          if (answer) verifiedReplyToCache = {
-            cacheKey,
-            reply: answer,
-            missingTopics: unresolvedTopics,
-            ownerFollowUpRequired,
-          };
+          if (answer)
+            verifiedReplyToCache = {
+              cacheKey,
+              reply: answer,
+              missingTopics: unresolvedTopics,
+              ownerFollowUpRequired,
+            };
           failureReason = generated.answer
-            ? unresolvedTopics.length ? 'partial_knowledge' : undefined
+            ? unresolvedTopics.length
+              ? 'partial_knowledge'
+              : undefined
             : generated.outcome;
           usage.replyOutcome = generated.outcome;
         } finally {
@@ -1569,11 +1643,16 @@ export class PortfolioOpenRouterService {
         .object({
           flow: z.literal('BUSINESS_WHATSAPP_V1'),
           fallbackCount: z.number().int().min(0).max(3).optional(),
-          pendingOwnerTopics: z.array(z.object({
-            excerpt: z.string().trim().min(1).max(160),
-            source: z.string().min(1).max(1000),
-            createdAt: z.iso.datetime(),
-          })).max(24).optional(),
+          pendingOwnerTopics: z
+            .array(
+              z.object({
+                excerpt: z.string().trim().min(1).max(160),
+                source: z.string().min(1).max(1000),
+                createdAt: z.iso.datetime(),
+              }),
+            )
+            .max(24)
+            .optional(),
         })
         .loose()
         .safeParse(current.botContextJson);
@@ -1587,24 +1666,31 @@ export class PortfolioOpenRouterService {
           createdAt: inbound.createdAt.toISOString(),
         })),
         ...(ownerFollowUpRequired && unresolvedTopics.length === 0
-          ? [{
-              excerpt: customerQuestion.slice(0, 160),
-              source,
-              createdAt: inbound.createdAt.toISOString(),
-            }]
+          ? [
+              {
+                excerpt: customerQuestion.slice(0, 160),
+                source,
+                createdAt: inbound.createdAt.toISOString(),
+              },
+            ]
           : []),
       ];
       const pendingTopics = [
         ...(parsedState.success
-          ? parsedState.data.pendingOwnerTopics ?? []
+          ? (parsedState.data.pendingOwnerTopics ?? [])
           : []),
         ...pendingUpdates,
-      ].filter((item, index, all) =>
-        all.findLastIndex((other) =>
-          other.source === item.source && other.excerpt === item.excerpt,
-        ) === index &&
-        inbound.createdAt.getTime() - Date.parse(item.createdAt) < 24 * 60 * 60_000,
-      ).slice(-24);
+      ]
+        .filter(
+          (item, index, all) =>
+            all.findLastIndex(
+              (other) =>
+                other.source === item.source && other.excerpt === item.excerpt,
+            ) === index &&
+            inbound.createdAt.getTime() - Date.parse(item.createdAt) <
+              24 * 60 * 60_000,
+        )
+        .slice(-24);
       // If generation cannot verify wording, do not expose the internal
       // transactional workflow draft. An owner may always reply from Inbox.
       const reply: TextReply | null = answer
@@ -1641,7 +1727,9 @@ export class PortfolioOpenRouterService {
           data: {
             botContextJson: {
               ...parsedState.data,
-              ...(pendingTopics.length ? { pendingOwnerTopics: pendingTopics } : {}),
+              ...(pendingTopics.length
+                ? { pendingOwnerTopics: pendingTopics }
+                : {}),
               // A verified owner-policy reply is not an AI failure.
               fallbackCount: isFallbackFailure
                 ? Math.min(3, priorFallbacks + 1)
@@ -1779,8 +1867,7 @@ export class PortfolioOpenRouterService {
       isDeepStrictEqual(
         comparablePublishedAssistantConfig(portfolioAssistant),
         comparablePublishedAssistantConfig(assistant),
-      ) &&
-      isDeepStrictEqual(currentKnowledge, knowledge)
+      ) && isDeepStrictEqual(currentKnowledge, knowledge)
     );
   }
 }

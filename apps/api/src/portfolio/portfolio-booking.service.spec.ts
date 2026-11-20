@@ -25,7 +25,9 @@ describe('PostgreSQL portfolio booking policy', () => {
       $queryRaw: vi.fn().mockResolvedValue([]),
       clinic: { update: vi.fn().mockResolvedValue({}) },
       portfolioProfile: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-      portfolioAssistant: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      portfolioAssistant: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
       portfolioCalendar: {
         findUnique: vi.fn().mockResolvedValue(null),
         upsert: vi.fn().mockResolvedValue({}),

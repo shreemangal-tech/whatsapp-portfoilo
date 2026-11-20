@@ -1,7 +1,8 @@
 # Dynamic Multi-Intent WhatsApp Engine — Adversarial Audit
+
 Date: 2026-11-20
 Target: PR #12, `codex/dynamic-multi-intent-engine-20261120`
-Status: **NOT APPROVED FOR MERGE / NOT PRODUCTION READY**
+Status: **Historical source audit; subsequent fixes and executed local verification are recorded in [Implementation Status](IMPLEMENTATION_STATUS.md#dynamic-multi-intent-engine-review--2026-11-20). Live production acceptance remains pending.**
 
 ## Method and limitations
 
@@ -11,10 +12,10 @@ paths. Cross-checked against OpenRouter structured output documentation,
 OWASP prompt-injection/RAG guidance, Prisma `@updatedAt` behavior, Meta
 WhatsApp documentation and BullMQ's idempotent job guidance.
 
-This is a source-level audit, **not** a claim that the whole repository was
-executed or tested. GitHub Actions validation and browser jobs currently
-fail before recording any step, so no successful typecheck, lint, migration,
-UI test, WhatsApp pilot or cost test can be cited.
+This document records the original source-level audit and its contemporary
+findings. Later branch commits and checkout review added fixes and executed
+checks; use Implementation Status for current evidence. Local verification
+does not establish successful hosted CI or a real WhatsApp/OpenRouter pilot.
 
 Severity: P0 = blocks release or core customer correctness; P1 = serious
 functional/reliability defect; P2 = limitation or improvement. The word
@@ -24,6 +25,7 @@ reproduced live-production incident.
 ## Confirmed issues repaired on this PR branch (pending tests)
 
 ### FIX-01 [P0] A 4,096-char message bypassed the 600-char AI router
+
 - `portfolio-whatsapp-menu.ts` `isPortfolioAiQuestion` rejected >600,
   although the new planner, preview and answer generator accepted 4,096.
 - Consequence: multi-paragraph enquiries could fall into the wrong
@@ -33,12 +35,14 @@ reproduced live-production incident.
   still gated/limited (see OPEN-01).
 
 ### FIX-02 [P0] TypeScript parser error in verifier prompt
+
 - `portfolio-openrouter.service.ts` had an unterminated string in the
   `verificationInstructions` list.
 - Change: close the string; scan changed TS/TSX prompt string lines for
   similar anomalies. This is **not** a substitute for the full compiler.
 
 ### FIX-03 [P0] "Owner will confirm" could finish with no owner case
+
 - A fully grounded policy answer can be `complete=true` but still require
   owner action (e.g. an explicit discount approval).
 - Before: case creation was contingent on no answer or missing topics;
@@ -51,18 +55,21 @@ reproduced live-production incident.
   verify owner-action evidence, and run case-persistence integration tests.
 
 ### FIX-04 [P1] Owner case did not show exactly what was unanswered
+
 - When the reply was partially grounded, only the whole customer message
   was saved. Owners could miss the unresolved subquestions.
 - Change: store the exact missing topic excerpts in the Inbox inquiry event
   together with original customer message. Case dedup remains source-based.
 
 ### FIX-05 [P1] Owner Save could falsely return error after data commit
+
 - The catalog budget reservation was outside the compiler's internal
   `try`, despite being awaited after the owner's PostgreSQL commit.
 - Change: wrap whole compiler invocation so the post-commit error is
   isolated. This does not solve Save latency or missing durable retries.
 
 ### FIX-06 [P1] Preview contract rejected new reply metadata
+
 - The strict preview response allowed only five cited facts; new reply
   generation allows ten plus missing topics/owner follow-up metadata.
 - Change: align preview contract and allow the extra optional fields.
@@ -72,6 +79,7 @@ reproduced live-production incident.
 ## Open release blockers: require engineering work and executed tests
 
 ### OPEN-01 [P0 confirmed design gap] Long compound booking not actionable by default
+
 - `isNaturalBookingRequest` rejects texts >600 and texts with many
   conjunctions (`and`, `or`, `aur`). `classifyPortfolioMenuInput`
   rejects >256.
@@ -84,6 +92,7 @@ reproduced live-production incident.
   authorization for real availability.
 
 ### OPEN-02 [P0 confirmed] FAQ/profile Save still waits on network compilation
+
 - `PortfolioAssistantService.put` and `PortfolioProfileService.patch`
   await `rebuildPublishedIntentCatalog` after committing the owner data.
 - The compiler requests model output in repeated rounds with 12-second
@@ -94,6 +103,7 @@ reproduced live-production incident.
   serve the Save response after the DB commit.
 
 ### OPEN-03 [P0 confirmed] Compilation budgeting under-reserves provider calls
+
 - `rebuildPublishedIntentCatalog` reserves one `CUSTOMER_REPLY` attempt,
   then executes multiple provider requests, up to two concurrently, with
   `max_tokens=2400` per call. The shared budget reserves only enough
@@ -105,6 +115,7 @@ reproduced live-production incident.
   provider call, and enforce per-tenant token/cost/concurrency ceilings.
 
 ### OPEN-04 [P1 confirmed] Model output batching exceeds response envelope
+
 - Compiler sends up to 20 facts per model request, permitting up to three
   generated intents per source; each intent can have an 80-char name and
   220-char description.
@@ -116,15 +127,17 @@ reproduced live-production incident.
   per-batch retry/backoff, clear indexing status, and end-to-end stress tests.
 
 ### OPEN-05 [P1 confirmed] Meeting policy edits invalidate but do not rebuild catalog
+
 - `buildBusinessFacts` includes meeting types and booking modes.
 - `PortfolioBookingService.put` updates calendar/policy but never
   schedules `rebuildPublishedIntentCatalog`.
 - A subsequent catalog hash check correctly rejects stale metadata, yet
   nothing retries until a separate assistant/profile edit.
-- Fix: enqueue from *every* owner-published knowledge mutation, including
+- Fix: enqueue from _every_ owner-published knowledge mutation, including
   calendar, meeting types and business-identity updates.
 
 ### OPEN-06 [P1 confirmed] Intent registry is a retrieval hint, not a full action router
+
 - Catalog entries contain only `id, sourceFactId, name, meaning`.
 - Retrieval ranks tokens and limits candidates to 12; generated
   `matchedIntentIds` are validated as members but do not themselves
@@ -136,6 +149,7 @@ reproduced live-production incident.
   allowlisted action dispatcher. Score each requested clause separately.
 
 ### OPEN-07 [P1 confirmed] No exhaustive per-subrequest coverage contract
+
 - Structured reply has a single `complete` boolean and up to ten
   `missingTopics`, but it does not require every independently identified
   customer request to have an answered/pending/clarify disposition.
@@ -144,6 +158,7 @@ reproduced live-production incident.
   source fact or explicit pending owner item; preserve cross-turn goals.
 
 ### OPEN-08 [P1 confirmed] Published owner instruction source allows at most three intents
+
 - The new `businessInstructions` is one up-to-5,000-character source fact.
 - The catalog compiler allows at most three intents per fact.
 - Owners can describe ten unrelated policies in that field; seven can
@@ -152,6 +167,7 @@ reproduced live-production incident.
   spans and dynamic per-source intent count, with defensible hard ceilings.
 
 ### OPEN-09 [P1] Preview and live WhatsApp routes have different semantics
+
 - Preview sends a draft directly to `selectBusinessAnswer` and may use
   deterministic menu routing; live requests can retrieve compiled catalog
   aliases and preserve a persisted meeting state.
@@ -159,6 +175,7 @@ reproduced live-production incident.
   with `NO_SEND` preview mode and no side effects.
 
 ### OPEN-10 [P1] Customer facts and multi-turn goals are not reliably complete
+
 - Context is limited to the recent eight turns. Persistent customer
   memory has only businessName/customerName/serviceInterest/requirement.
 - Budget, order number, multiple unresolved owner questions, corrections
@@ -167,6 +184,7 @@ reproduced live-production incident.
   expiration, correction semantics, replay and owner-visible audit evidence.
 
 ### OPEN-11 [P1] Legitimate customer numeric facts can be rejected
+
 - `supportedNumbersAndLinks` checks all numbers in a reply against
   owner-approved answer evidence only.
 - Example: customer says "my budget is ₹20,000", while published services
@@ -175,6 +193,7 @@ reproduced live-production incident.
   provenance and prohibit customer numbers becoming business quotes.
 
 ### OPEN-12 [P1] No durable indexing retry or owner-visible compile status
+
 - If OpenRouter cannot index a FAQ due to 429, strict-schema rejection or
   budget exhaustion, the catalog stays empty/stale until another edit.
 - Settings may still show a successful Publish even when indexing failed.
@@ -182,6 +201,7 @@ reproduced live-production incident.
   published revision; keep old valid facts accessible with owner handoff.
 
 ### OPEN-13 [P1 confirmed] No executable CI validation evidence
+
 - GitHub Actions `validate` and `admin-browser` fail before any step
   records. There are no verified passing builds or database migration
   results for this PR.
@@ -190,6 +210,7 @@ reproduced live-production incident.
   WhatsApp/OpenRouter pilot before merge.
 
 ### OPEN-14 [P2] No policy for non-text messages and >10 subrequests
+
 - Inbound intent processing mainly handles TEXT and interactive IDs,
   not audio, images or documents.
 - New reply schema caps missing topics, selected cited facts and intent
@@ -198,6 +219,7 @@ reproduced live-production incident.
   of oversized customer enquiries.
 
 ### OPEN-15 [P2] Hardcoded non-greeting workflow replies still exist
+
 - The legacy booking, owner handoff, fallback and menu layer contains
   multiple fixed customer-facing English strings.
 - These are still needed as validated recovery when AI is unavailable;

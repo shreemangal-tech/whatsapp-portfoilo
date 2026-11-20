@@ -27,7 +27,10 @@ export function validPublishedIntentCatalog(
   facts: readonly BusinessFact[],
 ): PublishedIntentCatalog | null {
   const parsed = catalogSchema.safeParse(raw);
-  if (!parsed.success || parsed.data.sourceHash !== publishedKnowledgeHash(facts))
+  if (
+    !parsed.success ||
+    parsed.data.sourceHash !== publishedKnowledgeHash(facts)
+  )
     return null;
   const ids = new Set<string>();
   const counts = new Map<number, number>();

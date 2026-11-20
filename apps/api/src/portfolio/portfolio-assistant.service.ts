@@ -169,7 +169,8 @@ export class PortfolioAssistantService {
       });
       if (business) {
         const { profile, meetingTypes } = publicBusinessView(business);
-        const parsedItems = z.array(businessAssistantItemSchema)
+        const parsedItems = z
+          .array(businessAssistantItemSchema)
           .safeParse(saved.itemsJson);
         const facts = buildBusinessFacts(
           parsedItems.success ? parsedItems.data : [],
@@ -186,13 +187,16 @@ export class PortfolioAssistantService {
       aiEnabled: saved?.aiEnabled ?? false,
       leadAnalysisEnabled: saved?.leadAnalysisEnabled ?? false,
       aiAvailable: isOpenRouterConfigured(),
-      intentLearningStatus: saved?.aiEnabled !== true
-        ? 'DISABLED'
-        : saved.intentIndexRequestedAt
-          ? saved.intentIndexLastError ? 'RETRYING' : 'UPDATING'
-          : catalogReady
-            ? 'READY'
-            : 'NOT_COMPILED',
+      intentLearningStatus:
+        saved?.aiEnabled !== true
+          ? 'DISABLED'
+          : saved.intentIndexRequestedAt
+            ? saved.intentIndexLastError
+              ? 'RETRYING'
+              : 'UPDATING'
+            : catalogReady
+              ? 'READY'
+              : 'NOT_COMPILED',
       welcomeText:
         saved?.welcomeText ?? defaultBusinessAssistantText.welcomeText,
       fallbackText:
@@ -243,7 +247,8 @@ export class PortfolioAssistantService {
     if (
       result.source === 'SAVED_ANSWER' &&
       /^(?:portfolio:answer:|\d+[.)]?$)/iu.test(question.trim())
-    ) return result;
+    )
+      return result;
     const workflow = result.source === 'BUILT_IN';
     if (!draft.aiEnabled || !isOpenRouterConfigured()) {
       if (workflow) {
@@ -300,10 +305,9 @@ export class PortfolioAssistantService {
           ...(generated.ownerFollowUpRequired
             ? { ownerFollowUpRequired: true }
             : {}),
-          handoff: Boolean(
-            generated.ownerFollowUpRequired ||
-            generated.missingTopics?.length,
-          ),
+          handoff:
+            generated.ownerFollowUpRequired === true ||
+            (generated.missingTopics?.length ?? 0) > 0,
         }
       : {
           ...result,
@@ -485,15 +489,27 @@ export class PortfolioAssistantService {
         const answer = await this.previewBusinessAnswer(
           businessId,
           question,
-          buildBusinessFacts(draft.items, profile, meetingTypes, draft.businessInstructions ?? ''),
+          buildBusinessFacts(
+            draft.items,
+            profile,
+            meetingTypes,
+            draft.businessInstructions ?? '',
+          ),
         );
         return answer
-          ? { source: 'AI_MATCH', ...answer, intent,
-              handoff: Boolean(answer.ownerFollowUpRequired || answer.missingTopics?.length),
-              booking }
+          ? {
+              source: 'AI_MATCH',
+              ...answer,
+              intent,
+              handoff:
+                answer.ownerFollowUpRequired === true ||
+                (answer.missingTopics?.length ?? 0) > 0,
+              booking,
+            }
           : {
               source: 'FALLBACK',
-              reply: 'No automatic customer message is sent. The business owner needs to reply in Inbox.',
+              reply:
+                'No automatic customer message is sent. The business owner needs to reply in Inbox.',
               intent,
               handoff: true,
               booking,
@@ -568,16 +584,21 @@ export class PortfolioAssistantService {
       const answer = await this.previewBusinessAnswer(
         businessId,
         question,
-        buildBusinessFacts(draft.items, profile, meetingTypes, draft.businessInstructions ?? ''),
+        buildBusinessFacts(
+          draft.items,
+          profile,
+          meetingTypes,
+          draft.businessInstructions ?? '',
+        ),
       );
       if (answer)
         return {
           source: 'AI_MATCH',
           ...answer,
           intent,
-          handoff: Boolean(
-            answer.ownerFollowUpRequired || answer.missingTopics?.length,
-          ),
+          handoff:
+            answer.ownerFollowUpRequired === true ||
+            (answer.missingTopics?.length ?? 0) > 0,
         };
       return {
         source: 'FALLBACK',

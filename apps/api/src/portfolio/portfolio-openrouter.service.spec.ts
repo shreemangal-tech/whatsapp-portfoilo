@@ -291,7 +291,7 @@ describe('Grounded FAQ reply generation', () => {
       (fetchMock.mock.calls[0]?.[1] as { body: string }).body,
     ) as { messages: { role: string; content: string }[] };
     expect(call.messages[0]?.content).toContain(
-      'server-validated workflow outcome',
+      'server-validated workflow result',
     );
     expect(call.messages[0]?.content).not.toContain(
       'Never claim a meeting was created',
@@ -793,10 +793,7 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
       ownerFollowUpRequired: false,
     });
     await expect(
-      selectBusinessAnswer(
-        'Website price? Can I get a discount?',
-        facts,
-      ),
+      selectBusinessAnswer('Website price? Can I get a discount?', facts),
     ).resolves.toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -880,7 +877,8 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
   it('accepts multi-paragraph WhatsApp questions up to the transport limit', () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'unit-key');
     vi.stubEnv('OPENROUTER_MODEL', 'unit-model');
-    const long = 'Website price? ' + 'My project has several requirements. '.repeat(50);
+    const long =
+      'Website price? ' + 'My project has several requirements. '.repeat(50);
     expect(long.length).toBeGreaterThan(600);
     expect(prepareBusinessQuestion(long, facts)).not.toBeNull();
     expect(prepareBusinessQuestion('A'.repeat(4097), facts)).toBeNull();
@@ -890,7 +888,10 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
     const canonical =
       'Option 1: Consultation (30 min). Reply 1 to continue booking.';
     const extra = [
-      { question: 'What is website pricing?', answer: 'Websites start at ₹15000.' },
+      {
+        question: 'What is website pricing?',
+        answer: 'Websites start at ₹15000.',
+      },
     ];
     const reply =
       'Consultation (30 min) ke liye 1 reply karein. Websites ₹15000 se start hoti hain.';
@@ -966,8 +967,14 @@ describe('Evidence and long-message response boundaries', () => {
     const knowledge = [
       { question: 'Website pricing', answer: 'Website from ₹15000.' },
       { question: 'SEO pricing', answer: 'SEO plans start at ₹5000.' },
-      { question: 'Meeting requests', answer: 'The team will connect about meetings.' },
-      { question: 'Refund eligibility', answer: 'Refund policy is subject to written approval.' },
+      {
+        question: 'Meeting requests',
+        answer: 'The team will connect about meetings.',
+      },
+      {
+        question: 'Refund eligibility',
+        answer: 'Refund policy is subject to written approval.',
+      },
     ];
     const result = retrieveCompoundBusinessFacts(
       'Tell me website pricing. SEO pricing too? Also can we arrange a meeting; I have a refund question.',
@@ -987,7 +994,8 @@ describe('Evidence and long-message response boundaries', () => {
 
   it('permits a customer-provided budget only with exact source evidence', async () => {
     const question = 'I want a website and my budget is ₹20,000.';
-    const reply = 'Aapka ₹20,000 budget note kiya. Websites ₹15000 se start hoti hain.';
+    const reply =
+      'Aapka ₹20,000 budget note kiya. Websites ₹15000 se start hoti hain.';
     const fetchMock = provider({
       factIds: [1],
       reply,
@@ -1011,7 +1019,10 @@ describe('Evidence and long-message response boundaries', () => {
     });
     await expect(
       selectBusinessAnswer(question, [
-        { question: 'Website pricing', answer: 'Websites ₹15000 se start hoti hain.' },
+        {
+          question: 'Website pricing',
+          answer: 'Websites ₹15000 se start hoti hain.',
+        },
       ]),
     ).resolves.toMatchObject({ reply });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -1073,7 +1084,10 @@ describe('Owner revision vs derived intent indexing', () => {
       } as never),
     );
     expect(comparablePublishedAssistantConfig(owner as never)).not.toEqual(
-      comparablePublishedAssistantConfig({ ...owner, aiEnabled: false } as never),
+      comparablePublishedAssistantConfig({
+        ...owner,
+        aiEnabled: false,
+      } as never),
     );
   });
 });
@@ -1096,11 +1110,13 @@ describe('No-knowledge customer handoff is still an AI-verified reply', () => {
       ownerFollowUpRequired: true,
       matchedIntentIds: [],
       customerFactQuotes: [],
-      requestCoverage: [{
-        excerpt: question,
-        disposition: 'OWNER_REQUIRED',
-        factIds: [],
-      }],
+      requestCoverage: [
+        {
+          excerpt: question,
+          disposition: 'OWNER_REQUIRED',
+          factIds: [],
+        },
+      ],
     });
     await expect(selectBusinessAnswer(question, [])).resolves.toEqual({
       reply,
@@ -1129,24 +1145,25 @@ describe('No-knowledge customer handoff is still an AI-verified reply', () => {
 
 describe('Per-clause long-message coverage guard', () => {
   it('does not accept a complete answer when the third independent request is missing', () => {
-    expect(uncoveredCustomerClauses(
-      'Website pricing? SEO timeline? Kal meeting possible hai?',
-      [
-        { excerpt: 'Website pricing?' },
-        { excerpt: 'SEO timeline?' },
-      ],
-    )).toEqual(['Kal meeting possible hai?']);
+    expect(
+      uncoveredCustomerClauses(
+        'Website pricing? SEO timeline? Kal meeting possible hai?',
+        [{ excerpt: 'Website pricing?' }, { excerpt: 'SEO timeline?' }],
+      ),
+    ).toEqual(['Kal meeting possible hai?']);
   });
 
   it('accepts every source-quoted clause without hardcoded industry intents', () => {
-    expect(uncoveredCustomerClauses(
-      'Bhai website chahiye and SEO bhi aur meeting kal?',
-      [
-        { excerpt: 'website chahiye' },
-        { excerpt: 'SEO bhi' },
-        { excerpt: 'meeting kal?' },
-      ],
-    )).toEqual([]);
+    expect(
+      uncoveredCustomerClauses(
+        'Bhai website chahiye and SEO bhi aur meeting kal?',
+        [
+          { excerpt: 'website chahiye' },
+          { excerpt: 'SEO bhi' },
+          { excerpt: 'meeting kal?' },
+        ],
+      ),
+    ).toEqual([]);
   });
 
   it('rejects an AI answer that omits one clause even if its verifier might accept it', async () => {
@@ -1158,16 +1175,20 @@ describe('Per-clause long-message coverage guard', () => {
       ownerFollowUpRequired: false,
       matchedIntentIds: [],
       customerFactQuotes: [],
-      requestCoverage: [{
-        excerpt: 'Website price?',
-        disposition: 'ANSWERED',
-        factIds: [1],
-      }],
+      requestCoverage: [
+        {
+          excerpt: 'Website price?',
+          disposition: 'ANSWERED',
+          factIds: [1],
+        },
+      ],
     });
-    await expect(selectBusinessAnswer(
-      'Website price? What is the delivery timeline?',
-      facts,
-    )).resolves.toBeNull();
+    await expect(
+      selectBusinessAnswer(
+        'Website price? What is the delivery timeline?',
+        facts,
+      ),
+    ).resolves.toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

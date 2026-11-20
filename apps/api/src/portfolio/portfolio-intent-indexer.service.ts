@@ -13,7 +13,10 @@ const leaseMs = 90_000;
 
 /** Bounded retry delay: a busy or unavailable AI provider never blocks Save. */
 export function nextIntentRetryDelayMs(attempts: number): number {
-  return Math.min(30 * 60_000, 30_000 * 2 ** Math.min(6, Math.max(0, attempts - 1)));
+  return Math.min(
+    30 * 60_000,
+    30_000 * 2 ** Math.min(6, Math.max(0, attempts - 1)),
+  );
 }
 
 @Injectable()
@@ -28,7 +31,10 @@ export class PortfolioIntentIndexerService
 
   onApplicationBootstrap(): void {
     if (process.env.QUEUE_WORKERS_ENABLED !== 'true') return;
-    this.timer = setInterval(() => void this.reconcile(), scanIntervalMs).unref();
+    this.timer = setInterval(
+      () => void this.reconcile(),
+      scanIntervalMs,
+    ).unref();
     void this.reconcile();
   }
 
@@ -55,7 +61,8 @@ export class PortfolioIntentIndexerService
         orderBy: [{ intentIndexNextAttemptAt: 'asc' }, { clinicId: 'asc' }],
         take: 8,
       });
-      for (const { clinicId } of jobs) await this.process(clinicId, now, leaseBefore);
+      for (const { clinicId } of jobs)
+        await this.process(clinicId, now, leaseBefore);
     } catch (error) {
       this.logger.warn({
         event: 'INTENT_INDEX_SCAN_FAILED',
@@ -106,7 +113,12 @@ export class PortfolioIntentIndexerService
             AND intent_index_claimed_at = ${claimed.claimedAt}
         `;
       } else if (outcome === 'RETRY') {
-        await this.release(clinicId, claimed.claimedAt, claimed.attempts, 'MODEL_OR_BUDGET_UNAVAILABLE');
+        await this.release(
+          clinicId,
+          claimed.claimedAt,
+          claimed.attempts,
+          'MODEL_OR_BUDGET_UNAVAILABLE',
+        );
       }
     } catch (error) {
       await this.release(

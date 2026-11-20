@@ -72,11 +72,20 @@ export async function reservePortfolioAiAttempt(
   client: PrismaClient,
   clinicId: string,
   conversationId: string,
-  purpose: 'CUSTOMER_REPLY' | 'LEAD_ANALYSIS' | 'INTENT_COMPILATION' | 'OWNER_PREVIEW' = 'CUSTOMER_REPLY',
+  purpose:
+    | 'CUSTOMER_REPLY'
+    | 'LEAD_ANALYSIS'
+    | 'INTENT_COMPILATION'
+    | 'OWNER_PREVIEW' = 'CUSTOMER_REPLY',
   callCompletionTokens = reservedCompletionTokens,
 ): Promise<string | null> {
   // Every catalog batch reserves its own provider call and output capacity.
-  if (!Number.isSafeInteger(callCompletionTokens) || callCompletionTokens < 1 || callCompletionTokens > 8000) return null;
+  if (
+    !Number.isSafeInteger(callCompletionTokens) ||
+    callCompletionTokens < 1 ||
+    callCompletionTokens > 8000
+  )
+    return null;
   // Planning shares the exact same customer-reply allowance as generation.
   // A feature flag must never silently increase the business's spend ceiling.
   const daily = positiveLimit(process.env.PORTFOLIO_AI_DAILY_ATTEMPTS, 100);

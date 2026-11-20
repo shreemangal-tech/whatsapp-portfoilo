@@ -289,10 +289,8 @@ export class PortfolioTurnPlannerService {
     const { clinicId, message, sourceMessageId } = input;
     const exactIntent = classifyPortfolioMenuInput(message);
     if (
-      // Business-owner AI opt-in is the activation gate; the generic
-      // contextual action planner is enabled by default. Operators retain
-      // an explicit emergency kill switch without hardcoding business intents.
-      process.env.PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED === 'false' ||
+      // Keep rollout aligned with production Compose until live acceptance.
+      process.env.PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED !== 'true' ||
       !isOpenRouterConfigured() ||
       !message.trim() ||
       // WhatsApp text messages can contain several independent requests.

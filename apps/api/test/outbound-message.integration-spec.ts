@@ -18,6 +18,8 @@ import { DatabaseService } from '../src/database/database.service.js';
 import { MailService } from '../src/mail/mail.service.js';
 import { PortfolioHandoffEmailService } from '../src/portfolio/portfolio-handoff-email.service.js';
 import { PortfolioTurnPlannerService } from '../src/portfolio/portfolio-turn-planner.service.js';
+import { PortfolioIntentIndexerService } from '../src/portfolio/portfolio-intent-indexer.service.js';
+import { PortfolioAssistantService } from '../src/portfolio/portfolio-assistant.service.js';
 import { latestPortfolioInbound } from '../src/whatsapp/outbound/portfolio-latest-inbound.js';
 import {
   finishPortfolioAiAttempt,
@@ -1061,7 +1063,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           const allowance =
             budget === 'attempts'
               ? { aiDailyReplyLimit: limit }
-              : { aiDailyCompletionTokenLimit: limit * 500 };
+              : { aiDailyCompletionTokenLimit: limit * 800 };
           await expect(
             commerce.updatePlan(plan.id, platformOwnerId, allowance),
           ).resolves.toMatchObject(allowance);
@@ -2086,7 +2088,10 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         });
         await database.client.portfolioAssistant.upsert({
           where: { clinicId },
-          update: { aiEnabled: verdict !== 'disabled' },
+          update: {
+            aiEnabled: verdict !== 'disabled',
+            fallbackText: 'The owner can reply.',
+          },
           create: {
             clinicId,
             aiEnabled: verdict !== 'disabled',
@@ -2209,7 +2214,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           verdict === 'accepted'
             ? {
                 status: 'SENT',
-                textBody: expect.stringContaining('Published consultation') as unknown,
+                textBody: expect.stringContaining(
+                  'Published consultation',
+                ) as unknown,
               }
             : noOwnerFallback
               ? { status: 'FAILED' }
@@ -2249,7 +2256,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     const assistant = {
       aiEnabled: false,
       welcomeText: defaultBusinessAssistantText.welcomeText,
-      fallbackText: defaultBusinessAssistantText.fallbackText,
+      fallbackText: 'Your request has been saved. The owner can reply here.',
       itemsJson: [],
     };
     await database.client.portfolioAssistant.upsert({
@@ -2279,6 +2286,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     text: string,
     at?: Date,
     receivedAt = new Date(),
+    media?: { type: 'IMAGE'; mediaId: string; caption: string },
   ) {
     const current = await database.client.conversation.findUniqueOrThrow({
       where: { id: conversationId },
@@ -2301,7 +2309,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           phoneNumberId: '800000000001',
           fromE164: '+14155550100',
           occurredAt: occurredAt.toISOString(),
-          content: { type: 'TEXT', text },
+          content: media ?? { type: 'TEXT', text },
         },
       },
     });
@@ -2319,6 +2327,45 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     expect(jobs.length).toBeLessThanOrEqual(1);
     return { source, job: jobs[0], occurredAt };
   }
+
+  it('saves media for owner review without disabling the following booking request', async () => {
+    await setupContactJourney();
+    const before = http.requests.length;
+    const media = await receiveContactText('', undefined, new Date(), {
+      type: 'IMAGE',
+      mediaId: 'fixture-media',
+      caption: 'Project reference',
+    });
+    expect(media.job).toBeUndefined();
+    await expect(
+      database.client.portfolioInquiryEvent.findUniqueOrThrow({
+        where: {
+          clinicId_sourceMessageId: { clinicId, sourceMessageId: media.source },
+        },
+      }),
+    ).resolves.toMatchObject({
+      content: expect.stringContaining('Project reference') as unknown,
+    });
+    await expect(
+      database.client.conversation.findUniqueOrThrow({
+        where: { id: conversationId },
+      }),
+    ).resolves.toMatchObject({ mode: 'BOT', botState: 'IDLE' });
+    const booking = await receiveContactText('BOOK');
+    if (!booking.job)
+      throw new Error('Expected the next booking request to continue.');
+    await processor.process(booking.job);
+    await processor.process(booking.job);
+    expect(http.requests).toHaveLength(before + 1);
+    await expect(
+      database.client.conversation.findUniqueOrThrow({
+        where: { id: conversationId },
+      }),
+    ).resolves.toMatchObject({
+      mode: 'BOT',
+      botContextJson: { stage: 'CONTACT_NAME' },
+    });
+  });
 
   it('persists a request-only meeting and sends one receipt per signed turn without AI', async () => {
     await setupContactJourney();
@@ -2353,12 +2400,10 @@ describe('outbound WhatsApp persistence and dispatch', () => {
             where: { id: conversationId },
           }),
         ).resolves.toMatchObject({ mode: 'BOT', botContextJson: { stage } });
-        if (index === 3) {
-          expect(message.textBody).toContain('owner@example.test');
-          expect(message.textBody).toContain('+14155550123');
-        }
-        if (index === steps.length - 1)
-          expect(message.textBody).toContain('not confirmed');
+        if (index > 0)
+          expect(message.textBody).toBe(
+            'Your request has been saved. The owner can reply here.',
+          );
         lastSource = turn.source;
       }
       const event =
@@ -2528,7 +2573,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     ).rejects.toMatchObject({ code: 'BUSINESS_HANDOFF_SOURCE_INVALID' });
   });
 
-  it('delivers a first-contact booking and published location through workflow recovery once', async () => {
+  it('keeps first-contact booking/location evidence internal and sends only the owner fallback without AI', async () => {
     await setupContactJourney();
     await database.client.portfolioProfile.upsert({
       where: { clinicId },
@@ -2554,6 +2599,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         portfolioAiWorkflow: true,
         portfolioAiSource: turn.source,
       },
+      textBody: expect.stringContaining('123 Fixture Street') as unknown,
     });
     await processor.process(turn.job);
     await processor.process(turn.job);
@@ -2564,7 +2610,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       }),
     ).resolves.toMatchObject({
       status: 'SENT',
-      textBody: expect.stringContaining('123 Fixture Street') as unknown,
+      textBody: 'Your request has been saved. The owner can reply here.',
     });
     await expect(
       database.client.conversation.findUniqueOrThrow({
@@ -2604,11 +2650,11 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         expect(message.status).toBe('SENT');
         if (index === 1) {
           projectSource = turn.source;
-          expect(message.textBody).toContain('website like amazon type');
         }
-        if (index === 4)
-          expect(message.textBody).toContain('two different times');
-        if (index === 6) expect(message.textBody).toContain('not confirmed');
+        if (index > 0)
+          expect(message.textBody).toBe(
+            'Your request has been saved. The owner can reply here.',
+          );
       }
       await expect(
         database.client.conversation.findUniqueOrThrow({
@@ -2738,7 +2784,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           where: { id: turn.job.messageId },
         });
         expect(reply.status).toBe('SENT');
-        if (index === 1) expect(reply.textBody).toContain('Reply BOOK');
+        expect(reply.textBody).toBe(
+          'Your request has been saved. The owner can reply here.',
+        );
         await expect(
           database.client.conversation.findUniqueOrThrow({
             where: { id: conversationId },
@@ -2763,6 +2811,138 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       vi.unstubAllEnvs();
     }
   });
+
+  it.each(['publish', 'owner-edit'] as const)(
+    'claims intent compilation once across workers and handles %s safely',
+    async (scenario) => {
+      await setupContactJourney();
+      await database.client.portfolioAiReplyAttempt.deleteMany({
+        where: { clinicId },
+      });
+      const now = new Date();
+      const saved = await database.client.portfolioAssistant.update({
+        where: { clinicId },
+        data: {
+          aiEnabled: true,
+          businessInstructions:
+            'Published fixture policy for customer questions.',
+          intentCatalogJson: {},
+          intentIndexWorkJson: {},
+          intentIndexRequestedAt: now,
+          intentIndexNextAttemptAt: now,
+          intentIndexClaimedAt: null,
+          intentIndexAttempts: 0,
+        },
+      });
+      vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
+      vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+      vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
+      let release: () => void = () => undefined;
+      let entered: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const started = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const model = vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const request = JSON.parse(init?.body as string) as {
+          messages: { content: string }[];
+        };
+        const { sources } = JSON.parse(
+          request.messages[1]?.content ?? '{}',
+        ) as { sources: { sourceFactId: number }[] };
+        entered();
+        await gate;
+        return Response.json({
+          usage: { prompt_tokens: 10, completion_tokens: 10, cost: 0.001 },
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: {
+                content: JSON.stringify({
+                  intents: sources.map(({ sourceFactId }) => ({
+                    sourceFactId,
+                    name: 'Published fixture fact',
+                    meaning: 'Customer asks about this owner-published source.',
+                  })),
+                }),
+              },
+            },
+          ],
+        });
+      });
+      vi.stubGlobal('fetch', model);
+      try {
+        const first = new PortfolioIntentIndexerService(database).reconcile(
+          now,
+        );
+        await started;
+        await new PortfolioIntentIndexerService(database).reconcile(now);
+        expect(model).toHaveBeenCalledOnce();
+        if (scenario === 'owner-edit') {
+          await database.client.portfolioAssistant.update({
+            where: { clinicId },
+            data: {
+              businessInstructions: 'Newer published policy.',
+              intentIndexClaimedAt: null,
+              intentIndexWorkJson: {},
+              intentIndexRequestedAt: now,
+              intentIndexNextAttemptAt: now,
+            },
+          });
+        }
+        release();
+        await first;
+        if (scenario === 'owner-edit') {
+          await expect(
+            database.client.portfolioAssistant.findUniqueOrThrow({
+              where: { clinicId },
+            }),
+          ).resolves.toMatchObject({
+            businessInstructions: 'Newer published policy.',
+            intentCatalogJson: {},
+            intentIndexWorkJson: {},
+            intentIndexRequestedAt: now,
+          });
+        } else {
+          for (let batch = 1; batch <= 8; batch++) {
+            await new PortfolioIntentIndexerService(database).reconcile(
+              new Date(now.getTime() + batch * 30_000),
+            );
+          }
+          await expect(
+            app.get(PortfolioAssistantService).get(clinicId, 'OWNER'),
+          ).resolves.toMatchObject({ intentLearningStatus: 'READY' });
+          await expect(
+            database.client.portfolioAssistant.findUniqueOrThrow({
+              where: { clinicId },
+            }),
+          ).resolves.toMatchObject({
+            updatedAt: saved.updatedAt,
+            intentIndexRequestedAt: null,
+            intentIndexClaimedAt: null,
+          });
+        }
+        const attempts = await database.client.portfolioAiReplyAttempt.findMany(
+          { where: { clinicId } },
+        );
+        expect(attempts).toHaveLength(model.mock.calls.length);
+        expect(
+          attempts.every(
+            (attempt) =>
+              attempt.reservedCompletionTokens === 2400 &&
+              attempt.finishedAt !== null &&
+              attempt.meteredCalls === 1,
+          ),
+        ).toBe(true);
+      } finally {
+        release();
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it('runs an enabled metered planner outside webhook locks and applies sourced meeting details once', async () => {
     await setupContactJourney();
@@ -3177,16 +3357,16 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           where: { id: delayed.messageId },
         }),
       ).resolves.toMatchObject({
-        status: 'SENT',
-        textBody: defaultBusinessAssistantText.fallbackText,
-        failureCode: null,
+        status: 'FAILED',
+        textBody: null,
+        failureCode: 'BUSINESS_AI_DEADLINE',
       });
       await expect(
         database.client.conversation.findUniqueOrThrow({
           where: { id: conversationId },
         }),
       ).resolves.toMatchObject({ mode: 'BOT' });
-      expect(http.requests).toHaveLength(requests + 3);
+      expect(http.requests).toHaveLength(requests + 2);
       vi.stubEnv('PORTFOLIO_AI_DAILY_ATTEMPTS', '0');
       const blocked = await receive('Aap kis tarah ka kaam karte hain');
       const calls = model.mock.calls.length;
@@ -3197,9 +3377,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           where: { id: blocked.messageId },
         }),
       ).resolves.toMatchObject({
-        status: 'SENT',
-        textBody: expect.stringContaining('Reply BOOK') as unknown,
-        failureCode: null,
+        status: 'FAILED',
+        textBody: null,
+        failureCode: 'BUSINESS_AI_BUDGET_UNAVAILABLE',
       });
       await expect(
         database.client.conversation.findUniqueOrThrow({

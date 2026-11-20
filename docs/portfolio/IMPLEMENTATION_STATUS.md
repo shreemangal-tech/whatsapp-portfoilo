@@ -1,6 +1,14 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated 2026-11-19 for the conversation orchestrator V2 branch review and local verification.
+Updated 2026-11-20 for the dynamic multi-intent engine review and local verification.
+
+## Dynamic multi-intent engine review — 2026-11-20
+
+- Reviewed `codex/dynamic-multi-intent-engine-20261120@bbd708e` against `main@ff9384e`. Owner-published instructions join the existing profile/FAQ knowledge. A durable, bounded and metered index worker compiles source-linked retrieval metadata; published facts and transactional booking remain authoritative. Verified partial answers persist exact unresolved topics in Inbox before delivery.
+- Fixed two syntax errors, formatting/lint/type errors and obsolete provider/preview fixtures. Preserved explicit contextual-planner rollout enablement to match production Compose. Corrected the preview textarea's accessible label after typing, verified desktop/mobile publication, and kept media owner review from automatically switching BOT into HUMAN or destroying an active intake.
+- Added real PostgreSQL tests for atomic claims across two index workers, resumable catalog publication, source edits invalidating an in-flight compilation, actual per-call token reservations/usage, and a media case followed by a usable booking request. Updated outage journeys to require a configured owner-authored fallback or no send; internal booking drafts and the shipped fallback are not customer delivery authorization.
+- Passed frozen dependency installation, Prisma generation, repository formatting, workspace unit tests (712 API, 234 admin, 158 contracts and shared-package suites), workspace lint/typecheck/build, six API E2E tests and four Chromium assistant/owner journeys including mobile. A fresh dedicated PostgreSQL/Redis run applied all 57 migrations and passed all 294 API integration tests across 37 files plus 13 database tests. The final separate outbound run passed all 58 tests, including the new index-claim/source-edit and media-continuation journeys. Failed syntax, obsolete-fixture, accessibility and lint runs are not passing evidence.
+- Two additive migrations introduce instructions/catalog metadata, the durable index outbox and per-call token reservation storage. Apply migrations before starting the new application images. No original-clinic checkout or production data was changed. Deployment, exact-head hosted CI and live Meta/OpenRouter acceptance remain unverified; P-008/full live V1 acceptance remains incomplete.
 
 ## Conversation orchestrator V2 review — 2026-11-19
 

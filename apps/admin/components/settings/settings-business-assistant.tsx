@@ -158,26 +158,32 @@ export function SettingsBusinessAssistant({
     if (!knowledgeIndexing) return;
     const controller = new AbortController();
     const interval = setInterval(() => {
-      void apiRequest('/business/current/assistant', businessAssistantConfigSchema, {
-        clinicId,
-        token,
-        signal: controller.signal,
-      }).then((saved) => {
-        if (controller.signal.aborted) return;
-        setState((previous) => {
-          if (previous.status !== 'ready') return previous;
-          const hasLocalEdits =
-            JSON.stringify(normalize(previous.draft)) !==
-            JSON.stringify(normalize(asDraft(previous.saved)));
-          return {
-            status: 'ready',
-            saved,
-            draft: hasLocalEdits ? previous.draft : asDraft(saved),
-          };
+      void apiRequest(
+        '/business/current/assistant',
+        businessAssistantConfigSchema,
+        {
+          clinicId,
+          token,
+          signal: controller.signal,
+        },
+      )
+        .then((saved) => {
+          if (controller.signal.aborted) return;
+          setState((previous) => {
+            if (previous.status !== 'ready') return previous;
+            const hasLocalEdits =
+              JSON.stringify(normalize(previous.draft)) !==
+              JSON.stringify(normalize(asDraft(previous.saved)));
+            return {
+              status: 'ready',
+              saved,
+              draft: hasLocalEdits ? previous.draft : asDraft(saved),
+            };
+          });
+        })
+        .catch(() => {
+          // Temporary refresh outages do not destroy unpublished owner edits.
         });
-      }).catch(() => {
-        // Temporary refresh outages do not destroy unpublished owner edits.
-      });
     }, 15_000);
     return () => {
       clearInterval(interval);
@@ -254,8 +260,8 @@ export function SettingsBusinessAssistant({
     <section className={styles.root} aria-label="Questions & replies">
       <h2 className={styles.title}>Questions &amp; replies</h2>
       <p className={styles.description}>
-        Tell AI about your business, add answers if useful, test a reply,
-        then publish your changes.
+        Tell AI about your business, add answers if useful, test a reply, then
+        publish your changes.
       </p>
       <a className={styles.testLink} href="#business-reply-test">
         Jump to reply tester
@@ -322,7 +328,9 @@ export function SettingsBusinessAssistant({
               rows={6}
               maxLength={5000}
               value={draft.businessInstructions ?? ''}
-              placeholder={'For website enquiries, ask what type of website the customer needs.\nIf someone asks about a meeting, say our team will connect with them soon.\nDiscounts must be confirmed by the owner.'}
+              placeholder={
+                'For website enquiries, ask what type of website the customer needs.\nIf someone asks about a meeting, say our team will connect with them soon.\nDiscounts must be confirmed by the owner.'
+              }
               onChange={(event) => {
                 updateDraft({ businessInstructions: event.target.value });
               }}
@@ -586,10 +594,11 @@ export function SettingsBusinessAssistant({
           >
             <div className={styles.testArea}>
               <label className={styles.testField}>
-                <span>
+                <span id="business-assistant-preview-label">
                   {previewContext ? 'Customer reply' : 'Customer question'}
                 </span>
                 <textarea
+                  aria-labelledby="business-assistant-preview-label"
                   rows={4}
                   value={previewQuestion}
                   maxLength={4096}

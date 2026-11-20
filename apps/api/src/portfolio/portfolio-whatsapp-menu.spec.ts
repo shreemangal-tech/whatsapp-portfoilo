@@ -272,9 +272,9 @@ describe('Deterministic WhatsApp menu', () => {
         },
       ],
     };
-    expect(
-      findPortfolioAnswer('opening hours', assistant)?.answer,
-    ).toContain('9 AM');
+    expect(findPortfolioAnswer('opening hours', assistant)?.answer).toContain(
+      '9 AM',
+    );
     expect(
       findPortfolioAnswer('Could you share your opening hours?', assistant),
     ).toBeNull();

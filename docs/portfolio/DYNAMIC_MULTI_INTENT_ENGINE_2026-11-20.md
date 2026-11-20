@@ -43,7 +43,7 @@ supported answers or unresolved owner follow-ups.
   completeness flag and exact unresolved excerpts (`missingTopics`).
 - An AI verifier must confirm the business answer and all cited facts.
   Unknown claims, unsupported prices, date promises and bookings are rejected.
-- A *verified partial* answer is delivered together with a natural explanation
+- A _verified partial_ answer is delivered together with a natural explanation
   that the owner must confirm missing details; the worker stores the inbound
   request as a tenant-scoped Inbox/Leads case before authorizing delivery.
 - A fully unknown question takes the existing owner-handoff path.
@@ -74,7 +74,7 @@ rather than added as new hardcoded phrase lists.
   governs the separate pre-transaction customer-fact planner; it is NOT
   required for the compiled catalog + grounded outbound reply flow.
 - Automatic intent compilation currently runs as part of owner publication,
-  *outside* the DB transaction. Publishing a very large catalog may be slower.
+  _outside_ the DB transaction. Publishing a very large catalog may be slower.
   For high-volume SaaS deployments, move compilation to a durable,
   per-tenant coalescing queue with retries and an explicit compile-status UI.
 - Catalog generation consumes the shared AI attempt and token budget.
