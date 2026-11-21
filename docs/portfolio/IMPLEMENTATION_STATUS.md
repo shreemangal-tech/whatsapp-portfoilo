@@ -2,6 +2,13 @@
 
 Updated 2026-11-21 for production coverage-rejection diagnostics.
 
+## Short-request missing-topic source constraint — 2026-11-21
+
+- Production `7d987c9` rejected a fresh website request with `generation/missing_topic_not_in_message`. The coverage excerpt was constrained, but unresolved-topic generation remained free text. This mismatch allowed paraphrased or historical topics that the current-message source check correctly rejected.
+- For short single requests, both coverage excerpts and missing topics now use the same sanitized current-question enum in the provider schema. Missing topics may be empty or contain that exact request once. Instructions explicitly prohibit paraphrasing or copying historical topics into that field. Compound requests retain their existing per-clause handling; post-generation source validation, owner-review derivation and independent verification remain required.
+- Regression assertions inspect both provider schema fields for the two observed website phrasings. Existing tests cover invented topics, unsupported verifier verdicts and the two-turn website/Amazon conversation. This is a bounded correction for the reported failure; it does not establish full live chat reliability. No migration, dependency, extra model call or retry was added. Live Meta/OpenRouter acceptance remains pending.
+- Passed 736 API unit tests, all 300 PostgreSQL integration tests across 37 files, six API E2E tests, API lint/typecheck/build and scoped formatting/diff checks. No admin implementation changed. These are deterministic local checks; real-provider output quality and full live acceptance remain unverified.
+
 ## Missing-topic owner-review reconciliation — 2026-11-21
 
 - Production release `7456e1a` delivered the initial website reply, but rejected the next `I want website like amazon` turn with `generation/missing_topics_without_owner_review`. The separately logged `lead_verification/unsupported_extraction` concerns lead analysis and is not the outbound reply's rejection reason.

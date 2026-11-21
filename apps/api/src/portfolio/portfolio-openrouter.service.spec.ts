@@ -62,6 +62,10 @@ function generationRequest(model: ReturnType<typeof provider>) {
       json_schema: {
         schema: {
           properties: {
+            missingTopics: {
+              items: { type: string; enum?: string[] };
+              maxItems: number;
+            };
             requestCoverage: {
               items: {
                 properties: { excerpt: { type: string; enum?: string[] } };
@@ -163,6 +167,12 @@ describe('Grounded FAQ reply generation', () => {
         request.response_format.json_schema.schema.properties.requestCoverage
           .items.properties.excerpt,
       ).toEqual({ type: 'string', enum: [question] });
+      expect(
+        request.response_format.json_schema.schema.properties.missingTopics,
+      ).toMatchObject({
+        items: { type: 'string', enum: [question] },
+        maxItems: 1,
+      });
       const content = request.messages[1]?.content;
       if (!content) throw new Error('Expected model input');
       expect(

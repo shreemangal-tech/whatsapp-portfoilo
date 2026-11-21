@@ -264,6 +264,7 @@ const GROUNDING_INSTRUCTIONS = [
   'customer request, including requirements and corrections. excerpt must be',
   'an exact substring of the latest customer message, never a paraphrase.',
   'If requiredCoverageExcerpt is supplied, copy it exactly into requestCoverage.excerpt; do not correct grammar, add articles or translate it.',
+  'When requiredCoverageExcerpt is supplied, missingTopics must be [] or [requiredCoverageExcerpt]. Never put a paraphrase or an earlier conversation topic in missingTopics.',
   'Use disposition ANSWERED when cited owner facts support the answer,',
   'OWNER_REQUIRED when a human decision is needed, and NEEDS_CLARIFICATION',
   'when one specific customer detail must be requested before answering.',
@@ -1145,6 +1146,12 @@ async function generateBusinessAnswer(
               ...groundingResponseFormat.json_schema.schema,
               properties: {
                 ...groundingResponseFormat.json_schema.schema.properties,
+                missingTopics: {
+                  ...groundingResponseFormat.json_schema.schema.properties
+                    .missingTopics,
+                  items: { type: 'string', enum: [sanitized] },
+                  maxItems: 1,
+                },
                 requestCoverage: {
                   ...coverageSchema,
                   items: {
