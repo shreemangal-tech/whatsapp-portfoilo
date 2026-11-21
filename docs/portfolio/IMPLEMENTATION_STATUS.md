@@ -1,6 +1,12 @@
 # WhatsApp Portfolio — Implementation Status
 
-Updated 2026-11-20 for website-requirement reply recovery and safe validation diagnostics.
+Updated 2026-11-21 for production coverage-rejection diagnostics.
+
+## Production coverage rejection investigation — 2026-11-21
+
+- The owner confirmed release `15ed6eb` is deployed. A fresh website request still failed with `invalid_evidence`; the worker reported `generation/coverage_quote_or_reference`. This establishes a pre-verifier coverage rejection, but the historical event combines four predicates and cannot identify which one failed.
+- Split that event into `coverage_quote_not_in_message`, `coverage_fact_not_in_top_level`, `coverage_answered_without_fact` and `coverage_owner_review_not_requested`. Validation, evidence requirements and send authorization are unchanged. Four regression cases confirm each failure stops before verification and emits its specific reason without customer text.
+- Passed scoped formatting, API lint/typecheck/build, all 732 API unit tests, all 299 API PostgreSQL integration tests across 37 files in the dedicated test database, and six API E2E tests. No admin/browser behavior, migration or dependency changed. Deployment and a fresh live diagnostic result are required before a corrective behavior change can be justified. This diagnostic change does not resolve or prove resolution of the production reply failure; P-008/live acceptance remain incomplete.
 
 ## Website requirement validation and diagnostics — 2026-11-20
 

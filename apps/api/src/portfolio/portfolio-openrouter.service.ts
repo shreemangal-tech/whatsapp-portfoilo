@@ -1208,16 +1208,21 @@ async function generateBusinessAnswer(
       reportAiRejection('generation', 'customer_request_not_covered');
       return { answer: null, outcome: 'generation_unusable' };
     }
-    if (
-      coverage.some(
-        ({ excerpt, disposition, factIds: refs }) =>
-          !quoted.includes(excerpt.normalize('NFKC').toLowerCase()) ||
-          refs.some((id) => !factIds.includes(id)) ||
-          (disposition === 'ANSWERED' && refs.length === 0) ||
-          (disposition === 'OWNER_REQUIRED' && !ownerFollowUpRequired),
+    const coverageFailure = coverage
+      .map(({ excerpt, disposition, factIds: refs }) =>
+        !quoted.includes(excerpt.normalize('NFKC').toLowerCase())
+          ? 'coverage_quote_not_in_message'
+          : refs.some((id) => !factIds.includes(id))
+            ? 'coverage_fact_not_in_top_level'
+            : disposition === 'ANSWERED' && refs.length === 0
+              ? 'coverage_answered_without_fact'
+              : disposition === 'OWNER_REQUIRED' && !ownerFollowUpRequired
+                ? 'coverage_owner_review_not_requested'
+                : null,
       )
-    ) {
-      reportAiRejection('generation', 'coverage_quote_or_reference');
+      .find((reason) => reason !== null);
+    if (coverageFailure) {
+      reportAiRejection('generation', coverageFailure);
       return { answer: null, outcome: 'invalid_evidence' };
     }
     const allowedIntents = new Set(intents.map(({ id }) => id));

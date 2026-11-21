@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildBusinessFacts,
@@ -51,6 +52,63 @@ function provider(result: unknown, verdict: unknown = { supported: true }) {
 }
 
 describe('Grounded FAQ reply generation', () => {
+  it.each([
+    [
+      'coverage_quote_not_in_message',
+      'not the customer message',
+      'NEEDS_CLARIFICATION',
+      [],
+    ],
+    [
+      'coverage_fact_not_in_top_level',
+      'I am looking for a website',
+      'NEEDS_CLARIFICATION',
+      [1],
+    ],
+    [
+      'coverage_answered_without_fact',
+      'I am looking for a website',
+      'ANSWERED',
+      [],
+    ],
+    [
+      'coverage_owner_review_not_requested',
+      'I am looking for a website',
+      'OWNER_REQUIRED',
+      [],
+    ],
+  ])(
+    'reports %s without logging customer content',
+    async (reason, excerpt, disposition, refs) => {
+      const warn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const question = 'I am looking for a website';
+      const model = provider({
+        factIds: [],
+        reply: 'What kind of website do you need?',
+        complete: false,
+        missingTopics: [],
+        ownerFollowUpRequired: false,
+        requestCoverage: [
+          {
+            excerpt: question,
+            disposition: 'NEEDS_CLARIFICATION',
+            factIds: [],
+          },
+          { excerpt, disposition, factIds: refs },
+        ],
+      });
+      await expect(selectBusinessAnswer(question, facts)).resolves.toBeNull();
+      expect(model).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith({
+        event: 'BUSINESS_AI_VALIDATION_REJECTED',
+        stage: 'generation',
+        reason,
+      });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(question);
+    },
+  );
   it('verifies a clarification of a customer requirement without inventing business facts', async () => {
     const question = 'I am looking for a website';
     const reply = 'What kind of website do you need?';
