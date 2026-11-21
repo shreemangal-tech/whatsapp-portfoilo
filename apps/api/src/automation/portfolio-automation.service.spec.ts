@@ -2734,7 +2734,9 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(result?.response?.type).toBe('TEXT');
   });
 
-  it('retries a pending customer request on Hi instead of repeating greetings', async () => {
+  it.each(['Hi', '????', 'hello'])(
+    'retries a pending customer request on %s instead of repeated greetings',
+    async (followUp) => {
     const { service, tx } = setup();
     const result = await service.process(
       tx as never,
@@ -2752,7 +2754,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           }],
         },
       },
-      { type: 'TEXT', text: 'Hi' },
+      { type: 'TEXT', text: followUp },
       now,
       'wamid.follow-up',
     );

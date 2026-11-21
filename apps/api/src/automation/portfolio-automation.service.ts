@@ -508,12 +508,13 @@ export class PortfolioAutomationService {
       offerDecision === 'ACCEPT' ? 'BOOK' : (proposedIntent ?? menu.intent);
     // An unanswered enquiry must not turn the next "Hi" into a greeting loop.
     // Re-run its previously saved source through the verified AI reply worker.
-    const retryUnansweredOnGreeting =
+    const retryUnansweredOnNudge =
       aiForQuestion &&
       sourceMessageId !== undefined &&
       next.stage === 'MENU' &&
-      intent === 'WELCOME' &&
-      /^(?:hi+|hello+|hey+|namaste|नमस्ते)$/iu.test(incoming.trim()) &&
+      ((intent === 'WELCOME' &&
+        /^(?:hi+|hello+|hey+|namaste|नमस्ते)$/iu.test(incoming.trim())) ||
+        /^\?{2,}$/u.test(incoming.trim())) &&
       recentUnansweredTopic !== undefined;
     const naturalBooking =
       routedMenu.naturalBooking ||
@@ -597,7 +598,7 @@ export class PortfolioAutomationService {
       knownCustomerName === null && conversation.botState === 'IDLE';
     // Without AI, only validated operational steps, greetings and exact
     // owner-authored FAQ answers may proceed automatically.
-    if (retryUnansweredOnGreeting && sourceMessageId && recentUnansweredTopic) {
+    if (retryUnansweredOnNudge && sourceMessageId && recentUnansweredTopic) {
       next = {
         ...next,
         answerQuestion: {
@@ -1445,7 +1446,7 @@ export class PortfolioAutomationService {
     // recover with this validated step if generation fails; it must never send
     // an unverified model answer or invent business facts to fill a gap.
     const isGreeting =
-      !retryUnansweredOnGreeting && (introductionOnly || intent === 'WELCOME');
+      !retryUnansweredOnNudge && (introductionOnly || intent === 'WELCOME');
     const savedAnswer = menu.evidence?.answer;
     const ownerFallback =
       assistantRow?.fallbackText &&
@@ -1516,7 +1517,7 @@ export class PortfolioAutomationService {
       stageFrom: activeState?.stage ?? 'MENU',
       stageTo: next.stage,
       aiReplyQueued: Boolean(portfolioAiSource),
-      greetingRecovery: retryUnansweredOnGreeting,
+      greetingRecovery: retryUnansweredOnNudge,
       handoff,
       willStageReply: Boolean(replyToSend),
     });
