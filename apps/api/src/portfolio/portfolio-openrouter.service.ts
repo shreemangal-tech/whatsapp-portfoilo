@@ -298,11 +298,12 @@ const GROUNDING_INSTRUCTIONS = [
   'For this clarification-only response use factIds=[], complete=false,',
   'missingTopics=[], ownerFollowUpRequired=false, and mark EVERY exact customer',
   'request excerpt NEEDS_CLARIFICATION with no fact references.',
+  'If a requirements clarification also acknowledges a published service, cite its facts and use NEEDS_CLARIFICATION with those references, missingTopics=[], ownerFollowUpRequired=false. A missing customer requirement is not missing business knowledge.',
   'Do not use this exception to evade a question about business facts or policy.',
   'Return JSON with exactly: factIds (up to 10 fact IDs), reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage, customerFactQuotes.',
   'If complete=true missingTopics MUST be empty. If complete=false and a reply is',
   'provided, missingTopics MUST be nonempty and the reply MUST acknowledge the gaps,',
-  'except for the clarification-only response described above.',
+  'except for a requirements clarification described above, with or without cited service facts.',
   'Cite only IDs you used. Do not expose IDs or JSON to the customer.',
 ].join(' ');
 
@@ -683,6 +684,18 @@ function supportedNumbersAndLinks(
   );
 }
 
+const verificationReasons = [
+  'supported',
+  'unsupported_business_claim',
+  'contradictory_facts',
+  'missing_request',
+  'repeated_question',
+  'unsupported_owner_promise',
+  'incorrect_workflow_state',
+  'customer_fact_misattribution',
+  'uncertain',
+] as const;
+
 const verificationFormat = {
   type: 'json_schema',
   json_schema: {
@@ -690,18 +703,25 @@ const verificationFormat = {
     strict: true,
     schema: {
       type: 'object',
-      properties: { supported: { type: 'boolean' } },
-      required: ['supported'],
+      properties: {
+        supported: { type: 'boolean' },
+        reason: { type: 'string', enum: verificationReasons },
+      },
+      required: ['supported', 'reason'],
       additionalProperties: false,
     },
   },
 } as const;
 
-const verificationSchema = z.strictObject({ supported: z.boolean() });
+const verificationSchema = z.strictObject({
+  supported: z.boolean(),
+  reason: z.enum(verificationReasons).optional(),
+});
 
 const verificationInstructions = [
+  'Return supported and a reason code from the supplied schema. Use supported only for an accepted reply; otherwise select the specific rejection category. Never output customer text in reason.',
   'Check every independent customer request, including multiple topics in one message.',
-  'When complete=false and clarificationOnly is not true, require unanswered requests to be acknowledged as',
+  'When complete=false and neither clarificationOnly nor requirementsClarification is true, require unanswered requests to be acknowledged as',
   'pending owner confirmation; reject invented answers or false confirmation.',
   'When complete=true, reject missing customer requests.',
   'Zero cited facts are allowed only when complete=false and the reply',
@@ -711,6 +731,7 @@ const verificationInstructions = [
   'prices, availability, booking state or promised owner action. Reject it if',
   'it evades a customer question about business facts, pricing or policy.',
   'For clarificationOnly=true, complete=false does not require owner follow-up.',
+  'For requirementsClarification=true, the reply may acknowledge cited published services and ask for missing customer details without owner follow-up. Verify every business claim against its citations and reject requests for details already provided.',
   'Check requestCoverage against the full customer question. Do not accept',
   'a reply that silently omits a question, requirement or correction.',
   'Each ANSWERED request must cite the owner facts that prove its claims.',
@@ -718,6 +739,7 @@ const verificationInstructions = [
   'policy requires the owner to contact or confirm for this request, or there',
   'are missingTopics. Never treat a policy explanation as a completed handoff.',
   'Reject unsupported owner-follow-up claims.',
+  'The application saves an owner-review case before sending any reply with ownerFollowUpRequired=true. A statement that the request needs owner confirmation is authorized by that process and does not require an owner FAQ. This does not authorize promising a response time, a personal response, approval, pricing or a completed action.',
   'CustomerFactQuotes may justify only faithful, explicitly customer-attributed',
   'restatements (e.g. their budget), never quotes, deadlines, availability',
   'or pricing offered by the business. Reject misattribution.',
@@ -1234,17 +1256,15 @@ async function generateBusinessAnswer(
     // Asking what the customer needs asserts no business fact. This narrow
     // case still requires complete source-quoted coverage and independent
     // verification; it can never replace a validated booking workflow step.
-    const clarificationOnly =
+    const requirementsClarification =
       !workflow &&
-      !complete &&
-      factIds.length === 0 &&
       missingTopics.length === 0 &&
       !ownerFollowUpRequired &&
       coverage.length > 0 &&
       coverage.every(
-        ({ disposition, factIds: refs }) =>
-          disposition === 'NEEDS_CLARIFICATION' && refs.length === 0,
+        ({ disposition }) => disposition === 'NEEDS_CLARIFICATION',
       );
+    const clarificationOnly = requirementsClarification && factIds.length === 0;
     // A valid JSON response can still omit clauses. Refuse a partial answer
     // if its coverage map silently drops an independent customer request.
     if (
@@ -1284,9 +1304,11 @@ async function generateBusinessAnswer(
     const completionFailure =
       complete && missingTopics.length > 0
         ? 'complete_reply_has_missing_topics'
-        : complete && factIds.length === 0
+        : complete && factIds.length === 0 && !clarificationOnly
           ? 'complete_reply_has_no_facts'
-          : !complete && missingTopics.length === 0 && !clarificationOnly
+          : !complete &&
+              missingTopics.length === 0 &&
+              !requirementsClarification
             ? 'incomplete_reply_has_no_missing_topics'
             : factIds.length === 0 &&
                 !ownerFollowUpRequired &&
@@ -1348,6 +1370,7 @@ async function generateBusinessAnswer(
         missingTopics,
         ownerFollowUpRequired,
         clarificationOnly,
+        requirementsClarification,
         requestCoverage: coverage,
         customerFactQuotes,
         matchedIntentIds: matched,
@@ -1371,8 +1394,17 @@ async function generateBusinessAnswer(
           : 'verification_unusable',
       };
     }
-    if (!verified.data.supported) {
-      reportAiRejection('verification', 'unsupported_reply');
+    if (
+      !verified.data.supported ||
+      (verified.data.reason !== undefined &&
+        verified.data.reason !== 'supported')
+    ) {
+      reportAiRejection(
+        'verification',
+        verified.data.reason === 'supported'
+          ? 'inconsistent_verdict'
+          : (verified.data.reason ?? 'unsupported_reply'),
+      );
       return { answer: null, outcome: 'verification_rejected' };
     }
     return {

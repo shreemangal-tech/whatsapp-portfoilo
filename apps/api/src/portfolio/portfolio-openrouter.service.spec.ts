@@ -82,6 +82,86 @@ function generationRequest(model: ReturnType<typeof provider>) {
 describe('Grounded FAQ reply generation', () => {
   it.each([
     [
+      'I need a tailored suit',
+      'Tailoring is available.',
+      'We offer tailoring. What occasion is the suit for?',
+    ],
+    [
+      'I need help with my garden',
+      'Garden design is available.',
+      'We offer garden design. What size is the garden?',
+    ],
+  ])(
+    'verifies cited requirements clarification for dynamic content: %s',
+    async (question, answer, reply) => {
+      const published = [{ question: 'Services', answer }];
+      const model = provider(
+        {
+          factIds: [1],
+          reply,
+          complete: false,
+          missingTopics: [],
+          ownerFollowUpRequired: false,
+          requestCoverage: [
+            {
+              excerpt: question,
+              disposition: 'NEEDS_CLARIFICATION',
+              factIds: [1],
+            },
+          ],
+        },
+        { supported: true, reason: 'supported' },
+      );
+      await expect(selectBusinessAnswer(question, published)).resolves.toEqual({
+        reply,
+        evidence: published,
+      });
+      expect(model).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each([
+    { supported: false, reason: 'unsupported_business_claim' },
+    { supported: true, reason: 'unsupported_business_claim' },
+    { supported: false, reason: 'supported' },
+    { supported: false, reason: 'private customer text' },
+  ])(
+    'keeps unsafe or inconsistent verifier output blocked: %j',
+    async (verdict) => {
+      const warn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const question = 'I need a tailored suit';
+      const model = provider(
+        {
+          factIds: [1],
+          reply: 'We offer tailoring. What occasion is the suit for?',
+          complete: false,
+          missingTopics: [],
+          ownerFollowUpRequired: false,
+          requestCoverage: [
+            {
+              excerpt: question,
+              disposition: 'NEEDS_CLARIFICATION',
+              factIds: [1],
+            },
+          ],
+        },
+        verdict,
+      );
+      await expect(
+        selectBusinessAnswer(question, [
+          { question: 'Services', answer: 'Tailoring is available.' },
+        ]),
+      ).resolves.toBeNull();
+      expect(model).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(
+        'private customer text',
+      );
+    },
+  );
+  it.each([
+    [
       'coverage_quote_not_in_message',
       'not the customer message',
       'NEEDS_CLARIFICATION',

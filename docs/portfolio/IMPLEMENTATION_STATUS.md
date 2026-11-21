@@ -2,6 +2,14 @@
 
 Updated 2026-11-21 for production coverage-rejection diagnostics.
 
+## Dynamic clarification and verifier contract review — 2026-11-21
+
+- Reviewed the repeated production failures through `08179bd`, including the latest `verification/unsupported_reply`. That event proves independent verification rejected the proposed reply; it does not establish the exact unsupported claim or a false positive. Local tests use deterministic provider responses, and no local live provider credential is configured.
+- Corrected a generic contract inconsistency: incomplete requirements clarifications that cite published services no longer require invented missing-business topics or an owner handoff just because the model marked completion false. Every request must still be source covered as NEEDS_CLARIFICATION, with no missing topic or owner commitment; citations, numeric/link checks and independent verification remain required. Source-free clarification likewise remains verifier-gated regardless of its advisory completion flag. Workflows cannot use this exception.
+- Clarified the verifier's server-owned owner-case guarantee: a pending-confirmation statement is supported by the transaction that saves the case before send, but does not authorize response deadlines, personal promises, prices or completed actions. Verification now requests a bounded reason enum and rejects inconsistent verdicts or unknown reason values without logging model/customer text. Older boolean-only responses remain parseable for compatibility. No extra model call, retry, migration or canned response was added.
+- Added dynamic tailoring/garden examples and rejected-verdict/privacy regressions. Recovery continues to use an owner-authored fallback after saving the owner case; without one, rejected content stays unsent. Therefore this review does not guarantee a reply to every message or complete live reliability. Live Meta/OpenRouter acceptance remains incomplete.
+- Passed 742 API unit tests, all 300 PostgreSQL integration tests across 37 files, six API E2E tests, API lint/typecheck/build, scoped formatting/diff checks and two Chromium assistant/owner journeys. The first browser run used the wrong workspace mode and skipped both tests; the corrected portfolio-mode run passed both. Browser-generated type-reference changes were restored. Live-provider acceptance remains unverified.
+
 ## Short-request missing-topic source constraint — 2026-11-21
 
 - Production `7d987c9` rejected a fresh website request with `generation/missing_topic_not_in_message`. The coverage excerpt was constrained, but unresolved-topic generation remained free text. This mismatch allowed paraphrased or historical topics that the current-message source check correctly rejected.
