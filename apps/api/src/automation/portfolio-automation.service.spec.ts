@@ -2521,6 +2521,36 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
   });
 
+  it('delivers an owner-authored fallback directly when AI is unavailable', async () => {
+    const { service, tx, inquiries } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: true,
+      welcomeText: defaultBusinessAssistantText.welcomeText,
+      fallbackText: 'Our team has received your request and will review it.',
+      itemsJson: [],
+      updatedAt: now,
+    });
+    vi.stubEnv('OPENROUTER_API_KEY', '');
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'I am looking for a website' },
+      now,
+      'wamid.website-offline',
+    );
+    expect(result?.response).toEqual({
+      type: 'TEXT',
+      text: 'Our team has received your request and will review it.',
+    });
+    expect(result?.portfolioAiSource).toBeUndefined();
+    expect(inquiries.recordInboundInTransaction).toHaveBeenCalledOnce();
+    expect(tx.conversation.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
+      }) as unknown,
+    );
+  });
+
   it('tags deterministic booking drafts for AI rewriting rather than direct send', async () => {
     const { service, tx } = setup();
     const result = await service.process(

@@ -398,6 +398,7 @@ export class PortfolioAutomationService {
     let portfolioOwnerHandoffSource: string | undefined;
     let portfolioAiSideQuestion = false;
     let portfolioAiWorkflow = false;
+    let ownerAuthoredDirectReply = false;
     let bookingConfirmationNoticeOnly = false;
     let meetingOfferCreated = false;
     const aiForQuestion =
@@ -679,8 +680,16 @@ export class PortfolioAutomationService {
         reply = configuredFallback?.length
           ? configuredFallback
           : defaultBusinessAssistantText.fallbackText;
-        portfolioAiSource = sourceMessageId;
-        portfolioAiWorkflow = true;
+        // A business-owned fallback requires no model call. Previously even
+        // this approved text was routed through unavailable AI and lost.
+        ownerAuthoredDirectReply = Boolean(
+          configuredFallback &&
+            configuredFallback !== defaultBusinessAssistantText.fallbackText,
+        );
+        if (!ownerAuthoredDirectReply) {
+          portfolioAiSource = sourceMessageId;
+          portfolioAiWorkflow = true;
+        }
       } else {
         reply = '';
         handoff = true;
@@ -1477,7 +1486,9 @@ export class PortfolioAutomationService {
         portfolioAiSource = sourceMessageId;
         portfolioAiWorkflow = true;
       } else if (!portfolioAiSource) {
-        if (intent === 'CUSTOM' && savedAnswer && reply === savedAnswer) {
+        if (ownerAuthoredDirectReply) {
+          replyToSend = reply;
+        } else if (intent === 'CUSTOM' && savedAnswer && reply === savedAnswer) {
           replyToSend = savedAnswer;
         } else {
           handoff = true;
@@ -1517,6 +1528,7 @@ export class PortfolioAutomationService {
       stageFrom: activeState?.stage ?? 'MENU',
       stageTo: next.stage,
       aiReplyQueued: Boolean(portfolioAiSource),
+      ownerAuthoredDirectReply,
       greetingRecovery: retryUnansweredOnNudge,
       handoff,
       willStageReply: Boolean(replyToSend),
