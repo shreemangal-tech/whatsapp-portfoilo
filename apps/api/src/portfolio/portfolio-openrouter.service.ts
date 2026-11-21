@@ -1268,8 +1268,11 @@ async function generateBusinessAnswer(
     // A valid JSON response can still omit clauses. Refuse a partial answer
     // if its coverage map silently drops an independent customer request.
     if (
-      coverage.length > 0 &&
-      uncoveredCustomerClauses(sanitized, coverage).length > 0
+      // Multi-clause messages must provide a complete coverage ledger.
+      (coverage.length === 0 &&
+        uncoveredCustomerClauses(sanitized, []).length > 1) ||
+      (coverage.length > 0 &&
+        uncoveredCustomerClauses(sanitized, coverage).length > 0)
     ) {
       reportAiRejection('generation', 'customer_request_not_covered');
       return { answer: null, outcome: 'generation_unusable' };
@@ -1856,7 +1859,8 @@ export class PortfolioOpenRouterService {
           source,
           createdAt: inbound.createdAt.toISOString(),
         })),
-        ...(ownerFollowUpRequired && unresolvedTopics.length === 0
+        ...((ownerFollowUpRequired || isFallbackFailure) &&
+        unresolvedTopics.length === 0
           ? [
               {
                 excerpt: customerQuestion.slice(0, 160),
@@ -1866,10 +1870,17 @@ export class PortfolioOpenRouterService {
             ]
           : []),
       ];
+      const oldPendingTopics = parsedState.success
+        ? (parsedState.data.pendingOwnerTopics ?? [])
+        : [];
       const pendingTopics = [
-        ...(parsedState.success
-          ? (parsedState.data.pendingOwnerTopics ?? [])
-          : []),
+        // A verified retry can close its original question, but unrelated
+        // unresolved owner topics remain pending.
+        ...oldPendingTopics.filter(
+          (topic) =>
+            needsOwnerCase ||
+            topic.excerpt !== customerQuestion.slice(0, 160),
+        ),
         ...pendingUpdates,
       ]
         .filter(
@@ -1907,7 +1918,12 @@ export class PortfolioOpenRouterService {
       if (persisted.count !== 1) return null;
       // Update only this conversation's durable fallback counter while the
       // inbound source and automation revision are still locked and current.
-      if (parsedState.success && (needsOwnerCase || priorFallbacks > 0)) {
+      if (
+        parsedState.success &&
+        (needsOwnerCase ||
+          priorFallbacks > 0 ||
+          pendingTopics.length !== oldPendingTopics.length)
+      ) {
         await tx.conversation.updateMany({
           where: {
             clinicId,

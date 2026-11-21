@@ -405,6 +405,7 @@ export class PortfolioTurnPlannerService {
       clinicId,
       conversation?.id ??
         firstContactBudgetId(clinicId, input.fromE164, input.phoneNumberId),
+      'TURN_PLANNING',
     );
     if (!attempt) return null;
 

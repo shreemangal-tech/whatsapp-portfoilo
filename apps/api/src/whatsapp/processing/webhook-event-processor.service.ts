@@ -454,7 +454,9 @@ export class WebhookEventProcessor {
         hadPriorInbound: latestPersistedInbound !== null,
       })
     ) {
-      throw new WebhookProcessingError('STALE_CONVERSATION_PLAN');
+      // The signed inbound message remains authoritative. Discard stale AI
+      // advice instead of rolling back the customer's message and retrying it.
+      turnPlan = undefined;
     }
     const latestStateDrivingAt =
       latestPersistedInbound?.createdAt ?? lockedConversation.lastInboundAt;

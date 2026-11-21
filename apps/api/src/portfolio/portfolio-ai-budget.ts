@@ -74,6 +74,7 @@ export async function reservePortfolioAiAttempt(
   conversationId: string,
   purpose:
     | 'CUSTOMER_REPLY'
+    | 'TURN_PLANNING'
     | 'LEAD_ANALYSIS'
     | 'INTENT_COMPILATION'
     | 'OWNER_PREVIEW' = 'CUSTOMER_REPLY',
@@ -188,9 +189,22 @@ export async function reservePortfolioAiAttempt(
       process.env.PORTFOLIO_LEADS_REPLY_CAPACITY_PERCENT,
       25,
     );
+    // Planning is optional and must leave budget for the actual customer reply.
+    const planningWouldStarveReply =
+      purpose === 'TURN_PLANNING' &&
+      !!counts &&
+      (counts.daily >= limit - 1 ||
+        counts.burst >= burst - 1 ||
+        counts.active >= concurrent - 1 ||
+        (completionLimit != null &&
+          counts.completion +
+            BigInt(callCompletionTokens + reservedCompletionTokens) >
+            BigInt(completionLimit)));
     if (
       !counts ||
+      planningWouldStarveReply ||
       (purpose !== 'CUSTOMER_REPLY' &&
+        purpose !== 'TURN_PLANNING' &&
         shouldDeferLeadAnalysis(
           counts.daily,
           limit,

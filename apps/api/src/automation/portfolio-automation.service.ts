@@ -402,6 +402,15 @@ export class PortfolioAutomationService {
       assistantRow?.aiEnabled === true &&
       isOpenRouterConfigured();
     const isMenu = next.stage === 'MENU' || next.stage === 'CONTACT_NAME';
+    const recentUnansweredTopic =
+      previous.success && previous.data.pendingOwnerTopics
+        ? previous.data.pendingOwnerTopics.findLast(
+            (topic) =>
+              occurredAt.getTime() >= Date.parse(topic.createdAt) &&
+              occurredAt.getTime() - Date.parse(topic.createdAt) <
+                24 * 60 * 60_000,
+          )
+        : undefined;
     const pendingMeetingOffer =
       previous.success &&
       previous.data.stage === 'MENU' &&
@@ -493,6 +502,15 @@ export class PortfolioAutomationService {
         : routedMenu;
     const intent =
       offerDecision === 'ACCEPT' ? 'BOOK' : (proposedIntent ?? menu.intent);
+    // An unanswered enquiry must not turn the next "Hi" into a greeting loop.
+    // Re-run its previously saved source through the verified AI reply worker.
+    const retryUnansweredOnGreeting =
+      aiForQuestion &&
+      sourceMessageId !== undefined &&
+      next.stage === 'MENU' &&
+      intent === 'WELCOME' &&
+      /^(?:hi+|hello+|hey+|namaste|नमस्ते)$/iu.test(incoming.trim()) &&
+      recentUnansweredTopic !== undefined;
     const naturalBooking =
       routedMenu.naturalBooking ||
       proposedIntent === 'BOOK' ||
@@ -575,7 +593,19 @@ export class PortfolioAutomationService {
       knownCustomerName === null && conversation.botState === 'IDLE';
     // Without AI, only validated operational steps, greetings and exact
     // owner-authored FAQ answers may proceed automatically.
-    if (
+    if (retryUnansweredOnGreeting && sourceMessageId && recentUnansweredTopic) {
+      next = {
+        ...next,
+        answerQuestion: {
+          text: recentUnansweredTopic.excerpt,
+          source: sourceMessageId,
+        },
+      };
+      // Internal draft only: outgoing text still requires independent AI
+      // verification and never bypasses the owner's published facts.
+      reply = portfolioAiFallback(assistant);
+      portfolioAiSource = sourceMessageId;
+    } else if (
       firstContact &&
       !contact &&
       // A new customer may ask a fact without sharing their name. Ask for
@@ -1410,7 +1440,8 @@ export class PortfolioAutomationService {
     // Prefer AI wording of the deterministic workflow outcome. The worker can
     // recover with this validated step if generation fails; it must never send
     // an unverified model answer or invent business facts to fill a gap.
-    const isGreeting = introductionOnly || intent === 'WELCOME';
+    const isGreeting =
+      !retryUnansweredOnGreeting && (introductionOnly || intent === 'WELCOME');
     const savedAnswer = menu.evidence?.answer;
     const ownerFallback =
       assistantRow?.fallbackText &&

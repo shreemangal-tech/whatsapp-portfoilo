@@ -576,6 +576,9 @@ export class ConversationsService {
   ): Promise<ConversationActionResult> {
     const result = await this.database.client.$transaction(
       async (transaction) => {
+        // Serialize reads with inbound writes in the same tenant lock order.
+        await transaction.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+        await this.lockConversation(transaction, conversationId);
         const before = await transaction.conversation.findFirst({
           where: { clinicId, id: conversationId },
         });
