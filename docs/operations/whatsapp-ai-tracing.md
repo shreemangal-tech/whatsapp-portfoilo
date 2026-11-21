@@ -18,7 +18,9 @@ All event logs intentionally omit message text, phone numbers, tokens, Meta mess
 
 - `WHATSAPP_AI_REPLY_NOT_SENT` — no verified reply and no owner-authored fallback. Inspect `failureReason`; customer question is persisted in the owner Inbox for follow-up.
 - `WHATSAPP_AI_REPLY_SUPERSEDED` — later inbound, takeover or owner knowledge change prevented an old reply.
-- `WHATSAPP_WEBHOOK_ENQUEUE_FAILED` — inbound payload persisted, Redis enqueue failed; inspect webhook status and provider retries.
+- `WHATSAPP_WEBHOOK_ENQUEUE_FAILED` — inbound payload persisted, Redis enqueue failed; the worker recovery scan checks old `RECEIVED` events.
+- `WHATSAPP_RECEIVED_WEBHOOK_RECOVERY_CHECKED` — stale persisted inbound event has been checked/requeued in BullMQ without creating a second message.
+- `WHATSAPP_RECEIVED_WEBHOOK_RECOVERY_ENQUEUE_FAILED` — queue still unavailable; the next scan can retry.
 - `WHATSAPP_WEBHOOK_PROCESSING_FAILED` — inspect stored webhook error and retry count.
 - `WHATSAPP_OUTBOUND_REJECTED` — a message was marked failed before it could be sent.
 - `WHATSAPP_OUTBOUND_SEND_FAILED` — provider transport or authorization failed; uncertain sends require reconciliation.
