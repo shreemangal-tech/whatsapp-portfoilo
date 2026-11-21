@@ -2,6 +2,13 @@
 
 Updated 2026-11-21 for production coverage-rejection diagnostics.
 
+## Missing-topic owner-review reconciliation — 2026-11-21
+
+- Production release `7456e1a` delivered the initial website reply, but rejected the next `I want website like amazon` turn with `generation/missing_topics_without_owner_review`. The separately logged `lead_verification/unsupported_extraction` concerns lead analysis and is not the outbound reply's rejection reason.
+- Owner review is now derived server-side whenever validated generation output contains missing topics. A false or omitted advisory model flag cannot disable this obligation. Topics must still be source quoted, completion/citations/number/link checks still apply, and independent verification must approve the actual reply with the reconciled flag. The existing locked transaction saves the owner case and pending topics before delivery; it neither confirms a booking nor changes owner takeover authorization.
+- A PostgreSQL signed-webhook two-turn regression covers website clarification followed by the exact Amazon-style requirement with a false flag. It verifies prior assistant context reaches both model calls, the verifier receives the required owner-review flag, exactly one source-linked case is saved, two distinct replies are sent once despite duplicate dispatch, BOT remains available and no meeting is created. Unit cases retain rejection for invented topic quotes and an unsupported verifier verdict. No new model call, retry, migration, dependency or canned reply was added. Live Meta/OpenRouter acceptance remains pending.
+- Verification: 736 unit tests and six API E2E tests passed; API lint/typecheck/build and formatting/diff checks passed after correcting test request-body typing. The full PostgreSQL run passed 299 of 300 tests; the new context test initially failed in the shared fixture because older timestamp journeys displaced its first reply from the history window. After isolating that test's history, all 62 outbound integration tests passed together (the other 238 tests had passed in the full run). The earlier two legacy unit expectations were updated to require the newly server-derived owner-review flag; those failed runs are not passing evidence. No admin implementation changed. Production release and a fresh two-turn live test are still required; P-008/full V1 remain incomplete.
+
 ## Short-request source coverage constraint — 2026-11-21
 
 - Fresh production evidence on `4089f24` identifies `generation/customer_request_not_covered` for `I am looking for website`. The model's historical excerpt was not recorded, so paraphrasing is a plausible mechanism rather than an established historical output.

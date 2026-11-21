@@ -1202,7 +1202,12 @@ async function generateBusinessAnswer(
     );
     const { factIds, reply, complete } = generated.data;
     const missingTopics = generated.data.missingTopics ?? [];
-    const ownerFollowUpRequired = generated.data.ownerFollowUpRequired ?? false;
+    // Missing knowledge always requires owner review. The model's advisory
+    // boolean cannot opt out of that server-owned obligation. Keep validating
+    // the topic quotes and the actual reply through the independent verifier.
+    const ownerFollowUpRequired =
+      (generated.data.ownerFollowUpRequired ?? false) ||
+      missingTopics.length > 0;
     const matched = generated.data.matchedIntentIds ?? [];
     const coverage = generated.data.requestCoverage ?? [];
     const customerFactQuotes = generated.data.customerFactQuotes ?? [];
@@ -1280,20 +1285,17 @@ async function generateBusinessAnswer(
                 !ownerFollowUpRequired &&
                 !clarificationOnly
               ? 'source_free_reply_has_no_owner_review'
-              : missingTopics.length > 0 &&
-                  generated.data.ownerFollowUpRequired === false
-                ? 'missing_topics_without_owner_review'
-                : workflow && !factIds.includes(1)
-                  ? 'workflow_result_not_cited'
-                  : missingTopics.some(
-                        (topic) =>
-                          !sanitized
-                            .normalize('NFKC')
-                            .toLowerCase()
-                            .includes(topic.normalize('NFKC').toLowerCase()),
-                      )
-                    ? 'missing_topic_not_in_message'
-                    : null;
+              : workflow && !factIds.includes(1)
+                ? 'workflow_result_not_cited'
+                : missingTopics.some(
+                      (topic) =>
+                        !sanitized
+                          .normalize('NFKC')
+                          .toLowerCase()
+                          .includes(topic.normalize('NFKC').toLowerCase()),
+                    )
+                  ? 'missing_topic_not_in_message'
+                  : null;
     if (completionFailure) {
       reportAiRejection('generation', completionFailure);
       return { answer: null, outcome: 'generation_unusable' };

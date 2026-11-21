@@ -977,8 +977,11 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
     });
     await expect(
       selectBusinessAnswer('Website price? Can I get a discount?', facts),
-    ).resolves.toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    ).resolves.toMatchObject({
+      ownerFollowUpRequired: true,
+      missingTopics: ['Can I get a discount?'],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   afterEach(() => {
@@ -1003,6 +1006,7 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
       reply,
       evidence: facts.slice(0, 2),
       missingTopics: ['Can I get a discount?'],
+      ownerFollowUpRequired: true,
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const verification = JSON.parse(
@@ -1276,6 +1280,58 @@ describe('Owner revision vs derived intent indexing', () => {
 });
 
 describe('No-knowledge customer handoff is still an AI-verified reply', () => {
+  it.each(['accepted', 'verifier-rejected', 'invented-topic'])(
+    'derives owner review from missing topics while preserving %s validation',
+    async (scenario) => {
+      const question = 'I want website like amazon';
+      const topic =
+        scenario === 'invented-topic' ? 'not in the message' : question;
+      const reply = 'The owner needs to confirm the scope for that website.';
+      const model = provider(
+        {
+          factIds: [],
+          reply,
+          complete: false,
+          missingTopics: [topic],
+          ownerFollowUpRequired: false,
+          requestCoverage: [
+            { excerpt: question, disposition: 'OWNER_REQUIRED', factIds: [] },
+          ],
+        },
+        { supported: scenario !== 'verifier-rejected' },
+      );
+      const result = await selectBusinessAnswer(
+        question,
+        [],
+        ['I am looking for website'],
+      );
+      if (scenario === 'accepted') {
+        expect(result).toEqual({
+          reply,
+          missingTopics: [question],
+          ownerFollowUpRequired: true,
+          evidence: [],
+        });
+      } else expect(result).toBeNull();
+      expect(model).toHaveBeenCalledTimes(
+        scenario === 'invented-topic' ? 1 : 2,
+      );
+      if (scenario !== 'invented-topic') {
+        const call = model.mock.calls[1] as unknown as [unknown, RequestInit];
+        const body = call[1].body;
+        if (typeof body !== 'string') throw new Error('Expected JSON body');
+        const input = JSON.parse(body) as {
+          messages: { content: string }[];
+        };
+        const content = input.messages[1]?.content;
+        if (!content) throw new Error('Expected verifier input');
+        expect(JSON.parse(content)).toMatchObject({
+          ownerFollowUpRequired: true,
+          missingTopics: [question],
+        });
+      }
+    },
+  );
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
