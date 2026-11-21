@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { Prisma } from '@clinic/database';
@@ -46,7 +52,13 @@ interface PendingWebhookJob {
 }
 
 @Injectable()
-export class WebhookIngestionService {
+export class WebhookIngestionService
+  implements OnApplicationBootstrap, OnApplicationShutdown
+{
+  private readonly logger = new Logger(WebhookIngestionService.name);
+  private recoveryTimer?: NodeJS.Timeout;
+  private recoveryRunning = false;
+
   constructor(
     private readonly database: DatabaseService,
     private readonly credentialCipher: CredentialCipher,
@@ -55,6 +67,78 @@ export class WebhookIngestionService {
     private readonly provider: MessagingProvider,
     @Inject(WEBHOOK_QUEUE) private readonly queue: WebhookQueue,
   ) {}
+
+  onApplicationBootstrap(): void {
+    // Only the dedicated worker reconciles missing jobs. BullMQ job IDs
+    // deduplicate work across workers and normal Meta webhook redeliveries.
+    if (this.config.get<string>('QUEUE_WORKERS_ENABLED') !== 'true') return;
+    this.recoveryTimer = setInterval(
+      () => void this.reconcileReceived().catch((error: unknown) => {
+        this.logger.error({
+          event: 'WHATSAPP_WEBHOOK_RECOVERY_SCAN_FAILED',
+          errorClass: error instanceof Error ? error.name : 'unknown',
+        });
+      }),
+      30_000,
+    ).unref();
+    void this.reconcileReceived().catch((error: unknown) => {
+      this.logger.error({
+        event: 'WHATSAPP_WEBHOOK_RECOVERY_SCAN_FAILED',
+        errorClass: error instanceof Error ? error.name : 'unknown',
+      });
+    });
+  }
+
+  onApplicationShutdown(): void {
+    if (this.recoveryTimer) clearInterval(this.recoveryTimer);
+  }
+
+  /** Recover durable RECEIVED events after an API crash or Redis outage.
+   * Never replay already PROCESSED / IGNORED / FAILED events automatically. */
+  async reconcileReceived(now = new Date()): Promise<void> {
+    if (this.recoveryRunning) return;
+    this.recoveryRunning = true;
+    try {
+      const pending = await this.database.client.webhookEvent.findMany({
+        where: {
+          provider: META_PROVIDER_NAME,
+          processingStatus: 'RECEIVED',
+          receivedAt: { lt: new Date(now.getTime() - 60_000) },
+          whatsappConnection: { connectionStatus: 'CONNECTED' },
+        },
+        select: {
+          clinicId: true,
+          id: true,
+          whatsappConnectionId: true,
+        },
+        orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
+        take: 100,
+      });
+      for (const event of pending) {
+        const job = {
+          clinicId: event.clinicId,
+          webhookEventId: event.id,
+          whatsappConnectionId: event.whatsappConnectionId,
+        };
+        try {
+          await (this.queue.replay?.(job) ?? this.queue.enqueue(job));
+          this.logger.log({
+            event: 'WHATSAPP_RECEIVED_WEBHOOK_RECOVERY_CHECKED',
+            clinicId: event.clinicId,
+            webhookEventId: event.id,
+          });
+        } catch {
+          this.logger.warn({
+            event: 'WHATSAPP_RECEIVED_WEBHOOK_RECOVERY_ENQUEUE_FAILED',
+            clinicId: event.clinicId,
+            webhookEventId: event.id,
+          });
+        }
+      }
+    } finally {
+      this.recoveryRunning = false;
+    }
+  }
 
   async verifySubscription(
     mode: string | undefined,
@@ -242,8 +326,19 @@ export class WebhookIngestionService {
         ),
       );
     } catch {
+      this.logger.warn({
+        event: 'WHATSAPP_WEBHOOK_ENQUEUE_FAILED',
+        receivedEvents: providerEvents.length,
+        pendingJobs: jobs.length,
+      });
       throw webhookQueueUnavailable();
     }
+    this.logger.log({
+      event: 'WHATSAPP_WEBHOOK_ACCEPTED',
+      receivedEvents: providerEvents.length,
+      duplicateEvents: duplicateCount,
+      queuedJobs: jobs.length,
+    });
     return {
       accepted: true,
       duplicateCount,

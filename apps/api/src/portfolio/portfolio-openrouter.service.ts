@@ -26,6 +26,7 @@ import { z } from 'zod';
 
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
+import { traceWhatsappSource } from '../observability/whatsapp-trace.js';
 import { DatabaseService } from '../database/database.service.js';
 
 import {
@@ -878,7 +879,7 @@ export async function requestStructuredAnswer(
       durationMs: Math.round(performance.now() - started),
     };
     reportCall?.({ ...metrics, usage });
-    logger.debug(metrics);
+    logger.log({ event: 'WHATSAPP_AI_MODEL_CALL', ...metrics });
   }
 }
 
@@ -1268,8 +1269,11 @@ async function generateBusinessAnswer(
     // A valid JSON response can still omit clauses. Refuse a partial answer
     // if its coverage map silently drops an independent customer request.
     if (
-      coverage.length > 0 &&
-      uncoveredCustomerClauses(sanitized, coverage).length > 0
+      // Multi-clause messages must provide a complete coverage ledger.
+      (coverage.length === 0 &&
+        uncoveredCustomerClauses(sanitized, []).length > 1) ||
+      (coverage.length > 0 &&
+        uncoveredCustomerClauses(sanitized, coverage).length > 0)
     ) {
       reportAiRejection('generation', 'customer_request_not_covered');
       return { answer: null, outcome: 'generation_unusable' };
@@ -1494,6 +1498,15 @@ export class PortfolioOpenRouterService {
     failureReason?: string;
   } | null> {
     const { clinicId, conversationId, source, revision } = input;
+    const sourceTrace = traceWhatsappSource(source);
+    logger.log({
+      event: 'WHATSAPP_AI_PREPARE_STARTED',
+      clinicId,
+      conversationId,
+      sourceTrace,
+      revision,
+      workflow: input.workflow === true,
+    });
     const [inbound, business] = await Promise.all([
       this.database.client.message.findFirst({
         where: {
@@ -1804,12 +1817,23 @@ export class PortfolioOpenRouterService {
         },
         select: { id: true, botContextJson: true },
       });
-      if (!current) return null;
+      if (!current) {
+        logger.warn({
+          event: 'WHATSAPP_AI_REPLY_SUPERSEDED',
+          clinicId, conversationId, sourceTrace, reason: 'conversation_changed',
+        });
+        return null;
+      }
       if (
         (await this.latestInboundSource(tx, input, inbound.createdAt)) !==
         source
-      )
+      ) {
+        logger.warn({
+          event: 'WHATSAPP_AI_REPLY_SUPERSEDED',
+          clinicId, conversationId, sourceTrace, reason: 'newer_inbound',
+        });
         return null;
+      }
       // Only server-validated actions survive an AI outage. Their internal
       // draft wording MUST NOT be sent automatically to the customer.
       const unchanged =
@@ -1856,7 +1880,8 @@ export class PortfolioOpenRouterService {
           source,
           createdAt: inbound.createdAt.toISOString(),
         })),
-        ...(ownerFollowUpRequired && unresolvedTopics.length === 0
+        ...((ownerFollowUpRequired || isFallbackFailure) &&
+        unresolvedTopics.length === 0
           ? [
               {
                 excerpt: customerQuestion.slice(0, 160),
@@ -1866,10 +1891,17 @@ export class PortfolioOpenRouterService {
             ]
           : []),
       ];
+      const oldPendingTopics = parsedState.success
+        ? (parsedState.data.pendingOwnerTopics ?? [])
+        : [];
       const pendingTopics = [
-        ...(parsedState.success
-          ? (parsedState.data.pendingOwnerTopics ?? [])
-          : []),
+        // A verified retry can close its original question, but unrelated
+        // unresolved owner topics remain pending.
+        ...oldPendingTopics.filter(
+          (topic) =>
+            needsOwnerCase ||
+            topic.excerpt !== customerQuestion.slice(0, 160),
+        ),
         ...pendingUpdates,
       ]
         .filter(
@@ -1907,7 +1939,12 @@ export class PortfolioOpenRouterService {
       if (persisted.count !== 1) return null;
       // Update only this conversation's durable fallback counter while the
       // inbound source and automation revision are still locked and current.
-      if (parsedState.success && (needsOwnerCase || priorFallbacks > 0)) {
+      if (
+        parsedState.success &&
+        (needsOwnerCase ||
+          priorFallbacks > 0 ||
+          pendingTopics.length !== oldPendingTopics.length)
+      ) {
         await tx.conversation.updateMany({
           where: {
             clinicId,
@@ -1980,6 +2017,18 @@ export class PortfolioOpenRouterService {
         });
       }
       const handedOff = false;
+      logger.log({
+        event: 'WHATSAPP_AI_REPLY_DECISION',
+        clinicId,
+        conversationId,
+        sourceTrace,
+        verified: Boolean(answer),
+        deliverable: reply !== null,
+        failureReason: failureReason ?? null,
+        followUpSaved: needsOwnerCase,
+        unresolvedCount: unresolvedTopics.length,
+        customFallbackAvailable: ownerFallback !== null,
+      });
       // No internal workflow draft is delivered as a canned customer reply.
       return {
         content: reply,

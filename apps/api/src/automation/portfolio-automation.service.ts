@@ -8,6 +8,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -21,6 +22,7 @@ import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import { isOpenRouterConfigured } from '../portfolio/portfolio-openrouter.service.js';
 import { currentRequestId } from '../common/request-context.js';
+import { traceWhatsappSource } from '../observability/whatsapp-trace.js';
 import {
   bookingPreferenceSchema,
   filterPreferredSlots,
@@ -193,6 +195,8 @@ function inputText(content: ProviderInboundContent): string {
  */
 @Injectable()
 export class PortfolioAutomationService {
+  private readonly logger = new Logger(PortfolioAutomationService.name);
+
   constructor(
     private readonly meetings: PortfolioMeetingsService,
     private readonly audit: AuditService,
@@ -394,6 +398,7 @@ export class PortfolioAutomationService {
     let portfolioOwnerHandoffSource: string | undefined;
     let portfolioAiSideQuestion = false;
     let portfolioAiWorkflow = false;
+    let ownerAuthoredDirectReply = false;
     let bookingConfirmationNoticeOnly = false;
     let meetingOfferCreated = false;
     const aiForQuestion =
@@ -402,6 +407,15 @@ export class PortfolioAutomationService {
       assistantRow?.aiEnabled === true &&
       isOpenRouterConfigured();
     const isMenu = next.stage === 'MENU' || next.stage === 'CONTACT_NAME';
+    const recentUnansweredTopic =
+      previous.success && previous.data.pendingOwnerTopics
+        ? previous.data.pendingOwnerTopics.findLast(
+            (topic) =>
+              occurredAt.getTime() >= Date.parse(topic.createdAt) &&
+              occurredAt.getTime() - Date.parse(topic.createdAt) <
+                24 * 60 * 60_000,
+          )
+        : undefined;
     const pendingMeetingOffer =
       previous.success &&
       previous.data.stage === 'MENU' &&
@@ -493,6 +507,16 @@ export class PortfolioAutomationService {
         : routedMenu;
     const intent =
       offerDecision === 'ACCEPT' ? 'BOOK' : (proposedIntent ?? menu.intent);
+    // An unanswered enquiry must not turn the next "Hi" into a greeting loop.
+    // Re-run its previously saved source through the verified AI reply worker.
+    const retryUnansweredOnNudge =
+      aiForQuestion &&
+      sourceMessageId !== undefined &&
+      next.stage === 'MENU' &&
+      ((intent === 'WELCOME' &&
+        /^(?:hi+|hello+|hey+|namaste|नमस्ते)$/iu.test(incoming.trim())) ||
+        /^\?{2,}$/u.test(incoming.trim())) &&
+      recentUnansweredTopic !== undefined;
     const naturalBooking =
       routedMenu.naturalBooking ||
       proposedIntent === 'BOOK' ||
@@ -575,7 +599,19 @@ export class PortfolioAutomationService {
       knownCustomerName === null && conversation.botState === 'IDLE';
     // Without AI, only validated operational steps, greetings and exact
     // owner-authored FAQ answers may proceed automatically.
-    if (
+    if (retryUnansweredOnNudge && sourceMessageId && recentUnansweredTopic) {
+      next = {
+        ...next,
+        answerQuestion: {
+          text: recentUnansweredTopic.excerpt,
+          source: sourceMessageId,
+        },
+      };
+      // Internal draft only: outgoing text still requires independent AI
+      // verification and never bypasses the owner's published facts.
+      reply = portfolioAiFallback(assistant);
+      portfolioAiSource = sourceMessageId;
+    } else if (
       firstContact &&
       !contact &&
       // A new customer may ask a fact without sharing their name. Ask for
@@ -644,8 +680,16 @@ export class PortfolioAutomationService {
         reply = configuredFallback?.length
           ? configuredFallback
           : defaultBusinessAssistantText.fallbackText;
-        portfolioAiSource = sourceMessageId;
-        portfolioAiWorkflow = true;
+        // A business-owned fallback requires no model call. Previously even
+        // this approved text was routed through unavailable AI and lost.
+        ownerAuthoredDirectReply = Boolean(
+          configuredFallback &&
+            configuredFallback !== defaultBusinessAssistantText.fallbackText,
+        );
+        if (!ownerAuthoredDirectReply) {
+          portfolioAiSource = sourceMessageId;
+          portfolioAiWorkflow = true;
+        }
       } else {
         reply = '';
         handoff = true;
@@ -1410,7 +1454,8 @@ export class PortfolioAutomationService {
     // Prefer AI wording of the deterministic workflow outcome. The worker can
     // recover with this validated step if generation fails; it must never send
     // an unverified model answer or invent business facts to fill a gap.
-    const isGreeting = introductionOnly || intent === 'WELCOME';
+    const isGreeting =
+      !retryUnansweredOnNudge && (introductionOnly || intent === 'WELCOME');
     const savedAnswer = menu.evidence?.answer;
     const ownerFallback =
       assistantRow?.fallbackText &&
@@ -1441,7 +1486,9 @@ export class PortfolioAutomationService {
         portfolioAiSource = sourceMessageId;
         portfolioAiWorkflow = true;
       } else if (!portfolioAiSource) {
-        if (intent === 'CUSTOM' && savedAnswer && reply === savedAnswer) {
+        if (ownerAuthoredDirectReply) {
+          replyToSend = reply;
+        } else if (intent === 'CUSTOM' && savedAnswer && reply === savedAnswer) {
           replyToSend = savedAnswer;
         } else {
           handoff = true;
@@ -1471,6 +1518,21 @@ export class PortfolioAutomationService {
             ).toISOString(),
           }
         : undefined;
+    this.logger.log({
+      event: 'WHATSAPP_CHAT_TURN_DECISION',
+      clinicId: conversation.clinicId,
+      conversationId: conversation.id,
+      sourceTrace: traceWhatsappSource(sourceMessageId),
+      inputType: content.type,
+      intent,
+      stageFrom: activeState?.stage ?? 'MENU',
+      stageTo: next.stage,
+      aiReplyQueued: Boolean(portfolioAiSource),
+      ownerAuthoredDirectReply,
+      greetingRecovery: retryUnansweredOnNudge,
+      handoff,
+      willStageReply: Boolean(replyToSend),
+    });
     const savedState: State = {
       ...next,
       ...(savedOffer ? { pendingOffer: savedOffer } : {}),

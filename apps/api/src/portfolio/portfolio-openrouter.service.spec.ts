@@ -1495,6 +1495,20 @@ describe('Per-clause long-message coverage guard', () => {
     ).toEqual([]);
   });
 
+  it('blocks multi-intent responses when the model omits its coverage ledger', async () => {
+    const model = provider({
+      factIds: [1],
+      reply: 'Website prices start at ₹15000.',
+      complete: true,
+      missingTopics: [],
+      ownerFollowUpRequired: false,
+    });
+    await expect(
+      selectBusinessAnswer('Website price? And delivery timeline?', facts),
+    ).resolves.toBeNull();
+    expect(model).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects an AI answer that omits one clause even if its verifier might accept it', async () => {
     const fetchMock = provider({
       factIds: [1],
