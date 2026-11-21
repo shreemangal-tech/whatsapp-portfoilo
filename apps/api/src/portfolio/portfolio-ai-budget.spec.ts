@@ -97,6 +97,33 @@ describe('Every model call receives its own accurate reservation', () => {
     expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { burst: 2, active: 0, daily: 2 },
+    { burst: 0, active: 2, daily: 2 },
+    { burst: 0, active: 0, daily: 99 },
+  ])('reserves reply headroom before optional contextual planning: %j', async (usage) => {
+    const { client, tx } = setup();
+    tx.$queryRaw.mockReset().mockResolvedValueOnce([]).mockResolvedValueOnce([{
+      ...usage, completion: 0n,
+      promptThresholdReached: false, costThresholdReached: false,
+    }]);
+    await expect(
+      reservePortfolioAiAttempt(client as never, clinicId, clinicId, 'TURN_PLANNING'),
+    ).resolves.toBeNull();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('still reserves a customer reply after optional planning is skipped', async () => {
+    const { client, tx } = setup();
+    tx.$queryRaw.mockReset().mockResolvedValueOnce([]).mockResolvedValueOnce([{
+      burst: 2, active: 0, daily: 2, completion: 0n,
+      promptThresholdReached: false, costThresholdReached: false,
+    }]);
+    await expect(
+      reservePortfolioAiAttempt(client as never, clinicId, clinicId, 'CUSTOMER_REPLY'),
+    ).resolves.toBeTypeOf('string');
+  });
+
   it('rejects invalid per-call reservations instead of silently undercounting', async () => {
     const { client } = setup();
     await expect(

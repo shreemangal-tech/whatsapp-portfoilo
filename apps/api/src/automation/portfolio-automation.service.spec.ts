@@ -2720,6 +2720,53 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
 
+  it.each([
+    'I am looking for website',
+    'I want website like amazon',
+    'I am looking for a website',
+  ])('routes screenshot-style website questions to verified AI: %s', async (text) => {
+    const { service, tx } = setup();
+    const result = await service.process(
+      tx as never, conversation, { type: 'TEXT', text }, now, 'wamid.website',
+    );
+    expect(result?.portfolioAiSource).toBe('wamid.website');
+    expect(result?.portfolioGreeting).toBeUndefined();
+    expect(result?.response?.type).toBe('TEXT');
+  });
+
+  it('retries a pending customer request on Hi instead of repeating greetings', async () => {
+    const { service, tx } = setup();
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'MENU',
+          updatedAt: now.toISOString(),
+          pendingOwnerTopics: [{
+            excerpt: 'I am looking for a website',
+            source: 'wamid.prior',
+            createdAt: now.toISOString(),
+          }],
+        },
+      },
+      { type: 'TEXT', text: 'Hi' },
+      now,
+      'wamid.follow-up',
+    );
+    expect(result?.portfolioGreeting).toBeUndefined();
+    expect(result?.portfolioAiSource).toBe('wamid.follow-up');
+    const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: { answerQuestion: { source: string; text: string } } },
+    };
+    expect(saved.data.botContextJson.answerQuestion).toEqual({
+      source: 'wamid.follow-up',
+      text: 'I am looking for a website',
+    });
+  });
+
   it('clears a meeting offer when a new unrelated question supersedes it', async () => {
     const { service, tx } = setup();
     await service.process(
