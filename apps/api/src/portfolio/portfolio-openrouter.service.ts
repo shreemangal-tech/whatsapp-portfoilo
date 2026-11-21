@@ -26,6 +26,7 @@ import { z } from 'zod';
 
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
+import { traceWhatsappSource } from '../observability/whatsapp-trace.js';
 import { DatabaseService } from '../database/database.service.js';
 
 import {
@@ -878,7 +879,7 @@ export async function requestStructuredAnswer(
       durationMs: Math.round(performance.now() - started),
     };
     reportCall?.({ ...metrics, usage });
-    logger.debug(metrics);
+    logger.log({ event: 'WHATSAPP_AI_MODEL_CALL', ...metrics });
   }
 }
 
@@ -1497,6 +1498,15 @@ export class PortfolioOpenRouterService {
     failureReason?: string;
   } | null> {
     const { clinicId, conversationId, source, revision } = input;
+    const sourceTrace = traceWhatsappSource(source);
+    logger.log({
+      event: 'WHATSAPP_AI_PREPARE_STARTED',
+      clinicId,
+      conversationId,
+      sourceTrace,
+      revision,
+      workflow: input.workflow === true,
+    });
     const [inbound, business] = await Promise.all([
       this.database.client.message.findFirst({
         where: {
@@ -1807,12 +1817,23 @@ export class PortfolioOpenRouterService {
         },
         select: { id: true, botContextJson: true },
       });
-      if (!current) return null;
+      if (!current) {
+        logger.warn({
+          event: 'WHATSAPP_AI_REPLY_SUPERSEDED',
+          clinicId, conversationId, sourceTrace, reason: 'conversation_changed',
+        });
+        return null;
+      }
       if (
         (await this.latestInboundSource(tx, input, inbound.createdAt)) !==
         source
-      )
+      ) {
+        logger.warn({
+          event: 'WHATSAPP_AI_REPLY_SUPERSEDED',
+          clinicId, conversationId, sourceTrace, reason: 'newer_inbound',
+        });
         return null;
+      }
       // Only server-validated actions survive an AI outage. Their internal
       // draft wording MUST NOT be sent automatically to the customer.
       const unchanged =
@@ -1996,6 +2017,18 @@ export class PortfolioOpenRouterService {
         });
       }
       const handedOff = false;
+      logger.log({
+        event: 'WHATSAPP_AI_REPLY_DECISION',
+        clinicId,
+        conversationId,
+        sourceTrace,
+        verified: Boolean(answer),
+        deliverable: reply !== null,
+        failureReason: failureReason ?? null,
+        followUpSaved: needsOwnerCase,
+        unresolvedCount: unresolvedTopics.length,
+        customFallbackAvailable: ownerFallback !== null,
+      });
       // No internal workflow draft is delivered as a canned customer reply.
       return {
         content: reply,

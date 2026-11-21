@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   PortfolioTurnPlannerService,
   isStaleContextualTurnPlan,
@@ -13,6 +13,7 @@ import {
 } from '@clinic/whatsapp';
 
 import { Prisma } from '@clinic/database';
+import { traceWhatsappSource } from '../../observability/whatsapp-trace.js';
 
 import { ConversationAutomationService } from '../../automation/conversation-automation.service.js';
 import { DatabaseService } from '../../database/database.service.js';
@@ -55,6 +56,8 @@ interface InboundPersistenceResult {
 
 @Injectable()
 export class WebhookEventProcessor {
+  private readonly logger = new Logger(WebhookEventProcessor.name);
+
   constructor(
     private readonly database: DatabaseService,
     private readonly automation: ConversationAutomationService,
@@ -84,6 +87,12 @@ export class WebhookEventProcessor {
     ) {
       return;
     }
+    this.logger.log({
+      event: 'WHATSAPP_WEBHOOK_PROCESSING',
+      clinicId: data.clinicId,
+      webhookEventId: data.webhookEventId,
+      previousStatus: webhookEvent.processingStatus,
+    });
     const automationAllowed = await this.entitlements.hasActiveFeatures(
       data.clinicId,
       ['whatsapp', 'automation'],
@@ -331,11 +340,24 @@ export class WebhookEventProcessor {
         }
       }
       this.liveEvents.publish(data.clinicId, 'CONVERSATION_UPDATED');
+      this.logger.log({
+        event: 'WHATSAPP_WEBHOOK_PROCESSED',
+        clinicId: data.clinicId,
+        webhookEventId: data.webhookEventId,
+        outboundJobStaged: outboundJob !== null,
+      });
     } catch (error: unknown) {
       const code =
         error instanceof WebhookProcessingError
           ? error.code
           : 'WEBHOOK_PROCESSING_FAILED';
+      this.logger.error({
+        event: 'WHATSAPP_WEBHOOK_PROCESSING_FAILED',
+        clinicId: data.clinicId,
+        webhookEventId: data.webhookEventId,
+        failureCode: code,
+        errorClass: error instanceof Error ? error.name : 'unknown',
+      });
       await this.database.client.webhookEvent.updateMany({
         data: {
           error: code,
@@ -456,6 +478,12 @@ export class WebhookEventProcessor {
     ) {
       // The signed inbound message remains authoritative. Discard stale AI
       // advice instead of rolling back the customer's message and retrying it.
+      this.logger.warn({
+        event: 'WHATSAPP_STALE_AI_PLAN_DISCARDED',
+        clinicId,
+        conversationId: conversation.id,
+        sourceTrace: traceWhatsappSource(event.providerEventId),
+      });
       turnPlan = undefined;
     }
     const latestStateDrivingAt =
@@ -524,6 +552,17 @@ export class WebhookEventProcessor {
       event.providerEventId,
       turnPlan ?? undefined,
     );
+    this.logger.log({
+      event: 'WHATSAPP_INBOUND_ROUTED',
+      clinicId,
+      conversationId: conversation.id,
+      sourceTrace: traceWhatsappSource(event.providerEventId),
+      contentType: event.content.type,
+      aiPlanned: turnPlan !== undefined && turnPlan !== null,
+      aiReplyQueued: Boolean(automation.portfolioAiSource),
+      responsePlanned: automation.response !== undefined,
+      automationStatus: automation.status,
+    });
     return {
       ignored: false,
       ...(automation.portfolioAiSource

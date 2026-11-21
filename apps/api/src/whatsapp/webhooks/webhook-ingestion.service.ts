@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { Prisma } from '@clinic/database';
@@ -47,6 +47,8 @@ interface PendingWebhookJob {
 
 @Injectable()
 export class WebhookIngestionService {
+  private readonly logger = new Logger(WebhookIngestionService.name);
+
   constructor(
     private readonly database: DatabaseService,
     private readonly credentialCipher: CredentialCipher,
@@ -242,8 +244,19 @@ export class WebhookIngestionService {
         ),
       );
     } catch {
+      this.logger.warn({
+        event: 'WHATSAPP_WEBHOOK_ENQUEUE_FAILED',
+        receivedEvents: providerEvents.length,
+        pendingJobs: jobs.length,
+      });
       throw webhookQueueUnavailable();
     }
+    this.logger.log({
+      event: 'WHATSAPP_WEBHOOK_ACCEPTED',
+      receivedEvents: providerEvents.length,
+      duplicateEvents: duplicateCount,
+      queuedJobs: jobs.length,
+    });
     return {
       accepted: true,
       duplicateCount,

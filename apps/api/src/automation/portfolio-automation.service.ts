@@ -8,6 +8,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -21,6 +22,7 @@ import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import { isOpenRouterConfigured } from '../portfolio/portfolio-openrouter.service.js';
 import { currentRequestId } from '../common/request-context.js';
+import { traceWhatsappSource } from '../observability/whatsapp-trace.js';
 import {
   bookingPreferenceSchema,
   filterPreferredSlots,
@@ -193,6 +195,8 @@ function inputText(content: ProviderInboundContent): string {
  */
 @Injectable()
 export class PortfolioAutomationService {
+  private readonly logger = new Logger(PortfolioAutomationService.name);
+
   constructor(
     private readonly meetings: PortfolioMeetingsService,
     private readonly audit: AuditService,
@@ -1502,6 +1506,20 @@ export class PortfolioAutomationService {
             ).toISOString(),
           }
         : undefined;
+    this.logger.log({
+      event: 'WHATSAPP_CHAT_TURN_DECISION',
+      clinicId: conversation.clinicId,
+      conversationId: conversation.id,
+      sourceTrace: traceWhatsappSource(sourceMessageId),
+      inputType: content.type,
+      intent,
+      stageFrom: activeState?.stage ?? 'MENU',
+      stageTo: next.stage,
+      aiReplyQueued: Boolean(portfolioAiSource),
+      greetingRecovery: retryUnansweredOnGreeting,
+      handoff,
+      willStageReply: Boolean(replyToSend),
+    });
     const savedState: State = {
       ...next,
       ...(savedOffer ? { pendingOffer: savedOffer } : {}),

@@ -1,9 +1,10 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   portfolioAiFailure,
   portfolioAiFailureMessage,
 } from '../../portfolio/portfolio-ai-failure.js';
 import { ConfigService } from '@nestjs/config';
+import { traceWhatsappSource } from '../../observability/whatsapp-trace.js';
 import { UnrecoverableError } from 'bullmq';
 import { DateTime } from 'luxon';
 import {
@@ -61,6 +62,8 @@ import {
 
 @Injectable()
 export class OutboundMessageProcessor {
+  private readonly logger = new Logger(OutboundMessageProcessor.name);
+
   constructor(
     private readonly database: DatabaseService,
     private readonly entitlements: EntitlementService,
@@ -95,6 +98,14 @@ export class OutboundMessageProcessor {
     if (message.providerMessageId !== null && message.status !== 'QUEUED')
       return;
     if (message.status === 'FAILED') return;
+    this.logger.log({
+      event: 'WHATSAPP_OUTBOUND_PROCESSING',
+      clinicId: data.clinicId,
+      conversationId: message.conversationId,
+      messageId: message.id,
+      senderType: message.senderType,
+      currentState: message.outboundSendState,
+    });
     const requiredFeatures =
       message.reminder !== null
         ? (['whatsapp', 'reminders'] as const)
@@ -520,6 +531,13 @@ export class OutboundMessageProcessor {
         throw error;
       }
       if (prepared === null) {
+        this.logger.warn({
+          event: 'WHATSAPP_AI_REPLY_SUPERSEDED',
+          clinicId: data.clinicId,
+          conversationId: message.conversationId,
+          messageId: message.id,
+          sourceTrace: traceWhatsappSource(aiRequest.portfolioAiSource),
+        });
         await this.fail(message.id, 'BUSINESS_AI_REPLY_SUPERSEDED');
         return;
       }
@@ -532,6 +550,14 @@ export class OutboundMessageProcessor {
         );
       }
       if (prepared.content === null) {
+        this.logger.warn({
+          event: 'WHATSAPP_AI_REPLY_NOT_SENT',
+          clinicId: data.clinicId,
+          conversationId: message.conversationId,
+          messageId: message.id,
+          sourceTrace: traceWhatsappSource(aiRequest.portfolioAiSource),
+          failureReason: prepared.failureReason ?? 'configuration_unavailable',
+        });
         // Never deliver a built-in fallback or draft workflow prompt when
         // OpenRouter has no grounded answer and the owner has not authored
         // a custom fallback. The pending handoff remains visible in Inbox.
@@ -693,10 +719,25 @@ export class OutboundMessageProcessor {
         'MESSAGE_STATUS_UPDATED',
         message.conversationId,
       );
+      this.logger.log({
+        event: 'WHATSAPP_OUTBOUND_SENT',
+        clinicId: data.clinicId,
+        conversationId: message.conversationId,
+        messageId: message.id,
+        aiGenerated: Boolean(aiRequest),
+      });
     } catch (error: unknown) {
       const providerError =
         error instanceof MessagingProviderError ? error : undefined;
       const code = providerError?.code ?? 'PROVIDER_TRANSIENT_FAILURE';
+      this.logger.warn({
+        event: 'WHATSAPP_OUTBOUND_SEND_FAILED',
+        clinicId: data.clinicId,
+        conversationId: message.conversationId,
+        messageId: message.id,
+        failureCode: code,
+        outcomeKnown: providerError?.details.sendOutcome === 'KNOWN_REJECTED',
+      });
       if (providerError?.details.sendOutcome !== 'KNOWN_REJECTED') {
         const resolution = await this.markUncertainIfUnresolved(
           data.clinicId,
@@ -886,6 +927,13 @@ export class OutboundMessageProcessor {
       },
     );
     if (message === null) return;
+    this.logger.warn({
+      event: 'WHATSAPP_OUTBOUND_REJECTED',
+      clinicId: message.clinicId,
+      conversationId: message.conversationId,
+      messageId,
+      failureCode: code,
+    });
     this.liveEvents.publish(
       message.clinicId,
       'MESSAGE_STATUS_UPDATED',
