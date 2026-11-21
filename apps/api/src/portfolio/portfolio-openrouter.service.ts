@@ -263,6 +263,7 @@ const GROUNDING_INSTRUCTIONS = [
   'Return requestCoverage with one entry for EVERY independent meaningful',
   'customer request, including requirements and corrections. excerpt must be',
   'an exact substring of the latest customer message, never a paraphrase.',
+  'If requiredCoverageExcerpt is supplied, copy it exactly into requestCoverage.excerpt; do not correct grammar, add articles or translate it.',
   'Use disposition ANSWERED when cited owner facts support the answer,',
   'OWNER_REQUIRED when a human decision is needed, and NEEDS_CLARIFICATION',
   'when one specific customer detail must be requested before answering.',
@@ -1127,14 +1128,47 @@ async function generateBusinessAnswer(
     reportCall?.(call);
   };
   try {
+    // Bind a short, single request to its actual source text. Leaving this
+    // field unconstrained lets a model paraphrase it (including adding "a"
+    // to "looking for website") and then fail our exact-source validation.
+    const bindCoverageExcerpt =
+      sanitized.length <= 220 &&
+      !/(?:\r?\n|;|(?<=[.!?।])\s+|\s+(?:and|aur|also)\s+)/iu.test(sanitized);
+    const coverageSchema =
+      groundingResponseFormat.json_schema.schema.properties.requestCoverage;
+    const responseFormat = bindCoverageExcerpt
+      ? {
+          ...groundingResponseFormat,
+          json_schema: {
+            ...groundingResponseFormat.json_schema,
+            schema: {
+              ...groundingResponseFormat.json_schema.schema,
+              properties: {
+                ...groundingResponseFormat.json_schema.schema.properties,
+                requestCoverage: {
+                  ...coverageSchema,
+                  items: {
+                    ...coverageSchema.items,
+                    properties: {
+                      ...coverageSchema.items.properties,
+                      excerpt: { type: 'string', enum: [sanitized] },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        }
+      : groundingResponseFormat;
     const output = await requestStructuredAnswer(
       key,
       model,
       signal,
-      groundingResponseFormat,
+      responseFormat,
       workflow ? WORKFLOW_GENERATION_INSTRUCTIONS : GROUNDING_INSTRUCTIONS,
       {
         question: sanitized,
+        ...(bindCoverageExcerpt ? { requiredCoverageExcerpt: sanitized } : {}),
         ...(conversationContext.length
           ? { priorCustomerMessages: conversationContext }
           : {}),

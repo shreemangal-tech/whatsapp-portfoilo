@@ -2,6 +2,13 @@
 
 Updated 2026-11-21 for production coverage-rejection diagnostics.
 
+## Short-request source coverage constraint — 2026-11-21
+
+- Fresh production evidence on `4089f24` identifies `generation/customer_request_not_covered` for `I am looking for website`. The model's historical excerpt was not recorded, so paraphrasing is a plausible mechanism rather than an established historical output.
+- For short requests without independent clause separators, generation now constrains `requestCoverage.excerpt` to the exact current sanitized question through a JSON-schema enum and explicit input/instructions. This prevents a schema-compliant provider from paraphrasing the source excerpt, including inserting an article. Long/compound requests retain per-clause coverage. Existing post-generation source checks, citation checks, independent verification, owner review, duplicate delivery protection and booking transactions remain required.
+- Tests cover both website phrasings, the exact provider schema/input, preserved compound-request validation, and signed-webhook duplicate-safe delivery with the latest no-article phrasing. This adds no model call, retry, migration or dependency. Live Meta/OpenRouter acceptance remains pending; this correction does not establish that all AI failure paths are resolved.
+- Passed formatting/diff checks, API lint/typecheck/build, all 733 unit tests, all 299 PostgreSQL integration tests across 37 files and six API E2E tests. After the final test typing/formatting corrections, all 92 OpenRouter unit tests and the three targeted signed website-delivery scenarios passed again. The first lint run failed on unsafe test JSON typing and is not passing evidence. No admin implementation changed; live deployment/retest remains pending.
+
 ## Production coverage rejection investigation — 2026-11-21
 
 - The owner confirmed release `15ed6eb` is deployed. A fresh website request still failed with `invalid_evidence`; the worker reported `generation/coverage_quote_or_reference`. This establishes a pre-verifier coverage rejection, but the historical event combines four predicates and cannot identify which one failed.

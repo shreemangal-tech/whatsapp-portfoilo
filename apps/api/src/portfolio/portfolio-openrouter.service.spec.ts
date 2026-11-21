@@ -51,6 +51,30 @@ function provider(result: unknown, verdict: unknown = { supported: true }) {
   return fetchMock;
 }
 
+function generationRequest(model: ReturnType<typeof provider>) {
+  const call = model.mock.calls[0] as unknown as
+    [unknown, RequestInit] | undefined;
+  const body = call?.[1].body;
+  if (typeof body !== 'string')
+    throw new Error('Expected a JSON model request');
+  return JSON.parse(body) as {
+    response_format: {
+      json_schema: {
+        schema: {
+          properties: {
+            requestCoverage: {
+              items: {
+                properties: { excerpt: { type: string; enum?: string[] } };
+              };
+            };
+          };
+        };
+      };
+    };
+    messages: { content: string }[];
+  };
+}
+
 describe('Grounded FAQ reply generation', () => {
   it.each([
     [
@@ -109,27 +133,44 @@ describe('Grounded FAQ reply generation', () => {
       expect(JSON.stringify(warn.mock.calls)).not.toContain(question);
     },
   );
-  it('verifies a clarification of a customer requirement without inventing business facts', async () => {
-    const question = 'I am looking for a website';
-    const reply = 'What kind of website do you need?';
-    const model = provider({
-      factIds: [],
-      reply,
-      complete: false,
-      missingTopics: [],
-      ownerFollowUpRequired: false,
-      matchedIntentIds: [],
-      customerFactQuotes: [],
-      requestCoverage: [
-        { excerpt: question, disposition: 'NEEDS_CLARIFICATION', factIds: [] },
-      ],
-    });
-    await expect(selectBusinessAnswer(question, [])).resolves.toEqual({
-      reply,
-      evidence: [],
-    });
-    expect(model).toHaveBeenCalledTimes(2);
-  });
+  it.each(['I am looking for a website', 'I am looking for website'])(
+    'binds and verifies the exact customer requirement: %s',
+    async (question) => {
+      const reply = 'What kind of website do you need?';
+      const model = provider({
+        factIds: [],
+        reply,
+        complete: false,
+        missingTopics: [],
+        ownerFollowUpRequired: false,
+        matchedIntentIds: [],
+        customerFactQuotes: [],
+        requestCoverage: [
+          {
+            excerpt: question,
+            disposition: 'NEEDS_CLARIFICATION',
+            factIds: [],
+          },
+        ],
+      });
+      await expect(selectBusinessAnswer(question, [])).resolves.toEqual({
+        reply,
+        evidence: [],
+      });
+      expect(model).toHaveBeenCalledTimes(2);
+      const request = generationRequest(model);
+      expect(
+        request.response_format.json_schema.schema.properties.requestCoverage
+          .items.properties.excerpt,
+      ).toEqual({ type: 'string', enum: [question] });
+      const content = request.messages[1]?.content;
+      if (!content) throw new Error('Expected model input');
+      expect(
+        (JSON.parse(content) as { requiredCoverageExcerpt: string })
+          .requiredCoverageExcerpt,
+      ).toBe(question);
+    },
+  );
   it('still rejects ungrounded business claims through independent verification', async () => {
     const question = 'I am looking for a website';
     const model = provider(
@@ -1332,5 +1373,10 @@ describe('Per-clause long-message coverage guard', () => {
       ),
     ).resolves.toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    const request = generationRequest(fetchMock);
+    expect(
+      request.response_format.json_schema.schema.properties.requestCoverage
+        .items.properties.excerpt.enum,
+    ).toBeUndefined();
   });
 });

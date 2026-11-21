@@ -2824,7 +2824,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
       vi.stubEnv('OPENROUTER_MODEL', 'test/model');
       vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
-      const question = 'I am looking for a website';
+      const question = 'I am looking for website';
       const clarification = 'What kind of website do you need?';
       const model = vi.fn((_url: unknown, init?: RequestInit) => {
         const request = JSON.parse(init?.body as string) as {
@@ -2833,6 +2833,25 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         const verification =
           request.response_format.json_schema.name ===
           'business_reply_verification';
+        if (!verification) {
+          const payload = JSON.parse(init?.body as string) as {
+            response_format: {
+              json_schema: {
+                schema: {
+                  properties: {
+                    requestCoverage: {
+                      items: { properties: { excerpt: unknown } };
+                    };
+                  };
+                };
+              };
+            };
+          };
+          expect(
+            payload.response_format.json_schema.schema.properties
+              .requestCoverage.items.properties.excerpt,
+          ).toEqual({ type: 'string', enum: [question] });
+        }
         const result = verification
           ? { supported: scenario !== 'verifier-rejected' }
           : {
