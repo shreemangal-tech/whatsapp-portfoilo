@@ -233,9 +233,9 @@ export const businessAssistantPreviewResponseSchema = z.strictObject({
   bookingCompleted: z.literal(true).optional(),
   evidence: z
     .array(z.object({ question: z.string(), answer: z.string() }))
-    .max(10)
+    .max(24)
     .optional(),
-  missingTopics: z.array(z.string().trim().min(1).max(160)).max(10).optional(),
+  missingTopics: z.array(z.string().trim().min(1).max(160)).max(24).optional(),
   ownerFollowUpRequired: z.boolean().optional(),
 });
 
