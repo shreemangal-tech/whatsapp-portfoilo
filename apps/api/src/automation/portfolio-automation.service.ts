@@ -1357,8 +1357,10 @@ export class PortfolioAutomationService {
       reply = menu.text;
     }
 
-    // A single message can request both a meeting and owner contact.
-    // The planner is advisory; this only records a tenant-scoped owner case,
+    // A single message can request a meeting PLUS a separate owner-contact
+    // or business inquiry action. Store one deduplicated owner case, preserving
+    // the original signed customer text, while the calendar flow continues.
+    // The planner is advisory; it cannot directly confirm a meeting.
     // while the meeting still goes through the existing validated workflow.
     if (
       intent === 'BOOK' &&
@@ -1367,7 +1369,8 @@ export class PortfolioAutomationService {
       assistantRow?.aiEnabled === true &&
       turnPlan?.clinicId === conversation.clinicId &&
       turnPlan.sourceMessageId === sourceMessageId &&
-      turnPlan.actions?.includes('OWNER')
+      (turnPlan.actions?.includes('OWNER') ||
+        turnPlan.actions?.includes('INQUIRY'))
     ) {
       await this.inquiries.recordInboundInTransaction(
         tx,
@@ -1376,7 +1379,7 @@ export class PortfolioAutomationService {
           sourceMessageId,
           customerPhone: await customerPhone(),
           ...(knownCustomerName ? { customerName: knownCustomerName } : {}),
-          subject: 'Customer requested a meeting and owner contact',
+          subject: 'Customer requested a meeting and additional business action',
           receivedAt: occurredAt.toISOString(),
         },
         incoming,
