@@ -863,6 +863,21 @@ describe('Grounded FAQ reply generation', () => {
     ).toEqual([]);
   });
 
+  it('recalls unique transposed long words without inventing unrelated FAQs', () => {
+    const website = {
+      question: 'Website setup',
+      answer: 'We build business websites.',
+    };
+    expect(retrieveBusinessFacts('webiste setup', [website])).toContainEqual({
+      id: 1,
+      ...website,
+    });
+    expect(retrieveBusinessFacts('webiste setup', [
+      website,
+      { question: 'Website support', answer: 'We can provide support.' },
+    ])).toEqual(expect.arrayContaining([{ id: 1, ...website }]));
+  });
+
   it('withholds conflicting equivalent questions while retaining unrelated facts', () => {
     const conflicting = [
       { question: 'Website price / Website charge', answer: '₹5000.' },
