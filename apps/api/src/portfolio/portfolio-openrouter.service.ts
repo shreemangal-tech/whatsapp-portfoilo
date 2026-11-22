@@ -1267,10 +1267,17 @@ async function generateBusinessAnswer(
     const clarificationOnly = requirementsClarification && factIds.length === 0;
     // A valid JSON response can still omit clauses. Refuse a partial answer
     // if its coverage map silently drops an independent customer request.
+    const compoundTurn =
+      /(?:\r?\n|;|(?<=[.!?।])\s+|\s+(?:and|aur|also)\s+)/iu
+        .test(sanitized);
     if (
-      coverage.length > 0 &&
-      uncoveredCustomerClauses(sanitized, coverage).length > 0
+      (compoundTurn && coverage.length === 0) ||
+      (coverage.length > 0 &&
+        uncoveredCustomerClauses(sanitized, coverage).length > 0)
     ) {
+      // The Zod compatibility schema permits legacy missing coverage fields,
+      // but a compound customer turn must not silently bypass the coverage
+      // contract even if a provider returns non-schema JSON.
       reportAiRejection('generation', 'customer_request_not_covered');
       return { answer: null, outcome: 'generation_unusable' };
     }
