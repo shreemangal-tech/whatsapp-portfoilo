@@ -21,6 +21,7 @@ import {
   isOpenRouterConfigured,
   selectBusinessAnswer,
   selectWorkflowAnswer,
+  requiredReplyCompletionTokens,
   type BusinessFact,
   type VerifiedBusinessAnswer,
 } from './portfolio-openrouter.service.js';
@@ -56,7 +57,7 @@ import {
   type PortfolioAiUsage,
   verificationCompletionLimit,
 } from './portfolio-ai-budget.js';
-import { longMultiIntentCompletionLimit } from './portfolio-openrouter.service.js';
+import { customerRequestSegments } from './portfolio-request-coverage.js';
 import { validPublishedIntentCatalog } from './portfolio-intent-catalog-model.js';
 
 function requireOwner(role: string): void {
@@ -80,6 +81,7 @@ export class PortfolioAssistantService {
    */
   private async previewWithBudget(
     businessId: string,
+    question: string,
     run: (
       report: NonNullable<Parameters<typeof selectBusinessAnswer>[3]>,
     ) => Promise<VerifiedBusinessAnswer | null>,
@@ -89,7 +91,11 @@ export class PortfolioAssistantService {
       businessId,
       businessId,
       'OWNER_PREVIEW',
-      longMultiIntentCompletionLimit + verificationCompletionLimit,
+      requiredReplyCompletionTokens(
+        24,
+        question.length,
+        customerRequestSegments(question).length,
+      ) + verificationCompletionLimit,
     );
     if (!attempt) return null;
     const usage: PortfolioAiUsage = {
@@ -134,7 +140,7 @@ export class PortfolioAssistantService {
     question: string,
     facts: BusinessFact[],
   ) {
-    return this.previewWithBudget(businessId, (report) =>
+    return this.previewWithBudget(businessId, question, (report) =>
       selectBusinessAnswer(question, facts, [], report),
     );
   }
@@ -145,7 +151,7 @@ export class PortfolioAssistantService {
     canonicalOutcome: string,
     facts: BusinessFact[],
   ) {
-    return this.previewWithBudget(businessId, (report) =>
+    return this.previewWithBudget(businessId, question, (report) =>
       selectWorkflowAnswer(question, canonicalOutcome, facts, [], report),
     );
   }
