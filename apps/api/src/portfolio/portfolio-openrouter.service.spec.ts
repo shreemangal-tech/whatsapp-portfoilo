@@ -1481,6 +1481,136 @@ describe('No-knowledge customer handoff is still an AI-verified reply', () => {
   });
 });
 
+describe('Fresh-goal retrieval and robust evidence coverage', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('ranks a new customer topic without crowding retrieval with old discussion', () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-model');
+    const knowledge = [
+      ...Array.from({ length: 90 }, (_, index) => ({
+        question: 'LegacyWebsiteCategory' + String(index),
+        answer: 'Legacy information ' + String(index),
+      })),
+      { question: 'UniqueSolarAudit', answer: 'Published new-topic details.' },
+    ];
+    const prepared = prepareBusinessQuestion(
+      'UniqueSolarAudit',
+      knowledge,
+      Array.from({ length: 3 }, () =>
+        'LegacyWebsiteCategory0 LegacyWebsiteCategory1 LegacyWebsiteCategory2'),
+      [
+        { role: 'customer', text: 'LegacyWebsiteCategory3' },
+        { role: 'business', text: 'Tell me more about LegacyWebsiteCategory4' },
+      ],
+    );
+    expect(prepared?.candidates).toEqual([
+      { id: 91, question: 'UniqueSolarAudit', answer: 'Published new-topic details.' },
+    ]);
+    expect(prepared?.conversationContext.length).toBeGreaterThan(0);
+  });
+
+  it('allocates relevant facts across later clauses before extra sources for early clauses', () => {
+    const topics = [
+      'atlas', 'beacon', 'cobalt', 'delta', 'ember', 'falcon',
+      'galaxy', 'harbor', 'island', 'jupiter', 'kernel', 'lumen',
+      'meteor', 'nebula',
+    ];
+    const knowledge = topics.flatMap((topic) =>
+      ['red', 'blue', 'green'].map((variant) => ({
+        question: topic + ' ' + variant,
+        answer: topic + ' category ' + variant,
+      })),
+    );
+    const picked = retrieveCompoundBusinessFacts(
+      topics.join('; '), knowledge,
+    );
+    for (const topic of topics) {
+      expect(picked.some(({ question }) => question.startsWith(topic + ' ')))
+        .toBe(true);
+    }
+  });
+
+  it('reserves more output for many topics rather than truncating coverage JSON', () => {
+    expect(requiredReplyCompletionTokens(2, 200, 2)).toBeGreaterThan(720);
+    expect(requiredReplyCompletionTokens(4, 400, 12)).toBeGreaterThan(2000);
+    expect(requiredReplyCompletionTokens(4, 4096, 24)).toBe(4000);
+  });
+
+  it('accepts only customer-attributed acknowledgment without published business facts', async () => {
+    const question = 'Mera budget ₹20,000 hai';
+    const reply = 'Aapka ₹20,000 budget note kiya.';
+    const model = provider({
+      factIds: [],
+      reply,
+      complete: true,
+      missingTopics: [],
+      matchedIntentIds: [],
+      customerFactQuotes: [question],
+      ownerFollowUpRequired: false,
+      requestCoverage: [{
+        excerpt: question,
+        disposition: 'CUSTOMER_FACT',
+        factIds: [],
+      }],
+    });
+    await expect(selectBusinessAnswer(question, [])).resolves.toEqual({
+      reply,
+      evidence: [],
+    });
+    expect(model).toHaveBeenCalledTimes(2);
+  });
+
+  it('allows a grounded answer plus a customer-detail clarification in one message', async () => {
+    const question = 'Do you build websites and what details do you need?';
+    const reply = 'We build websites. What type of website would you like?';
+    const model = provider({
+      factIds: [1],
+      reply,
+      complete: false,
+      missingTopics: [],
+      matchedIntentIds: [],
+      ownerFollowUpRequired: false,
+      customerFactQuotes: [],
+      requestCoverage: [
+        { excerpt: 'Do you build websites', disposition: 'ANSWERED', factIds: [1] },
+        { excerpt: 'what details do you need?', disposition: 'NEEDS_CLARIFICATION', factIds: [] },
+      ],
+    });
+    await expect(selectBusinessAnswer(question, [
+      { question: 'Website services', answer: 'We build websites.' },
+    ])).resolves.toMatchObject({ reply, evidence: [
+      { question: 'Website services', answer: 'We build websites.' },
+    ] });
+    expect(model).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a fabricated customer fact citation rather than promoting it to business policy', async () => {
+    const model = provider({
+      factIds: [1],
+      reply: 'Your ₹20,000 budget is our price.',
+      complete: true,
+      missingTopics: [],
+      matchedIntentIds: [],
+      customerFactQuotes: ['₹20,000'],
+      ownerFollowUpRequired: false,
+      requestCoverage: [{
+        excerpt: 'Mera budget ₹20,000 hai',
+        disposition: 'CUSTOMER_FACT',
+        factIds: [1],
+      }],
+    });
+    await expect(selectBusinessAnswer('Mera budget ₹20,000 hai', [
+      { question: 'Service', answer: 'We build websites.' },
+    ])).resolves.toBeNull();
+    expect(model).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Per-clause long-message coverage guard', () => {
   it('blocks compound turns when a nonconforming provider omits all requestCoverage', async () => {
     const model = provider({
