@@ -656,7 +656,7 @@ const verificationInstructions = [
   'Check requestCoverage against the full customer question. Do not accept',
   'a reply that silently omits a question, requirement or correction.',
   'Each ANSWERED request must cite the owner facts that prove its claims.',
-  'The ownerFollowUpRequired flag must be true whenever the cited approved'
+  'The ownerFollowUpRequired flag must be true whenever the cited approved',
   'policy requires the owner to contact or confirm for this request, or there',
   'are missingTopics. Never treat a policy explanation as a completed handoff.',
   'Reject unsupported owner-follow-up claims.',
@@ -878,7 +878,7 @@ const WORKFLOW_GENERATION_INSTRUCTIONS = [
   'Return JSON with exactly factIds, reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage, customerFactQuotes.',
   'Provide one coverage entry per independent customer request; every excerpt',
   'must occur verbatim in the latest customer question.',
-  'Always cite fact 1. It is the server-validated workflow result and must remain'
+  'Always cite fact 1. It is the server-validated workflow result and must remain',
   'the PRIMARY content of the reply, retaining every required next action.',
   'Other facts, if supplied, are owner-published knowledge, not booking authorization.',
   'When the customer also asks independent business questions, answer those that are',
