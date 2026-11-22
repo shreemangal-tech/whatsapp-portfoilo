@@ -620,6 +620,7 @@ export function retrieveCompoundBusinessFacts(
 function withBusinessCoreCard(
   facts: readonly BusinessFact[],
   retrieved: { id: number; question: string; answer: string }[],
+  preferCore = false,
 ): { id: number; question: string; answer: string }[] {
   const coreTitles = [
     'Who are you?',
@@ -636,10 +637,14 @@ function withBusinessCoreCard(
       ? matches.slice(0, 1)
       : [];
   });
-  // A business identity card is useful for open-ended discovery and when no
-  // lexical evidence exists, but should not crowd out a specific multi-topic
-  // enquiry with generic introductions.
-  const selected = [...(retrieved.length ? [] : core), ...retrieved].filter(
+  // For open-ended discovery with no lexical match, put the published
+  // business identity first. Specific enquiries put their own evidence first
+  // while retaining a small core tail only when candidate space is available.
+  const selected = [
+    ...(preferCore ? core : []),
+    ...retrieved,
+    ...(!preferCore && retrieved.length < 3 ? core : []),
+  ].filter(
     (fact, index, all) => all.findIndex(({ id }) => id === fact.id) === index,
   );
   const result: typeof selected = [];
@@ -989,9 +994,12 @@ export function prepareBusinessQuestion(
           .slice(-1).map(({ text }) => text),
       ].join(' ')
     : sanitized;
+  const preferCore =
+    retrieveBusinessFacts(retrievalQuestion, facts, false, intents).length === 0;
   const candidates = withBusinessCoreCard(
     facts,
     retrieveCompoundBusinessFacts(retrievalQuestion, facts, intents),
+    preferCore,
   );
   // An empty published knowledge base must still allow a truthful,
   // verified owner-follow-up response, not a silent/no-reply failure.
