@@ -78,7 +78,7 @@ const responseSchema = z.object({
     .array(
       z.object({
         finish_reason: z.literal('stop'),
-        message: z.object({ content: z.string().max(15_000) }),
+        message: z.object({ content: z.string().max(24_000) }),
       }),
     )
     .min(1)
@@ -92,13 +92,13 @@ const responseSchema = z.object({
 const generatedReplySchema = z.strictObject({
   // An entirely unknown enquiry may cite zero owner facts, provided the
   // reply ONLY acknowledges the unresolved questions for owner follow-up.
-  factIds: z.array(z.number().int().positive()).max(10),
+  factIds: z.array(z.number().int().positive()).max(24),
   reply: z.string().trim().min(1).max(2800),
   complete: z.boolean(),
   // Empty for a fully answered request. A partial reply must name every
   // unresolved topic so the server can record an owner-visible follow-up.
-  missingTopics: z.array(z.string().trim().min(1).max(160)).max(10).optional(),
-  matchedIntentIds: z.array(z.string().max(80)).max(10).optional(),
+  missingTopics: z.array(z.string().trim().min(1).max(160)).max(24).optional(),
+  matchedIntentIds: z.array(z.string().max(80)).max(24).optional(),
   ownerFollowUpRequired: z.boolean().optional(),
   customerFactQuotes: z
     .array(z.string().trim().min(1).max(160))
@@ -114,7 +114,7 @@ const generatedReplySchema = z.strictObject({
           'NEEDS_CLARIFICATION',
           'CUSTOMER_FACT',
         ]),
-        factIds: z.array(z.number().int().positive()).max(10),
+        factIds: z.array(z.number().int().positive()).max(24),
       }),
     )
     .min(1)
@@ -327,7 +327,7 @@ const GROUNDING_INSTRUCTIONS = [
   'If every segment is CUSTOMER_FACT, use complete=true, factIds=[],',
   'missingTopics=[], ownerFollowUpRequired=false and cite exact customer text.',
   'Do not use this exception to evade a question about business facts or policy.',
-  'Return JSON with exactly: factIds (up to 10 fact IDs), reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage, customerFactQuotes.',
+  'Return JSON with exactly: factIds (up to 24 fact IDs), reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage, customerFactQuotes.',
   'If complete=true missingTopics MUST be empty. If complete=false and a reply is',
   'provided, missingTopics MUST be nonempty and the reply MUST acknowledge the gaps,',
   'except for a requirements clarification described above, with or without cited service facts.',
@@ -342,7 +342,7 @@ const groundingResponseFormat = {
     schema: {
       type: 'object',
       properties: {
-        factIds: { type: 'array', items: { type: 'integer' }, maxItems: 10 },
+        factIds: { type: 'array', items: { type: 'integer' }, maxItems: 24 },
         reply: { type: 'string' },
         complete: { type: 'boolean' },
         ownerFollowUpRequired: { type: 'boolean' },
@@ -376,12 +376,12 @@ const groundingResponseFormat = {
         missingTopics: {
           type: 'array',
           items: { type: 'string', maxLength: 160 },
-          maxItems: 10,
+          maxItems: 24,
         },
         matchedIntentIds: {
           type: 'array',
           items: { type: 'string' },
-          maxItems: 10,
+          maxItems: 24,
         },
       },
       required: [
@@ -1011,7 +1011,7 @@ function prepareWorkflowReply(
     publishedFacts,
     retrieveBusinessFacts(question, publishedFacts, true, publishedIntents),
   )
-    .slice(0, 10)
+    .slice(0, 23)
     .map(({ id, question: title, answer }) => ({
       id: id + 1,
       question: title,
