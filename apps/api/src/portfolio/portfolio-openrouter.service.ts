@@ -112,6 +112,7 @@ const generatedReplySchema = z.strictObject({
           'ANSWERED',
           'OWNER_REQUIRED',
           'NEEDS_CLARIFICATION',
+          'CUSTOMER_FACT',
         ]),
         factIds: z.array(z.number().int().positive()).max(10),
       }),
@@ -278,6 +279,9 @@ const GROUNDING_INSTRUCTIONS = [
   'Use disposition ANSWERED when cited owner facts support the answer,',
   'OWNER_REQUIRED when a human decision is needed, and NEEDS_CLARIFICATION',
   'when one specific customer detail must be requested before answering.',
+  'Use CUSTOMER_FACT when the customer provides a requirement, budget,',
+  'correction or preference that requires acknowledgment, not a business',
+  'policy response. Cite no business factIds for that coverage entry.',
   'Each coverage fact ID must appear in the top-level factIds array.',
   'Do not silently discard any topic just because a different topic was answered.',
   'If the reply repeats a number supplied ONLY by the customer (for example',
@@ -309,6 +313,10 @@ const GROUNDING_INSTRUCTIONS = [
   'missingTopics=[], ownerFollowUpRequired=false, and mark EVERY exact customer',
   'request excerpt NEEDS_CLARIFICATION with no fact references.',
   'If a requirements clarification also acknowledges a published service, cite its facts and use NEEDS_CLARIFICATION with those references, missingTopics=[], ownerFollowUpRequired=false. A missing customer requirement is not missing business knowledge.',
+  'A mixed message can combine ANSWERED published knowledge, CUSTOMER_FACT',
+  'customer details, and a request for clarification. Do not drop any of them.',
+  'If every segment is CUSTOMER_FACT, use complete=true, factIds=[],',
+  'missingTopics=[], ownerFollowUpRequired=false and cite exact customer text.',
   'Do not use this exception to evade a question about business facts or policy.',
   'Return JSON with exactly: factIds (up to 10 fact IDs), reply, complete, missingTopics, matchedIntentIds, ownerFollowUpRequired, requestCoverage, customerFactQuotes.',
   'If complete=true missingTopics MUST be empty. If complete=false and a reply is',
@@ -344,7 +352,7 @@ const groundingResponseFormat = {
               excerpt: { type: 'string', maxLength: 220 },
               disposition: {
                 type: 'string',
-                enum: ['ANSWERED', 'OWNER_REQUIRED', 'NEEDS_CLARIFICATION'],
+                enum: ['ANSWERED', 'OWNER_REQUIRED', 'NEEDS_CLARIFICATION', 'CUSTOMER_FACT'],
               },
               factIds: {
                 type: 'array',
@@ -743,6 +751,8 @@ const verificationInstructions = [
   'it evades a customer question about business facts, pricing or policy.',
   'For clarificationOnly=true, complete=false does not require owner follow-up.',
   'For requirementsClarification=true, the reply may acknowledge cited published services and ask for missing customer details without owner follow-up. Verify every business claim against its citations and reject requests for details already provided.',
+  'For customerFactOnly=true, the reply may contain only faithful customer',
+  'acknowledgment and no business claims, including without cited facts.',
   'Check requestCoverage against the full customer question. Do not accept',
   'a reply that silently omits a question, requirement or correction.',
   'Each ANSWERED request must cite the owner facts that prove its claims.',
@@ -751,6 +761,9 @@ const verificationInstructions = [
   'are missingTopics. Never treat a policy explanation as a completed handoff.',
   'Reject unsupported owner-follow-up claims.',
   'The application saves an owner-review case before sending any reply with ownerFollowUpRequired=true. A statement that the request needs owner confirmation is authorized by that process and does not require an owner FAQ. This does not authorize promising a response time, a personal response, approval, pricing or a completed action.',
+  'For CUSTOMER_FACT coverage, the reply may acknowledge exact customer',
+  'context without owner citations but must never imply owner authorization.',
+  'For customerFactOnly=true, only customer-stated information may be echoed.',
   'CustomerFactQuotes may justify only faithful, explicitly customer-attributed',
   'restatements (e.g. their budget), never quotes, deadlines, availability',
   'or pricing offered by the business. Reject misattribution.',
@@ -1278,11 +1291,32 @@ async function generateBusinessAnswer(
       !workflow &&
       missingTopics.length === 0 &&
       !ownerFollowUpRequired &&
-      coverage.length > 0 &&
-      coverage.every(
+      coverage.some(
         ({ disposition }) => disposition === 'NEEDS_CLARIFICATION',
+      ) &&
+      coverage.every(
+        ({ disposition }) =>
+          disposition === 'NEEDS_CLARIFICATION' ||
+          disposition === 'ANSWERED' ||
+          disposition === 'CUSTOMER_FACT',
       );
-    const clarificationOnly = requirementsClarification && factIds.length === 0;
+    const clarificationOnly = requirementsClarification &&
+      factIds.length === 0 &&
+      coverage.every(
+        ({ disposition }) =>
+          disposition === 'NEEDS_CLARIFICATION' ||
+          disposition === 'CUSTOMER_FACT',
+      );
+    const customerFactOnly =
+      !workflow &&
+      missingTopics.length === 0 &&
+      !ownerFollowUpRequired &&
+      factIds.length === 0 &&
+      customerFactQuotes.length > 0 &&
+      coverage.length > 0 &&
+      coverage.every(({ disposition, factIds: refs }) =>
+        disposition === 'CUSTOMER_FACT' && refs.length === 0,
+      );
     // A valid JSON response can still omit clauses. Refuse a partial answer
     // if its coverage map silently drops an independent customer request.
     if (
@@ -1305,6 +1339,8 @@ async function generateBusinessAnswer(
             ? 'coverage_fact_not_in_top_level'
             : disposition === 'ANSWERED' && refs.length === 0
               ? 'coverage_answered_without_fact'
+              : disposition === 'CUSTOMER_FACT' && refs.length > 0
+                ? 'customer_fact_must_not_cite_business_policy'
               : disposition === 'OWNER_REQUIRED' && !ownerFollowUpRequired
                 ? 'coverage_owner_review_not_requested'
                 : null,
@@ -1327,7 +1363,8 @@ async function generateBusinessAnswer(
     const completionFailure =
       complete && missingTopics.length > 0
         ? 'complete_reply_has_missing_topics'
-        : complete && factIds.length === 0 && !clarificationOnly
+        : complete && factIds.length === 0 &&
+            !clarificationOnly && !customerFactOnly
           ? 'complete_reply_has_no_facts'
           : !complete &&
               missingTopics.length === 0 &&
@@ -1335,7 +1372,8 @@ async function generateBusinessAnswer(
             ? 'incomplete_reply_has_no_missing_topics'
             : factIds.length === 0 &&
                 !ownerFollowUpRequired &&
-                !clarificationOnly
+                !clarificationOnly &&
+                !customerFactOnly
               ? 'source_free_reply_has_no_owner_review'
               : workflow && !factIds.includes(1)
                 ? 'workflow_result_not_cited'
@@ -1394,6 +1432,7 @@ async function generateBusinessAnswer(
         ownerFollowUpRequired,
         clarificationOnly,
         requirementsClarification,
+        customerFactOnly,
         requestCoverage: coverage,
         customerFactQuotes,
         matchedIntentIds: matched,
