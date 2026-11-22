@@ -366,7 +366,7 @@ const groundingResponseFormat = {
               factIds: {
                 type: 'array',
                 items: { type: 'integer' },
-                maxItems: 10,
+                maxItems: 24,
               },
             },
             required: ['excerpt', 'disposition', 'factIds'],
