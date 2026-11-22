@@ -16,6 +16,19 @@
 
 **Fix:** Persist a deduplicated owner-visible case for OWNER **or** INQUIRY alongside validated BOOK; keep original signed source message, avoid booking state bypass. Parameterized first-contact tests cover both action combinations.
 
+### P0/P1 — Stale queued direct replies could bypass later owner edits
+The inbound staging service originally authorized direct BOT text once and
+persisted only `portfolioDirectReplyAuthorized=true`; the outbound worker
+trusted this marker without re-reading the owner's current FAQ/greeting
+configuration. A price or owner policy changed between queueing and sending
+could therefore still be delivered from a stale queued message.
+
+**Fix:** Stage exact assistant-updatedAt/business-name/conversation-revision
+stamps, then revalidate at actual worker dispatch against the latest tenant
+config, exact greeting/FAQ content, and BOT/HUMAN mode. Legacy unstamped
+messages fail closed. Added revision, rename, takeover, and legacy regression
+tests. A stronger atomic send/owner-edit barrier needs dedicated E2E testing.
+
 ### P1 — Nonconforming provider can omit entire coverage map
 `groundingResponseFormat` requires requestCoverage, but its Zod parser defines the field as optional for legacy compatibility. The prior runtime checked omission only if `coverage.length > 0`, so a provider output missing the array entirely could bypass the multi-intent omission guard.
 
@@ -32,7 +45,7 @@
 7. **P2: Hardcoded generic language normalization and default assistant identity** persist as internal aids. There are no industry-specific *response templates* in the audited policy path, but the whole product cannot honestly claim no fixed phrases anywhere.
 8. **P2: Raw media content** is not actually transcribed/seen by AI; the safe handoff path is not a replacement for media understanding.
 
-## Adversarial acceptance matrix (72 cases)
+## Adversarial acceptance matrix (73 cases)
 Every entry below is a **test requirement, not a reported runtime PASS**. "Code fix; test authored" means a corresponding focused test was committed but NOT executed through a working runner.
 
 | ID | Customer / owner / failure scenario | Required invariant | Current assessment |
@@ -109,6 +122,7 @@ Every entry below is a **test requirement, not a reported runtime PASS**. "Code 
 | D16 | Webhook and AI job out of order | No old reply after new customer turn | Requires concurrency E2E test |
 | D17 | Owner Preview vs live delivery | Same evidence decisions, preview no side effects | Open parity limitation |
 | D18 | Expired subscription / messaging entitlement | No unauthorized outbound or provider spend | Requires integration test |
+| D19 | Owner edits FAQ after BOT reply queued but before Meta dispatch | Reject stale direct answer; do not use a previous price | Code fix; test authored |
 
 ## Must-run release commands
 ```bash
