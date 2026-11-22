@@ -9,7 +9,6 @@ import {
 
 const context = {
   verifiedGreeting: false,
-  latestInboundText: 'What is your price?',
   ownerFallbackText: null,
   publishedAnswers: [
     { enabled: true, answer: 'Pricing starts at ₹2500.' },
@@ -42,19 +41,47 @@ describe('Portfolio customer replies are never canned outside greetings', () => 
       ).toBe(false);
     }
   });
-  it.each(['Hi', 'hello', 'MENU', 'portfolio:menu'])(
-    'allows greeting text only when the customer greeted with %s',
-    (latestInboundText) => {
+  it('rejects arbitrary text even if a compromised caller tags it as a greeting', () => {
+    for (const text of [
+      'Welcome to this business',
+      '1. Book a meeting\n2. Send an inquiry',
+      'Your appointment has been confirmed for ₹9999.',
+    ]) {
       expect(
         canSendDirectPortfolioBotText({
           ...context,
-          latestInboundText,
           verifiedGreeting: true,
-          text: 'Welcome to this business',
+          introductionText: assistantIntroduction('Studio One'),
+          welcomeText: assistantWelcome('Studio One'),
+          ownerWelcomeText: 'Hi from Studio One.',
+          text,
         }),
-      ).toBe(true);
-    },
-  );
+      ).toBe(false);
+    }
+  });
+
+  it('allows the exact owner-configured welcome, never a different tenant greeting', () => {
+    const contextForGreeting = {
+      ...context,
+      verifiedGreeting: true,
+      introductionText: assistantIntroduction('Studio One'),
+      welcomeText: assistantWelcome('Studio One'),
+      ownerWelcomeText: 'Hi from Studio One.',
+    };
+    expect(canSendDirectPortfolioBotText({
+      ...contextForGreeting,
+      text: 'Hi from Studio One.',
+    })).toBe(true);
+    expect(canSendDirectPortfolioBotText({
+      ...contextForGreeting,
+      verifiedGreeting: false,
+      text: 'Hi from Studio One.',
+    })).toBe(false);
+    expect(canSendDirectPortfolioBotText({
+      ...contextForGreeting,
+      text: 'Hi from Other Studio.',
+    })).toBe(false);
+  });
 
   it('allows only published answers belonging to the current business', () => {
     expect(
@@ -153,7 +180,6 @@ describe('Portfolio customer replies are never canned outside greetings', () => 
     expect(
       canSendDirectPortfolioBotText({
         ...context,
-        latestInboundText: 'Hi',
         verifiedGreeting: false,
         text: 'Your booking has been confirmed.',
       }),
@@ -164,7 +190,6 @@ describe('Portfolio customer replies are never canned outside greetings', () => 
     expect(
       canSendDirectPortfolioBotText({
         ...context,
-        latestInboundText: 'Book a meeting',
         verifiedGreeting: true,
         text: 'Welcome to this business',
       }),
