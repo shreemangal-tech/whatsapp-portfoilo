@@ -102,7 +102,7 @@ const generatedReplySchema = z.strictObject({
   ownerFollowUpRequired: z.boolean().optional(),
   customerFactQuotes: z
     .array(z.string().trim().min(1).max(160))
-    .max(12)
+    .max(24)
     .optional(),
   requestCoverage: z
     .array(
@@ -349,7 +349,7 @@ const groundingResponseFormat = {
         customerFactQuotes: {
           type: 'array',
           items: { type: 'string', maxLength: 160 },
-          maxItems: 12,
+          maxItems: 24,
         },
         requestCoverage: {
           type: 'array',
