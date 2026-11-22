@@ -2748,9 +2748,14 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(saved.data.botContextJson.pendingOffer).toBeUndefined();
   });
 
-  it.each([false, true])(
-    'executes meeting plus owner contact with first-contact=%s',
-    async (firstContact) => {
+  it.each([
+    { firstContact: false, extraAction: 'OWNER' as const },
+    { firstContact: true, extraAction: 'OWNER' as const },
+    { firstContact: false, extraAction: 'INQUIRY' as const },
+    { firstContact: true, extraAction: 'INQUIRY' as const },
+  ])(
+    'preserves meeting plus $extraAction with first-contact=$firstContact',
+    async ({ firstContact, extraAction }) => {
       const { service, tx, inquiries } = setup();
       if (firstContact)
         tx.patient.findFirstOrThrow.mockResolvedValue({ name: null });
@@ -2783,7 +2788,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           observedLastInboundSource: null,
           observedAutomationRevision: 0,
           intent: 'BOOK',
-          actions: ['BOOK', 'OWNER'],
+          actions: ['BOOK', extraAction],
           facts: {},
         },
       );
@@ -2801,7 +2806,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         clinicId,
         expect.objectContaining({
           sourceMessageId: source,
-          subject: 'Customer requested a meeting and owner contact',
+          subject: 'Customer requested a meeting and additional business action',
         }) as unknown,
         'Please set up a meeting and ask the owner to contact me',
       );
