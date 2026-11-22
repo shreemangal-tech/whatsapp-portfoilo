@@ -1626,6 +1626,58 @@ describe('Fresh-goal retrieval and robust evidence coverage', () => {
   });
 });
 
+describe('24 distinct published facts in one customer enquiry', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('answers and cites all 24 independent questions instead of truncating after ten', async () => {
+    const names = [
+      'Atlas', 'Beacon', 'Cobalt', 'Delta', 'Ember', 'Falcon',
+      'Galaxy', 'Harbor', 'Island', 'Jupiter', 'Kernel', 'Lumen',
+      'Meteor', 'Nebula', 'Orchid', 'Pioneer', 'Quartz', 'River',
+      'Summit', 'Timber', 'Umbra', 'Vector', 'Willow', 'Zenith',
+    ];
+    const evidence = names.map((name) => ({
+      question: name,
+      answer: name + ' is an available published service.',
+    }));
+    const question = names.join('; ');
+    const reply = names.join(', ') + ' are available services.';
+    const model = provider({
+      factIds: names.map((_, index) => index + 1),
+      reply,
+      complete: true,
+      missingTopics: [],
+      matchedIntentIds: [],
+      ownerFollowUpRequired: false,
+      customerFactQuotes: [],
+      requestCoverage: names.map((name, index) => ({
+        excerpt: name,
+        disposition: 'ANSWERED',
+        factIds: [index + 1],
+      })),
+    });
+    await expect(selectBusinessAnswer(question, evidence))
+      .resolves.toMatchObject({ reply, evidence });
+    expect(model).toHaveBeenCalledTimes(2);
+    const request = generationRequest(model);
+    const schema = request.response_format.json_schema.schema;
+    expect(schema.properties.requestCoverage.items.properties.excerpt.enum)
+      .toEqual(names);
+  });
+
+  it('refuses to misrepresent 25 independent requests as fully processed', () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'test-model');
+    const query = Array.from({ length: 25 }, (_, i) => 'Need ' + String(i))
+      .join('; ');
+    expect(prepareBusinessQuestion(query, facts)).toBeNull();
+  });
+});
+
 describe('Per-clause long-message coverage guard', () => {
   it('blocks compound turns when a nonconforming provider omits all requestCoverage', async () => {
     const model = provider({
