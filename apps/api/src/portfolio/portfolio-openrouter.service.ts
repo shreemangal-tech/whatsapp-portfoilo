@@ -243,10 +243,19 @@ export const longMultiIntentCompletionLimit = 1600;
 export function requiredReplyCompletionTokens(
   candidateCount: number,
   questionLength: number,
+  requestCount = 1,
 ): number {
-  return candidateCount >= 8 || questionLength > 600
+  // A 24-topic response needs substantially more output space than a
+  // one-question FAQ, even though both share the same JSON schema. Every
+  // extra token is covered by the tenant's existing quota reservation.
+  const baseline = candidateCount >= 8 || questionLength > 600
     ? longMultiIntentCompletionLimit
     : generationCompletionLimit;
+  return Math.max(
+    baseline,
+    Math.min(4_000, generationCompletionLimit +
+      Math.max(0, requestCount - 1) * 145),
+  );
 }
 
 const GROUNDING_INSTRUCTIONS = [
@@ -1238,7 +1247,11 @@ async function generateBusinessAnswer(
         facts: candidates,
         intentCatalog: intents,
       },
-      requiredReplyCompletionTokens(candidates.length, sanitized.length),
+      requiredReplyCompletionTokens(
+        candidates.length,
+        sanitized.length,
+        requiredSegments.length,
+      ),
       captureCall,
     );
     const generated = generatedReplySchema.safeParse(output);
@@ -1778,6 +1791,7 @@ export class PortfolioOpenRouterService {
             requiredReplyCompletionTokens(
               prepared.candidates.length,
               prepared.sanitized.length,
+              customerRequestSegments(prepared.sanitized).length,
             ) + verificationCompletionLimit,
           );
       if (!answer && !attempt) failureReason = 'budget_unavailable';
