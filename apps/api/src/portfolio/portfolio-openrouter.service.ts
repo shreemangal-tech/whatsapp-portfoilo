@@ -23,6 +23,12 @@ import {
 import type { PortfolioAssistantModel, Prisma } from '@clinic/database';
 import type { OutboundMessageContent } from '@clinic/whatsapp';
 import { z } from 'zod';
+import {
+  customerRequestSegments,
+  hasCompoundCustomerRequest,
+  isExhaustiveCustomerCoverage,
+  missingCustomerRequestCoverage,
+} from './portfolio-request-coverage.js';
 
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
@@ -561,23 +567,21 @@ export function retrieveCompoundBusinessFacts(
   facts: readonly BusinessFact[],
   intents: readonly PublishedIntent[] = [],
 ): { id: number; question: string; answer: string }[] {
-  const clauses = question
-    .split(/(?:\r?\n|;|(?<=[.!?।])\s+|\s+(?:and|aur|also)\s+)/iu)
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .slice(0, 24);
+  const clauses = customerRequestSegments(question).slice(0, 24);
   const chosen = new Map<
     number,
     { id: number; question: string; answer: string }
   >();
-  for (const clause of clauses) {
-    for (const candidate of retrieveBusinessFacts(
-      clause,
-      facts,
-      false,
-      intents,
-    ).slice(0, 3)) {
-      chosen.set(candidate.id, candidate);
+  const perClause = clauses.map((clause) =>
+    retrieveBusinessFacts(clause, facts, false, intents).slice(0, 3),
+  );
+  // Allocate one evidence source for every clause before adding any second
+  // or third candidate. Earlier chat history or the first question must
+  // never consume all retrieval capacity and starve later customer goals.
+  for (let rank = 0; rank < 3; rank += 1) {
+    for (const matches of perClause) {
+      const candidate = matches[rank];
+      if (candidate) chosen.set(candidate.id, candidate);
     }
   }
   // Semantic/no-overlap fallback only after the clause-specific evidence.
@@ -611,7 +615,10 @@ function withBusinessCoreCard(
       ? matches.slice(0, 1)
       : [];
   });
-  const selected = [...core, ...retrieved].filter(
+  // A business identity card is useful for open-ended discovery and when no
+  // lexical evidence exists, but should not crowd out a specific multi-topic
+  // enquiry with generic introductions.
+  const selected = [...(retrieved.length ? [] : core), ...retrieved].filter(
     (fact, index, all) => all.findIndex(({ id }) => id === fact.id) === index,
   );
   const result: typeof selected = [];
@@ -913,17 +920,23 @@ export function prepareBusinessQuestion(
       text: redactConversationContacts(text).trim().slice(0, 240),
     }))
     .filter(({ text }) => text.length > 0);
-  const candidates = withBusinessCoreCard(
-    facts,
-    retrieveCompoundBusinessFacts(
-      [
+  const querySegments = customerRequestSegments(sanitized);
+  if (querySegments.length > 24) return null;
+  // New user goals always own the retrieval budget. Earlier conversations
+  // should influence *interpretation* only when the latest question refers
+  // back ("iska price?", "what about that?"), never force old topics into
+  // the cited facts for a fresh enquiry.
+  const retrievalQuestion = needsCustomerContext(sanitized)
+    ? [
         sanitized,
         ...conversationContext,
-        ...conversationTurns.map(({ text }) => text),
-      ].join(' '),
-      facts,
-      intents,
-    ),
+        ...conversationTurns.filter(({ role }) => role === 'business')
+          .slice(-1).map(({ text }) => text),
+      ].join(' ')
+    : sanitized;
+  const candidates = withBusinessCoreCard(
+    facts,
+    retrieveCompoundBusinessFacts(retrievalQuestion, facts, intents),
   );
   // An empty published knowledge base must still allow a truthful,
   // verified owner-follow-up response, not a silent/no-reply failure.
@@ -1036,21 +1049,7 @@ export function uncoveredCustomerClauses(
   text: string,
   coverage: readonly { excerpt: string }[],
 ): string[] {
-  const clauses = text
-    .split(/(?:\r?\n|;|(?<=[.!?।])\s+|\s+(?:and|aur|also)\s+)/iu)
-    .map((part) => part.normalize('NFKC').trim())
-    .filter(Boolean);
-  if (clauses.length > 24) return clauses.slice(24);
-  return clauses.filter((clause) => {
-    const lowered = clause.toLowerCase();
-    return !coverage.some(({ excerpt }) => {
-      const fragment = excerpt.normalize('NFKC').trim().toLowerCase();
-      return (
-        fragment.length >= Math.min(4, clause.length) &&
-        lowered.includes(fragment)
-      );
-    });
-  });
+  return missingCustomerRequestCoverage(text, coverage);
 }
 
 const WORKFLOW_VERIFICATION_INSTRUCTIONS = [
