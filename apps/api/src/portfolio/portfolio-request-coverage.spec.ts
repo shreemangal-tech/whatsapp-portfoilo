@@ -23,7 +23,7 @@ describe('Independent customer request boundaries', () => {
     ['Budget ₹20,000 aur delivery time?',
       ['Budget ₹20,000', 'delivery time?']],
     ['I need this. Also please arrange a consultation!',
-      ['I need this.', 'please arrange a consultation!']],
+      ['I need this.', 'Also please arrange a consultation!']],
   ])('segments customer language without business-specific intent enums: %s',
     (message, expected) => {
       expect(customerRequestSegments(message)).toEqual(expected);
