@@ -3,6 +3,34 @@ import {
   type BusinessAssistantItem,
 } from '@clinic/contracts';
 
+/**
+ * Every queued direct BOT message must still match the same owner-approved
+ * revision and active conversation when a worker starts delivery.
+ * Missing legacy stamps fail closed. AI replies use their separate signed
+ * source/freshness verification path.
+ */
+export function isPortfolioDirectReplyRevisionCurrent(
+  queued: {
+    configUpdatedAt: unknown;
+    businessName: unknown;
+    conversationRevision: unknown;
+  },
+  current: {
+    configUpdatedAt: string | null;
+    businessName: string;
+    conversationRevision: number;
+    mode: 'BOT' | 'HUMAN';
+    validOwnerHandoff: boolean;
+  },
+): boolean {
+  return (
+    queued.configUpdatedAt === current.configUpdatedAt &&
+    queued.businessName === current.businessName &&
+    queued.conversationRevision === current.conversationRevision &&
+    (current.mode === 'BOT' || current.validOwnerHandoff)
+  );
+}
+
 interface DirectReplyContext {
   verifiedGreeting: boolean;
   verifiedOwnerHandoff?: boolean;
