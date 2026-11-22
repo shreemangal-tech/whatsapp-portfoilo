@@ -1473,6 +1473,22 @@ describe('No-knowledge customer handoff is still an AI-verified reply', () => {
 });
 
 describe('Per-clause long-message coverage guard', () => {
+  it('blocks compound turns when a nonconforming provider omits all requestCoverage', async () => {
+    const model = provider({
+      factIds: [1],
+      reply: 'Website ₹15000 se start hoti hai.',
+      complete: true,
+      missingTopics: [],
+      ownerFollowUpRequired: false,
+      matchedIntentIds: [],
+      customerFactQuotes: [],
+      // Simulates a provider ignoring the required JSON-schema array.
+    });
+    await expect(
+      selectBusinessAnswer('Website price? What is the delivery timeline?', facts),
+    ).resolves.toBeNull();
+    expect(model).toHaveBeenCalledTimes(1);
+  });
   it('does not accept a complete answer when the third independent request is missing', () => {
     expect(
       uncoveredCustomerClauses(
