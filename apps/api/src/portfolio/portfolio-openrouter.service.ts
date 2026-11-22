@@ -270,6 +270,10 @@ const GROUNDING_INSTRUCTIONS = [
   'customer request, including requirements and corrections. excerpt must be',
   'an exact substring of the latest customer message, never a paraphrase.',
   'If requiredCoverageExcerpt is supplied, copy it exactly into requestCoverage.excerpt; do not correct grammar, add articles or translate it.',
+  'If requiredRequestSegments is supplied, return exactly ONE requestCoverage',
+  'entry per segment. Copy the whole exact segment verbatim into excerpt.',
+  'Never merge segments, omit one, duplicate one, or use a broad "all topics"',
+  'claim to hide an unanswered business question.',
   'When requiredCoverageExcerpt is supplied, missingTopics must be [] or [requiredCoverageExcerpt]. Never put a paraphrase or an earlier conversation topic in missingTopics.',
   'Use disposition ANSWERED when cited owner facts support the answer,',
   'OWNER_REQUIRED when a human decision is needed, and NEEDS_CLARIFICATION',
@@ -1153,41 +1157,55 @@ async function generateBusinessAnswer(
     // Bind a short, single request to its actual source text. Leaving this
     // field unconstrained lets a model paraphrase it (including adding "a"
     // to "looking for website") and then fail our exact-source validation.
+    const requiredSegments = customerRequestSegments(sanitized);
     const bindCoverageExcerpt =
-      sanitized.length <= 220 &&
-      !/(?:\r?\n|;|(?<=[.!?।])\s+|\s+(?:and|aur|also)\s+)/iu.test(sanitized);
+      requiredSegments.length === 1 && sanitized.length <= 220;
     const coverageSchema =
       groundingResponseFormat.json_schema.schema.properties.requestCoverage;
-    const responseFormat = bindCoverageExcerpt
-      ? {
-          ...groundingResponseFormat,
-          json_schema: {
-            ...groundingResponseFormat.json_schema,
-            schema: {
-              ...groundingResponseFormat.json_schema.schema,
-              properties: {
-                ...groundingResponseFormat.json_schema.schema.properties,
-                missingTopics: {
-                  ...groundingResponseFormat.json_schema.schema.properties
-                    .missingTopics,
-                  items: { type: 'string', enum: [sanitized] },
-                  maxItems: 1,
-                },
-                requestCoverage: {
-                  ...coverageSchema,
-                  items: {
-                    ...coverageSchema.items,
-                    properties: {
-                      ...coverageSchema.items.properties,
-                      excerpt: { type: 'string', enum: [sanitized] },
+    const bindAllSegments =
+      requiredSegments.length > 1 && requiredSegments.length <= 24;
+    // Strict-schema providers may constrain source excerpts, but even an
+    // endpoint ignoring those constraints is checked again on the server.
+    const responseFormat =
+      bindCoverageExcerpt || bindAllSegments
+        ? {
+            ...groundingResponseFormat,
+            json_schema: {
+              ...groundingResponseFormat.json_schema,
+              schema: {
+                ...groundingResponseFormat.json_schema.schema,
+                properties: {
+                  ...groundingResponseFormat.json_schema.schema.properties,
+                  ...(bindCoverageExcerpt
+                    ? {
+                        missingTopics: {
+                          ...groundingResponseFormat.json_schema.schema.properties
+                            .missingTopics,
+                          items: { type: 'string', enum: [sanitized] },
+                          maxItems: 1,
+                        },
+                      }
+                    : {}),
+                  requestCoverage: {
+                    ...coverageSchema,
+                    minItems: requiredSegments.length,
+                    maxItems: requiredSegments.length,
+                    items: {
+                      ...coverageSchema.items,
+                      properties: {
+                        ...coverageSchema.items.properties,
+                        excerpt: {
+                          type: 'string',
+                          enum: [...new Set(requiredSegments)],
+                        },
+                      },
                     },
                   },
                 },
               },
             },
-          },
-        }
-      : groundingResponseFormat;
+          }
+        : groundingResponseFormat;
     const output = await requestStructuredAnswer(
       key,
       model,
@@ -1197,6 +1215,7 @@ async function generateBusinessAnswer(
       {
         question: sanitized,
         ...(bindCoverageExcerpt ? { requiredCoverageExcerpt: sanitized } : {}),
+        ...(bindAllSegments ? { requiredRequestSegments: requiredSegments } : {}),
         ...(conversationContext.length
           ? { priorCustomerMessages: conversationContext }
           : {}),
@@ -1266,11 +1285,9 @@ async function generateBusinessAnswer(
     const clarificationOnly = requirementsClarification && factIds.length === 0;
     // A valid JSON response can still omit clauses. Refuse a partial answer
     // if its coverage map silently drops an independent customer request.
-    const compoundTurn =
-      /(?:\r?\n|;|(?<=[.!?।])\s+|\s+(?:and|aur|also)\s+)/iu
-        .test(sanitized);
     if (
-      (compoundTurn && coverage.length === 0) ||
+      (hasCompoundCustomerRequest(sanitized) &&
+        !isExhaustiveCustomerCoverage(sanitized, coverage)) ||
       (coverage.length > 0 &&
         uncoveredCustomerClauses(sanitized, coverage).length > 0)
     ) {
