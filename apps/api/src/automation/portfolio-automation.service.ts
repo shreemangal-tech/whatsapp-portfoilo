@@ -1410,7 +1410,13 @@ export class PortfolioAutomationService {
     // Prefer AI wording of the deterministic workflow outcome. The worker can
     // recover with this validated step if generation fails; it must never send
     // an unverified model answer or invent business facts to fill a gap.
-    const isGreeting = introductionOnly || intent === 'WELCOME';
+    // Explicit MENU/START is a workflow request, not the exemption for a
+    // single greeting. Its generated options must pass the verified AI worker
+    // or an exact owner-published reply before leaving the application.
+    const isExplicitMenuRequest = ['menu', 'portfolio:menu', 'start']
+      .includes(normalized);
+    const isGreeting =
+      introductionOnly || (intent === 'WELCOME' && !isExplicitMenuRequest);
     const savedAnswer = menu.evidence?.answer;
     const ownerFallback =
       assistantRow?.fallbackText &&
