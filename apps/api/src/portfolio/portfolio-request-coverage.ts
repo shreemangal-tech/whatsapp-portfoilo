@@ -9,6 +9,23 @@ const REQUEST_SEPARATOR =
   /(?:\r?\n+|;\s*|(?<=[.!?।])\s+|,\s+|\s+(?:as well as|and|aur|और|also|plus|तथा|एवं)\s+)/giu;
 
 const REQUEST_LIMIT = 24;
+const MAX_COVERAGE_EXCERPT = 200;
+
+function boundedExcerpts(text: string): string[] {
+  if (text.length <= MAX_COVERAGE_EXCERPT) return [text];
+  const excerpts: string[] = [];
+  let rest = text;
+  while (rest.length > MAX_COVERAGE_EXCERPT) {
+    const section = rest.slice(0, MAX_COVERAGE_EXCERPT + 1);
+    const lastSpace = Math.max(section.lastIndexOf(' '), section.lastIndexOf('\t'));
+    const cut = lastSpace >= 100 ? lastSpace : MAX_COVERAGE_EXCERPT;
+    const first = rest.slice(0, cut).trim();
+    if (first) excerpts.push(first);
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest.trim()) excerpts.push(rest.trim());
+  return excerpts;
+}
 
 function comparable(text: string): string {
   return text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
@@ -22,7 +39,8 @@ function comparable(text: string): string {
 export function customerRequestSegments(message: string): string[] {
   return message.split(REQUEST_SEPARATOR)
     .map((segment) => segment.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .flatMap(boundedExcerpts);
 }
 
 export function hasCompoundCustomerRequest(message: string): boolean {
