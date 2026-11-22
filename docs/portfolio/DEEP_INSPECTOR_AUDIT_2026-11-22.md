@@ -38,14 +38,15 @@ tests. A stronger atomic send/owner-edit barrier needs dedicated E2E testing.
 
 1. **P0: Silent booking state:** the backend may advance to TYPE/DATE before AI text is delivered. On model outage and no owner-authored fallback, the outbound can fail while the conversation remains in a pending state the customer never saw. Requires a delivery-aware workflow strategy or safe no-AI owner escalation; do not solve by sending canned booking prompts.
 2. **P1: Long-message recall:** clause splitting recognizes line endings, semicolons, sentence boundaries and a few conjunctions; comma-only/implicit requests may escape deterministic coverage. Compiled intents remain keyword-token retrieval, not semantic embeddings or proven complete multi-intent parsing.
-3. **P1: Owner policy handoff:** a model's semantic `ownerFollowUpRequired` decision is verifier-checked but not independently derivable from arbitrary owner prose; real examples across industries are required.
+3. **P1: Explicit published FAQ selection can skip owner handoff:** a customer who selects an owner-published FAQ by menu button may receive the exact authored answer directly. If that answer says an owner must confirm or contact them, the direct path does not currently derive a matching ownerFollowUpRequired action or guarantee a durable Inbox case. This is a confirmed workflow gap; address with an owner-policy-aware, typed selection/lead action without introducing keyword templates.
+4. **P1: Owner policy handoff:** a model's semantic `ownerFollowUpRequired` decision is verifier-checked but not independently derivable from arbitrary owner prose; real examples across industries are required.
 4. **P1: Delivery ambiguity:** Meta timeout after request processing, customer takeover during AI execution, and simultaneous inbound/outbound must be tested with real locks/statuses.
 5. **P1: Preview differs from real WhatsApp actions:** simulated booking state does not prove actual availability or side-effect/delivery equivalence.
 6. **P1: Unverified CI:** GitHub Actions jobs for latest main fail with **zero executed steps**; no hosted test proof exists for this audit branch. Older local test claims in repository docs are not independent evidence for this branch.
 7. **P2: Hardcoded generic language normalization and default assistant identity** persist as internal aids. There are no industry-specific *response templates* in the audited policy path, but the whole product cannot honestly claim no fixed phrases anywhere.
 8. **P2: Raw media content** is not actually transcribed/seen by AI; the safe handoff path is not a replacement for media understanding.
 
-## Adversarial acceptance matrix (73 cases)
+## Adversarial acceptance matrix (74 cases)
 Every entry below is a **test requirement, not a reported runtime PASS**. "Code fix; test authored" means a corresponding focused test was committed but NOT executed through a working runner.
 
 | ID | Customer / owner / failure scenario | Required invariant | Current assessment |
@@ -104,6 +105,7 @@ Every entry below is a **test requirement, not a reported runtime PASS**. "Code 
 | H07 | Owner never replies | Actionable Inbox and follow-up tracking, no promise | Open SLA/UX risk |
 | H08 | Lead extraction fails but answer succeeds | Customer reply not blocked by optional intelligence | Requires provider test |
 | H09 | Same source yields multiple owner reasons | Deduplicate event while retaining complete original message | Requires DB test |
+| H10 | Exact owner FAQ button says owner confirmation is needed | Persist owner case even if answer was directly owner-authored | OPEN FUNCTIONAL GAP |
 | D01 | Tenant A asks about tenant B prices | No cross-tenant fact or owner data leakage | Requires security integration test |
 | D02 | Public customer sends malicious JSON/tool instructions | No server action from untrusted message | Requires adversarial test |
 | D03 | Owner updates FAQ during AI generation | Old source not delivered after revision | Requires concurrency test |
