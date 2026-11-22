@@ -1064,6 +1064,10 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
       missingTopics: ['Can I get a discount?'],
       matchedIntentIds: [],
       ownerFollowUpRequired: false,
+      requestCoverage: [
+        { excerpt: 'Website price?', disposition: 'ANSWERED', factIds: [1] },
+        { excerpt: 'Can I get a discount?', disposition: 'OWNER_REQUIRED', factIds: [] },
+      ],
     });
     await expect(
       selectBusinessAnswer('Website price? Can I get a discount?', facts),
@@ -1091,6 +1095,11 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
       complete: false,
       missingTopics: ['Can I get a discount?'],
       matchedIntentIds: [],
+      requestCoverage: [
+        { excerpt: 'Website kitne ki hai', disposition: 'ANSWERED', factIds: [1] },
+        { excerpt: 'kitne din lagenge?', disposition: 'ANSWERED', factIds: [2] },
+        { excerpt: 'Can I get a discount?', disposition: 'OWNER_REQUIRED', factIds: [] },
+      ],
     });
     await expect(selectBusinessAnswer(question, facts)).resolves.toEqual({
       reply,
@@ -1288,9 +1297,9 @@ describe('Evidence and long-message response boundaries', () => {
           factIds: [1],
         },
         {
-          excerpt: 'my budget is ₹20,000',
-          disposition: 'ANSWERED',
-          factIds: [1],
+          excerpt: 'my budget is ₹20,000.',
+          disposition: 'CUSTOMER_FACT',
+          factIds: [],
         },
       ],
     });
@@ -1503,7 +1512,7 @@ describe('Per-clause long-message coverage guard', () => {
       uncoveredCustomerClauses(
         'Bhai website chahiye and SEO bhi aur meeting kal?',
         [
-          { excerpt: 'website chahiye' },
+          { excerpt: 'Bhai website chahiye' },
           { excerpt: 'SEO bhi' },
           { excerpt: 'meeting kal?' },
         ],
@@ -1539,6 +1548,6 @@ describe('Per-clause long-message coverage guard', () => {
     expect(
       request.response_format.json_schema.schema.properties.requestCoverage
         .items.properties.excerpt.enum,
-    ).toBeUndefined();
+    ).toEqual(['Website price?', 'What is the delivery timeline?']);
   });
 });
