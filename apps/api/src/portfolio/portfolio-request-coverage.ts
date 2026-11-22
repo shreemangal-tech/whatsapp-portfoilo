@@ -62,11 +62,6 @@ export function missingCustomerRequestCoverage(
   const required = customerRequestSegments(message);
   if (required.length > REQUEST_LIMIT) return required.slice(REQUEST_LIMIT);
   if (required.length <= 1 && coverage.length === 0) return [];
-  const expected = new Map<string, number>();
-  for (const segment of required) {
-    const key = comparable(segment);
-    expected.set(key, (expected.get(key) ?? 0) + 1);
-  }
   const observed = new Map<string, number>();
   for (const { excerpt } of coverage) {
     const key = comparable(excerpt);
