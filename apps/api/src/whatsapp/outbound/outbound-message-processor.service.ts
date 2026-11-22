@@ -411,7 +411,12 @@ export class OutboundMessageProcessor {
         await this.fail(message.id, 'BUSINESS_DYNAMIC_REPLY_REQUIRED');
         throw new UnrecoverableError('BUSINESS_DYNAMIC_REPLY_REQUIRED');
       }
-      if (directAuthorized && rawPayload && !Array.isArray(rawPayload)) {
+      if (
+        directAuthorized &&
+        rawPayload !== null &&
+        typeof rawPayload === 'object' &&
+        !Array.isArray(rawPayload)
+      ) {
         const assistant = await this.database.client.portfolioAssistant.findUnique({
           where: { clinicId: data.clinicId },
           select: {
