@@ -164,7 +164,7 @@ export class OutboundMessageService {
       // Fail closed: future automation code must not bypass the grounded AI
       // reply worker and send canned wording. The only direct text paths are
       // greetings and text written/published by this business owner.
-      const [latestInbound, assistant] = await Promise.all([
+      const [, assistant] = await Promise.all([
         transaction.message.findFirst({
           where: {
             clinicId: rawInput.clinicId,
@@ -176,7 +176,7 @@ export class OutboundMessageService {
         }),
         transaction.portfolioAssistant.findUnique({
           where: { clinicId: rawInput.clinicId },
-          select: { itemsJson: true, fallbackText: true },
+          select: { itemsJson: true, fallbackText: true, welcomeText: true },
         }),
       ]);
       const handoffInbound = rawInput.portfolioOwnerHandoffSource
@@ -203,12 +203,12 @@ export class OutboundMessageService {
         .safeParse(assistant?.itemsJson);
       if (
         !canSendDirectPortfolioBotText({
-          latestInboundText: latestInbound?.textBody,
           verifiedGreeting: rawInput.portfolioGreeting === true,
           verifiedOwnerHandoff,
           handoffReason: conversation.handoffReason,
           introductionText: assistantIntroduction(clinic.name),
           welcomeText: assistantWelcome(clinic.name),
+          ownerWelcomeText: assistant?.welcomeText,
           text: parsed.data.text,
           publishedAnswers: enabledAnswers.success ? enabledAnswers.data : [],
           ownerFallbackText: assistant?.fallbackText,
