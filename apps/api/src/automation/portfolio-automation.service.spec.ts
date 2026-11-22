@@ -2774,6 +2774,43 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     },
   );
 
+  it('keeps the bot active for MENU during AI outage without leaking a canned menu', async () => {
+    const { service, tx } = setup();
+    vi.stubEnv('OPENROUTER_API_KEY', '');
+    vi.stubEnv('OPENROUTER_MODEL', '');
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: false,
+      welcomeText: defaultBusinessAssistantText.welcomeText,
+      fallbackText: defaultBusinessAssistantText.fallbackText,
+      itemsJson: [],
+      updatedAt: now,
+    });
+    const source = 'wamid.menu.offline';
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'MENU',
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'MENU' },
+      now,
+      source,
+    );
+    expect(result?.portfolioGreeting).toBeUndefined();
+    expect(result?.portfolioAiSource).toBe(source);
+    expect(result?.portfolioAiWorkflow).toBe(true);
+    expect(tx.conversation.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ mode: 'HUMAN' }),
+      }),
+    );
+  });
+
   it.each([
     { firstContact: false, extraAction: 'OWNER' as const },
     { firstContact: true, extraAction: 'OWNER' as const },
