@@ -17,7 +17,10 @@ import {
   assistantIntroduction,
   assistantWelcome,
 } from '../../portfolio/portfolio-contact-introduction.js';
-import { canSendDirectPortfolioBotText } from './portfolio-direct-reply-policy.js';
+import {
+  canSendDirectPortfolioBotText,
+  isPortfolioDirectReplyRevisionCurrent,
+} from './portfolio-direct-reply-policy.js';
 import {
   customerServiceWindowClosed,
   providerInteractiveAction,
@@ -435,12 +438,21 @@ export class OutboundMessageProcessor {
         // Old queued messages with no stamps are rejected rather than sent
         // against settings the owner may already have changed.
         const fresh =
-          rawPayload.portfolioDirectReplyConfigUpdatedAt ===
-            (assistant?.updatedAt.toISOString() ?? null) &&
-          rawPayload.portfolioDirectReplyBusinessName === message.clinic.name &&
-          rawPayload.portfolioDirectReplyConversationRevision ===
-            message.conversation.automationRevision &&
-          (message.conversation.mode === 'BOT' || directIsHandoff) &&
+          isPortfolioDirectReplyRevisionCurrent(
+            {
+              configUpdatedAt: rawPayload.portfolioDirectReplyConfigUpdatedAt,
+              businessName: rawPayload.portfolioDirectReplyBusinessName,
+              conversationRevision:
+                rawPayload.portfolioDirectReplyConversationRevision,
+            },
+            {
+              configUpdatedAt: assistant?.updatedAt.toISOString() ?? null,
+              businessName: message.clinic.name,
+              conversationRevision: message.conversation.automationRevision,
+              mode: message.conversation.mode,
+              validOwnerHandoff: directIsHandoff,
+            },
+          ) &&
           canSendDirectPortfolioBotText({
             verifiedGreeting: rawPayload.portfolioDirectReplyGreeting === true,
             text: parsed.data.text,
