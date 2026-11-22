@@ -10,7 +10,14 @@ import {
   businessInquiryFollowUpPreview,
   businessInquiryFollowUpPurpose,
   businessMeetingTemplateMappings,
+  businessAssistantItemSchema,
 } from '@clinic/contracts';
+import { z } from 'zod';
+import {
+  assistantIntroduction,
+  assistantWelcome,
+} from '../../portfolio/portfolio-contact-introduction.js';
+import { canSendDirectPortfolioBotText } from './portfolio-direct-reply-policy.js';
 import {
   customerServiceWindowClosed,
   providerInteractiveAction,
@@ -79,10 +86,20 @@ export class OutboundMessageProcessor {
   async process(data: OutboundMessageJobData): Promise<void> {
     const message = await this.database.client.message.findFirst({
       include: {
-        conversation: { select: { whatsappPhoneNumberId: true } },
+        conversation: {
+          select: {
+            whatsappPhoneNumberId: true,
+            automationRevision: true,
+            mode: true,
+          },
+        },
         reminder: { select: { id: true } },
         clinic: {
-          select: { businessWorkspace: true, portfolioActivatedAt: true },
+          select: {
+            businessWorkspace: true,
+            portfolioActivatedAt: true,
+            name: true,
+          },
         },
       },
       where: {
@@ -393,6 +410,45 @@ export class OutboundMessageProcessor {
         // present dynamic-reply policy after a new release is deployed.
         await this.fail(message.id, 'BUSINESS_DYNAMIC_REPLY_REQUIRED');
         throw new UnrecoverableError('BUSINESS_DYNAMIC_REPLY_REQUIRED');
+      }
+      if (directAuthorized && rawPayload && !Array.isArray(rawPayload)) {
+        const assistant = await this.database.client.portfolioAssistant.findUnique({
+          where: { clinicId: data.clinicId },
+          select: {
+            updatedAt: true,
+            welcomeText: true,
+            fallbackText: true,
+            itemsJson: true,
+          },
+        });
+        const published = z.array(businessAssistantItemSchema)
+          .safeParse(assistant?.itemsJson);
+        const directIsHandoff =
+          typeof rawPayload.portfolioOwnerHandoffSource === 'string';
+        // Explicit source/revision stamps are required for every directly
+        // authorized text, including greetings and owner-authored FAQs.
+        // Old queued messages with no stamps are rejected rather than sent
+        // against settings the owner may already have changed.
+        const fresh =
+          rawPayload.portfolioDirectReplyConfigUpdatedAt ===
+            (assistant?.updatedAt.toISOString() ?? null) &&
+          rawPayload.portfolioDirectReplyBusinessName === message.clinic.name &&
+          rawPayload.portfolioDirectReplyConversationRevision ===
+            message.conversation.automationRevision &&
+          (message.conversation.mode === 'BOT' || directIsHandoff) &&
+          canSendDirectPortfolioBotText({
+            verifiedGreeting: rawPayload.portfolioDirectReplyGreeting === true,
+            text: parsed.data.text,
+            introductionText: assistantIntroduction(message.clinic.name),
+            welcomeText: assistantWelcome(message.clinic.name),
+            ownerWelcomeText: assistant?.welcomeText,
+            ownerFallbackText: assistant?.fallbackText,
+            publishedAnswers: published.success ? published.data : [],
+          });
+        if (!fresh) {
+          await this.fail(message.id, 'BUSINESS_DIRECT_REPLY_STALE');
+          throw new UnrecoverableError('BUSINESS_DIRECT_REPLY_STALE');
+        }
       }
     }
     // A direct handoff acknowledgement must still refer to the latest
