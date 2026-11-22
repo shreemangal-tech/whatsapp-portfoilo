@@ -1443,7 +1443,7 @@ export class PortfolioAutomationService {
       } else if (
         sourceMessageId &&
         !portfolioAiSource &&
-        (aiForQuestion || workflowWithoutAi)
+        (aiForQuestion || workflowWithoutAi || isExplicitMenuRequest)
       ) {
         // Verified AI wording is preferred; a server-validated step must
         // survive an AI outage without converting the chat to HUMAN.
