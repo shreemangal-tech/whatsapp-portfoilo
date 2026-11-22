@@ -2748,6 +2748,32 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(saved.data.botContextJson.pendingOffer).toBeUndefined();
   });
 
+  it.each(['MENU', 'portfolio:menu', 'start'])(
+    'routes explicit %s through dynamic AI rather than the greeting exemption',
+    async (command) => {
+      const { service, tx } = setup();
+      const source = 'wamid.menu.' + command;
+      const result = await service.process(
+        tx as never,
+        {
+          ...conversation,
+          botState: 'PORTFOLIO_MENU',
+          botContextJson: {
+            flow: 'BUSINESS_WHATSAPP_V1',
+            stage: 'MENU',
+            updatedAt: now.toISOString(),
+          },
+        },
+        { type: 'TEXT', text: command },
+        now,
+        source,
+      );
+      expect(result?.portfolioGreeting).toBeUndefined();
+      expect(result?.portfolioAiSource).toBe(source);
+      expect(result?.portfolioAiWorkflow).toBe(true);
+    },
+  );
+
   it.each([
     { firstContact: false, extraAction: 'OWNER' as const },
     { firstContact: true, extraAction: 'OWNER' as const },
