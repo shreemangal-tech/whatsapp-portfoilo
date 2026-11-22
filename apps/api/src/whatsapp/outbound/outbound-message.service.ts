@@ -155,6 +155,7 @@ export class OutboundMessageService {
     const isBusiness =
       clinic.businessWorkspace || clinic.portfolioActivatedAt != null;
     let authorizedDirectPortfolioReply = false;
+    let directReplyConfigUpdatedAt: string | null = null;
     if (
       isBusiness &&
       rawInput.senderType === 'BOT' &&
@@ -166,7 +167,12 @@ export class OutboundMessageService {
       // greetings and text written/published by this business owner.
       const assistant = await transaction.portfolioAssistant.findUnique({
         where: { clinicId: rawInput.clinicId },
-        select: { itemsJson: true, fallbackText: true, welcomeText: true },
+        select: {
+          itemsJson: true,
+          fallbackText: true,
+          welcomeText: true,
+          updatedAt: true,
+        },
       });
       const handoffInbound = rawInput.portfolioOwnerHandoffSource
         ? await latestPortfolioInbound(
@@ -206,6 +212,10 @@ export class OutboundMessageService {
         throw new OutboundMessageError('BUSINESS_DYNAMIC_REPLY_REQUIRED');
       }
       authorizedDirectPortfolioReply = true;
+      // Bind a queued direct reply to the exact owner settings it was checked
+      // against. The outbound worker must compare this before sending, since
+      // the owner may change prices, FAQ answers, greeting or take over chat.
+      directReplyConfigUpdatedAt = assistant?.updatedAt.toISOString() ?? null;
     }
     const manualReplyRequired =
       isBusiness &&
@@ -264,6 +274,12 @@ export class OutboundMessageService {
                 ...(authorizedDirectPortfolioReply
                   ? {
                       portfolioDirectReplyAuthorized: true,
+                      portfolioDirectReplyConfigUpdatedAt: directReplyConfigUpdatedAt,
+                      portfolioDirectReplyBusinessName: clinic.name,
+                      portfolioDirectReplyConversationRevision:
+                        conversation.automationRevision,
+                      portfolioDirectReplyGreeting:
+                        rawInput.portfolioGreeting === true,
                       ...(rawInput.portfolioOwnerHandoffSource
                         ? {
                             portfolioOwnerHandoffSource:
