@@ -653,27 +653,55 @@ function withBusinessCoreCard(
   return result;
 }
 
+/** Conservative language-neutral typo recovery, never a business intent rule. */
 function correctUnambiguousTitleTypo(
   token: string,
   vocabulary: ReadonlySet<string>,
 ): string {
   if (vocabulary.has(token) || !/^[a-z]{5,}$/u.test(token)) return token;
-  const matches = [...vocabulary].filter(
-    (word) => /^[a-z]{5,}$/u.test(word) && oneEditApart(token, word),
-  );
-  return matches.length === 1 ? (matches[0] ?? token) : token;
+  const maximumDistance = token.length >= 7 ? 2 : 1;
+  const candidates = [...vocabulary]
+    .filter((word) =>
+      /^[a-z]{5,}$/u.test(word) &&
+      Math.abs(word.length - token.length) <= maximumDistance,
+    )
+    .map((word) => ({
+      word,
+      distance: boundedEditDistance(token, word, maximumDistance),
+    }))
+    .filter(({ distance }) => distance <= maximumDistance)
+    .sort((left, right) =>
+      left.distance - right.distance || left.word.localeCompare(right.word),
+    );
+  const first = candidates[0];
+  if (!first || candidates[1]?.distance === first.distance) return token;
+  return first.word;
 }
 
-function oneEditApart(left: string, right: string): boolean {
-  if (left.length > right.length) return oneEditApart(right, left);
-  if (right.length - left.length > 1) return false;
-  let index = 0;
-  while (index < left.length && left[index] === right[index]) index += 1;
-  if (index === right.length) return false;
-  return (
-    left.slice(index + (left.length === right.length ? 1 : 0)) ===
-    right.slice(index + 1)
-  );
+function boundedEditDistance(
+  left: string,
+  right: string,
+  maximum: number,
+): number {
+  if (Math.abs(left.length - right.length) > maximum) return maximum + 1;
+  let previous = Array.from({ length: right.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= left.length; i += 1) {
+    const current = [i];
+    let rowMin = i;
+    for (let j = 1; j <= right.length; j += 1) {
+      const cost = left[i - 1] === right[j - 1] ? 0 : 1;
+      const value = Math.min(
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + cost,
+      );
+      current.push(value);
+      rowMin = Math.min(rowMin, value);
+    }
+    if (rowMin > maximum) return maximum + 1;
+    previous = current;
+  }
+  return previous[right.length] ?? maximum + 1;
 }
 
 function supportedNumbersAndLinks(
