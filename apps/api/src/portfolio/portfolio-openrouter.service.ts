@@ -1098,6 +1098,7 @@ const WORKFLOW_GENERATION_INSTRUCTIONS = [
   'must occur verbatim in the latest customer question.',
   'Always cite fact 1. It is the server-validated workflow result and must remain',
   'the PRIMARY content of the reply, retaining every required next action.',
+  'When fact 1 starts or continues an intake, ask only its next required customer detail. Do not append unrelated project questions, restart earlier questions, or redirect the customer to contact the owner instead of that validated step.',
   'Other facts, if supplied, are owner-published knowledge, not booking authorization.',
   'When the customer also asks independent business questions, answer those that are',
   'supported by the other cited facts. Match intentCatalog labels as routing hints only.',

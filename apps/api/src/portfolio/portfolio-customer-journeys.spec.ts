@@ -25,6 +25,8 @@ describe('Business WhatsApp customer journey patterns', () => {
   it.each([
     'Yes I want a meeting',
     'Please request a meeting',
+    'Yes please request a meeting',
+    'Sure, please schedule a call',
     'I want to request a meeting',
     'I need appointment',
     'I need appointment, where you are today',
@@ -63,6 +65,8 @@ describe('Business WhatsApp customer journey patterns', () => {
     'Can you schedule a meeting and tell me the price?',
     'Is my appointment confirmed?',
     'Never book me a meeting',
+    'Yes please request a meeting but not now',
+    'Yes please request a meeting and tell me the price',
   ])('does not create a meeting intent for %s', (message) => {
     expect(isNaturalBookingRequest(message)).toBe(false);
     expect(classifyPortfolioMenuInput(message)).not.toBe('BOOK');

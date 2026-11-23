@@ -1,5 +1,13 @@
 # WhatsApp Portfolio — Implementation Status
 
+## Meeting-offer acceptance routing correction
+
+- The owner supplied a delivered project receipt/meeting offer followed by `Yes please request a meeting` and a generic owner-contact policy response. Inspection found that this explicit affirmative command matched neither the pending-offer recognizer nor the standalone natural-booking grammar. This could fall through to business Q&A instead of the validated intake. The screenshot alone does not establish the tenant's actual calendar policy or whether all earlier details were saved.
+- Explicit request/book/schedule commands now tolerate a narrow leading affirmation. Pending-offer handling reuses the same guarded booking grammar; bare affirmative responses remain meaningful only with a persisted, unexpired offer. Existing negation, cancellation, rescheduling and compound-question guards remain. The change does not create an appointment or bypass calendar policy.
+- Workflow generation now explicitly preserves the canonical next intake step without appending unrelated project questions or replacing that step with an owner-contact redirect. The actual case persistence, remembered customer facts and transactionally validated workflow still own the action. Added exact-phrase, alternative-command and negative regressions plus a signed-webhook offer/acceptance journey asserting preserved company/project memory, duplicate-safe delivery and no meeting creation at intake.
+- Live real-provider/WhatsApp validation of the correction remains pending. The separate synthetic model comparisons established 10/10 verifier cases and 5/5 deployed-function pipeline cases with `gpt-4.1-mini`; they did not test this newly corrected routing or prove all chat flows complete.
+- Passed all 792 API unit tests, all 301 PostgreSQL integration tests across 37 files, six API E2E tests, API lint/typecheck/build and scoped formatting/diff checks. Added a syntax-checked, bounded candidate-image probe for explicit acceptance routing and three canonical next-field prompts against a competing owner-contact policy. Its real-provider execution remains pending. No admin code, dependency or migration changed.
+
 ## Captured-provider clarification metadata reconciliation
 
 - The owner ran the actual deployed OpenRouter integration against three synthetic service profiles. Website, tailoring and garden-design generations all asked valid customer-requirement questions but also returned the same customer request as `missingTopics` with `ownerFollowUpRequired=true`. Each independent verifier returned `missing_request`. This establishes a reproducible generation/verification contract mismatch rather than a transport or deployment failure.

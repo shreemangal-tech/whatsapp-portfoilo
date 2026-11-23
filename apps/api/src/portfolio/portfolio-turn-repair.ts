@@ -1,4 +1,5 @@
 import type { CustomerMemory } from './portfolio-turn-planner.service.js';
+import { isNaturalBookingRequest } from './portfolio-booking-preference.js';
 
 /** A project requirement must not absorb a separate company-identity clause. */
 export function cleanProjectRequirement(value: string): string {
@@ -111,6 +112,7 @@ export function meetingOfferDecision(
   )
     return null;
   if (
+    isNaturalBookingRequest(input) ||
     /^(?:yes|yeah|yep|sure|okay|ok|please do|go ahead|haan|han|ha|ji|haan ji|bilkul|हाँ|हां|जी|बिल्कुल)(?:[, ]+(?:please|thanks|thank you|let's do it))?$/u.test(
       input,
     ) ||

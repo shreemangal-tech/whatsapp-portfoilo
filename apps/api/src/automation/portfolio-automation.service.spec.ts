@@ -2644,7 +2644,11 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
 
-  it.each(['Yes I want a meeting', 'Please request a meeting'])(
+  it.each([
+    'Yes I want a meeting',
+    'Please request a meeting',
+    'Yes please request a meeting',
+  ])(
     'starts an explicit meeting request %s when AI is offline',
     async (message) => {
       const { service, tx } = setup();

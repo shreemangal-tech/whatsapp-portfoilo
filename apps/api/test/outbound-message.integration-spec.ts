@@ -2709,7 +2709,13 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     ).toBe(0);
   });
 
-  it.each(['accept', 'decline', 'supersede', 'cancel'] as const)(
+  it.each([
+    'accept',
+    'accept-request',
+    'decline',
+    'supersede',
+    'cancel',
+  ] as const)(
     'persists a meeting offer and handles %s once without AI',
     async (decision) => {
       await setupContactJourney();
@@ -2733,11 +2739,13 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       const turn = await receiveContactText(
         decision === 'accept'
           ? 'Yes'
-          : decision === 'decline'
-            ? 'No thanks'
-            : decision === 'cancel'
-              ? 'Yes I want a meeting cancelled'
-              : 'What is your pricing?',
+          : decision === 'accept-request'
+            ? 'Yes please request a meeting'
+            : decision === 'decline'
+              ? 'No thanks'
+              : decision === 'cancel'
+                ? 'Yes I want a meeting cancelled'
+                : 'What is your pricing?',
       );
       if (!turn.job) throw new Error('Expected an offer decision reply.');
       const before = http.requests.length;
@@ -2750,10 +2758,23 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       expect(saved).toMatchObject({
         mode: 'BOT',
         botContextJson: {
-          stage: decision === 'accept' ? 'INQUIRY_NAME' : 'MENU',
+          stage: decision.startsWith('accept') ? 'INQUIRY_NAME' : 'MENU',
         },
       });
       expect(saved.botContextJson).not.toHaveProperty('pendingOffer');
+      if (decision.startsWith('accept')) {
+        expect(saved).toMatchObject({
+          botContextJson: {
+            customerMemory: {
+              businessName: { value: 'Acme' },
+              requirement: { value: 'fintech website' },
+            },
+          },
+        });
+        expect(
+          await database.client.portfolioMeeting.count({ where: { clinicId } }),
+        ).toBe(0);
+      }
       if (decision === 'supersede') {
         const yes = await receiveContactText('Yes');
         if (!yes.job) throw new Error('Expected a context-free reply.');

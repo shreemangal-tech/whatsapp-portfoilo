@@ -26,9 +26,13 @@ export function isNaturalBookingRequest(text: string): boolean {
     .trim()
     .replace(/\s+/gu, ' ')
     .replace(/[.!?,]+$/gu, '');
+  const request = input.replace(
+    /^(?:yes|yeah|sure|okay|ok)[, ]+(?=(?:please )?(?:request|book|schedule|arrange|reserve)\b)/u,
+    '',
+  );
   if (
     /\b(?:not|never|don['’]t|dont|cancel(?:lation|l?ed|l?ing)?|change|move|reschedul(?:e[ds]?|ing)|and|or|but|nahi|nahin|aur|already|status|refund|confirmation|price|cost)\b/u.test(
-      input,
+      request,
     ) ||
     /नहीं|मत|और/u.test(input)
   )
@@ -38,16 +42,16 @@ export function isNaturalBookingRequest(text: string): boolean {
   // appear. Negative/cancel/reschedule phrases are rejected above.
   if (
     /^(?:yes[, ]+)?(?:i|we) (?:want|need|would like)(?: to (?:request|book|schedule|arrange|have))? (?:a |an )?(?:meeting|appointment|consultation|call)\b/u.test(
-      input,
+      request,
     ) ||
     /^(?:please )?request (?:a |an )?(?:meeting|appointment|consultation|call)\b/u.test(
-      input,
+      request,
     )
   )
     return true;
   return (
     /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:(?:i|we) (?:really )?(?:need|want|would like)(?: to (?:book|schedule|arrange|reserve|make|get|have))? |(?:(?:can|could|would|will) (?:i|we|you) )?(?:please )?(?:book|schedule|arrange|reserve|make|get|have)(?: me| us)? )(?:a |an |some )?(?:booking|appointment|meeting|consultation|reservation|slot|call)\b(?:[,\s]+.*)?$/u.test(
-      input,
+      request,
     ) ||
     /(?:meeting|appointment|booking|मीटिंग|अपॉइंटमेंट)\s+(?:chahiye|karni hai|book karni hai|lena hai|चाहिए|करनी है)(?:[.!?]|$)/iu.test(
       input,

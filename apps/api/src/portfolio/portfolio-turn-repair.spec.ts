@@ -104,6 +104,10 @@ describe('Real WhatsApp screenshot regression: DMT, booking time and courtesy', 
 
   it.each([
     ['Yes', 'ACCEPT'],
+    ['Yes please request a meeting', 'ACCEPT'],
+    ['Sure, please schedule a call', 'ACCEPT'],
+    ['Yes please request a meeting but not now', null],
+    ['Yes please request a meeting cancelled', null],
     ['Yes I want a meeting', 'ACCEPT'],
     ['Haan ji', 'ACCEPT'],
     ['हाँ', 'ACCEPT'],
