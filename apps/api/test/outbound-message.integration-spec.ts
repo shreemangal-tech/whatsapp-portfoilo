@@ -2870,8 +2870,8 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           : {
               factIds: [],
               complete: false,
-              missingTopics: [],
-              ownerFollowUpRequired: false,
+              missingTopics: scenario === 'clarification' ? [question] : [],
+              ownerFollowUpRequired: scenario === 'clarification',
               reply:
                 scenario === 'unsupported-price'
                   ? 'Our website price is ₹1234567.'
@@ -2934,7 +2934,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           await database.client.portfolioInquiryEvent.count({
             where: { clinicId, sourceMessageId: turn.source },
           }),
-        ).toBe(scenario === 'clarification' ? 0 : 1);
+        ).toBe(1);
         expect(
           await database.client.portfolioMeeting.count({ where: { clinicId } }),
         ).toBe(0);

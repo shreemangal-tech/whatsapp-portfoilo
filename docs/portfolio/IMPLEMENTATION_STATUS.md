@@ -1,5 +1,13 @@
 # WhatsApp Portfolio — Implementation Status
 
+## Captured-provider clarification metadata reconciliation
+
+- The owner ran the actual deployed OpenRouter integration against three synthetic service profiles. Website, tailoring and garden-design generations all asked valid customer-requirement questions but also returned the same customer request as `missingTopics` with `ownerFollowUpRequired=true`. Each independent verifier returned `missing_request`. This establishes a reproducible generation/verification contract mismatch rather than a transport or deployment failure.
+- Outside workflow replies, an incomplete reply's missing topic is classified as a customer clarification only when its normalized source span exactly matches coverage entries that are unambiguously NEEDS_CLARIFICATION. Conflicting owner-required coverage is not reconciled. Source checks, independent reply verification and owner-review obligation remain enforced. No industry-specific routing, generated text substitution, extra model call, retry, migration or dependency was added.
+- The verifier now receives the reconciled clarification topics and explicit guidance that a relevant customer-requirement question addresses such a request even if an owner case is also saved. Actual missing business facts still require an appropriate owner-confirmation response. Captured synthetic outputs are regression fixtures, not tenant business facts. The signed-webhook delivery test also exercises the contradictory clarification metadata and requires a saved owner case before one verified send.
+- Live acceptance with the corrected verifier input remains pending; deterministic regression results do not prove real-provider quality or completion of P-008.
+- Passed API lint/typecheck/build, all 783 API unit tests, all 300 PostgreSQL integration tests across 37 files, six API E2E tests and scoped formatting/diff checks. The unit tests inspect the corrected verifier payload for all three captured synthetic generations and retain rejection of an unsupported reply after reconciliation. No admin implementation changed.
+
 ## Deep Inspector branch validation corrections
 
 - Reviewed `codex/whatsapp-deep-inspector-20261122@d51480a` after executing its checks. Corrected strict optional welcome-text typing, bounded edit-distance array access, a redundant payload check and unsafe test matcher/number formatting. Applied the repository formatter to the branch's changed files. No owner facts, response templates, dependencies or migrations were added.

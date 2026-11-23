@@ -804,6 +804,7 @@ const verificationInstructions = [
   'it evades a customer question about business facts, pricing or policy.',
   'For clarificationOnly=true, complete=false does not require owner follow-up.',
   'For requirementsClarification=true, the reply may acknowledge cited published services and ask for missing customer details without owner follow-up. Verify every business claim against its citations and reject requests for details already provided.',
+  'clarificationTopics are source spans where the customer must supply requirements, not missing business answers. For requirementsClarification=true, asking a relevant unanswered requirements question addresses that request; do not require an owner-confirmation sentence merely because complete=false or ownerFollowUpRequired=true. The flag separately saves an owner case. Independently reject a clarification that evades an actual business-fact question or fails to address any other request.',
   'For customerFactOnly=true, the reply may contain only faithful customer',
   'acknowledgment and no business claims, including without cited facts.',
   'Check requestCoverage against the full customer question. Do not accept',
@@ -1326,15 +1327,39 @@ async function generateBusinessAnswer(
       candidates.map((candidate) => [candidate.id, candidate]),
     );
     const { factIds, reply, complete } = generated.data;
-    const missingTopics = generated.data.missingTopics ?? [];
+    const coverage = generated.data.requestCoverage ?? [];
+    const rawMissingTopics = generated.data.missingTopics ?? [];
+    const comparableTopic = (value: string) =>
+      value.normalize('NFKC').trim().toLowerCase();
+    // Providers sometimes put missing customer requirements in missingTopics
+    // while correctly labelling that same source span NEEDS_CLARIFICATION.
+    // Only reconcile identical, unambiguous spans outside workflow replies.
+    // Source coverage and the actual clarification still need verification.
+    const clarificationTopics =
+      !workflow && !complete
+        ? rawMissingTopics.filter((topic) => {
+            const entries = coverage.filter(
+              ({ excerpt }) =>
+                comparableTopic(excerpt) === comparableTopic(topic),
+            );
+            return (
+              entries.length > 0 &&
+              entries.every(
+                ({ disposition }) => disposition === 'NEEDS_CLARIFICATION',
+              )
+            );
+          })
+        : [];
+    const missingTopics = rawMissingTopics.filter(
+      (topic) => !clarificationTopics.includes(topic),
+    );
     // Missing knowledge always requires owner review. The model's advisory
     // boolean cannot opt out of that server-owned obligation. Keep validating
     // the topic quotes and the actual reply through the independent verifier.
     const ownerFollowUpRequired =
       (generated.data.ownerFollowUpRequired ?? false) ||
-      missingTopics.length > 0;
+      rawMissingTopics.length > 0;
     const matched = generated.data.matchedIntentIds ?? [];
-    const coverage = generated.data.requestCoverage ?? [];
     const customerFactQuotes = generated.data.customerFactQuotes ?? [];
     if (
       customerFactQuotes.some(
@@ -1355,7 +1380,6 @@ async function generateBusinessAnswer(
     const requirementsClarification =
       !workflow &&
       missingTopics.length === 0 &&
-      !ownerFollowUpRequired &&
       coverage.some(
         ({ disposition }) => disposition === 'NEEDS_CLARIFICATION',
       ) &&
@@ -1501,6 +1525,7 @@ async function generateBusinessAnswer(
         ownerFollowUpRequired,
         clarificationOnly,
         requirementsClarification,
+        clarificationTopics,
         customerFactOnly,
         requestCoverage: coverage,
         customerFactQuotes,

@@ -80,6 +80,96 @@ function generationRequest(model: ReturnType<typeof provider>) {
 }
 
 describe('Grounded FAQ reply generation', () => {
+  it('still rejects unsupported text after reconciling clarification topics', async () => {
+    const question = 'I need a tailored suit';
+    const model = provider(
+      {
+        factIds: [],
+        reply: 'We guarantee delivery tomorrow. Which fabric?',
+        complete: false,
+        ownerFollowUpRequired: true,
+        missingTopics: [question],
+        requestCoverage: [
+          {
+            excerpt: question,
+            disposition: 'NEEDS_CLARIFICATION',
+            factIds: [],
+          },
+        ],
+      },
+      { supported: false, reason: 'unsupported_business_claim' },
+    );
+    await expect(selectBusinessAnswer(question, [])).resolves.toBeNull();
+    expect(model).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    [
+      'I am looking for a website',
+      'website design',
+      'Thank you for your interest in website design! Could you please share more about your specific requirements for the website?',
+      [],
+    ],
+    [
+      'I need a tailored suit',
+      'tailoring',
+      'Thank you for your interest in a tailored suit! Could you please provide more details about your requirements, such as the style or fabric you prefer?',
+      [1],
+    ],
+    [
+      'I need help designing my garden',
+      'garden design',
+      'I can assist you with garden design! Could you please share more about your specific requirements or ideas for the garden?',
+      [],
+    ],
+  ] as const)(
+    'reconciles captured provider clarification metadata: %s',
+    async (question, service, reply, refs) => {
+      const facts = [
+        {
+          question: 'Services',
+          answer: `The business provides ${service}. Scope and pricing require owner confirmation.`,
+        },
+      ];
+      const model = provider(
+        {
+          factIds: [1],
+          reply,
+          complete: false,
+          ownerFollowUpRequired: true,
+          customerFactQuotes: [question],
+          missingTopics: [question],
+          matchedIntentIds: [],
+          requestCoverage: [
+            {
+              excerpt: question,
+              disposition: 'NEEDS_CLARIFICATION',
+              factIds: refs,
+            },
+          ],
+        },
+        { supported: true, reason: 'supported' },
+      );
+      await expect(selectBusinessAnswer(question, facts)).resolves.toEqual({
+        reply,
+        evidence: facts,
+        ownerFollowUpRequired: true,
+      });
+      const call = model.mock.calls[1] as unknown as [
+        unknown,
+        { body: string },
+      ];
+      const request = JSON.parse(call[1].body) as {
+        messages: { content: string }[];
+      };
+      expect(JSON.parse(request.messages[1]?.content ?? '{}')).toMatchObject({
+        missingTopics: [],
+        clarificationTopics: [question],
+        requirementsClarification: true,
+        ownerFollowUpRequired: true,
+      });
+      expect(model).toHaveBeenCalledTimes(2);
+    },
+  );
   it.each([
     [
       'I need a tailored suit',
