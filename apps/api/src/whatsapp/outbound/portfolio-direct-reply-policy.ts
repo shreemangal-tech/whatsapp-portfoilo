@@ -43,7 +43,7 @@ interface DirectReplyContext {
   ownerFallbackText: string | null | undefined;
   introductionText?: string;
   welcomeText?: string;
-  ownerWelcomeText?: string;
+  ownerWelcomeText?: string | undefined;
 }
 
 /**

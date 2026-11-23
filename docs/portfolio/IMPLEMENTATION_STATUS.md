@@ -1,5 +1,12 @@
 # WhatsApp Portfolio — Implementation Status
 
+## Deep Inspector branch validation corrections
+
+- Reviewed `codex/whatsapp-deep-inspector-20261122@d51480a` after executing its checks. Corrected strict optional welcome-text typing, bounded edit-distance array access, a redundant payload check and unsafe test matcher/number formatting. Applied the repository formatter to the branch's changed files. No owner facts, response templates, dependencies or migrations were added.
+- The four failing AI unit fixtures and two repeatable outbound integration failures omitted the branch's required compound-request coverage. Fixtures now provide exact per-request fact/customer-context attribution, including a fresh repeat's model response and the planner's identity/business/booking clauses. The production omission guard remains enforced. Long-message coverage now tests a transport-sized request within the 24-segment limit while retaining the independent over-limit rejection tests.
+- Final verification passed: repository formatting; workspace lint, typecheck and production builds; all 779 API and 234 admin unit tests plus contracts/shared suites; all 300 API PostgreSQL integration tests across 37 files; six API E2E tests; and four Chromium owner/AI/assistant-preview journeys including desktop/mobile preview. All 62 outbound integration tests also passed separately. Initial overloaded runs included an admin unit timeout and a desktop browser timeout; their lower-load complete-suite/journey reruns passed. The original failed checks and intermediate test typing/lint corrections are not passing evidence. Generated browser type references were restored.
+- No migration, production database, Meta send or local live-provider credential was used. These corrections resolve the executed branch checks; hosted CI, real OpenRouter/Meta behavior and the audit's explicitly unresolved product/workflow risks remain unverified. P-008/full live V1 acceptance remain incomplete.
+
 Updated 2026-11-21 for production coverage-rejection diagnostics.
 
 ## Dynamic clarification and verifier contract review — 2026-11-21

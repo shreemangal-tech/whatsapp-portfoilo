@@ -248,13 +248,16 @@ export function requiredReplyCompletionTokens(
   // A 24-topic response needs substantially more output space than a
   // one-question FAQ, even though both share the same JSON schema. Every
   // extra token is covered by the tenant's existing quota reservation.
-  const baseline = candidateCount >= 8 || questionLength > 600
-    ? longMultiIntentCompletionLimit
-    : generationCompletionLimit;
+  const baseline =
+    candidateCount >= 8 || questionLength > 600
+      ? longMultiIntentCompletionLimit
+      : generationCompletionLimit;
   return Math.max(
     baseline,
-    Math.min(4_000, generationCompletionLimit +
-      Math.max(0, requestCount - 1) * 145),
+    Math.min(
+      4_000,
+      generationCompletionLimit + Math.max(0, requestCount - 1) * 145,
+    ),
   );
 }
 
@@ -361,7 +364,12 @@ const groundingResponseFormat = {
               excerpt: { type: 'string', maxLength: 220 },
               disposition: {
                 type: 'string',
-                enum: ['ANSWERED', 'OWNER_REQUIRED', 'NEEDS_CLARIFICATION', 'CUSTOMER_FACT'],
+                enum: [
+                  'ANSWERED',
+                  'OWNER_REQUIRED',
+                  'NEEDS_CLARIFICATION',
+                  'CUSTOMER_FACT',
+                ],
               },
               factIds: {
                 type: 'array',
@@ -666,17 +674,19 @@ function correctUnambiguousTitleTypo(
   if (vocabulary.has(token) || !/^[a-z]{5,}$/u.test(token)) return token;
   const maximumDistance = token.length >= 7 ? 2 : 1;
   const candidates = [...vocabulary]
-    .filter((word) =>
-      /^[a-z]{5,}$/u.test(word) &&
-      Math.abs(word.length - token.length) <= maximumDistance,
+    .filter(
+      (word) =>
+        /^[a-z]{5,}$/u.test(word) &&
+        Math.abs(word.length - token.length) <= maximumDistance,
     )
     .map((word) => ({
       word,
       distance: boundedEditDistance(token, word, maximumDistance),
     }))
     .filter(({ distance }) => distance <= maximumDistance)
-    .sort((left, right) =>
-      left.distance - right.distance || left.word.localeCompare(right.word),
+    .sort(
+      (left, right) =>
+        left.distance - right.distance || left.word.localeCompare(right.word),
     );
   const first = candidates[0];
   if (!first || candidates[1]?.distance === first.distance) return token;
@@ -696,9 +706,9 @@ function boundedEditDistance(
     for (let j = 1; j <= right.length; j += 1) {
       const cost = left[i - 1] === right[j - 1] ? 0 : 1;
       const value = Math.min(
-        previous[j] + 1,
-        current[j - 1] + 1,
-        previous[j - 1] + cost,
+        (previous[j] ?? maximum + 1) + 1,
+        (current[j - 1] ?? maximum + 1) + 1,
+        (previous[j - 1] ?? maximum + 1) + cost,
       );
       current.push(value);
       rowMin = Math.min(rowMin, value);
@@ -990,12 +1000,15 @@ export function prepareBusinessQuestion(
     ? [
         sanitized,
         ...conversationContext,
-        ...conversationTurns.filter(({ role }) => role === 'business')
-          .slice(-1).map(({ text }) => text),
+        ...conversationTurns
+          .filter(({ role }) => role === 'business')
+          .slice(-1)
+          .map(({ text }) => text),
       ].join(' ')
     : sanitized;
   const preferCore =
-    retrieveBusinessFacts(retrievalQuestion, facts, false, intents).length === 0;
+    retrieveBusinessFacts(retrievalQuestion, facts, false, intents).length ===
+    0;
   const candidates = withBusinessCoreCard(
     facts,
     retrieveCompoundBusinessFacts(retrievalQuestion, facts, intents),
@@ -1238,8 +1251,8 @@ async function generateBusinessAnswer(
                   ...(bindCoverageExcerpt
                     ? {
                         missingTopics: {
-                          ...groundingResponseFormat.json_schema.schema.properties
-                            .missingTopics,
+                          ...groundingResponseFormat.json_schema.schema
+                            .properties.missingTopics,
                           items: { type: 'string', enum: [sanitized] },
                           maxItems: 1,
                         },
@@ -1274,7 +1287,9 @@ async function generateBusinessAnswer(
       {
         question: sanitized,
         ...(bindCoverageExcerpt ? { requiredCoverageExcerpt: sanitized } : {}),
-        ...(bindAllSegments ? { requiredRequestSegments: requiredSegments } : {}),
+        ...(bindAllSegments
+          ? { requiredRequestSegments: requiredSegments }
+          : {}),
         ...(conversationContext.length
           ? { priorCustomerMessages: conversationContext }
           : {}),
@@ -1350,7 +1365,8 @@ async function generateBusinessAnswer(
           disposition === 'ANSWERED' ||
           disposition === 'CUSTOMER_FACT',
       );
-    const clarificationOnly = requirementsClarification &&
+    const clarificationOnly =
+      requirementsClarification &&
       factIds.length === 0 &&
       coverage.every(
         ({ disposition }) =>
@@ -1364,8 +1380,9 @@ async function generateBusinessAnswer(
       factIds.length === 0 &&
       customerFactQuotes.length > 0 &&
       coverage.length > 0 &&
-      coverage.every(({ disposition, factIds: refs }) =>
-        disposition === 'CUSTOMER_FACT' && refs.length === 0,
+      coverage.every(
+        ({ disposition, factIds: refs }) =>
+          disposition === 'CUSTOMER_FACT' && refs.length === 0,
       );
     // A valid JSON response can still omit clauses. Refuse a partial answer
     // if its coverage map silently drops an independent customer request.
@@ -1391,9 +1408,9 @@ async function generateBusinessAnswer(
               ? 'coverage_answered_without_fact'
               : disposition === 'CUSTOMER_FACT' && refs.length > 0
                 ? 'customer_fact_must_not_cite_business_policy'
-              : disposition === 'OWNER_REQUIRED' && !ownerFollowUpRequired
-                ? 'coverage_owner_review_not_requested'
-                : null,
+                : disposition === 'OWNER_REQUIRED' && !ownerFollowUpRequired
+                  ? 'coverage_owner_review_not_requested'
+                  : null,
       )
       .find((reason) => reason !== null);
     if (coverageFailure) {
@@ -1413,8 +1430,10 @@ async function generateBusinessAnswer(
     const completionFailure =
       complete && missingTopics.length > 0
         ? 'complete_reply_has_missing_topics'
-        : complete && factIds.length === 0 &&
-            !clarificationOnly && !customerFactOnly
+        : complete &&
+            factIds.length === 0 &&
+            !clarificationOnly &&
+            !customerFactOnly
           ? 'complete_reply_has_no_facts'
           : !complete &&
               missingTopics.length === 0 &&

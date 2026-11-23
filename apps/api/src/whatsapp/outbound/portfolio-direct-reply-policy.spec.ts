@@ -71,19 +71,25 @@ describe('Portfolio customer replies are never canned outside greetings', () => 
       welcomeText: assistantWelcome('Studio One'),
       ownerWelcomeText: 'Hi from Studio One.',
     };
-    expect(canSendDirectPortfolioBotText({
-      ...contextForGreeting,
-      text: 'Hi from Studio One.',
-    })).toBe(true);
-    expect(canSendDirectPortfolioBotText({
-      ...contextForGreeting,
-      verifiedGreeting: false,
-      text: 'Hi from Studio One.',
-    })).toBe(false);
-    expect(canSendDirectPortfolioBotText({
-      ...contextForGreeting,
-      text: 'Hi from Other Studio.',
-    })).toBe(false);
+    expect(
+      canSendDirectPortfolioBotText({
+        ...contextForGreeting,
+        text: 'Hi from Studio One.',
+      }),
+    ).toBe(true);
+    expect(
+      canSendDirectPortfolioBotText({
+        ...contextForGreeting,
+        verifiedGreeting: false,
+        text: 'Hi from Studio One.',
+      }),
+    ).toBe(false);
+    expect(
+      canSendDirectPortfolioBotText({
+        ...contextForGreeting,
+        text: 'Hi from Other Studio.',
+      }),
+    ).toBe(false);
   });
 
   it('allows only published answers belonging to the current business', () => {
@@ -217,43 +223,58 @@ describe('Direct BOT replies are revision-bound and never sent stale', () => {
   });
 
   it('rejects a queued FAQ answer after owner edits prices or customer policies', () => {
-    expect(isPortfolioDirectReplyRevisionCurrent(queued, {
-      ...current,
-      configUpdatedAt: '2026-11-22T06:05:00.000Z',
-    })).toBe(false);
+    expect(
+      isPortfolioDirectReplyRevisionCurrent(queued, {
+        ...current,
+        configUpdatedAt: '2026-11-22T06:05:00.000Z',
+      }),
+    ).toBe(false);
   });
 
   it('rejects greeting content after a business rename', () => {
-    expect(isPortfolioDirectReplyRevisionCurrent(queued, {
-      ...current,
-      businessName: 'Studio Two',
-    })).toBe(false);
+    expect(
+      isPortfolioDirectReplyRevisionCurrent(queued, {
+        ...current,
+        businessName: 'Studio Two',
+      }),
+    ).toBe(false);
   });
 
   it('rejects a queued greeting after manual takeover or workflow revision', () => {
-    expect(isPortfolioDirectReplyRevisionCurrent(queued, {
-      ...current,
-      mode: 'HUMAN',
-    })).toBe(false);
-    expect(isPortfolioDirectReplyRevisionCurrent(queued, {
-      ...current,
-      conversationRevision: 3,
-    })).toBe(false);
+    expect(
+      isPortfolioDirectReplyRevisionCurrent(queued, {
+        ...current,
+        mode: 'HUMAN',
+      }),
+    ).toBe(false);
+    expect(
+      isPortfolioDirectReplyRevisionCurrent(queued, {
+        ...current,
+        conversationRevision: 3,
+      }),
+    ).toBe(false);
   });
 
   it('permits a signed owner handoff in HUMAN mode only with the handoff permission', () => {
-    expect(isPortfolioDirectReplyRevisionCurrent(queued, {
-      ...current,
-      mode: 'HUMAN',
-      validOwnerHandoff: true,
-    })).toBe(true);
+    expect(
+      isPortfolioDirectReplyRevisionCurrent(queued, {
+        ...current,
+        mode: 'HUMAN',
+        validOwnerHandoff: true,
+      }),
+    ).toBe(true);
   });
 
   it('blocks legacy direct replies with no revision stamps', () => {
-    expect(isPortfolioDirectReplyRevisionCurrent({
-      configUpdatedAt: undefined,
-      businessName: undefined,
-      conversationRevision: undefined,
-    }, current)).toBe(false);
+    expect(
+      isPortfolioDirectReplyRevisionCurrent(
+        {
+          configUpdatedAt: undefined,
+          businessName: undefined,
+          conversationRevision: undefined,
+        },
+        current,
+      ),
+    ).toBe(false);
   });
 });

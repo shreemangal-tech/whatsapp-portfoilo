@@ -17,7 +17,10 @@ function boundedExcerpts(text: string): string[] {
   let rest = text;
   while (rest.length > MAX_COVERAGE_EXCERPT) {
     const section = rest.slice(0, MAX_COVERAGE_EXCERPT + 1);
-    const lastSpace = Math.max(section.lastIndexOf(' '), section.lastIndexOf('\t'));
+    const lastSpace = Math.max(
+      section.lastIndexOf(' '),
+      section.lastIndexOf('\t'),
+    );
     const cut = lastSpace >= 100 ? lastSpace : MAX_COVERAGE_EXCERPT;
     const first = rest.slice(0, cut).trim();
     if (first) excerpts.push(first);
@@ -37,7 +40,8 @@ function comparable(text: string): string {
  * entry. Commas inside amounts (e.g. ₹20,000) are not considered separators.
  */
 export function customerRequestSegments(message: string): string[] {
-  return message.split(REQUEST_SEPARATOR)
+  return message
+    .split(REQUEST_SEPARATOR)
     .map((segment) => segment.trim())
     .filter(Boolean)
     .flatMap(boundedExcerpts);
@@ -84,6 +88,8 @@ export function isExhaustiveCustomerCoverage(
   if (required.length > REQUEST_LIMIT) return false;
   if (required.length === 0) return false;
   if (required.length === 1 && coverage.length === 0) return true;
-  return coverage.length === required.length &&
-    missingCustomerRequestCoverage(message, coverage).length === 0;
+  return (
+    coverage.length === required.length &&
+    missingCustomerRequestCoverage(message, coverage).length === 0
+  );
 }

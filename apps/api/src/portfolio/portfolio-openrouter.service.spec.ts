@@ -592,6 +592,18 @@ describe('Grounded FAQ reply generation', () => {
       factIds: [1, 2],
       reply: 'Website ₹15000 se start hoti hai aur 10 days lagte hain.',
       complete: true,
+      requestCoverage: [
+        {
+          excerpt: 'Website kitne ki hogi',
+          disposition: 'ANSWERED',
+          factIds: [1],
+        },
+        {
+          excerpt: 'kitne din lagenge?',
+          disposition: 'ANSWERED',
+          factIds: [2],
+        },
+      ],
     });
     await expect(
       selectBusinessAnswer(
@@ -728,7 +740,16 @@ describe('Grounded FAQ reply generation', () => {
     ];
     const reply =
       'Website ₹15,000 se shuru hoti hai, 10–15 working days lagte hain, aur 50% advance dena hota hai.';
-    const fetchMock = provider({ factIds: [1, 2, 3], reply, complete: true });
+    const fetchMock = provider({
+      factIds: [1, 2, 3],
+      reply,
+      complete: true,
+      requestCoverage: [
+        { excerpt: 'Website price', disposition: 'ANSWERED', factIds: [1] },
+        { excerpt: 'kitne din', disposition: 'ANSWERED', factIds: [2] },
+        { excerpt: 'payment kaise?', disposition: 'ANSWERED', factIds: [3] },
+      ],
+    });
     await expect(
       selectBusinessAnswer(
         'Website price, kitne din aur payment kaise?',
@@ -872,10 +893,12 @@ describe('Grounded FAQ reply generation', () => {
       id: 1,
       ...website,
     });
-    expect(retrieveBusinessFacts('webiste setup', [
-      website,
-      { question: 'Website support', answer: 'We can provide support.' },
-    ])).toEqual(expect.arrayContaining([{ id: 1, ...website }]));
+    expect(
+      retrieveBusinessFacts('webiste setup', [
+        website,
+        { question: 'Website support', answer: 'We can provide support.' },
+      ]),
+    ).toEqual(expect.arrayContaining([{ id: 1, ...website }]));
   });
 
   it('withholds conflicting equivalent questions while retaining unrelated facts', () => {
@@ -1081,7 +1104,11 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
       ownerFollowUpRequired: false,
       requestCoverage: [
         { excerpt: 'Website price?', disposition: 'ANSWERED', factIds: [1] },
-        { excerpt: 'Can I get a discount?', disposition: 'OWNER_REQUIRED', factIds: [] },
+        {
+          excerpt: 'Can I get a discount?',
+          disposition: 'OWNER_REQUIRED',
+          factIds: [],
+        },
       ],
     });
     await expect(
@@ -1111,9 +1138,21 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
       missingTopics: ['Can I get a discount?'],
       matchedIntentIds: [],
       requestCoverage: [
-        { excerpt: 'Website kitne ki hai', disposition: 'ANSWERED', factIds: [1] },
-        { excerpt: 'kitne din lagenge?', disposition: 'ANSWERED', factIds: [2] },
-        { excerpt: 'Can I get a discount?', disposition: 'OWNER_REQUIRED', factIds: [] },
+        {
+          excerpt: 'Website kitne ki hai',
+          disposition: 'ANSWERED',
+          factIds: [1],
+        },
+        {
+          excerpt: 'kitne din lagenge?',
+          disposition: 'ANSWERED',
+          factIds: [2],
+        },
+        {
+          excerpt: 'Can I get a discount?',
+          disposition: 'OWNER_REQUIRED',
+          factIds: [],
+        },
       ],
     });
     await expect(selectBusinessAnswer(question, facts)).resolves.toEqual({
@@ -1179,7 +1218,7 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'unit-key');
     vi.stubEnv('OPENROUTER_MODEL', 'unit-model');
     const long =
-      'Website price? ' + 'My project has several requirements. '.repeat(50);
+      'Website price? ' + 'My project has several requirements '.repeat(50);
     expect(long.length).toBeGreaterThan(600);
     expect(prepareBusinessQuestion(long, facts)).not.toBeNull();
     expect(prepareBusinessQuestion('A'.repeat(4097), facts)).toBeNull();
@@ -1202,6 +1241,14 @@ describe('Dynamic, long-form, multi-intent business answers', () => {
       complete: true,
       missingTopics: [],
       matchedIntentIds: ['fact:1:0'],
+      requestCoverage: [
+        { excerpt: 'Meeting karni hai', disposition: 'ANSWERED', factIds: [1] },
+        {
+          excerpt: 'website pricing batao',
+          disposition: 'ANSWERED',
+          factIds: [2],
+        },
+      ],
     });
     const result = await selectWorkflowAnswer(
       'Meeting karni hai aur website pricing batao',
@@ -1516,24 +1563,42 @@ describe('Fresh-goal retrieval and robust evidence coverage', () => {
     const prepared = prepareBusinessQuestion(
       'UniqueSolarAudit',
       knowledge,
-      Array.from({ length: 3 }, () =>
-        'LegacyWebsiteCategory0 LegacyWebsiteCategory1 LegacyWebsiteCategory2'),
+      Array.from(
+        { length: 3 },
+        () =>
+          'LegacyWebsiteCategory0 LegacyWebsiteCategory1 LegacyWebsiteCategory2',
+      ),
       [
         { role: 'customer', text: 'LegacyWebsiteCategory3' },
         { role: 'business', text: 'Tell me more about LegacyWebsiteCategory4' },
       ],
     );
     expect(prepared?.candidates).toEqual([
-      { id: 91, question: 'UniqueSolarAudit', answer: 'Published new-topic details.' },
+      {
+        id: 91,
+        question: 'UniqueSolarAudit',
+        answer: 'Published new-topic details.',
+      },
     ]);
     expect(prepared?.conversationContext.length).toBeGreaterThan(0);
   });
 
   it('allocates relevant facts across later clauses before extra sources for early clauses', () => {
     const topics = [
-      'atlas', 'beacon', 'cobalt', 'delta', 'ember', 'falcon',
-      'galaxy', 'harbor', 'island', 'jupiter', 'kernel', 'lumen',
-      'meteor', 'nebula',
+      'atlas',
+      'beacon',
+      'cobalt',
+      'delta',
+      'ember',
+      'falcon',
+      'galaxy',
+      'harbor',
+      'island',
+      'jupiter',
+      'kernel',
+      'lumen',
+      'meteor',
+      'nebula',
     ];
     const knowledge = topics.flatMap((topic) =>
       ['red', 'blue', 'green'].map((variant) => ({
@@ -1541,12 +1606,11 @@ describe('Fresh-goal retrieval and robust evidence coverage', () => {
         answer: topic + ' category ' + variant,
       })),
     );
-    const picked = retrieveCompoundBusinessFacts(
-      topics.join('; '), knowledge,
-    );
+    const picked = retrieveCompoundBusinessFacts(topics.join('; '), knowledge);
     for (const topic of topics) {
-      expect(picked.some(({ question }) => question.startsWith(topic + ' ')))
-        .toBe(true);
+      expect(
+        picked.some(({ question }) => question.startsWith(topic + ' ')),
+      ).toBe(true);
     }
   });
 
@@ -1567,11 +1631,13 @@ describe('Fresh-goal retrieval and robust evidence coverage', () => {
       matchedIntentIds: [],
       customerFactQuotes: [question],
       ownerFollowUpRequired: false,
-      requestCoverage: [{
-        excerpt: question,
-        disposition: 'CUSTOMER_FACT',
-        factIds: [],
-      }],
+      requestCoverage: [
+        {
+          excerpt: question,
+          disposition: 'CUSTOMER_FACT',
+          factIds: [],
+        },
+      ],
     });
     await expect(selectBusinessAnswer(question, [])).resolves.toEqual({
       reply,
@@ -1592,15 +1658,28 @@ describe('Fresh-goal retrieval and robust evidence coverage', () => {
       ownerFollowUpRequired: false,
       customerFactQuotes: [],
       requestCoverage: [
-        { excerpt: 'Do you build websites', disposition: 'ANSWERED', factIds: [1] },
-        { excerpt: 'what details do you need?', disposition: 'NEEDS_CLARIFICATION', factIds: [] },
+        {
+          excerpt: 'Do you build websites',
+          disposition: 'ANSWERED',
+          factIds: [1],
+        },
+        {
+          excerpt: 'what details do you need?',
+          disposition: 'NEEDS_CLARIFICATION',
+          factIds: [],
+        },
       ],
     });
-    await expect(selectBusinessAnswer(question, [
-      { question: 'Website services', answer: 'We build websites.' },
-    ])).resolves.toMatchObject({ reply, evidence: [
-      { question: 'Website services', answer: 'We build websites.' },
-    ] });
+    await expect(
+      selectBusinessAnswer(question, [
+        { question: 'Website services', answer: 'We build websites.' },
+      ]),
+    ).resolves.toMatchObject({
+      reply,
+      evidence: [
+        { question: 'Website services', answer: 'We build websites.' },
+      ],
+    });
     expect(model).toHaveBeenCalledTimes(2);
   });
 
@@ -1613,15 +1692,19 @@ describe('Fresh-goal retrieval and robust evidence coverage', () => {
       matchedIntentIds: [],
       customerFactQuotes: ['₹20,000'],
       ownerFollowUpRequired: false,
-      requestCoverage: [{
-        excerpt: 'Mera budget ₹20,000 hai',
-        disposition: 'CUSTOMER_FACT',
-        factIds: [1],
-      }],
+      requestCoverage: [
+        {
+          excerpt: 'Mera budget ₹20,000 hai',
+          disposition: 'CUSTOMER_FACT',
+          factIds: [1],
+        },
+      ],
     });
-    await expect(selectBusinessAnswer('Mera budget ₹20,000 hai', [
-      { question: 'Service', answer: 'We build websites.' },
-    ])).resolves.toBeNull();
+    await expect(
+      selectBusinessAnswer('Mera budget ₹20,000 hai', [
+        { question: 'Service', answer: 'We build websites.' },
+      ]),
+    ).resolves.toBeNull();
     expect(model).toHaveBeenCalledTimes(1);
   });
 });
@@ -1635,10 +1718,30 @@ describe('24 distinct published facts in one customer enquiry', () => {
 
   it('answers and cites all 24 independent questions instead of truncating after ten', async () => {
     const names = [
-      'Atlas', 'Beacon', 'Cobalt', 'Delta', 'Ember', 'Falcon',
-      'Galaxy', 'Harbor', 'Island', 'Jupiter', 'Kernel', 'Lumen',
-      'Meteor', 'Nebula', 'Orchid', 'Pioneer', 'Quartz', 'River',
-      'Summit', 'Timber', 'Umbra', 'Vector', 'Willow', 'Zenith',
+      'Atlas',
+      'Beacon',
+      'Cobalt',
+      'Delta',
+      'Ember',
+      'Falcon',
+      'Galaxy',
+      'Harbor',
+      'Island',
+      'Jupiter',
+      'Kernel',
+      'Lumen',
+      'Meteor',
+      'Nebula',
+      'Orchid',
+      'Pioneer',
+      'Quartz',
+      'River',
+      'Summit',
+      'Timber',
+      'Umbra',
+      'Vector',
+      'Willow',
+      'Zenith',
     ];
     const evidence = names.map((name) => ({
       question: name,
@@ -1660,20 +1763,24 @@ describe('24 distinct published facts in one customer enquiry', () => {
         factIds: [index + 1],
       })),
     });
-    await expect(selectBusinessAnswer(question, evidence))
-      .resolves.toMatchObject({ reply, evidence });
+    await expect(
+      selectBusinessAnswer(question, evidence),
+    ).resolves.toMatchObject({ reply, evidence });
     expect(model).toHaveBeenCalledTimes(2);
     const request = generationRequest(model);
     const schema = request.response_format.json_schema.schema;
-    expect(schema.properties.requestCoverage.items.properties.excerpt.enum)
-      .toEqual(names);
+    expect(
+      schema.properties.requestCoverage.items.properties.excerpt.enum,
+    ).toEqual(names);
   });
 
   it('refuses to misrepresent 25 independent requests as fully processed', () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
     vi.stubEnv('OPENROUTER_MODEL', 'test-model');
-    const query = Array.from({ length: 25 }, (_, i) => 'Need ' + String(i))
-      .join('; ');
+    const query = Array.from(
+      { length: 25 },
+      (_, i) => 'Need ' + String(i),
+    ).join('; ');
     expect(prepareBusinessQuestion(query, facts)).toBeNull();
   });
 });
@@ -1691,7 +1798,10 @@ describe('Per-clause long-message coverage guard', () => {
       // Simulates a provider ignoring the required JSON-schema array.
     });
     await expect(
-      selectBusinessAnswer('Website price? What is the delivery timeline?', facts),
+      selectBusinessAnswer(
+        'Website price? What is the delivery timeline?',
+        facts,
+      ),
     ).resolves.toBeNull();
     expect(model).toHaveBeenCalledTimes(1);
   });

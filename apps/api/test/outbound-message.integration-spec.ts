@@ -1421,14 +1421,33 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           ],
         });
       }
-      openRouter
-        .mockResolvedValueOnce(
+      const paymentModel = (
+        _url: unknown,
+        init?: RequestInit,
+      ): Promise<Response> => {
+        const request = JSON.parse(init?.body as string) as {
+          messages: { content: string }[];
+        };
+        const input = JSON.parse(request.messages[1]?.content ?? '{}') as {
+          requiredRequestSegments: string[];
+        };
+        return Promise.resolve(
           modelResult({
             factIds: [1],
             reply: 'We accept UPI.',
             complete: true,
+            requestCoverage: input.requiredRequestSegments.map(
+              (excerpt, index) => ({
+                excerpt,
+                disposition: index === 0 ? 'ANSWERED' : 'CUSTOMER_FACT',
+                factIds: index === 0 ? [1] : [],
+              }),
+            ),
           }),
-        )
+        );
+      };
+      openRouter
+        .mockImplementationOnce(paymentModel)
         .mockResolvedValueOnce(modelResult({ supported: true }));
       const paymentQuestion =
         'Can I pay via Unified Payments Interface? My email is customer@example.test';
@@ -1527,13 +1546,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       // A fresh inbound includes new conversational context; its answer must
       // be verified again rather than reusing a different context's cache key.
       openRouter
-        .mockResolvedValueOnce(
-          modelResult({
-            factIds: [1],
-            reply: 'We accept UPI.',
-            complete: true,
-          }),
-        )
+        .mockImplementationOnce(paymentModel)
         .mockResolvedValueOnce(modelResult({ supported: true }));
       const repeated = await receive(paymentQuestion);
       await processor.process(repeated.job);
@@ -3239,11 +3252,19 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       } else {
         const input = JSON.parse(body.messages[1]?.content ?? '{}') as {
           facts: { id: number; answer: string }[];
+          requiredRequestSegments: string[];
         };
         content = {
           factIds: [input.facts[0]?.id],
           reply: input.facts[0]?.answer,
           complete: true,
+          requestCoverage: input.requiredRequestSegments.map(
+            (excerpt, index) => ({
+              excerpt,
+              disposition: index < 2 ? 'CUSTOMER_FACT' : 'ANSWERED',
+              factIds: index < 2 ? [] : [input.facts[0]?.id],
+            }),
+          ),
         };
       }
       return Response.json({

@@ -274,7 +274,8 @@ export class OutboundMessageService {
                 ...(authorizedDirectPortfolioReply
                   ? {
                       portfolioDirectReplyAuthorized: true,
-                      portfolioDirectReplyConfigUpdatedAt: directReplyConfigUpdatedAt,
+                      portfolioDirectReplyConfigUpdatedAt:
+                        directReplyConfigUpdatedAt,
                       portfolioDirectReplyBusinessName: clinic.name,
                       portfolioDirectReplyConversationRevision:
                         conversation.automationRevision,

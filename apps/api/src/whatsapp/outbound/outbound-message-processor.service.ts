@@ -416,20 +416,21 @@ export class OutboundMessageProcessor {
       }
       if (
         directAuthorized &&
-        rawPayload !== null &&
         typeof rawPayload === 'object' &&
         !Array.isArray(rawPayload)
       ) {
-        const assistant = await this.database.client.portfolioAssistant.findUnique({
-          where: { clinicId: data.clinicId },
-          select: {
-            updatedAt: true,
-            welcomeText: true,
-            fallbackText: true,
-            itemsJson: true,
-          },
-        });
-        const published = z.array(businessAssistantItemSchema)
+        const assistant =
+          await this.database.client.portfolioAssistant.findUnique({
+            where: { clinicId: data.clinicId },
+            select: {
+              updatedAt: true,
+              welcomeText: true,
+              fallbackText: true,
+              itemsJson: true,
+            },
+          });
+        const published = z
+          .array(businessAssistantItemSchema)
           .safeParse(assistant?.itemsJson);
         const directIsHandoff =
           typeof rawPayload.portfolioOwnerHandoffSource === 'string';

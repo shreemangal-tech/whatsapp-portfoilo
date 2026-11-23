@@ -1379,7 +1379,8 @@ export class PortfolioAutomationService {
           sourceMessageId,
           customerPhone: await customerPhone(),
           ...(knownCustomerName ? { customerName: knownCustomerName } : {}),
-          subject: 'Customer requested a meeting and additional business action',
+          subject:
+            'Customer requested a meeting and additional business action',
           receivedAt: occurredAt.toISOString(),
         },
         incoming,
@@ -1416,8 +1417,9 @@ export class PortfolioAutomationService {
     // Explicit MENU/START is a workflow request, not the exemption for a
     // single greeting. Its generated options must pass the verified AI worker
     // or an exact owner-published reply before leaving the application.
-    const isExplicitMenuRequest = ['menu', 'portfolio:menu', 'start']
-      .includes(normalized);
+    const isExplicitMenuRequest = ['menu', 'portfolio:menu', 'start'].includes(
+      normalized,
+    );
     const isGreeting =
       introductionOnly || (intent === 'WELCOME' && !isExplicitMenuRequest);
     const savedAnswer = menu.evidence?.answer;

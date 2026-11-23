@@ -2806,7 +2806,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(result?.portfolioAiWorkflow).toBe(true);
     expect(tx.conversation.updateMany).not.toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ mode: 'HUMAN' }),
+        data: expect.objectContaining({ mode: 'HUMAN' }) as unknown,
       }),
     );
   });
@@ -2869,7 +2869,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         clinicId,
         expect.objectContaining({
           sourceMessageId: source,
-          subject: 'Customer requested a meeting and additional business action',
+          subject:
+            'Customer requested a meeting and additional business action',
         }) as unknown,
         'Please set up a meeting and ask the owner to contact me',
       );
