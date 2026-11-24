@@ -641,6 +641,17 @@ export class PortfolioAssistantService {
         );
       }
       const effectiveAi = parsed.data.aiEnabled ?? previous?.aiEnabled ?? false;
+      // Owner publication is the existing approval boundary. Preserve legacy
+      // enabled tenants, but do not allow a new activation without recovery.
+      if (
+        effectiveAi &&
+        previous?.aiEnabled !== true &&
+        parsed.data.fallbackText === defaultBusinessAssistantText.fallbackText
+      ) {
+        throw new BadRequestException(
+          'Publish your own recovery message before enabling AI replies.',
+        );
+      }
       const effectiveLeads =
         parsed.data.leadAnalysisEnabled ??
         previous?.leadAnalysisEnabled ??
