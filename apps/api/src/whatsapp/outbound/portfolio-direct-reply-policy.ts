@@ -91,9 +91,7 @@ export function canSendDirectPortfolioBotText({
     text.trim() === acknowledgement
   )
     return true;
-  return Boolean(
-    ownerFallbackText &&
-    ownerFallbackText !== defaultBusinessAssistantText.fallbackText &&
-    ownerFallbackText.trim() === text.trim(),
-  );
+  // Compare the normalized owner value with the normalized shipped example.
+  // Legacy whitespace around the example must not become owner approval.
+  return acknowledgement !== null && text.trim() === acknowledgement;
 }

@@ -130,6 +130,15 @@ describe('Portfolio customer replies are never canned outside greetings', () => 
     ).toBe(false);
   });
 
+  it('rejects whitespace-wrapped shipped recovery from legacy configurations', () => {
+    const text = defaultBusinessAssistantText.fallbackText;
+    for (const fallback of [text, ` ${text} `, `\n${text}\n`]) {
+      expect(canSendDirectPortfolioBotText({
+        ...context, text, ownerFallbackText: fallback,
+      })).toBe(false);
+    }
+  });
+
   it('rejects the shipped default even after a valid owner handoff', () => {
     const input = {
       ...context,

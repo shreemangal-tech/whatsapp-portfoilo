@@ -70,8 +70,9 @@ export async function persistRehearsal(
   db: PrismaClient,
   scope: TurnScope,
   lease: TurnLease,
-  plan: RehearsalSeal,
+  rawPlan: RehearsalSeal,
 ): Promise<void> {
+  const plan = structuredClone(rawPlan);
   if (!verifyRehearsalSeal(plan) || plan.turnId !== lease.turnId)
     throw new Error('REHEARSAL_SEAL_INVALID');
   await withTenantTransaction(db, scope.clinicId, async (tx) => {

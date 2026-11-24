@@ -7,6 +7,7 @@ import { ContextBuilder } from '../src/portfolio/turns/context-builder.js';
 import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
 import { persistVerifiedMemory, retractStagedContactMemory } from '../src/portfolio/turns/memory-store.js';
 import { deferTurnWithObligations } from '../src/portfolio/turns/response-obligation-store.js';
+import { rehearseClaimedTurn } from './helpers/p1-rehearsal.js';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString || !new URL(connectionString).pathname.endsWith('_test'))
@@ -150,6 +151,73 @@ describe('P1 durable turn and context staging integration', () => {
     expect(await context.build(scope, nextLease)).toEqual({
       status: 'BLOCKED', reason: 'MEMORY_REDACTION_REQUIRED',
     });
+  });
+
+  it('atomically seals a verified subset but keeps all undelivered spans open', async () => {
+    const { scope, addMessage } = await fixture();
+    const message = await addMessage('Published question? Other question?');
+    await store.stage(scope, [message.id]);
+    const lease = await store.claim(scope, 'rehearsal-worker', 60_000);
+    if (!lease) throw new Error('No lease');
+    const result = await rehearseClaimedTurn(db, scope, lease, {
+      async analyze(input) {
+        const span = input.spans[0];
+        const fact = input.evidence[0];
+        if (!span || !fact) throw new Error('Fixture missing evidence');
+        return { units: [{ id: 'answer', spanIds: [span.id], evidenceIds: [fact.id], text: fact.text }] };
+      },
+      async verify() {
+        return { units: [{ id: 'answer', grounded: true, complete: true }] };
+      },
+    }, 'en-IN', new AbortController().signal);
+    expect(result.status).toBe('DEFERRED');
+    const turn = await db.conversationTurn.findUniqueOrThrow({ where: { id: lease.turnId } });
+    expect(turn).toMatchObject({
+      status: 'DEFERRED', terminalReason: 'REHEARSAL_NOT_AUTHORIZED',
+      frozenReplyPlan: { deliveryAuthorized: false, provenance: 'UNAUTHORIZED_REHEARSAL' },
+      leaseOwner: null, leaseClaimedAt: null, leaseExpiresAt: null,
+    });
+    expect(await db.responseObligation.count({ where: { ...scope, state: 'OPEN' } })).toBe(2);
+    expect(await db.message.count({ where: { clinicId: scope.clinicId, conversationId: scope.conversationId, direction: 'OUTBOUND' } })).toBe(0);
+  });
+
+  it('rejects a plan when knowledge changes during analysis and leaves no partial mutations', async () => {
+    const { scope, addMessage } = await fixture();
+    const message = await addMessage('Published question?');
+    await store.stage(scope, [message.id]);
+    const lease = await store.claim(scope, 'stale-rehearsal-worker', 60_000);
+    if (!lease) throw new Error('No lease');
+    await expect(rehearseClaimedTurn(db, scope, lease, {
+      async analyze() {
+        await db.portfolioAssistant.update({
+          where: { clinicId: scope.clinicId },
+          data: { itemsJson: [] },
+        });
+        return { units: [] };
+      },
+      async verify() { throw new Error('Unexpected verification'); },
+    }, 'en', new AbortController().signal)).rejects.toThrow('REHEARSAL_STALE');
+    expect(await db.responseObligation.count({ where: scope })).toBe(0);
+    expect(await db.conversationTurn.findUniqueOrThrow({ where: { id: lease.turnId } }))
+      .toMatchObject({ status: 'CLAIMED', frozenReplyPlan: null });
+  });
+
+  it('rejects a plan after retraction during analysis', async () => {
+    const { scope, addMessage } = await fixture();
+    const message = await addMessage('Private question?');
+    await store.stage(scope, [message.id]);
+    const lease = await store.claim(scope, 'retracted-rehearsal-worker', 60_000);
+    if (!lease) throw new Error('No lease');
+    await expect(rehearseClaimedTurn(db, scope, lease, {
+      async analyze() {
+        await retractStagedContactMemory(db, scope.clinicId, scope.contactId, 'OWNER');
+        return { units: [] };
+      },
+      async verify() { throw new Error('Unexpected verification'); },
+    }, 'en', new AbortController().signal)).rejects.toThrow('TURN_LEASE_LOST');
+    expect(await db.conversationTurn.findUniqueOrThrow({ where: { id: lease.turnId } }))
+      .toMatchObject({ status: 'SUPERSEDED', frozenReplyPlan: null });
+    expect(await db.responseObligation.count({ where: scope })).toBe(0);
   });
 
   it('never stages another contact or tenant message', async () => {
