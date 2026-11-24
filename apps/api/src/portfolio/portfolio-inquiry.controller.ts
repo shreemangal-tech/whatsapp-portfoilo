@@ -40,7 +40,7 @@ export class PortfolioInquiryController {
     @CurrentClinic() clinic: ClinicContext,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    return this.inquiries.get(clinic.clinicId, id);
+    return this.inquiries.get(clinic.clinicId, id, clinic.role === 'OWNER');
   }
 
   @Patch(':id')

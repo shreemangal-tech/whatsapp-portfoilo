@@ -13,6 +13,7 @@ import type { Prisma } from '@clinic/database';
 import { DatabaseService } from '../database/database.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
+import { readObjectiveMemoryPreview } from './objectives/objective-memory-preview.js';
 
 const inboundSchema = z.strictObject({
   customerPhone: z.string().trim().min(5).max(30),
@@ -148,7 +149,7 @@ export class PortfolioInquiryService {
     };
   }
 
-  async get(clinicId: string, id: string) {
+  async get(clinicId: string, id: string, ownerPreview = false) {
     const inquiry = await this.database.client.portfolioInquiry.findFirst({
       where: { clinicId, id },
       include: {
@@ -190,8 +191,12 @@ export class PortfolioInquiryService {
             take: 10,
           })
         : [];
+    const memoryPreview = ownerPreview && process.env.PORTFOLIO_P2_MEMORY_PREVIEW === 'true'
+      ? await readObjectiveMemoryPreview(this.database.client, clinicId, id)
+      : undefined;
     return {
       ...inquiry,
+      ...(memoryPreview === undefined ? {} : { memoryPreview }),
       conversationId,
       evidence: evidence.map(({ id, textBody, createdAt }) => ({
         id,

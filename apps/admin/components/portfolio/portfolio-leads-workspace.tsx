@@ -40,7 +40,26 @@ const leadSchema = z.object({
   aiAnalyzedAt: z.iso.datetime().nullable(),
   sourceKind: z.string(),
 });
+const memoryPreviewSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('UNLINKED') }),
+  z.object({ status: z.literal('REDACTION_REQUIRED') }),
+  z.object({
+    status: z.literal('READY'),
+    related: z.array(z.object({ id: z.uuid(), subject: z.string(), status: statusSchema, updatedAt: z.iso.datetime() })),
+    facts: z.array(z.object({
+      id: z.uuid(), field: z.string(), inquiryId: z.uuid().nullable(), text: z.string().nullable(),
+      status: z.enum(['ACTIVE','CONFLICT']), provenance: z.string(), observedAt: z.iso.datetime(),
+    })),
+    evidence: z.array(z.object({
+      id: z.uuid(), sourceMessageId: z.uuid(), startUtf16: z.number().int(),
+      endUtf16: z.number().int(), observedAt: z.iso.datetime(),
+    })),
+    pending: z.number().int().nonnegative(),
+    limited: z.boolean(),
+  }),
+]);
 const detailSchema = leadSchema.extend({
+  memoryPreview: memoryPreviewSchema.optional(),
   conversationId: z.uuid().nullable(),
   events: z.array(
     z.object({
@@ -646,6 +665,50 @@ export function PortfolioLeadsWorkspace({
                     <p role="status" className={styles.feedback}>
                       {feedback}
                     </p>
+                  )}
+                </div>
+              )}
+              {!readOnly && activeDetail?.memoryPreview && (
+                <div className={styles.section}>
+                  <h3>Customer memory (preview)</h3>
+                  {activeDetail.memoryPreview.status === 'UNLINKED' && (
+                    <p>This inquiry does not have a verified customer identity link yet.</p>
+                  )}
+                  {activeDetail.memoryPreview.status === 'REDACTION_REQUIRED' && (
+                    <p>Memory is unavailable while privacy review is required.</p>
+                  )}
+                  {activeDetail.memoryPreview.status === 'READY' && (
+                    <>
+                      <p>{activeDetail.memoryPreview.pending} unresolved requests linked to this objective.</p>
+                      <h4>Recorded facts</h4>
+                      {activeDetail.memoryPreview.facts.length ? (
+                        <ol className={styles.events}>
+                          {activeDetail.memoryPreview.facts.map((fact) => (
+                            <li key={fact.id}>
+                              <small>{fact.field} · {fact.inquiryId ? 'This objective' : 'Customer'} · {displayDate(fact.observedAt, timezone)}</small>
+                              <p>{fact.text ?? 'Value unavailable'}{fact.status === 'CONFLICT' ? ' (conflicting evidence)' : ''}</p>
+                              <small>{fact.provenance}</small>
+                            </li>
+                          ))}
+                        </ol>
+                      ) : <p>No verified memory facts recorded.</p>}
+                      <h4>Other active objectives</h4>
+                      {activeDetail.memoryPreview.related.length ? (
+                        <ol className={styles.events}>
+                          {activeDetail.memoryPreview.related.map((item) => (
+                            <li key={item.id}>
+                              <button type="button" className={styles.secondary} onClick={() => {
+                                setSelectedId(item.id);
+                                setFeedback(null);
+                              }}>{item.subject || 'Untitled inquiry'}</button>
+                            </li>
+                          ))}
+                        </ol>
+                      ) : <p>No other linked active objectives.</p>}
+                      <p>{activeDetail.memoryPreview.evidence.length} source references shown. Open Inbox to inspect the conversation.</p>
+                      {activeDetail.memoryPreview.limited && <p>Preview is limited; additional records may exist.</p>}
+                      <p>Read-only preview. Corrections and deletion controls are not enabled.</p>
+                    </>
                   )}
                 </div>
               )}
