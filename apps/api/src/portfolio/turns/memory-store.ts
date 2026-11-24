@@ -134,6 +134,10 @@ export async function retractStagedContactMemory(
       where: { clinicId, contactId },
       data: { status: 'RETRACTED', value: Prisma.DbNull, sourceSpans: [] },
     });
+    await tx.responseObligation.updateMany({
+      where: { clinicId, contactId, resolutionEvidence: { not: Prisma.DbNull } },
+      data: { resolutionEvidence: { retracted: true } },
+    });
     await tx.conversationTurn.updateMany({
       where: { clinicId, contactId },
       data: { frozenReplyPlan: Prisma.DbNull, segments: Prisma.DbNull, observedRevisions: Prisma.DbNull },

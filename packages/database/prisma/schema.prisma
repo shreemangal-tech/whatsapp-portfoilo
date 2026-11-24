@@ -1174,7 +1174,9 @@ model ConversationTurnInput {
   position       Int
   turn           ConversationTurn @relation(fields: [clinicId, conversationId, turnId], references: [clinicId, conversationId, id], onDelete: Cascade, onUpdate: NoAction, map: "conversation_turn_inputs_turn_fkey")
   message        Message          @relation(fields: [clinicId, conversationId, messageId, direction], references: [clinicId, conversationId, id, direction], onDelete: Cascade, onUpdate: NoAction, map: "conversation_turn_inputs_message_fkey")
+  obligations ResponseObligation[]
 
+  @@unique([clinicId, conversationId, turnId, messageId], map: "conversation_turn_inputs_scope_key")
   @@id([clinicId, messageId])
   @@unique([clinicId, conversationId, turnId, position], map: "conversation_turn_inputs_position_key")
   @@map("conversation_turn_inputs")
@@ -1219,6 +1221,7 @@ model CustomerMemoryTombstone {
   actorKind String @map("actor_kind")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   contact Patient @relation(fields: [clinicId, contactId], references: [clinicId, id], onDelete: Cascade, onUpdate: NoAction, map: "memory_tombstones_contact_fkey")
+  inquiry PortfolioInquiry? @relation(fields: [clinicId, contactId, inquiryId], references: [clinicId, contactId, id], onDelete: Restrict, onUpdate: NoAction, map: "memory_tombstones_inquiry_fkey")
 
   @@index([clinicId, contactId, memoryEpoch], map: "memory_tombstones_epoch_idx")
   @@map("customer_memory_tombstones")
@@ -1232,12 +1235,16 @@ model ResponseObligation {
   sourceTurnId String @map("source_turn_id") @db.Uuid
   inquiryId String? @map("inquiry_id") @db.Uuid
   sourceSpanId String @map("source_span_id")
+  sourceMessageId String @map("source_message_id") @db.Uuid
+  startUtf16 Int @map("start_utf16")
+  endUtf16 Int @map("end_utf16")
   kind String
   state String @default("OPEN")
   resolutionEvidence Json? @map("resolution_evidence") @db.JsonB
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   sourceTurn ConversationTurn @relation(fields: [clinicId, conversationId, contactId, sourceTurnId], references: [clinicId, conversationId, contactId, id], onDelete: Cascade, onUpdate: NoAction, map: "response_obligations_turn_fkey")
+  sourceInput ConversationTurnInput @relation(fields: [clinicId, conversationId, sourceTurnId, sourceMessageId], references: [clinicId, conversationId, turnId, messageId], onDelete: Cascade, onUpdate: NoAction, map: "response_obligations_input_fkey")
   inquiry PortfolioInquiry? @relation(fields: [clinicId, contactId, inquiryId], references: [clinicId, contactId, id], onDelete: Restrict, onUpdate: NoAction, map: "response_obligations_inquiry_fkey")
 
   @@unique([clinicId, sourceTurnId, sourceSpanId], map: "response_obligations_source_key")
@@ -1552,6 +1559,7 @@ model PortfolioInquiry {
   events            PortfolioInquiryEvent[]
   contact Patient? @relation(fields: [clinicId, contactId], references: [clinicId, id], onDelete: Restrict, onUpdate: NoAction, map: "portfolio_inquiries_contact_scope_fkey")
   memoryFacts CustomerMemoryFact[]
+  memoryTombstones CustomerMemoryTombstone[]
   obligations ResponseObligation[]
 
   @@unique([clinicId, contactId, id], map: "portfolio_inquiries_contact_scope_key")

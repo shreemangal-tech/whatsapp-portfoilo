@@ -35,6 +35,7 @@ export async function deferTurnWithObligations(
   await tx.responseObligation.createMany({
     data: spans.map((span) => ({
       ...scope, sourceTurnId: lease.turnId, sourceSpanId: span.id,
+      sourceMessageId: span.messageId, startUtf16: span.startUtf16, endUtf16: span.endUtf16,
       kind: 'UNRESOLVED_REQUEST', state: 'OPEN',
     })),
     skipDuplicates: true,

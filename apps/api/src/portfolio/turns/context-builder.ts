@@ -11,7 +11,9 @@ import { buildTurnSpans } from './turn-foundation.js';
 import { lockTurnLane, type TurnScope } from './turn-scope.js';
 
 function hash(value: unknown): string {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) throw new Error('CONTEXT_REVISION_INVALID');
+  return createHash('sha256').update(serialized).digest('hex');
 }
 
 /**
@@ -37,6 +39,7 @@ export class ContextBuilder {
         where: { id: scope.clinicId, deletedAt: null },
         select: {
           ...publicBusinessSelect,
+          portfolioProfile: { select: { ...publicBusinessSelect.portfolioProfile.select, category: true } },
           portfolioAssistant: {
             select: { itemsJson: true, businessInstructions: true, updatedAt: true, aiEnabled: true },
           },
@@ -75,13 +78,26 @@ export class ContextBuilder {
         select: { id: true, subject: true, status: true, revision: true, updatedAt: true },
         orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
       });
-      const obligations = await tx.responseObligation.findMany({
+      const obligationRows = await tx.responseObligation.findMany({
         where: {
           clinicId: scope.clinicId, contactId: scope.contactId,
           state: { in: ['OPEN', 'PLANNED', 'DISPATCHED', 'CAPTURED_FOR_OWNER', 'DELIVERY_FAILED_NEEDS_RECOVERY'] },
         },
-        select: { id: true, sourceTurnId: true, sourceSpanId: true, inquiryId: true, kind: true, state: true },
+        select: {
+          id: true, sourceTurnId: true, sourceSpanId: true, inquiryId: true, kind: true, state: true,
+          sourceMessageId: true, startUtf16: true, endUtf16: true,
+          sourceInput: { select: { message: { select: { textBody: true, messageType: true } } } },
+        },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      const obligations = obligationRows.map(({ sourceInput, ...row }) => {
+        const text = sourceInput.message.textBody ?? '';
+        if (row.startUtf16 < 0 || row.endUtf16 > text.length || row.endUtf16 < row.startUtf16)
+          throw new Error('OBLIGATION_SOURCE_INVALID');
+        const excerpt = text.slice(row.startUtf16, row.endUtf16);
+        const sourceHash = hash([row.sourceMessageId, row.startUtf16, row.endUtf16, excerpt]);
+        if (sourceHash !== row.sourceSpanId) throw new Error('OBLIGATION_SOURCE_CHANGED');
+        return { ...row, excerpt: redactConversationContacts(excerpt), messageType: sourceInput.message.messageType };
       });
       const now = new Date();
       const memory = await tx.customerMemoryFact.findMany({
@@ -122,12 +138,15 @@ export class ContextBuilder {
       });
       const publishedFacts = published.data.filter((item) => item.enabled)
         .map(({ id, question, answer }) => ({ id, question, answer }));
-      const businessIdentity = { name: business.name, profile: business.portfolioProfile, timezone: business.timezone };
+      const businessIdentity = {
+        name: business.name, profile: business.portfolioProfile, timezone: business.timezone,
+        publishedPhone: business.phone, publishedEmail: business.email,
+      };
       const revisions = {
         automationRevision: lane.automationRevision,
         memoryEpoch: lane.patient.memoryEpoch,
         memoryRevision: lane.patient.memoryRevision,
-        knowledgeHash: hash([businessIdentity, publishedFacts]),
+        knowledgeHash: hash([businessIdentity, publishedFacts, business.portfolioCalendar]),
         configRevision: configuration.updatedAt.toISOString(),
         workflowRevision: hash(conversation.botContextJson),
         entityRevisions: Object.fromEntries(objectives.map(({ id, revision, updatedAt }) =>
@@ -150,7 +169,9 @@ export class ContextBuilder {
         })),
         // Raw spans are server evidence, not directly serialized into a prompt.
         inbound: spans,
-        modelInbound: spans.map(({ id, rawText }) => ({ id, text: redactConversationContacts(rawText) })),
+        // Full-message redaction prevents a contact identifier split across
+        // span boundaries from leaking. This block is not an external prompt.
+        redactedInbound: inbound.map(({ id, text }) => ({ id, text: redactConversationContacts(text) })),
         warnings: conflictKeys.size ? ['MEMORY_CONFLICT_REQUIRES_CLARIFICATION'] : [],
         // Quotes, live reads, semantic retrieval, token budgets and model-safe
         // rendering of all remaining blocks must be completed before cutover.

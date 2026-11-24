@@ -27,7 +27,7 @@ export function validateMemorySource(
       message.text.slice(proposal.startUtf16, proposal.endUtf16) !== proposal.quote)
     throw new Error('MEMORY_SOURCE_INVALID');
   const value = proposal.quote.trim();
-  if (!value || /[\p{Cc}\p{Cf}]/u.test(value)) throw new Error('MEMORY_VALUE_INVALID');
+  if (!value || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u.test(value)) throw new Error('MEMORY_VALUE_INVALID');
   // Exact customer text only; semantic evidence still requires independent
   // review. Monetary values are customer claims, never official prices.
   return {

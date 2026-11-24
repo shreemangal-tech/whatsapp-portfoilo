@@ -49,18 +49,28 @@ CREATE TABLE "customer_memory_tombstones" (
   "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "memory_tombstones_contact_fkey" FOREIGN KEY ("clinic_id","contact_id")
     REFERENCES "patients" ("clinic_id","id") ON DELETE CASCADE ON UPDATE NO ACTION,
+  CONSTRAINT "memory_tombstones_inquiry_fkey" FOREIGN KEY ("clinic_id","contact_id","inquiry_id")
+    REFERENCES "portfolio_inquiries" ("clinic_id","contact_id","id") ON DELETE RESTRICT ON UPDATE NO ACTION,
+  CONSTRAINT "memory_tombstones_actor_check" CHECK ("actor_kind" IN ('OWNER','CUSTOMER')),
   CONSTRAINT "memory_tombstones_epoch_check" CHECK ("memory_epoch" > 0)
 );
 CREATE INDEX "memory_tombstones_epoch_idx" ON "customer_memory_tombstones" ("clinic_id","contact_id","memory_epoch");
 
+CREATE UNIQUE INDEX "conversation_turn_inputs_scope_key" ON "conversation_turn_inputs" ("clinic_id","conversation_id","turn_id","message_id");
+
 CREATE TABLE "response_obligations" (
   "id" UUID PRIMARY KEY, "clinic_id" UUID NOT NULL, "contact_id" UUID NOT NULL,
   "conversation_id" UUID NOT NULL, "source_turn_id" UUID NOT NULL, "inquiry_id" UUID,
-  "source_span_id" TEXT NOT NULL, "kind" TEXT NOT NULL, "state" TEXT NOT NULL DEFAULT 'OPEN',
+  "source_span_id" TEXT NOT NULL, "source_message_id" UUID NOT NULL,
+  "start_utf16" INTEGER NOT NULL, "end_utf16" INTEGER NOT NULL,
+  "kind" TEXT NOT NULL, "state" TEXT NOT NULL DEFAULT 'OPEN',
   "resolution_evidence" JSONB, "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" TIMESTAMPTZ(3) NOT NULL,
   CONSTRAINT "response_obligations_turn_fkey" FOREIGN KEY ("clinic_id","conversation_id","contact_id","source_turn_id")
     REFERENCES "conversation_turns" ("clinic_id","conversation_id","contact_id","id") ON DELETE CASCADE ON UPDATE NO ACTION,
+  CONSTRAINT "response_obligations_input_fkey" FOREIGN KEY ("clinic_id","conversation_id","source_turn_id","source_message_id")
+    REFERENCES "conversation_turn_inputs" ("clinic_id","conversation_id","turn_id","message_id") ON DELETE CASCADE ON UPDATE NO ACTION,
+  CONSTRAINT "response_obligations_offsets_check" CHECK ("start_utf16" >= 0 AND "end_utf16" >= "start_utf16"),
   CONSTRAINT "response_obligations_inquiry_fkey" FOREIGN KEY ("clinic_id","contact_id","inquiry_id")
     REFERENCES "portfolio_inquiries" ("clinic_id","contact_id","id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "response_obligations_state_check" CHECK ("state" IN ('OPEN','PLANNED','DISPATCHED','RESOLVED','CAPTURED_FOR_OWNER','DELIVERY_FAILED_NEEDS_RECOVERY','SUPERSEDED')),
