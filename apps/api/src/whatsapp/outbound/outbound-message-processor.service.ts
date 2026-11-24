@@ -35,6 +35,7 @@ import {
   PortfolioOpenRouterService,
 } from '../../portfolio/portfolio-openrouter.service.js';
 import { WhatsAppMessagingPolicy } from './messaging-policy.service.js';
+import { hasUnsendablePlanMarker } from '../../portfolio/turns/rehearsal-seal.js';
 import { DatabaseService } from '../../database/database.service.js';
 import { EntitlementService } from '../../entitlements/entitlement.service.js';
 import { activateReplacementGrantForMessage } from '../../patient-portal/appointment-link-rotation.js';
@@ -378,6 +379,12 @@ export class OutboundMessageProcessor {
         throw new Error('OUTBOUND_SEND_IN_PROGRESS');
       }
       throw new UnrecoverableError('OUTBOUND_SEND_STATE_INVALID');
+    }
+    // An experimental plan is never a delivery capability. Check the raw
+    // persisted payload before the content schema can strip unknown keys.
+    if (hasUnsendablePlanMarker(message.structuredPayloadJson)) {
+      await this.fail(message.id, 'REHEARSAL_DELIVERY_FORBIDDEN');
+      throw new UnrecoverableError('REHEARSAL_DELIVERY_FORBIDDEN');
     }
     const connection = await this.database.client.whatsAppConnection.findFirst({
       where: {

@@ -8,6 +8,7 @@ import type { Prisma } from '@clinic/database';
 import { businessAssistantItemSchema } from '@clinic/contracts';
 import { z } from 'zod';
 import { canSendDirectPortfolioBotText } from './portfolio-direct-reply-policy.js';
+import { hasUnsendablePlanMarker } from '../../portfolio/turns/rehearsal-seal.js';
 
 import { DatabaseService } from '../../database/database.service.js';
 import { META_PROVIDER_NAME } from '../meta/meta.constants.js';
@@ -88,6 +89,9 @@ export class OutboundMessageService {
     rawInput: QueueOutboundMessageInput,
     persistWhenConnectionUnavailable: boolean,
   ): Promise<OutboundMessageJobData | null> {
+    if (hasUnsendablePlanMarker(rawInput.content)) {
+      throw new OutboundMessageError('REHEARSAL_DELIVERY_FORBIDDEN');
+    }
     const parsed = outboundMessageContentSchema.safeParse(rawInput.content);
     if (!parsed.success) {
       throw new OutboundMessageError('MESSAGE_CONTENT_INVALID');

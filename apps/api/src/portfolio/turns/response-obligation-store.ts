@@ -13,9 +13,9 @@ export async function deferTurnWithObligations(
   tx: Prisma.TransactionClient,
   rawScope: TurnScope,
   lease: TurnLease,
-  reason: 'VERIFICATION_FAILED' | 'CONTEXT_BLOCKED' | 'MODEL_UNAVAILABLE',
+  reason: 'VERIFICATION_FAILED' | 'CONTEXT_BLOCKED' | 'MODEL_UNAVAILABLE' | 'REHEARSAL_NOT_AUTHORIZED',
 ): Promise<void> {
-  if (!['VERIFICATION_FAILED', 'CONTEXT_BLOCKED', 'MODEL_UNAVAILABLE'].includes(reason))
+  if (!['VERIFICATION_FAILED', 'CONTEXT_BLOCKED', 'MODEL_UNAVAILABLE', 'REHEARSAL_NOT_AUTHORIZED'].includes(reason))
     throw new Error('TURN_DEFER_REASON_INVALID');
   const { scope } = await lockTurnLane(tx, rawScope);
   await assertCurrentLease(tx, scope, lease);
