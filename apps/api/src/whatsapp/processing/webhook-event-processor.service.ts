@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   PortfolioTurnPlannerService,
   isStaleContextualTurnPlan,
@@ -55,6 +55,7 @@ interface InboundPersistenceResult {
 
 @Injectable()
 export class WebhookEventProcessor {
+  private readonly logger = new Logger(WebhookEventProcessor.name);
   constructor(
     private readonly database: DatabaseService,
     private readonly automation: ConversationAutomationService,
@@ -121,6 +122,11 @@ export class WebhookEventProcessor {
           });
         }
       } catch {
+        this.logger.warn({
+          event: 'WEBHOOK_CONTEXT_PLANNING_SKIPPED',
+          clinicId: data.clinicId,
+          webhookEventId: data.webhookEventId,
+        });
         turnPlan = null;
       }
     }
@@ -313,7 +319,12 @@ export class WebhookEventProcessor {
         try {
           await this.outbound.enqueueStaged(outboundJob);
         } catch {
-          // The staged message is marked FAILED for operational visibility.
+          // The durable outbound dispatcher can recover the staged message.
+          this.logger.warn({
+            event: 'WEBHOOK_OUTBOUND_ENQUEUE_FAILED',
+            clinicId: data.clinicId,
+            webhookEventId: data.webhookEventId,
+          });
         }
       }
       const processedProviderEvent = parseStoredProviderEvent(
@@ -328,6 +339,11 @@ export class WebhookEventProcessor {
           });
         } catch {
           // Provider read acknowledgement is best-effort and never rolls back inbound persistence.
+          this.logger.warn({
+            event: 'WEBHOOK_READ_RECEIPT_ENQUEUE_FAILED',
+            clinicId: data.clinicId,
+            webhookEventId: data.webhookEventId,
+          });
         }
       }
       this.liveEvents.publish(data.clinicId, 'CONVERSATION_UPDATED');
@@ -343,6 +359,7 @@ export class WebhookEventProcessor {
           retryCount: { increment: 1 },
         },
         where: {
+          processingStatus: { notIn: ['PROCESSED', 'IGNORED'] },
           clinicId: data.clinicId,
           id: data.webhookEventId,
           whatsappConnectionId: data.whatsappConnectionId,
