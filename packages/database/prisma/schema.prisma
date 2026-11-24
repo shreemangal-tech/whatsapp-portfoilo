@@ -1082,8 +1082,10 @@ model Conversation {
   takenOverBy           User?              @relation("ConversationTakenOverBy", fields: [takenOverByUserId], references: [id], onDelete: SetNull)
   messages              Message[]
   leadAnalysisCursor    PortfolioLeadAnalysisCursor?
+  turns                 ConversationTurn[]
 
   @@unique([clinicId, patientId, whatsappPhoneNumberId])
+  @@unique([clinicId, id, patientId], map: "conversations_turn_scope_key")
   @@unique([clinicId, id])
   @@index([clinicId, mode, status, lastMessageAt])
   @@index([clinicId, takenOverByUserId])
@@ -1117,13 +1119,57 @@ model Message {
   sentByUser              User?                                    @relation(fields: [sentByUserId], references: [id], onDelete: SetNull)
   reminder                ReminderRecord?
   appointmentNotification AppointmentNotification?
+  turnInputs              ConversationTurnInput[]
 
   @@unique([clinicId, providerMessageId])
   @@unique([clinicId, id])
+  @@unique([clinicId, conversationId, id, direction], map: "messages_turn_scope_key")
   @@index([clinicId, conversationId, createdAt])
   @@index([clinicId, outboundSendState, updatedAt])
   @@index([direction, status, outboundSendState, createdAt])
   @@map("messages")
+}
+
+/// P1 additive storage. Not connected to live ingress until the V2 gate passes.
+model ConversationTurn {
+  id                  String       @id @default(uuid()) @db.Uuid
+  clinicId            String       @map("clinic_id") @db.Uuid
+  conversationId      String       @map("conversation_id") @db.Uuid
+  contactId           String       @map("contact_id") @db.Uuid
+  status              String       @default("PENDING")
+  terminalReason      String?      @map("terminal_reason")
+  leaseOwner          String?      @map("lease_owner")
+  leaseExpiresAt      DateTime?    @map("lease_expires_at") @db.Timestamptz(3)
+  leaseFence          BigInt       @default(0) @map("lease_fence")
+  observedRevisions   Json?        @map("observed_revisions") @db.JsonB
+  segments            Json?        @db.JsonB
+  frozenReplyPlan     Json?        @map("frozen_reply_plan") @db.JsonB
+  replanCount         Int          @default(0) @map("replan_count")
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  conversation        Conversation @relation(fields: [clinicId, conversationId, contactId], references: [clinicId, id, patientId], onDelete: Cascade, onUpdate: NoAction)
+  inputs              ConversationTurnInput[]
+
+  @@unique([clinicId, conversationId, id], map: "conversation_turns_scope_key")
+  @@index([status, leaseExpiresAt, createdAt], map: "conversation_turns_recovery_idx")
+  @@index([clinicId, conversationId, createdAt], map: "conversation_turns_lane_idx")
+  @@map("conversation_turns")
+}
+
+/// Ordered, relational membership: only inbound messages in this exact lane.
+model ConversationTurnInput {
+  clinicId       String           @map("clinic_id") @db.Uuid
+  conversationId String           @map("conversation_id") @db.Uuid
+  turnId         String           @map("turn_id") @db.Uuid
+  messageId      String           @map("message_id") @db.Uuid
+  direction      MessageDirection @default(INBOUND)
+  position       Int
+  turn           ConversationTurn @relation(fields: [clinicId, conversationId, turnId], references: [clinicId, conversationId, id], onDelete: Cascade, onUpdate: NoAction)
+  message        Message          @relation(fields: [clinicId, conversationId, messageId, direction], references: [clinicId, conversationId, id, direction], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([clinicId, messageId])
+  @@unique([clinicId, conversationId, turnId, position], map: "conversation_turn_inputs_position_key")
+  @@map("conversation_turn_inputs")
 }
 
 model AppointmentNotification {
