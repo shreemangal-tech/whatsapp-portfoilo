@@ -23,17 +23,25 @@ const draftFormat = {
     name: 'p1_shadow_analyzer',
     strict: true,
     schema: {
-      type: 'object', additionalProperties: false, required: ['units'],
-      properties: { units: { type: 'array', items: {
-        type: 'object', additionalProperties: false,
-        required: ['id', 'spanIds', 'evidenceIds', 'text'],
-        properties: {
-          id: { type: 'string' },
-          spanIds: { type: 'array', items: { type: 'string' } },
-          evidenceIds: { type: 'array', items: { type: 'string' } },
-          text: { type: 'string' },
+      type: 'object',
+      additionalProperties: false,
+      required: ['units'],
+      properties: {
+        units: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['id', 'spanIds', 'evidenceIds', 'text'],
+            properties: {
+              id: { type: 'string' },
+              spanIds: { type: 'array', items: { type: 'string' } },
+              evidenceIds: { type: 'array', items: { type: 'string' } },
+              text: { type: 'string' },
+            },
+          },
         },
-      } } },
+      },
     },
   },
 } as const;
@@ -43,14 +51,24 @@ const verifierFormat = {
     name: 'p1_shadow_verifier',
     strict: true,
     schema: {
-      type: 'object', additionalProperties: false, required: ['units'],
-      properties: { units: { type: 'array', items: {
-        type: 'object', additionalProperties: false,
-        required: ['id', 'grounded', 'complete'],
-        properties: {
-          id: { type: 'string' }, grounded: { type: 'boolean' }, complete: { type: 'boolean' },
+      type: 'object',
+      additionalProperties: false,
+      required: ['units'],
+      properties: {
+        units: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['id', 'grounded', 'complete'],
+            properties: {
+              id: { type: 'string' },
+              grounded: { type: 'boolean' },
+              complete: { type: 'boolean' },
+            },
+          },
         },
-      } } },
+      },
     },
   },
 } as const;
@@ -102,8 +120,14 @@ export function createOpenRouterShadowPorts(
     if (Buffer.byteLength(JSON.stringify(data), 'utf8') > config.maxInputBytes)
       throw new Error('SHADOW_FIXTURE_TOO_LARGE');
     return request(
-      config.apiKey, model, combined, format, instructions, data,
-      config.maxCompletionTokens, reportCall,
+      config.apiKey,
+      model,
+      combined,
+      format,
+      instructions,
+      data,
+      config.maxCompletionTokens,
+      reportCall,
     );
   }
 
@@ -111,7 +135,13 @@ export function createOpenRouterShadowPorts(
     async analyze(input, signal) {
       if (analysisStarted) throw new Error('SHADOW_ANALYSIS_BUDGET_EXHAUSTED');
       analysisStarted = true;
-      const result = await call(config.analyzerModel, draftFormat, analyzerInstructions, input, signal);
+      const result = await call(
+        config.analyzerModel,
+        draftFormat,
+        analyzerInstructions,
+        input,
+        signal,
+      );
       analysisFinished = true;
       return result;
     },
@@ -119,7 +149,13 @@ export function createOpenRouterShadowPorts(
       if (!analysisFinished || verificationStarted)
         throw new Error('SHADOW_VERIFICATION_BUDGET_EXHAUSTED');
       verificationStarted = true;
-      return call(config.verifierModel, verifierFormat, verifierInstructions, { input, draft }, signal);
+      return call(
+        config.verifierModel,
+        verifierFormat,
+        verifierInstructions,
+        { input, draft },
+        signal,
+      );
     },
   };
 }

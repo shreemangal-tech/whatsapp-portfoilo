@@ -168,11 +168,16 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     vi.stubEnv('OPENROUTER_MODEL', 'test-model');
     const { service, tx } = setup();
     await expect(
-      service.put(clinicId, 'OWNER', {
-        ...config,
-        aiEnabled: true,
-        fallbackText: ` ${defaultBusinessAssistantText.fallbackText} `,
-      }, 'actor'),
+      service.put(
+        clinicId,
+        'OWNER',
+        {
+          ...config,
+          aiEnabled: true,
+          fallbackText: ` ${defaultBusinessAssistantText.fallbackText} `,
+        },
+        'actor',
+      ),
     ).rejects.toThrow('Publish your own recovery message');
     expect(tx.portfolioAssistant.upsert).not.toHaveBeenCalled();
   });

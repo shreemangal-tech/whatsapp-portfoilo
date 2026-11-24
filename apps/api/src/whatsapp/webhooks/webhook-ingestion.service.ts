@@ -152,7 +152,10 @@ export class WebhookIngestionService
           if (this.queue.replay) await this.queue.replay(job);
           else await this.queue.enqueue(job);
         } catch {
-          this.logger.warn({ event: 'WEBHOOK_RECOVERY_ENQUEUE_FAILED', ...job });
+          this.logger.warn({
+            event: 'WEBHOOK_RECOVERY_ENQUEUE_FAILED',
+            ...job,
+          });
         }
       }
     } finally {
@@ -346,7 +349,10 @@ export class WebhookIngestionService
         ),
       );
     } catch {
-      this.logger.warn({ event: 'WEBHOOK_ENQUEUE_FAILED', jobCount: jobs.length });
+      this.logger.warn({
+        event: 'WEBHOOK_ENQUEUE_FAILED',
+        jobCount: jobs.length,
+      });
       throw webhookQueueUnavailable();
     }
     return {

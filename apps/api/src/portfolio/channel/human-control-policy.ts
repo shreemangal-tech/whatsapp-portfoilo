@@ -5,10 +5,13 @@ export interface HumanControlSnapshot {
   handoffRequestedAt: Date | null;
   takenOverAt: Date | null;
 }
-export function humanControlState(snapshot: HumanControlSnapshot): HumanControlState {
+export function humanControlState(
+  snapshot: HumanControlSnapshot,
+): HumanControlState {
   if (snapshot.mode === 'BOT') return 'BOT';
   return snapshot.handoffRequestedAt !== null && snapshot.takenOverAt === null
-    ? 'HUMAN_PENDING' : 'HUMAN_ACTIVE';
+    ? 'HUMAN_PENDING'
+    : 'HUMAN_ACTIVE';
 }
 
 export function permitsAutomatedOperation(
@@ -17,6 +20,9 @@ export function permitsAutomatedOperation(
   ownerEnabledPendingSelfService: boolean,
 ): boolean {
   if (state === 'BOT') return true;
-  return state === 'HUMAN_PENDING' && operation === 'SELF_SERVICE' &&
-    ownerEnabledPendingSelfService;
+  return (
+    state === 'HUMAN_PENDING' &&
+    operation === 'SELF_SERVICE' &&
+    ownerEnabledPendingSelfService
+  );
 }

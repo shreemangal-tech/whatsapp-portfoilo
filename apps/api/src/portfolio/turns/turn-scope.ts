@@ -9,7 +9,10 @@ export const turnScopeSchema = z.strictObject({
 export type TurnScope = z.infer<typeof turnScopeSchema>;
 
 /** Trusted internal callers only; never take tenant scope from a model. */
-export async function lockTurnLane(tx: Prisma.TransactionClient, raw: TurnScope) {
+export async function lockTurnLane(
+  tx: Prisma.TransactionClient,
+  raw: TurnScope,
+) {
   const scope = turnScopeSchema.parse(raw);
   await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${scope.clinicId}::uuid FOR UPDATE`;
   await tx.$queryRaw`
@@ -27,7 +30,11 @@ export async function lockTurnLane(tx: Prisma.TransactionClient, raw: TurnScope)
       patientId: scope.contactId,
       mode: 'BOT',
       patient: { deletedAt: null },
-      clinic: { status: 'ACTIVE', deletedAt: null, portfolioActivatedAt: { not: null } },
+      clinic: {
+        status: 'ACTIVE',
+        deletedAt: null,
+        portfolioActivatedAt: { not: null },
+      },
     },
     select: {
       automationRevision: true,

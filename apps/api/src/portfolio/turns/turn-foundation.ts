@@ -154,7 +154,8 @@ export function isTurnRevisionCurrent(
     observed.configRevision !== current.configRevision ||
     observed.workflowRevision !== current.workflowRevision ||
     observed.leaseFence !== current.leaseFence
-  ) return false;
+  )
+    return false;
   const keys = Object.keys(observed.entityRevisions);
   return (
     keys.length === Object.keys(current.entityRevisions).length &&

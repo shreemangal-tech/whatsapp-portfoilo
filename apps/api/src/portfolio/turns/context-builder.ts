@@ -11,8 +11,9 @@ import { buildTurnSpans } from './turn-foundation.js';
 import { lockTurnLane, type TurnScope } from './turn-scope.js';
 
 function hash(value: unknown): string {
-  const serialized = JSON.stringify(value);
-  if (serialized === undefined) throw new Error('CONTEXT_REVISION_INVALID');
+  const serialized: unknown = JSON.stringify(value);
+  if (typeof serialized !== 'string')
+    throw new Error('CONTEXT_REVISION_INVALID');
   return createHash('sha256').update(serialized).digest('hex');
 }
 
@@ -31,7 +32,11 @@ export class ContextBuilder {
   }
 
   /** Internal only: allows final revision comparison in the commit transaction. */
-  async buildInTransaction(tx: Prisma.TransactionClient, raw: TurnScope, lease: TurnLease) {
+  async buildInTransaction(
+    tx: Prisma.TransactionClient,
+    raw: TurnScope,
+    lease: TurnLease,
+  ) {
     const { scope, lane } = await lockTurnLane(tx, raw);
     await assertCurrentLease(tx, scope, lease);
     const tombstone = await tx.customerMemoryTombstone.findFirst({
@@ -39,15 +44,28 @@ export class ContextBuilder {
       select: { id: true },
     });
     if (tombstone) {
-      return { status: 'BLOCKED' as const, reason: 'MEMORY_REDACTION_REQUIRED' };
+      return {
+        status: 'BLOCKED' as const,
+        reason: 'MEMORY_REDACTION_REQUIRED',
+      };
     }
     const business = await tx.clinic.findFirstOrThrow({
       where: { id: scope.clinicId, deletedAt: null },
       select: {
         ...publicBusinessSelect,
-        portfolioProfile: { select: { ...publicBusinessSelect.portfolioProfile.select, category: true } },
+        portfolioProfile: {
+          select: {
+            ...publicBusinessSelect.portfolioProfile.select,
+            category: true,
+          },
+        },
         portfolioAssistant: {
-          select: { itemsJson: true, businessInstructions: true, updatedAt: true, aiEnabled: true },
+          select: {
+            itemsJson: true,
+            businessInstructions: true,
+            updatedAt: true,
+            aiEnabled: true,
+          },
         },
       },
     });
@@ -55,111 +73,237 @@ export class ContextBuilder {
     if (!configuration?.aiEnabled) {
       return { status: 'BLOCKED' as const, reason: 'ASSISTANT_DISABLED' };
     }
-    const published = z.array(businessAssistantItemSchema).safeParse(configuration.itemsJson);
+    const published = z
+      .array(businessAssistantItemSchema)
+      .safeParse(configuration.itemsJson);
     if (!published.success) {
-      return { status: 'BLOCKED' as const, reason: 'INVALID_PUBLISHED_KNOWLEDGE' };
+      return {
+        status: 'BLOCKED' as const,
+        reason: 'INVALID_PUBLISHED_KNOWLEDGE',
+      };
     }
     const turn = await tx.conversationTurn.findFirstOrThrow({
       where: { ...scope, id: lease.turnId },
       select: {
         inputs: {
           orderBy: { position: 'asc' },
-          select: { message: { select: { id: true, textBody: true, messageType: true, createdAt: true } } },
+          select: {
+            message: {
+              select: {
+                id: true,
+                textBody: true,
+                messageType: true,
+                createdAt: true,
+              },
+            },
+          },
         },
       },
     });
-    if (!turn.inputs.length || turn.inputs.some(({ message }) => message.messageType !== 'TEXT' || message.textBody === null)) {
-      return { status: 'BLOCKED' as const, reason: 'INPUT_REQUIRES_OWNER_OR_MEDIA_HANDLER' };
+    if (
+      !turn.inputs.length ||
+      turn.inputs.some(
+        ({ message }) =>
+          message.messageType !== 'TEXT' || message.textBody === null,
+      )
+    ) {
+      return {
+        status: 'BLOCKED' as const,
+        reason: 'INPUT_REQUIRES_OWNER_OR_MEDIA_HANDLER',
+      };
     }
-    const inbound = turn.inputs.map(({ message }) => ({ id: message.id, text: message.textBody ?? '' }));
+    const inbound = turn.inputs.map(({ message }) => ({
+      id: message.id,
+      text: message.textBody ?? '',
+    }));
     const spans = buildTurnSpans(inbound);
     const conversation = await tx.conversation.findFirstOrThrow({
-      where: { clinicId: scope.clinicId, id: scope.conversationId, patientId: scope.contactId },
+      where: {
+        clinicId: scope.clinicId,
+        id: scope.conversationId,
+        patientId: scope.contactId,
+      },
       select: { botContextJson: true },
     });
     // Do not use phone-based inquiry guesses: unbackfilled inquiries stay
     // out of context until a verified stable contact link exists.
     const objectives = await tx.portfolioInquiry.findMany({
-      where: { clinicId: scope.clinicId, contactId: scope.contactId, status: { in: ['NEW', 'FOLLOW_UP'] } },
-      select: { id: true, subject: true, status: true, revision: true, updatedAt: true },
+      where: {
+        clinicId: scope.clinicId,
+        contactId: scope.contactId,
+        status: { in: ['NEW', 'FOLLOW_UP'] },
+      },
+      select: {
+        id: true,
+        subject: true,
+        status: true,
+        revision: true,
+        updatedAt: true,
+      },
       orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
     });
     const obligationRows = await tx.responseObligation.findMany({
       where: {
-        clinicId: scope.clinicId, contactId: scope.contactId,
-        state: { in: ['OPEN', 'PLANNED', 'DISPATCHED', 'CAPTURED_FOR_OWNER', 'DELIVERY_FAILED_NEEDS_RECOVERY'] },
+        clinicId: scope.clinicId,
+        contactId: scope.contactId,
+        state: {
+          in: [
+            'OPEN',
+            'PLANNED',
+            'DISPATCHED',
+            'CAPTURED_FOR_OWNER',
+            'DELIVERY_FAILED_NEEDS_RECOVERY',
+          ],
+        },
       },
       select: {
-        id: true, sourceTurnId: true, sourceSpanId: true, inquiryId: true, kind: true, state: true,
-        sourceMessageId: true, startUtf16: true, endUtf16: true,
-        sourceInput: { select: { message: { select: { textBody: true, messageType: true } } } },
+        id: true,
+        sourceTurnId: true,
+        sourceSpanId: true,
+        inquiryId: true,
+        kind: true,
+        state: true,
+        sourceMessageId: true,
+        startUtf16: true,
+        endUtf16: true,
+        sourceInput: {
+          select: {
+            message: { select: { textBody: true, messageType: true } },
+          },
+        },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     const obligations = obligationRows.map(({ sourceInput, ...row }) => {
       const text = sourceInput.message.textBody ?? '';
-      if (row.startUtf16 < 0 || row.endUtf16 > text.length || row.endUtf16 < row.startUtf16)
+      if (
+        row.startUtf16 < 0 ||
+        row.endUtf16 > text.length ||
+        row.endUtf16 < row.startUtf16
+      )
         throw new Error('OBLIGATION_SOURCE_INVALID');
       const excerpt = text.slice(row.startUtf16, row.endUtf16);
-      const sourceHash = hash([row.sourceMessageId, row.startUtf16, row.endUtf16, excerpt]);
-      if (sourceHash !== row.sourceSpanId) throw new Error('OBLIGATION_SOURCE_CHANGED');
-      return { ...row, excerpt: redactConversationContacts(excerpt), messageType: sourceInput.message.messageType };
+      const sourceHash = hash([
+        row.sourceMessageId,
+        row.startUtf16,
+        row.endUtf16,
+        excerpt,
+      ]);
+      if (sourceHash !== row.sourceSpanId)
+        throw new Error('OBLIGATION_SOURCE_CHANGED');
+      return {
+        ...row,
+        excerpt: redactConversationContacts(excerpt),
+        messageType: sourceInput.message.messageType,
+      };
     });
-    const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+    const [clock] = await tx.$queryRaw<
+      { now: Date }[]
+    >`SELECT clock_timestamp() AS now`;
     if (!clock) throw new Error('CONTEXT_CLOCK_UNAVAILABLE');
     const now = clock.now;
     const memory = await tx.customerMemoryFact.findMany({
       where: {
-        clinicId: scope.clinicId, contactId: scope.contactId,
+        clinicId: scope.clinicId,
+        contactId: scope.contactId,
         memoryEpoch: lane.patient.memoryEpoch,
         status: { in: ['ACTIVE', 'CONFLICT'] },
         OR: [{ validUntil: null }, { validUntil: { gt: now } }],
       },
-      select: { id: true, inquiryId: true, field: true, value: true, provenance: true, sourceSpans: true, revision: true, status: true },
+      select: {
+        id: true,
+        inquiryId: true,
+        field: true,
+        value: true,
+        provenance: true,
+        sourceSpans: true,
+        revision: true,
+        status: true,
+      },
       orderBy: [{ field: 'asc' }, { id: 'asc' }],
     });
-    const conflictKeys = new Set(memory.filter((fact) => fact.status === 'CONFLICT')
-      .map((fact) => JSON.stringify([fact.inquiryId, fact.field])));
-    const customerFacts = memory.filter((fact) => fact.status === 'ACTIVE' &&
-      !conflictKeys.has(JSON.stringify([fact.inquiryId, fact.field])));
+    const conflictKeys = new Set(
+      memory
+        .filter((fact) => fact.status === 'CONFLICT')
+        .map((fact) => JSON.stringify([fact.inquiryId, fact.field])),
+    );
+    const customerFacts = memory.filter(
+      (fact) =>
+        fact.status === 'ACTIVE' &&
+        !conflictKeys.has(JSON.stringify([fact.inquiryId, fact.field])),
+    );
     const prior = await tx.conversationTurn.findMany({
-      where: { ...scope, id: { not: lease.turnId }, status: { in: ['COMMITTED', 'COMPLETED', 'DEFERRED'] } },
+      where: {
+        ...scope,
+        id: { not: lease.turnId },
+        status: { in: ['COMMITTED', 'COMPLETED', 'DEFERRED'] },
+      },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 6,
-      select: { inputs: { select: { message: { select: { createdAt: true } } }, orderBy: { position: 'asc' }, take: 1 } },
+      select: {
+        inputs: {
+          select: { message: { select: { createdAt: true } } },
+          orderBy: { position: 'asc' },
+          take: 1,
+        },
+      },
     });
     const firstCurrent = turn.inputs[0]?.message.createdAt;
     if (!firstCurrent) throw new Error('TURN_INPUT_NOT_AVAILABLE');
-    const earliest = prior.flatMap(({ inputs }) => inputs.map(({ message }) => message.createdAt))
-      .reduce((oldest, date) => date < oldest ? date : oldest, firstCurrent);
+    const earliest = prior
+      .flatMap(({ inputs }) => inputs.map(({ message }) => message.createdAt))
+      .reduce((oldest, date) => (date < oldest ? date : oldest), firstCurrent);
     const recent = await tx.message.findMany({
       where: {
-        clinicId: scope.clinicId, conversationId: scope.conversationId,
+        clinicId: scope.clinicId,
+        conversationId: scope.conversationId,
         id: { notIn: inbound.map(({ id }) => id) },
-        createdAt: { ...(prior.length ? { gte: earliest } : {}), lt: firstCurrent },
+        createdAt: {
+          ...(prior.length ? { gte: earliest } : {}),
+          lt: firstCurrent,
+        },
         messageType: 'TEXT',
-        OR: [{ direction: 'INBOUND' }, { direction: 'OUTBOUND', status: { in: ['DELIVERED', 'READ'] } }],
+        OR: [
+          { direction: 'INBOUND' },
+          { direction: 'OUTBOUND', status: { in: ['DELIVERED', 'READ'] } },
+        ],
       },
-      select: { id: true, direction: true, senderType: true, status: true, textBody: true, createdAt: true },
+      select: {
+        id: true,
+        direction: true,
+        senderType: true,
+        status: true,
+        textBody: true,
+        createdAt: true,
+      },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 16,
     });
-    const publishedFacts = published.data.filter((item) => item.enabled)
+    const publishedFacts = published.data
+      .filter((item) => item.enabled)
       .map(({ id, question, answer }) => ({ id, question, answer }));
     const businessIdentity = {
-      name: business.name, profile: business.portfolioProfile, timezone: business.timezone,
-      publishedPhone: business.phone, publishedEmail: business.email,
+      name: business.name,
+      profile: business.portfolioProfile,
+      timezone: business.timezone,
+      publishedPhone: business.phone,
+      publishedEmail: business.email,
     };
     const revisions = {
       automationRevision: lane.automationRevision,
       memoryEpoch: lane.patient.memoryEpoch,
       memoryRevision: lane.patient.memoryRevision,
-      knowledgeHash: hash([businessIdentity, publishedFacts, business.portfolioCalendar]),
+      knowledgeHash: hash([
+        businessIdentity,
+        publishedFacts,
+        business.portfolioCalendar,
+      ]),
       configRevision: configuration.updatedAt.toISOString(),
       workflowRevision: hash(conversation.botContextJson),
-      entityRevisions: Object.fromEntries([
-        ...objectives.map(({ id, revision, updatedAt }) => [
-          `objective:${id}`, `${revision}:${updatedAt.toISOString()}`,
+      entityRevisions: Object.fromEntries<string>([
+        ...objectives.map(({ id, revision, updatedAt }): [string, string] => [
+          `objective:${id}`,
+          `${String(revision)}:${updatedAt.toISOString()}`,
         ]),
         ['obligations', hash(obligationRows)],
         ['memory', hash(memory)],
@@ -177,19 +321,27 @@ export class ContextBuilder {
       behavioralRules: configuration.businessInstructions,
       customerFacts,
       // Preserve competing evidence without presenting either as settled truth.
-      memoryConflicts: memory.filter((fact) => conflictKeys.has(JSON.stringify([fact.inquiryId, fact.field]))),
+      memoryConflicts: memory.filter((fact) =>
+        conflictKeys.has(JSON.stringify([fact.inquiryId, fact.field])),
+      ),
       objectives,
       obligations,
       workflow: conversation.botContextJson,
       recentDialogue: recent.reverse().map(({ textBody, ...message }) => ({
-        ...message, text: redactConversationContacts(textBody ?? ''),
+        ...message,
+        text: redactConversationContacts(textBody ?? ''),
       })),
       // Raw spans are server evidence, not directly serialized into a prompt.
       inbound: spans,
       // Full-message redaction prevents a contact identifier split across
       // span boundaries from leaking. This block is not an external prompt.
-      redactedInbound: inbound.map(({ id, text }) => ({ id, text: redactConversationContacts(text) })),
-      warnings: conflictKeys.size ? ['MEMORY_CONFLICT_REQUIRES_CLARIFICATION'] : [],
+      redactedInbound: inbound.map(({ id, text }) => ({
+        id,
+        text: redactConversationContacts(text),
+      })),
+      warnings: conflictKeys.size
+        ? ['MEMORY_CONFLICT_REQUIRES_CLARIFICATION']
+        : [],
       // Quotes, live reads, semantic retrieval, token budgets and model-safe
       // rendering of all remaining blocks must be completed before cutover.
     };

@@ -1,0 +1,111 @@
+{
+  "date": "2026-11-24",
+  "integrationBase": "141ff465915368a675ed9b142283e1b07a7e1480",
+  "branch": "codex/portfolio-full-architecture-completion",
+  "node": "26.7.0",
+  "pnpm": "11.16.0",
+  "database": "portfolio_completion_test",
+  "releaseAccepted": false,
+  "logs": [
+    {
+      "path": ".codex-completion-install.log",
+      "sha256": "a515c508f546290839e7811225e2589bdde52a062d18e21401da8c313e0ede28",
+      "bytes": 89
+    },
+    {
+      "path": ".codex-completion-generate.log",
+      "sha256": "7cb0116c22b6b51bccaf7c20bce181121492231c79ae3dd85a4f29c4328f1a7b",
+      "bytes": 350
+    },
+    {
+      "path": ".codex-completion-typecheck.log",
+      "sha256": "acc1721145fc47ff344711a1847dbf799b107525ea353df8dcbb0e248187ebe7",
+      "bytes": 5392
+    },
+    {
+      "path": ".codex-completion-unit.log",
+      "sha256": "a1058d988318190ec96bf9d7cf8388b2cd38a6e24df3252a20abb48b28015fa5",
+      "bytes": 97889
+    },
+    {
+      "path": ".codex-completion-p3.log",
+      "sha256": "6f9897519ccc903a60e3b737bd89875c06a1fc8da1919d20cf93cb2f503b36a7",
+      "bytes": 2261
+    },
+    {
+      "path": ".codex-completion-format.log",
+      "sha256": "1eccb0ff73af4e2d2293891374ca50f345b80f775cbdd775574345c64d7ae4ca",
+      "bytes": 3976
+    },
+    {
+      "path": ".codex-completion-lint.log",
+      "sha256": "79b96f97688e754484b7a89c603c433ef351bed3521a2b001e80b0b6c63dfb99",
+      "bytes": 10859
+    },
+    {
+      "path": ".codex-completion-migrations.log",
+      "sha256": "a66c36284c58f19cdd3601a156c5c4f300791faec9e5edf3d96162b0ff65c485",
+      "bytes": 9270
+    },
+    {
+      "path": ".codex-completion-integration.log",
+      "sha256": "4c2983a3c541751a8f4f36e9d165bbb2ce2233cb157333d7620162b96ca088bc",
+      "bytes": 716435
+    },
+    {
+      "path": ".codex-completion-browser.log",
+      "sha256": "3dc98b1fdeae130c503cf5722becf5cbe6367fb9a3d6330fd36fc639e81f9f25",
+      "bytes": 2966
+    },
+    {
+      "path": ".codex-completion-lint-verified.log",
+      "sha256": "9085079ee6f376e4f613d2e9bdc5e243fb46619ab13f6ff226d5a15b3fc55e07",
+      "bytes": 2759
+    },
+    {
+      "path": ".codex-completion-types-verified.log",
+      "sha256": "a27f7fb9d5c275cb5dfc23dfb451c73a491942131ff9793414827d02d292cfe0",
+      "bytes": 4273
+    },
+    {
+      "path": ".codex-completion-unit-verified.log",
+      "sha256": "26b705e59555aa5a1302a5d7bc6b619b8147faae23d9729c8a2d699a7be5b61c",
+      "bytes": 97417
+    },
+    {
+      "path": ".codex-completion-frozen-verified.log",
+      "sha256": "bb16848c201b5eb12de7420a47b34f86c6bfbc298bebddb5b32cd961a079695b",
+      "bytes": 88
+    },
+    {
+      "path": ".codex-completion-security-audit.log",
+      "sha256": "fd3d44193ca00b6df3e84821ebc75f76e63e62b008f10c38afd333d737830f4c",
+      "bytes": 55
+    },
+    {
+      "path": ".codex-completion-api-e2e.log",
+      "sha256": "73497379506e62468dd60f87f9d0a970535f4de0360facbb01dca427ca4caeae",
+      "bytes": 6203
+    },
+    {
+      "path": ".codex-completion-staging-verified.log",
+      "sha256": "e13078564ced8a6671cde63fbf25ba01ac3460637890c385cb1c97c9407ccd6e",
+      "bytes": 3081
+    },
+    {
+      "path": ".codex-completion-database-verified.log",
+      "sha256": "862b56f106289c7e4aa37a6c79d0c542eb6fd6c7806f64bc4ec6c3706b9604fb",
+      "bytes": 296
+    },
+    {
+      "path": ".codex-completion-format-verified.log",
+      "sha256": "1a9381488766c96b901c727e9ac92179e9c8f63ade0e2a13f5fc959151a9dac7",
+      "bytes": 215
+    },
+    {
+      "path": ".codex-completion-stranded-red.log",
+      "sha256": "7f9ee09bf7fdb27464532397d6bd1bab6351b6d13b39eb8fff1bbb0921bbd3aa",
+      "bytes": 12429
+    }
+  ]
+}

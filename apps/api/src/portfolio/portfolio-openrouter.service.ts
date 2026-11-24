@@ -2031,7 +2031,8 @@ export class PortfolioOpenRouterService {
             (item, index, all) =>
               all.findLastIndex(
                 (other) =>
-                  other.source === item.source && other.excerpt === item.excerpt,
+                  other.source === item.source &&
+                  other.excerpt === item.excerpt,
               ) === index &&
               inbound.createdAt.getTime() - Date.parse(item.createdAt) <
                 24 * 60 * 60_000,

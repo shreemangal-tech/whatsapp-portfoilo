@@ -48,20 +48,32 @@ export class DurableTurnStore {
       });
       if (linked.length) {
         const first = linked[0]?.turnId;
-        if (!first || linked.length !== messageIds.length ||
-          linked.some((input) => input.turnId !== first))
+        if (
+          !first ||
+          linked.length !== messageIds.length ||
+          linked.some((input) => input.turnId !== first)
+        )
           throw new Error('TURN_GROUP_ALREADY_PARTIALLY_ASSIGNED');
         const original = await tx.conversationTurnInput.findMany({
-          where: { clinicId: scope.clinicId, conversationId: scope.conversationId, turnId: first },
+          where: {
+            clinicId: scope.clinicId,
+            conversationId: scope.conversationId,
+            turnId: first,
+          },
           orderBy: { position: 'asc' },
           select: { messageId: true },
         });
-        if (original.length !== messageIds.length ||
-          original.some((input, index) => input.messageId !== messageIds[index]))
+        if (
+          original.length !== messageIds.length ||
+          original.some((input, index) => input.messageId !== messageIds[index])
+        )
           throw new Error('TURN_GROUP_REPLAY_MISMATCH');
         return { turnId: first, replayed: true };
       }
-      const turn = await tx.conversationTurn.create({ data: scope, select: { id: true } });
+      const turn = await tx.conversationTurn.create({
+        data: scope,
+        select: { id: true },
+      });
       await tx.conversationTurnInput.createMany({
         data: messageIds.map((messageId, position) => ({
           clinicId: scope.clinicId,
@@ -80,49 +92,89 @@ export class DurableTurnStore {
    * router. Never scan all historical V1 messages. Claiming membership and
    * selecting the group happen under the same lane transaction.
    */
-  async stageReadyGroup(raw: TurnScope, candidates: readonly string[], policy: GroupPolicy) {
+  async stageReadyGroup(
+    raw: TurnScope,
+    candidates: readonly string[],
+    policy: GroupPolicy,
+  ) {
     const ids = z.array(z.uuid()).parse(candidates);
-    if (new Set(ids).size !== ids.length) throw new Error('TURN_DUPLICATE_INPUT');
+    if (new Set(ids).size !== ids.length)
+      throw new Error('TURN_DUPLICATE_INPUT');
     return withTenantTransaction(this.db, raw.clinicId, async (tx) => {
       const { scope } = await lockTurnLane(tx, raw);
       const messages = await tx.message.findMany({
         where: {
-          clinicId: scope.clinicId, conversationId: scope.conversationId,
-          direction: 'INBOUND', id: { in: ids },
+          clinicId: scope.clinicId,
+          conversationId: scope.conversationId,
+          direction: 'INBOUND',
+          id: { in: ids },
         },
         select: { id: true, providerMessageId: true, createdAt: true },
       });
-      if (messages.length !== ids.length) throw new Error('TURN_INPUT_SCOPE_MISMATCH');
-      const assigned = new Set((await tx.conversationTurnInput.findMany({
-        where: { clinicId: scope.clinicId, messageId: { in: ids } },
-        select: { messageId: true },
-      })).map(({ messageId }) => messageId));
+      if (messages.length !== ids.length)
+        throw new Error('TURN_INPUT_SCOPE_MISMATCH');
+      const assigned = new Set(
+        (
+          await tx.conversationTurnInput.findMany({
+            where: { clinicId: scope.clinicId, messageId: { in: ids } },
+            select: { messageId: true },
+          })
+        ).map(({ messageId }) => messageId),
+      );
       const pending = messages.filter(({ id }) => !assigned.has(id));
-      const providerIds = pending.flatMap(({ providerMessageId }) => providerMessageId ? [providerMessageId] : []);
-      const arrival = new Map((await tx.webhookEvent.findMany({
-        where: { clinicId: scope.clinicId, provider: 'META', eventKey: { in: providerIds } },
-        select: { eventKey: true, receivedAt: true },
-      })).map(({ eventKey, receivedAt }) => [eventKey, receivedAt]));
-      const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+      const providerIds = pending.flatMap(({ providerMessageId }) =>
+        providerMessageId ? [providerMessageId] : [],
+      );
+      const arrival = new Map(
+        (
+          await tx.webhookEvent.findMany({
+            where: {
+              clinicId: scope.clinicId,
+              provider: 'META',
+              eventKey: { in: providerIds },
+            },
+            select: { eventKey: true, receivedAt: true },
+          })
+        ).map(({ eventKey, receivedAt }) => [eventKey, receivedAt]),
+      );
+      const [clock] = await tx.$queryRaw<
+        { now: Date }[]
+      >`SELECT clock_timestamp() AS now`;
       if (!clock) throw new Error('TURN_GROUP_CLOCK_UNAVAILABLE');
-      const decision = selectReadyInputGroup(pending.map((message) => {
-        const receivedAt = message.providerMessageId ? arrival.get(message.providerMessageId) : message.createdAt;
-        if (!receivedAt) throw new Error('TURN_INPUT_ARRIVAL_UNAVAILABLE');
-        return { id: message.id, receivedAt };
-      }), policy, clock.now);
+      const decision = selectReadyInputGroup(
+        pending.map((message) => {
+          const receivedAt = message.providerMessageId
+            ? arrival.get(message.providerMessageId)
+            : message.createdAt;
+          if (!receivedAt) throw new Error('TURN_INPUT_ARRIVAL_UNAVAILABLE');
+          return { id: message.id, receivedAt };
+        }),
+        policy,
+        clock.now,
+      );
       if (decision.status !== 'READY') return decision;
-      const turn = await tx.conversationTurn.create({ data: scope, select: { id: true } });
+      const turn = await tx.conversationTurn.create({
+        data: scope,
+        select: { id: true },
+      });
       await tx.conversationTurnInput.createMany({
         data: decision.messageIds.map((messageId, position) => ({
-          clinicId: scope.clinicId, conversationId: scope.conversationId,
-          turnId: turn.id, messageId, position,
+          clinicId: scope.clinicId,
+          conversationId: scope.conversationId,
+          turnId: turn.id,
+          messageId,
+          position,
         })),
       });
       return { ...decision, turnId: turn.id };
     });
   }
 
-  async claim(raw: TurnScope, workerId: string, durationMs: number): Promise<TurnLease | null> {
+  async claim(
+    raw: TurnScope,
+    workerId: string,
+    durationMs: number,
+  ): Promise<TurnLease | null> {
     const lease = leaseSchema.parse({ workerId, durationMs });
     return withTenantTransaction(this.db, raw.clinicId, async (tx) => {
       const { scope } = await lockTurnLane(tx, raw);
@@ -138,7 +190,9 @@ export class DurableTurnStore {
         LIMIT 1 FOR UPDATE
       `;
       if (!head) return null;
-      const [claimed] = await tx.$queryRaw<{ id: string; lease_fence: bigint; lease_expires_at: Date }[]>`
+      const [claimed] = await tx.$queryRaw<
+        { id: string; lease_fence: bigint; lease_expires_at: Date }[]
+      >`
         UPDATE conversation_turns
         SET status = 'CLAIMED', lease_owner = ${lease.workerId},
           lease_claimed_at = clock_timestamp(),
@@ -149,17 +203,26 @@ export class DurableTurnStore {
           AND (status = 'PENDING' OR (status = 'CLAIMED' AND lease_expires_at <= clock_timestamp()))
         RETURNING id, lease_fence, lease_expires_at
       `;
-      return claimed ? {
-        turnId: claimed.id,
-        workerId: lease.workerId,
-        fence: claimed.lease_fence,
-        expiresAt: claimed.lease_expires_at,
-      } : null;
+      return claimed
+        ? {
+            turnId: claimed.id,
+            workerId: lease.workerId,
+            fence: claimed.lease_fence,
+            expiresAt: claimed.lease_expires_at,
+          }
+        : null;
     });
   }
   /** Renewal never changes ownership/fence or extends past the claim's cap. */
-  async renew(raw: TurnScope, current: TurnLease, durationMs: number): Promise<TurnLease | null> {
-    const requested = leaseSchema.parse({ workerId: current.workerId, durationMs });
+  async renew(
+    raw: TurnScope,
+    current: TurnLease,
+    durationMs: number,
+  ): Promise<TurnLease | null> {
+    const requested = leaseSchema.parse({
+      workerId: current.workerId,
+      durationMs,
+    });
     return withTenantTransaction(this.db, raw.clinicId, async (tx) => {
       const { scope } = await lockTurnLane(tx, raw);
       const [renewed] = await tx.$queryRaw<{ lease_expires_at: Date }[]>`
@@ -175,7 +238,9 @@ export class DurableTurnStore {
           AND lease_claimed_at + interval '120 seconds' > clock_timestamp()
         RETURNING lease_expires_at
       `;
-      return renewed ? { ...current, expiresAt: renewed.lease_expires_at } : null;
+      return renewed
+        ? { ...current, expiresAt: renewed.lease_expires_at }
+        : null;
     });
   }
 }

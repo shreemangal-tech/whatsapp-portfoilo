@@ -13,9 +13,20 @@ export async function deferTurnWithObligations(
   tx: Prisma.TransactionClient,
   rawScope: TurnScope,
   lease: TurnLease,
-  reason: 'VERIFICATION_FAILED' | 'CONTEXT_BLOCKED' | 'MODEL_UNAVAILABLE' | 'REHEARSAL_NOT_AUTHORIZED',
+  reason:
+    | 'VERIFICATION_FAILED'
+    | 'CONTEXT_BLOCKED'
+    | 'MODEL_UNAVAILABLE'
+    | 'REHEARSAL_NOT_AUTHORIZED',
 ): Promise<void> {
-  if (!['VERIFICATION_FAILED', 'CONTEXT_BLOCKED', 'MODEL_UNAVAILABLE', 'REHEARSAL_NOT_AUTHORIZED'].includes(reason))
+  if (
+    ![
+      'VERIFICATION_FAILED',
+      'CONTEXT_BLOCKED',
+      'MODEL_UNAVAILABLE',
+      'REHEARSAL_NOT_AUTHORIZED',
+    ].includes(reason)
+  )
     throw new Error('TURN_DEFER_REASON_INVALID');
   const { scope } = await lockTurnLane(tx, rawScope);
   await assertCurrentLease(tx, scope, lease);
@@ -28,15 +39,23 @@ export async function deferTurnWithObligations(
       },
     },
   });
-  const spans = buildTurnSpans(turn.inputs.map(({ message }) => ({
-    id: message.id, text: message.textBody ?? '',
-  })));
+  const spans = buildTurnSpans(
+    turn.inputs.map(({ message }) => ({
+      id: message.id,
+      text: message.textBody ?? '',
+    })),
+  );
   if (!spans.length) throw new Error('TURN_NO_INPUTS');
   await tx.responseObligation.createMany({
     data: spans.map((span) => ({
-      ...scope, sourceTurnId: lease.turnId, sourceSpanId: span.id,
-      sourceMessageId: span.messageId, startUtf16: span.startUtf16, endUtf16: span.endUtf16,
-      kind: 'UNRESOLVED_REQUEST', state: 'OPEN',
+      ...scope,
+      sourceTurnId: lease.turnId,
+      sourceSpanId: span.id,
+      sourceMessageId: span.messageId,
+      startUtf16: span.startUtf16,
+      endUtf16: span.endUtf16,
+      kind: 'UNRESOLVED_REQUEST',
+      state: 'OPEN',
     })),
     skipDuplicates: true,
   });

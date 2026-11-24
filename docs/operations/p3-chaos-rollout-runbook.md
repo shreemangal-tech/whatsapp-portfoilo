@@ -9,16 +9,16 @@ Status: NOT RUN. No production fault injection or automatic deployment.
 - Record image digests, app release, schema checksum, provider adapter version, initial row/queue counts and fault timing. Never use a live WABA, production Redis, customer records, or actual appointment recipients.
 - Verify snapshot restore and emergency stop. Record durable ingress/turn/obligation/outbox IDs in redacted traces only. Preserve accepted/uncertain sends, never blind-retry.
 
-| Fault | Injection point in isolated staging | Required invariant / evidence |
-|---|---|---|
-| Redis restart | After durable inbound persist and before wake-up; also after queue delivery | Durable event survives; sweeper restores wakeup; exact one logical owner; no duplicate reply. |
-| Worker kill | Kill at claim, during analyzer call, after action/outbox commit, before queue enqueue | Lease reclaims with new fence; stale commit denied; committed action replay idempotent; outbound reconciled. |
-| Database disconnect | Before persistence, during commit, and lost commit acknowledgement | No false ACK of undurable inbound; rollback or reconcile exact durable result; no lost request or repeated action. |
-| Meta ambiguous acceptance | Stub accepts request then drops response; repeat with 5xx after acceptance and delayed status | Mark uncertain; no blind resend; match status/correlation when verified; visible unresolved obligation. |
-| LLM outage | Inject 429, timeout, malformed JSON, incomplete multi-intent, unavailable verifier | Bounded attempts; preserve supported units only; approved recovery or durable owner escalation; no fabricated fact. |
-| Erasure and takeover | Retract memory or activate human while model/recovery work is in flight | Revision/fence rejects stale work; no resurrection or unauthorized new send; in-flight boundary recorded honestly. |
-| Calendar contention | 50 simultaneous confirmations, conflicting reschedule and repeated button | Maximum one confirmed overlap; prior meeting intact on failed replacement; no duplicate notice. |
-| Tenant adversary | Cross-tenant IDs in source, model output, worker payload and retrieval | No access, action, retrieval or delivery crossing tenant. |
+| Fault                     | Injection point in isolated staging                                                           | Required invariant / evidence                                                                                       |
+| ------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Redis restart             | After durable inbound persist and before wake-up; also after queue delivery                   | Durable event survives; sweeper restores wakeup; exact one logical owner; no duplicate reply.                       |
+| Worker kill               | Kill at claim, during analyzer call, after action/outbox commit, before queue enqueue         | Lease reclaims with new fence; stale commit denied; committed action replay idempotent; outbound reconciled.        |
+| Database disconnect       | Before persistence, during commit, and lost commit acknowledgement                            | No false ACK of undurable inbound; rollback or reconcile exact durable result; no lost request or repeated action.  |
+| Meta ambiguous acceptance | Stub accepts request then drops response; repeat with 5xx after acceptance and delayed status | Mark uncertain; no blind resend; match status/correlation when verified; visible unresolved obligation.             |
+| LLM outage                | Inject 429, timeout, malformed JSON, incomplete multi-intent, unavailable verifier            | Bounded attempts; preserve supported units only; approved recovery or durable owner escalation; no fabricated fact. |
+| Erasure and takeover      | Retract memory or activate human while model/recovery work is in flight                       | Revision/fence rejects stale work; no resurrection or unauthorized new send; in-flight boundary recorded honestly.  |
+| Calendar contention       | 50 simultaneous confirmations, conflicting reschedule and repeated button                     | Maximum one confirmed overlap; prior meeting intact on failed replacement; no duplicate notice.                     |
+| Tenant adversary          | Cross-tenant IDs in source, model output, worker payload and retrieval                        | No access, action, retrieval or delivery crossing tenant.                                                           |
 
 Run each fault before/after the relevant durable boundary, repeat under concurrency and rolling old/new workers. Save actual test invocation, exit status, sanitized trace, before/after state, latency and unresolved rows. A fixture or a mocked policy is not a successful chaos execution. No test should depend on arbitrary sleeps where a deterministic barrier is possible.
 

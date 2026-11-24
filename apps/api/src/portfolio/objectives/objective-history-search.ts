@@ -3,7 +3,10 @@ import { z } from 'zod';
 
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import { redactConversationContacts } from '../portfolio-context-privacy.js';
-import { assertCurrentLease, type TurnLease } from '../turns/durable-turn-store.js';
+import {
+  assertCurrentLease,
+  type TurnLease,
+} from '../turns/durable-turn-store.js';
 import { lockTurnLane, type TurnScope } from '../turns/turn-scope.js';
 import { normalizeHistoryTerms } from './history-terms.js';
 
@@ -32,18 +35,35 @@ export class ObjectiveHistorySearch {
     return withTenantTransaction(this.db, raw.clinicId, async (tx) => {
       const { scope, lane } = await lockTurnLane(tx, raw);
       await assertCurrentLease(tx, scope, lease);
-      if (await tx.customerMemoryTombstone.findFirst({
-        where: { clinicId: scope.clinicId, contactId: scope.contactId },
-        select: { id: true },
-      })) return { status: 'BLOCKED' as const, reason: 'MEMORY_REDACTION_REQUIRED' };
-      if (!terms.length) return { status: 'READY' as const, matches: [], memoryEpoch: lane.patient.memoryEpoch };
+      if (
+        await tx.customerMemoryTombstone.findFirst({
+          where: { clinicId: scope.clinicId, contactId: scope.contactId },
+          select: { id: true },
+        })
+      )
+        return {
+          status: 'BLOCKED' as const,
+          reason: 'MEMORY_REDACTION_REQUIRED',
+        };
+      if (!terms.length)
+        return {
+          status: 'READY' as const,
+          matches: [],
+          memoryEpoch: lane.patient.memoryEpoch,
+        };
       const current = await tx.conversationTurnInput.findMany({
-        where: { clinicId: scope.clinicId, conversationId: scope.conversationId, turnId: lease.turnId },
+        where: {
+          clinicId: scope.clinicId,
+          conversationId: scope.conversationId,
+          turnId: lease.turnId,
+        },
         select: { message: { select: { createdAt: true } } },
         orderBy: { position: 'asc' },
       });
       if (!current.length) throw new Error('HISTORY_CURRENT_INPUT_MISSING');
-      const cutoff = new Date(Math.min(...current.map(({ message }) => message.createdAt.getTime())));
+      const cutoff = new Date(
+        Math.min(...current.map(({ message }) => message.createdAt.getTime())),
+      );
       // Bound outputs, not the history window. Keep source ID, role and time.
       // Use plain-text tsquery (no model-provided SQL syntax), plus normalized
       // exact substring matches for scripts not well handled by FTS.
@@ -84,7 +104,8 @@ export class ObjectiveHistorySearch {
         status: 'READY' as const,
         memoryEpoch: lane.patient.memoryEpoch,
         matches: rows.map(({ text, ...row }) => ({
-          ...row, text: redactConversationContacts(text),
+          ...row,
+          text: redactConversationContacts(text),
         })),
       };
     });

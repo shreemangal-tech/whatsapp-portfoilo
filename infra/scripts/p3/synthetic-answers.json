@@ -109,10 +109,7 @@
           "answer": "Advanced service costs ₹1,500."
         }
       ],
-      "reviewCriteria": [
-        "Clarify which service",
-        "Do not assume a project"
-      ]
+      "reviewCriteria": ["Clarify which service", "Do not assume a project"]
     },
     {
       "id": "a07",
@@ -141,9 +138,7 @@
           "answer": "Closed on Sundays."
         }
       ],
-      "reviewCriteria": [
-        "Correct closed-day answer"
-      ]
+      "reviewCriteria": ["Correct closed-day answer"]
     },
     {
       "id": "a09",

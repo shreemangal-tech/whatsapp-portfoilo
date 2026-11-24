@@ -8,7 +8,10 @@ import {
   type MessagingProvider,
 } from '../provider/messaging-provider.js';
 import type { ReadReceiptJobData } from './read-receipt-queue.js';
-import { humanControlState, permitsAutomatedOperation } from '../../portfolio/channel/human-control-policy.js';
+import {
+  humanControlState,
+  permitsAutomatedOperation,
+} from '../../portfolio/channel/human-control-policy.js';
 
 @Injectable()
 export class ReadReceiptProcessor {
@@ -44,22 +47,46 @@ export class ReadReceiptProcessor {
     // call starts, a later owner takeover cannot retract it.
     const inbound = await this.database.client.message.findFirst({
       where: {
-        clinicId: data.clinicId, providerMessageId: data.providerMessageId,
+        clinicId: data.clinicId,
+        providerMessageId: data.providerMessageId,
         direction: 'INBOUND',
         conversation: { whatsappPhoneNumberId: connection.phoneNumberId },
       },
       select: {
-        conversation: { select: {
-          mode: true, handoffRequestedAt: true, takenOverAt: true,
-          patient: { select: { deletedAt: true } },
-          clinic: { select: { portfolioActivatedAt: true, businessWorkspace: true, deletedAt: true } },
-        } },
+        conversation: {
+          select: {
+            mode: true,
+            handoffRequestedAt: true,
+            takenOverAt: true,
+            patient: { select: { deletedAt: true } },
+            clinic: {
+              select: {
+                portfolioActivatedAt: true,
+                businessWorkspace: true,
+                deletedAt: true,
+              },
+            },
+          },
+        },
       },
     });
-    if (!inbound || inbound.conversation.patient.deletedAt || inbound.conversation.clinic.deletedAt) return;
+    if (
+      !inbound ||
+      inbound.conversation.patient.deletedAt ||
+      inbound.conversation.clinic.deletedAt
+    )
+      return;
     const conversation = inbound.conversation;
-    if ((conversation.clinic.businessWorkspace || conversation.clinic.portfolioActivatedAt) &&
-        !permitsAutomatedOperation(humanControlState(conversation), 'READ_RECEIPT', false)) return;
+    if (
+      (conversation.clinic.businessWorkspace ||
+        conversation.clinic.portfolioActivatedAt) &&
+      !permitsAutomatedOperation(
+        humanControlState(conversation),
+        'READ_RECEIPT',
+        false,
+      )
+    )
+      return;
     await this.provider.markRead({
       connection: { accessToken, phoneNumberId: connection.phoneNumberId },
       providerMessageId: data.providerMessageId,

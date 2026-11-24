@@ -107,7 +107,9 @@ describe('Durable inbound recovery', () => {
       expect.objectContaining({
         where: {
           processingStatus: 'RECEIVED',
-          receivedAt: expect.objectContaining({ lt: expect.any(Date) }) as unknown,
+          receivedAt: expect.objectContaining({
+            lt: expect.any(Date) as Date,
+          }) as unknown,
           whatsappConnection: {
             connectionStatus: 'CONNECTED',
             provider: 'META',

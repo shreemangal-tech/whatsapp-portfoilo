@@ -5,7 +5,10 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { createDatabaseClient } from '../src/index.js';
 
 const connectionString = process.env.DATABASE_URL;
-if (!connectionString || !new URL(connectionString).pathname.endsWith('_test')) {
+if (
+  !connectionString ||
+  !new URL(connectionString).pathname.endsWith('_test')
+) {
   throw new Error('P1 storage tests require a disposable _test database.');
 }
 const db = createDatabaseClient({ connectionString, maxConnections: 3 });
@@ -44,7 +47,9 @@ async function createLane(existingClinicId?: string) {
 
 describe('P1 durable turn relational constraints', () => {
   afterAll(async () => {
-    await db.conversation.deleteMany({ where: { clinicId: { in: clinicIds } } });
+    await db.conversation.deleteMany({
+      where: { clinicId: { in: clinicIds } },
+    });
     await db.patient.deleteMany({ where: { clinicId: { in: clinicIds } } });
     await db.clinic.deleteMany({ where: { id: { in: clinicIds } } });
     await db.$disconnect();
@@ -81,8 +86,12 @@ describe('P1 durable turn relational constraints', () => {
       db.conversationTurn.create({ data: claim }),
       db.conversationTurn.create({ data: claim }),
     ]);
-    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
+    expect(
+      results.filter((result) => result.status === 'rejected'),
+    ).toHaveLength(1);
   });
 
   it('rejects duplicate, cross-contact and outbound membership', async () => {
@@ -115,7 +124,9 @@ describe('P1 durable turn relational constraints', () => {
     };
     await db.conversationTurnInput.create({ data: input });
     await expect(
-      db.conversationTurnInput.create({ data: { ...input, turnId: second.id } }),
+      db.conversationTurnInput.create({
+        data: { ...input, turnId: second.id },
+      }),
     ).rejects.toMatchObject({ code: 'P2002' });
     await expect(
       db.conversationTurnInput.create({

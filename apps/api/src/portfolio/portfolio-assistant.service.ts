@@ -644,15 +644,17 @@ export class PortfolioAssistantService {
             'AI replies are unavailable until OpenRouter is configured.',
           );
         }
-        const effectiveAi = parsed.data.aiEnabled ?? previous?.aiEnabled ?? false;
+        const effectiveAi =
+          parsed.data.aiEnabled ?? previous?.aiEnabled ?? false;
         // Owner publication is the existing approval boundary. Legacy tenants
         // may keep their current setup; a ready tenant cannot silently lose it.
         if (
           effectiveAi &&
-          parsed.data.fallbackText === defaultBusinessAssistantText.fallbackText &&
+          parsed.data.fallbackText ===
+            defaultBusinessAssistantText.fallbackText &&
           (previous?.aiEnabled !== true ||
             previous.fallbackText.trim() !==
-            defaultBusinessAssistantText.fallbackText)
+              defaultBusinessAssistantText.fallbackText)
         ) {
           throw new BadRequestException(
             'Publish your own recovery message before enabling AI replies.',

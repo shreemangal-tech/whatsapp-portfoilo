@@ -28,18 +28,32 @@ export interface OperationalRequest {
 export function selectApprovedOperationalCopy(
   entries: readonly ApprovedOperationalCopy[],
   request: OperationalRequest,
-): { kind: 'APPROVED'; text: string; revision: string } |
-   { kind: 'BLOCKED'; reason: string } {
-  if (!request.serviceWindowOpen) return { kind: 'BLOCKED', reason: 'TEMPLATE_REQUIRED' };
+):
+  | { kind: 'APPROVED'; text: string; revision: string }
+  | { kind: 'BLOCKED'; reason: string } {
+  if (!request.serviceWindowOpen)
+    return { kind: 'BLOCKED', reason: 'TEMPLATE_REQUIRED' };
   if (request.humanActive) return { kind: 'BLOCKED', reason: 'HUMAN_ACTIVE' };
-  if (!request.outcomeCommitted) return { kind: 'BLOCKED', reason: 'OUTCOME_NOT_COMMITTED' };
-  const candidates = entries.filter((item) => item.clinicId === request.clinicId &&
-    item.purpose === request.purpose && item.locale === request.locale && item.revision === request.revision);
+  if (!request.outcomeCommitted)
+    return { kind: 'BLOCKED', reason: 'OUTCOME_NOT_COMMITTED' };
+  const candidates = entries.filter(
+    (item) =>
+      item.clinicId === request.clinicId &&
+      item.purpose === request.purpose &&
+      item.locale === request.locale &&
+      item.revision === request.revision,
+  );
   const copy = candidates[0];
-  if (candidates.length !== 1 || !copy || copy.state !== 'APPROVED' ||
-      !copy.approvedBy.trim() || !Number.isFinite(Date.parse(copy.approvedAt)) ||
-      !Number.isFinite(request.now.getTime()) || Date.parse(copy.approvedAt) > request.now.getTime() ||
-      !copy.text.trim() || copy.text.length > 4096)
+  if (
+    candidates.length !== 1 ||
+    copy?.state !== 'APPROVED' ||
+    !copy.approvedBy.trim() ||
+    !Number.isFinite(Date.parse(copy.approvedAt)) ||
+    !Number.isFinite(request.now.getTime()) ||
+    Date.parse(copy.approvedAt) > request.now.getTime() ||
+    !copy.text.trim() ||
+    copy.text.length > 4096
+  )
     return { kind: 'BLOCKED', reason: 'OWNER_COPY_UNAVAILABLE' };
   return { kind: 'APPROVED', text: copy.text, revision: copy.revision };
 }

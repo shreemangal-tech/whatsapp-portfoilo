@@ -49,7 +49,9 @@ describe('P1 lossless turn foundation', () => {
     const spans = buildTurnSpans(messages);
     expect(spans).toEqual(buildTurnSpans(messages));
     expect(spans[0]?.id).not.toBe(spans[1]?.id);
-    expect(() => buildTurnSpans([messages[0]!, messages[0]!])).toThrow(
+    const first = messages[0];
+    if (!first) throw new Error('Fixture message missing');
+    expect(() => buildTurnSpans([first, first])).toThrow(
       'DUPLICATE_OR_INVALID_MESSAGE_ID',
     );
   });
@@ -61,46 +63,74 @@ describe('P1 lossless turn foundation', () => {
 
   it('requires every source span and rejects fabricated references', () => {
     const spans = buildTurnSpans([{ id: 'm', text: 'One? Two?' }]);
-    const first = spans[0]!;
+    const first = spans[0];
+    if (!first) throw new Error('Fixture source span missing');
     expect(
       validateTurnCoverage(
         spans,
-        [{
-          spanIds: [first.id, 'fabricated', first.id],
-          disposition: 'ANSWER',
-          evidenceIds: ['other-tenant-fact'],
-          obligationIds: ['missing-obligation'],
-        }],
+        [
+          {
+            spanIds: [first.id, 'fabricated', first.id],
+            disposition: 'ANSWER',
+            evidenceIds: ['other-tenant-fact'],
+            obligationIds: ['missing-obligation'],
+          },
+        ],
         new Set(),
         new Set(),
       ),
-    ).toEqual(expect.arrayContaining([
-      'UNKNOWN_SPAN', 'DUPLICATE_SPAN', 'UNKNOWN_EVIDENCE',
-      'UNKNOWN_OBLIGATION', 'UNCOVERED_SPAN',
-    ]));
+    ).toEqual(
+      expect.arrayContaining([
+        'UNKNOWN_SPAN',
+        'DUPLICATE_SPAN',
+        'UNKNOWN_EVIDENCE',
+        'UNKNOWN_OBLIGATION',
+        'UNCOVERED_SPAN',
+      ]),
+    );
   });
 
   it('permits merged spans only with valid evidence or obligations', () => {
     const spans = buildTurnSpans([{ id: 'm', text: 'One? Two?' }]);
     const spanIds = spans.map((span) => span.id);
-    expect(validateTurnCoverage(
-      spans,
-      [{ spanIds, disposition: 'ANSWER', evidenceIds: ['fact'], obligationIds: [] }],
-      new Set(['fact']),
-      new Set(),
-    )).toEqual([]);
-    expect(validateTurnCoverage(
-      spans,
-      [{ spanIds, disposition: 'DEFER', evidenceIds: [], obligationIds: [] }],
-      new Set(),
-      new Set(),
-    )).toContain('OBLIGATION_REQUIRED');
-    expect(validateTurnCoverage(
-      spans,
-      [{ spanIds, disposition: 'NO_REPLY', evidenceIds: [], obligationIds: [] }],
-      new Set(),
-      new Set(),
-    )).toContain('NO_REPLY_REQUIRES_POLICY');
+    expect(
+      validateTurnCoverage(
+        spans,
+        [
+          {
+            spanIds,
+            disposition: 'ANSWER',
+            evidenceIds: ['fact'],
+            obligationIds: [],
+          },
+        ],
+        new Set(['fact']),
+        new Set(),
+      ),
+    ).toEqual([]);
+    expect(
+      validateTurnCoverage(
+        spans,
+        [{ spanIds, disposition: 'DEFER', evidenceIds: [], obligationIds: [] }],
+        new Set(),
+        new Set(),
+      ),
+    ).toContain('OBLIGATION_REQUIRED');
+    expect(
+      validateTurnCoverage(
+        spans,
+        [
+          {
+            spanIds,
+            disposition: 'NO_REPLY',
+            evidenceIds: [],
+            obligationIds: [],
+          },
+        ],
+        new Set(),
+        new Set(),
+      ),
+    ).toContain('NO_REPLY_REQUIRES_POLICY');
   });
 
   it('fences expired workers, erasure, config changes and objective changes', () => {
@@ -117,7 +147,9 @@ describe('P1 lossless turn foundation', () => {
       { ...revision, entityRevisions: { inquiry: '2' } },
       { ...revision, entityRevisions: { inquiry: '1', other: '1' } },
     ]) {
-      expect(isTurnRevisionCurrent(revision, changed, expires, now)).toBe(false);
+      expect(isTurnRevisionCurrent(revision, changed, expires, now)).toBe(
+        false,
+      );
     }
   });
 });

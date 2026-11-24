@@ -5,10 +5,12 @@ import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { validateMemorySource } from './memory-policy.js';
 import { lockTurnLane, type TurnScope } from './turn-scope.js';
 
-type ObservedMemory = { memoryEpoch: number; memoryRevision: number };
+interface ObservedMemory {
+  memoryEpoch: number;
+  memoryRevision: number;
+}
 export type VerifiedMemoryMutation =
-  | { kind: 'ASSERTION' }
-  | { kind: 'EXPLICIT_CORRECTION'; priorFactId: string };
+  { kind: 'ASSERTION' } | { kind: 'EXPLICIT_CORRECTION'; priorFactId: string };
 
 /**
  * Transactional storage for a proposal that a trusted independent verifier
@@ -25,102 +27,162 @@ export async function persistVerifiedMemory(
   mutation: VerifiedMemoryMutation = { kind: 'ASSERTION' },
 ) {
   // This mode is a trusted verifier/owner authorization, never model output.
-  if (mutation.kind !== 'ASSERTION' && mutation.kind !== 'EXPLICIT_CORRECTION')
+  if (!['ASSERTION', 'EXPLICIT_CORRECTION'].includes(mutation.kind))
     throw new Error('MEMORY_MUTATION_INVALID');
   const { scope, lane } = await lockTurnLane(tx, rawScope);
   await assertCurrentLease(tx, scope, lease);
-  if (lane.patient.memoryEpoch !== observed.memoryEpoch ||
-      lane.patient.memoryRevision !== observed.memoryRevision)
+  if (
+    lane.patient.memoryEpoch !== observed.memoryEpoch ||
+    lane.patient.memoryRevision !== observed.memoryRevision
+  )
     throw new Error('MEMORY_REVISION_CHANGED');
   // Conservative deny-all after a tombstone until scoped redaction and
   // explicit post-watermark re-disclosure have been integrated.
-  if (await tx.customerMemoryTombstone.findFirst({
-    where: { clinicId: scope.clinicId, contactId: scope.contactId },
-    select: { id: true },
-  })) throw new Error('MEMORY_REDISCLOSURE_POLICY_REQUIRED');
+  if (
+    await tx.customerMemoryTombstone.findFirst({
+      where: { clinicId: scope.clinicId, contactId: scope.contactId },
+      select: { id: true },
+    })
+  )
+    throw new Error('MEMORY_REDISCLOSURE_POLICY_REQUIRED');
   const turn = await tx.conversationTurn.findFirstOrThrow({
     where: { ...scope, id: lease.turnId },
     select: {
       inputs: {
         select: {
-          message: { select: { id: true, textBody: true, createdAt: true, messageType: true } },
+          message: {
+            select: {
+              id: true,
+              textBody: true,
+              createdAt: true,
+              messageType: true,
+            },
+          },
         },
       },
     },
   });
   const messages = turn.inputs.flatMap(({ message }) =>
     message.messageType === 'TEXT' && message.textBody !== null
-      ? [{ id: message.id, text: message.textBody, observedAt: message.createdAt }]
-      : []);
+      ? [
+          {
+            id: message.id,
+            text: message.textBody,
+            observedAt: message.createdAt,
+          },
+        ]
+      : [],
+  );
   const proposal = validateMemorySource(verifiedProposal, messages);
-  if (proposal.inquiryId && !await tx.portfolioInquiry.findFirst({
-    where: {
-      clinicId: scope.clinicId, contactId: scope.contactId,
-      id: proposal.inquiryId, status: { in: ['NEW', 'FOLLOW_UP'] },
-    },
-    select: { id: true },
-  })) throw new Error('MEMORY_OBJECTIVE_NOT_ACTIVE');
+  if (
+    proposal.inquiryId &&
+    !(await tx.portfolioInquiry.findFirst({
+      where: {
+        clinicId: scope.clinicId,
+        contactId: scope.contactId,
+        id: proposal.inquiryId,
+        status: { in: ['NEW', 'FOLLOW_UP'] },
+      },
+      select: { id: true },
+    }))
+  )
+    throw new Error('MEMORY_OBJECTIVE_NOT_ACTIVE');
   const existing = await tx.customerMemoryFact.findFirst({
     where: {
-      clinicId: scope.clinicId, contactId: scope.contactId,
+      clinicId: scope.clinicId,
+      contactId: scope.contactId,
       idempotencyKey: proposal.idempotencyKey,
     },
   });
   if (existing) return existing;
   const active = await tx.customerMemoryFact.findMany({
     where: {
-      clinicId: scope.clinicId, contactId: scope.contactId,
-      inquiryId: proposal.inquiryId, field: proposal.field,
-      status: { in: ['ACTIVE', 'CONFLICT'] }, memoryEpoch: observed.memoryEpoch,
+      clinicId: scope.clinicId,
+      contactId: scope.contactId,
+      inquiryId: proposal.inquiryId,
+      field: proposal.field,
+      status: { in: ['ACTIVE', 'CONFLICT'] },
+      memoryEpoch: observed.memoryEpoch,
     },
   });
   // Never treat a contradictory quote as permission to overwrite a fact.
   // Explicit correction must use a separately verified mutation handler.
   const same = active.find((fact) => {
     const value = fact.value;
-    return value !== null && typeof value === 'object' && !Array.isArray(value) &&
-      value.kind === proposal.value.kind && value.text === proposal.value.text;
+    return (
+      value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      value.kind === proposal.value.kind &&
+      value.text === proposal.value.text
+    );
   });
   if (mutation.kind === 'ASSERTION' && same) return same;
-  if (mutation.kind === 'EXPLICIT_CORRECTION' &&
-      !active.some((fact) => fact.id === mutation.priorFactId))
+  if (
+    mutation.kind === 'EXPLICIT_CORRECTION' &&
+    !active.some((fact) => fact.id === mutation.priorFactId)
+  )
     throw new Error('MEMORY_CORRECTION_TARGET_STALE');
   // Insert the new revision as a conflict first to respect the partial
   // unique ACTIVE singleton index until supersession is atomically committed.
-  const status = mutation.kind === 'EXPLICIT_CORRECTION' ||
-    (active.length && proposal.field !== 'requirement') ? 'CONFLICT' : 'ACTIVE';
+  const status =
+    mutation.kind === 'EXPLICIT_CORRECTION' ||
+    (active.length && proposal.field !== 'requirement')
+      ? 'CONFLICT'
+      : 'ACTIVE';
   const revision = observed.memoryRevision + 1;
   const fact = await tx.customerMemoryFact.create({
     data: {
-      ...scope, sourceTurnId: lease.turnId, inquiryId: proposal.inquiryId,
-      field: proposal.field, value: proposal.value, provenance: 'CUSTOMER_STATED',
-      sourceSpans: [{ messageId: proposal.messageId, startUtf16: proposal.startUtf16, endUtf16: proposal.endUtf16 }],
-      observedAt: proposal.observedAt, status, revision,
-      memoryEpoch: observed.memoryEpoch, idempotencyKey: proposal.idempotencyKey,
+      ...scope,
+      sourceTurnId: lease.turnId,
+      inquiryId: proposal.inquiryId,
+      field: proposal.field,
+      value: proposal.value,
+      provenance: 'CUSTOMER_STATED',
+      sourceSpans: [
+        {
+          messageId: proposal.messageId,
+          startUtf16: proposal.startUtf16,
+          endUtf16: proposal.endUtf16,
+        },
+      ],
+      observedAt: proposal.observedAt,
+      status,
+      revision,
+      memoryEpoch: observed.memoryEpoch,
+      idempotencyKey: proposal.idempotencyKey,
     },
   });
   let result = fact;
   if (mutation.kind === 'EXPLICIT_CORRECTION') {
-    const targets = proposal.field === 'requirement'
-      ? active.filter((item) => item.id === mutation.priorFactId)
-      : active;
+    const targets =
+      proposal.field === 'requirement'
+        ? active.filter((item) => item.id === mutation.priorFactId)
+        : active;
     const superseded = await tx.customerMemoryFact.updateMany({
       where: {
-        clinicId: scope.clinicId, contactId: scope.contactId,
+        clinicId: scope.clinicId,
+        contactId: scope.contactId,
         id: { in: targets.map(({ id }) => id) },
-        status: { in: ['ACTIVE', 'CONFLICT'] }, memoryEpoch: observed.memoryEpoch,
+        status: { in: ['ACTIVE', 'CONFLICT'] },
+        memoryEpoch: observed.memoryEpoch,
       },
       data: { status: 'SUPERSEDED', supersededById: fact.id },
     });
-    if (superseded.count !== targets.length) throw new Error('MEMORY_CORRECTION_TARGET_STALE');
+    if (superseded.count !== targets.length)
+      throw new Error('MEMORY_CORRECTION_TARGET_STALE');
     result = await tx.customerMemoryFact.update({
-      where: { id: fact.id }, data: { status: 'ACTIVE' },
+      where: { id: fact.id },
+      data: { status: 'ACTIVE' },
     });
   }
   const updated = await tx.patient.updateMany({
     where: {
-      clinicId: scope.clinicId, id: scope.contactId, deletedAt: null,
-      memoryEpoch: observed.memoryEpoch, memoryRevision: observed.memoryRevision,
+      clinicId: scope.clinicId,
+      id: scope.contactId,
+      deletedAt: null,
+      memoryEpoch: observed.memoryEpoch,
+      memoryRevision: observed.memoryRevision,
     },
     data: { memoryRevision: { increment: 1 } },
   });
@@ -142,7 +204,7 @@ export async function retractStagedContactMemory(
   contactId: string,
   actorKind: 'OWNER' | 'CUSTOMER',
 ) {
-  if (actorKind !== 'OWNER' && actorKind !== 'CUSTOMER')
+  if (!['OWNER', 'CUSTOMER'].includes(actorKind))
     throw new Error('MEMORY_ACTOR_INVALID');
   return withTenantTransaction(db, clinicId, async (tx) => {
     await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
@@ -151,7 +213,9 @@ export async function retractStagedContactMemory(
       where: { clinicId, id: contactId, deletedAt: null },
       select: { memoryEpoch: true, memoryRevision: true },
     });
-    const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+    const [clock] = await tx.$queryRaw<
+      { now: Date }[]
+    >`SELECT clock_timestamp() AS now`;
     if (!clock) throw new Error('MEMORY_CLOCK_UNAVAILABLE');
     const epoch = contact.memoryEpoch + 1;
     await tx.patient.update({
@@ -159,27 +223,53 @@ export async function retractStagedContactMemory(
       data: { memoryEpoch: epoch, memoryRevision: { increment: 1 } },
     });
     await tx.customerMemoryTombstone.create({
-      data: { clinicId, contactId, sourceWatermark: clock.now, memoryEpoch: epoch, actorKind },
+      data: {
+        clinicId,
+        contactId,
+        sourceWatermark: clock.now,
+        memoryEpoch: epoch,
+        actorKind,
+      },
     });
     await tx.customerMemoryFact.updateMany({
       where: { clinicId, contactId },
-      data: { status: 'RETRACTED', value: Prisma.DbNull, sourceSpans: [], supersededById: null },
+      data: {
+        status: 'RETRACTED',
+        value: Prisma.DbNull,
+        sourceSpans: [],
+        supersededById: null,
+      },
     });
     await tx.responseObligation.updateMany({
-      where: { clinicId, contactId, resolutionEvidence: { not: Prisma.DbNull } },
+      where: {
+        clinicId,
+        contactId,
+        resolutionEvidence: { not: Prisma.DbNull },
+      },
       data: { resolutionEvidence: { retracted: true } },
     });
     await tx.conversationTurn.updateMany({
       where: { clinicId, contactId },
-      data: { frozenReplyPlan: Prisma.DbNull, segments: Prisma.DbNull, observedRevisions: Prisma.DbNull },
+      data: {
+        frozenReplyPlan: Prisma.DbNull,
+        segments: Prisma.DbNull,
+        observedRevisions: Prisma.DbNull,
+      },
     });
     await tx.conversationTurn.updateMany({
       where: { clinicId, contactId, status: { in: ['PENDING', 'CLAIMED'] } },
       data: {
-        status: 'SUPERSEDED', terminalReason: 'MEMORY_RETRACTION',
-        leaseOwner: null, leaseClaimedAt: null, leaseExpiresAt: null,
+        status: 'SUPERSEDED',
+        terminalReason: 'MEMORY_RETRACTION',
+        leaseOwner: null,
+        leaseClaimedAt: null,
+        leaseExpiresAt: null,
       },
     });
-    return { epoch, sourceWatermark: clock.now, scope: 'P1_STAGED_MEMORY_ONLY' as const };
+    return {
+      epoch,
+      sourceWatermark: clock.now,
+      scope: 'P1_STAGED_MEMORY_ONLY' as const,
+    };
   });
 }
