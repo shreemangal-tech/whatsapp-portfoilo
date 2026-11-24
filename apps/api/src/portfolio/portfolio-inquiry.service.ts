@@ -191,7 +191,11 @@ export class PortfolioInquiryService {
             take: 10,
           })
         : [];
-    const memoryPreview = ownerPreview && process.env.PORTFOLIO_P2_MEMORY_PREVIEW === 'true'
+    // A global switch alone must not opt every customer into an unaccepted path.
+    const previewTenants = (process.env.PORTFOLIO_P2_MEMORY_PREVIEW_TENANTS ?? '').split(',').map((value) => value.trim());
+    const memoryPreview = ownerPreview &&
+      process.env.PORTFOLIO_P2_MEMORY_PREVIEW === 'true' &&
+      previewTenants.includes(clinicId)
       ? await readObjectiveMemoryPreview(this.database.client, clinicId, id)
       : undefined;
     return {

@@ -3,6 +3,7 @@ import { createDatabaseClient } from '@clinic/database';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { ObjectiveStore } from '../src/portfolio/objectives/objective-store.js';
+import { readObjectiveMemoryPreview } from '../src/portfolio/objectives/objective-memory-preview.js';
 import { ObjectiveHistorySearch } from '../src/portfolio/objectives/objective-history-search.js';
 import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
 import { buildTurnSpans } from '../src/portfolio/turns/turn-foundation.js';
@@ -112,6 +113,32 @@ describe('P2 staged objectives and SQL history', () => {
       .toEqual({ kind: 'STALE_OR_CLOSED' });
     expect(await db.portfolioInquiry.count({ where: { clinicId: f.scope.clinicId } })).toBe(1);
     expect(await db.portfolioObjectiveEvidence.count({ where: f.scope })).toBe(0);
+  });
+
+  it('shows only linked objective preview data and blocks on tombstone', async () => {
+    const f = await fixture();
+    const foreign = await fixture();
+    const first = await db.portfolioInquiry.create({ data: {
+      clinicId: f.scope.clinicId, contactId: f.scope.contactId,
+      customerPhone: '+15550001001', subject: 'Fixture objective one',
+    } });
+    const second = await db.portfolioInquiry.create({ data: {
+      clinicId: f.scope.clinicId, contactId: f.scope.contactId,
+      customerPhone: '+15550001001', subject: 'Fixture objective two',
+    } });
+    const foreignInquiry = await db.portfolioInquiry.create({ data: {
+      clinicId: foreign.scope.clinicId, contactId: foreign.scope.contactId,
+      customerPhone: '+15550001001', subject: 'Private foreign objective',
+    } });
+    const preview = await readObjectiveMemoryPreview(db, f.scope.clinicId, first.id);
+    if (preview.status !== 'READY') throw new Error('Missing preview');
+    expect(preview.related.map(({ id }) => id)).toEqual([second.id]);
+    expect(preview.pending).toBe(0);
+    expect(await readObjectiveMemoryPreview(db, f.scope.clinicId, foreignInquiry.id))
+      .toEqual({ status: 'UNLINKED' });
+    await retractStagedContactMemory(db, f.scope.clinicId, f.scope.contactId, 'OWNER');
+    expect(await readObjectiveMemoryPreview(db, f.scope.clinicId, first.id))
+      .toEqual({ status: 'REDACTION_REQUIRED' });
   });
 
   it('searches older delivered owner and inbound messages only, and blocks after retraction', async () => {
