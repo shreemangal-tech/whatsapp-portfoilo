@@ -989,6 +989,11 @@ model Patient {
   clinic        Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   appointments  Appointment[]
   conversations Conversation[]
+  memoryEpoch   Int @default(0) @map("memory_epoch")
+  memoryRevision Int @default(0) @map("memory_revision")
+  memoryFacts CustomerMemoryFact[]
+  memoryTombstones CustomerMemoryTombstone[]
+  objectives PortfolioInquiry[]
 
   @@unique([clinicId, whatsappE164])
   @@unique([clinicId, id])
@@ -1149,7 +1154,10 @@ model ConversationTurn {
   updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   conversation        Conversation @relation(fields: [clinicId, conversationId, contactId], references: [clinicId, id, patientId], onDelete: Cascade, onUpdate: NoAction, map: "conversation_turns_conversation_fkey")
   inputs              ConversationTurnInput[]
+  memoryFacts CustomerMemoryFact[]
+  obligations ResponseObligation[]
 
+  @@unique([clinicId, conversationId, contactId, id], map: "conversation_turns_contact_scope_key")
   @@unique([clinicId, conversationId, id], map: "conversation_turns_scope_key")
   @@index([status, leaseExpiresAt, createdAt], map: "conversation_turns_recovery_idx")
   @@index([clinicId, conversationId, createdAt], map: "conversation_turns_lane_idx")
@@ -1170,6 +1178,71 @@ model ConversationTurnInput {
   @@id([clinicId, messageId])
   @@unique([clinicId, conversationId, turnId, position], map: "conversation_turn_inputs_position_key")
   @@map("conversation_turn_inputs")
+}
+
+/// P1 evidence-backed memory. Values must be validated and written by trusted services.
+model CustomerMemoryFact {
+  id String @id @default(uuid()) @db.Uuid
+  clinicId String @map("clinic_id") @db.Uuid
+  contactId String @map("contact_id") @db.Uuid
+  inquiryId String? @map("inquiry_id") @db.Uuid
+  conversationId String @map("conversation_id") @db.Uuid
+  sourceTurnId String @map("source_turn_id") @db.Uuid
+  field String
+  value Json? @db.JsonB
+  provenance String
+  sourceSpans Json @map("source_spans") @db.JsonB
+  observedAt DateTime @map("observed_at") @db.Timestamptz(3)
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  validUntil DateTime? @map("valid_until") @db.Timestamptz(3)
+  status String @default("ACTIVE")
+  revision Int
+  memoryEpoch Int @map("memory_epoch")
+  idempotencyKey String @map("idempotency_key")
+  contact Patient @relation(fields: [clinicId, contactId], references: [clinicId, id], onDelete: Cascade, onUpdate: NoAction, map: "memory_facts_contact_fkey")
+  inquiry PortfolioInquiry? @relation(fields: [clinicId, contactId, inquiryId], references: [clinicId, contactId, id], onDelete: Restrict, onUpdate: NoAction, map: "memory_facts_inquiry_fkey")
+  sourceTurn ConversationTurn @relation(fields: [clinicId, conversationId, contactId, sourceTurnId], references: [clinicId, conversationId, contactId, id], onDelete: Cascade, onUpdate: NoAction, map: "memory_facts_turn_fkey")
+
+  @@unique([clinicId, contactId, idempotencyKey], map: "memory_facts_idempotency_key")
+  @@index([clinicId, contactId, status, field], map: "memory_facts_contact_status_idx")
+  @@map("customer_memory_facts")
+}
+
+model CustomerMemoryTombstone {
+  id String @id @default(uuid()) @db.Uuid
+  clinicId String @map("clinic_id") @db.Uuid
+  contactId String @map("contact_id") @db.Uuid
+  field String?
+  inquiryId String? @map("inquiry_id") @db.Uuid
+  sourceWatermark DateTime @map("source_watermark") @db.Timestamptz(3)
+  memoryEpoch Int @map("memory_epoch")
+  actorKind String @map("actor_kind")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  contact Patient @relation(fields: [clinicId, contactId], references: [clinicId, id], onDelete: Cascade, onUpdate: NoAction, map: "memory_tombstones_contact_fkey")
+
+  @@index([clinicId, contactId, memoryEpoch], map: "memory_tombstones_epoch_idx")
+  @@map("customer_memory_tombstones")
+}
+
+model ResponseObligation {
+  id String @id @default(uuid()) @db.Uuid
+  clinicId String @map("clinic_id") @db.Uuid
+  contactId String @map("contact_id") @db.Uuid
+  conversationId String @map("conversation_id") @db.Uuid
+  sourceTurnId String @map("source_turn_id") @db.Uuid
+  inquiryId String? @map("inquiry_id") @db.Uuid
+  sourceSpanId String @map("source_span_id")
+  kind String
+  state String @default("OPEN")
+  resolutionEvidence Json? @map("resolution_evidence") @db.JsonB
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  sourceTurn ConversationTurn @relation(fields: [clinicId, conversationId, contactId, sourceTurnId], references: [clinicId, conversationId, contactId, id], onDelete: Cascade, onUpdate: NoAction, map: "response_obligations_turn_fkey")
+  inquiry PortfolioInquiry? @relation(fields: [clinicId, contactId, inquiryId], references: [clinicId, contactId, id], onDelete: Restrict, onUpdate: NoAction, map: "response_obligations_inquiry_fkey")
+
+  @@unique([clinicId, sourceTurnId, sourceSpanId], map: "response_obligations_source_key")
+  @@index([clinicId, contactId, state, createdAt], map: "response_obligations_contact_state_idx")
+  @@map("response_obligations")
 }
 
 model AppointmentNotification {
@@ -1455,6 +1528,8 @@ model PortfolioInquiry {
   id                String   @id @default(uuid()) @db.Uuid
   clinicId          String   @map("clinic_id") @db.Uuid
   customerPhone     String   @map("customer_phone")
+  contactId         String?  @map("contact_id") @db.Uuid
+  revision          Int      @default(0)
   customerName      String?  @map("customer_name")
   subject           String   @default("")
   status            String   @default("NEW")
@@ -1475,7 +1550,12 @@ model PortfolioInquiry {
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   clinic            Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   events            PortfolioInquiryEvent[]
+  contact Patient? @relation(fields: [clinicId, contactId], references: [clinicId, id], onDelete: Restrict, onUpdate: NoAction, map: "portfolio_inquiries_contact_scope_fkey")
+  memoryFacts CustomerMemoryFact[]
+  obligations ResponseObligation[]
 
+  @@unique([clinicId, contactId, id], map: "portfolio_inquiries_contact_scope_key")
+  @@index([clinicId, contactId, status], map: "portfolio_inquiries_contact_status_idx")
   @@unique([clinicId, id], map: "portfolio_inquiries_tenant_id_unique")
   @@unique([clinicId, sourceMessageId], map: "portfolio_inquiries_source_unique")
   @@index([clinicId, customerPhone, status], map: "portfolio_inquiries_customer_status_idx")
