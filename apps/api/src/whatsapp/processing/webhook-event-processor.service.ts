@@ -5,6 +5,7 @@ import {
   type ContextualTurnPlan,
 } from '../../portfolio/portfolio-turn-planner.service.js';
 import { latestPortfolioInbound } from '../outbound/portfolio-latest-inbound.js';
+import { findOutboundReceiptMessage } from './outbound-receipt-correlation.js';
 import {
   customerServiceWindowClosed,
   nextDeliveryStatus,
@@ -572,23 +573,11 @@ export class WebhookEventProcessor {
     clinicId: string,
     event: Extract<ProviderEvent, { type: 'MESSAGE_STATUS' }>,
   ): Promise<void> {
-    let message = await transaction.message.findUnique({
-      where: {
-        clinicId_providerMessageId: {
-          clinicId,
-          providerMessageId: event.providerMessageId,
-        },
-      },
-    });
-    if (message === null && event.clientCorrelationId !== undefined) {
-      message = await transaction.message.findFirst({
-        where: {
-          clinicId,
-          direction: 'OUTBOUND',
-          id: event.clientCorrelationId,
-        },
-      });
-    }
+    let message = await findOutboundReceiptMessage(
+      transaction,
+      clinicId,
+      event,
+    );
     if (message === null) {
       const purged = await transaction.purgedMessageReference.findFirst({
         where: {
@@ -612,9 +601,15 @@ export class WebhookEventProcessor {
       WHERE clinic_id = ${clinicId}::uuid AND id = ${message.id}::uuid
       FOR UPDATE
     `;
-    message = await transaction.message.findFirstOrThrow({
-      where: { clinicId, id: message.id },
-    });
+    const current = await findOutboundReceiptMessage(
+      transaction,
+      clinicId,
+      event,
+    );
+    if (current?.id !== message.id) {
+      throw new WebhookProcessingError('OUTBOUND_RECEIPT_CORRELATION_CHANGED');
+    }
+    message = current;
     const firstAcknowledgement =
       message.outboundSendState !== 'ACKNOWLEDGED' &&
       message.providerMessageId === null;

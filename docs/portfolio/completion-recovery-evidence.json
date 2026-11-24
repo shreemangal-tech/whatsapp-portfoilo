@@ -1,0 +1,144 @@
+{
+  "date": "2026-11-24",
+  "sourceGitBase": "5bf49c1f782afce20b679684776f907ef39260fd",
+  "releaseAccepted": false,
+  "database": "portfolio_receipt_recovery_test",
+  "migrations": 63,
+  "sourceFiles": [
+    {
+      "path": "apps/api/src/whatsapp/processing/outbound-receipt-correlation.ts",
+      "sha256": "8eab16474a6a8ea2a59aa180b1be37a5c03165c7ca6eee651f00b408418f916f",
+      "bytes": 1188
+    },
+    {
+      "path": "apps/api/src/whatsapp/processing/webhook-event-processor.service.ts",
+      "sha256": "c9b06d4e70ae7c4d513d1b2ef58b04da732d5659d46846f9606e5cb6c16b8616",
+      "bytes": 25117
+    },
+    {
+      "path": "apps/api/src/whatsapp/webhooks/webhook-ingestion.service.ts",
+      "sha256": "8d2362aa75e7430e4802ea8ae98430f57854fd8a8ea14f4755bc8e29b170816a",
+      "bytes": 15984
+    },
+    {
+      "path": "apps/api/src/whatsapp/webhooks/webhook-ingestion-recovery.spec.ts",
+      "sha256": "41fda9c73fac8a0971d8fd12e49958f1833cba70e4e985b9dabea036c8f2a113",
+      "bytes": 11097
+    },
+    {
+      "path": "apps/api/test/webhook.integration-spec.ts",
+      "sha256": "66a27441694b6470bb454aa9f0078231b5bc3e134b6b8de92b4f73a5800dd7dd",
+      "bytes": 57802
+    },
+    {
+      "path": "packages/database/prisma/migrations/20261124213000_unmatched_receipt_recovery/migration.sql",
+      "sha256": "a196c3e3393a33dd7e388cb1fd27cecf9083d76c83435496ab8c078f2eff37b0",
+      "bytes": 403
+    }
+  ],
+  "logs": [
+    {
+      "path": ".codex-completion-receipt-red.log",
+      "sha256": "3e1ebdd7fb8d196e40fff55dce94abb2763bbaa957689e205a0f86423e2b6bc8",
+      "bytes": 2661
+    },
+    {
+      "path": ".codex-completion-receipt-scope-red.log",
+      "sha256": "8e7957ccb6eec8c7b79d7ce39006272c770b6a9787301ae2563514c5e35a948f",
+      "bytes": 6018
+    },
+    {
+      "path": ".codex-completion-receipt-green.log",
+      "sha256": "2cd065967c1426f7b3cf48436481e6ad64e31a3e4968442e81bb3a050c416cea",
+      "bytes": 5238
+    },
+    {
+      "path": ".codex-completion-receipt-unit.log",
+      "sha256": "074f93c8a4df971c9db9d68d7d2fd56b5a74484fd4d43ca4d8df5eac34dec745",
+      "bytes": 1390
+    },
+    {
+      "path": ".codex-completion-receipt-affected-integration.log",
+      "sha256": "2e25959ae2c9f03844bf869e7f88db39332149ce7bb212b18397eca3831fa3b0",
+      "bytes": 55327
+    },
+    {
+      "path": ".codex-completion-receipt-affected-verified.log",
+      "sha256": "610ca9355470d03dfbb6687dfe278432343765f67a4761aa4b79397ded25737e",
+      "bytes": 54741
+    },
+    {
+      "path": ".codex-completion-receipt-webhook-verified.log",
+      "sha256": "622575bb79e18e2e8e4dbb7183326b3835824d32c456b6295dfe662f5e511a43",
+      "bytes": 46473
+    },
+    {
+      "path": ".codex-completion-receipt-lint.log",
+      "sha256": "45b5edf15c4153b5cd428158c9f1be2523989be23acef75b13add5072ddf9bb3",
+      "bytes": 674
+    },
+    {
+      "path": ".codex-completion-receipt-changed-lint.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": ".codex-completion-receipt-types.log",
+      "sha256": "19f696f2661e94dc27615631e68dcd8d158f3faaed38425fc49e6d12703f1796",
+      "bytes": 33
+    },
+    {
+      "path": ".codex-completion-receipt-index-migration.log",
+      "sha256": "7d1c6ee11a8a0b4697e84f9b015465879e21889f5ca12c28379e23fcd08ca671",
+      "bytes": 710
+    },
+    {
+      "path": ".codex-completion-recovery-serial-types.log",
+      "sha256": "85df5384ccd0607351c6763f46c81f4737b8306cdcd644aec08d41e455d334c0",
+      "bytes": 4286
+    },
+    {
+      "path": ".codex-completion-recovery-serial-unit.log",
+      "sha256": "67a65f2801a5cccae9bb23339690b9c44eab0ce3223dcefb5110a15f02123f86",
+      "bytes": 96553
+    },
+    {
+      "path": ".codex-completion-browser-full.log",
+      "sha256": "2044d3b53e6f13af54e561678be989df9c60d3c41d3b10394a6975f97cd2fb8e",
+      "bytes": 30160
+    },
+    {
+      "path": ".codex-completion-browser-firefox-serial.log",
+      "sha256": "4112a5ddfd2369f6e12735e257a5549b4b039b0ae43d95b79de11636bc5c5eed",
+      "bytes": 1610
+    },
+    {
+      "path": ".codex-completion-nginx-validation.log",
+      "sha256": "6b27ce2ca2b0da49fe6be673956ea39d49d51a8e3f15f6b7171245994147e66c",
+      "bytes": 1597
+    },
+    {
+      "path": ".codex-completion-production-compose.log",
+      "sha256": "f184d1cadfad6b7b314198f7f105b9ed3b9762b324ba9382b50d28576d9756f7",
+      "bytes": 10
+    }
+  ],
+  "pendingRun": {
+    "sessionId": 41977,
+    "prefix": ".codex-completion-receipt-full-",
+    "commands": [
+      "pnpm test",
+      "pnpm --filter @clinic/database --filter @clinic/api test:integration",
+      "pnpm --filter @clinic/api test:e2e",
+      "pnpm build",
+      "pnpm lint"
+    ]
+  },
+  "limitations": [
+    "No complete P0-P3 acceptance",
+    "No restricted-role RLS certification",
+    "No live provider acceptance or paid benchmarks",
+    "Earlier failed and aborted broad runs are retained",
+    "Initial browser aggregate failed; unchanged Firefox rerun passed"
+  ]
+}

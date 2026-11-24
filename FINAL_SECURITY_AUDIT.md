@@ -31,3 +31,7 @@ Hosted CI is externally blocked before jobs start by GitHub account payment/spen
 ## Remaining dependency advisories inspected
 
 The five lower-severity findings are four advisories on `fast-uri@3.1.8` (URI normalization/canonicalization; patched version reported as 3.1.9) and one on `qs@6.16.0` (`stringify` comma-array handling; patched version reported as 6.16.1). Dependency paths include optional AJV resolvers/Prisma tooling for fast-uri and Express/body-parser for qs. Production exploit reachability has not been established, and these remain open; the absence of high-severity audit findings is not a zero-vulnerability certification. Detailed audit output is retained locally and must not be mistaken for application attack evidence.
+
+## Receipt correlation follow-up (under verification)
+
+Signed-webhook PostgreSQL regressions reproduced same-tenant wrong-recipient/wrong-channel acknowledgment and rebinding of an existing provider ID through opaque callback data. Existing cross-tenant rejection passed. The live processor now shares constrained correlation with the recovery scanner, preserving authoritative provider-ID precedence and repeating the lookup after locking the message. Three previously failing cases and lost-queue recovery passed focused checks; full affected compatibility is pending. This fixes a correlation boundary, not general memory erasure or RLS.

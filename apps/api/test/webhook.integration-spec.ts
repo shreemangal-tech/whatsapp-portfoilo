@@ -28,6 +28,7 @@ import {
   type WebhookQueue,
 } from '../src/whatsapp/webhooks/webhook-queue.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { WebhookIngestionService } from '../src/whatsapp/webhooks/webhook-ingestion.service.js';
 
 if (process.env.DATABASE_URL === undefined) {
   throw new Error('DATABASE_URL is required for webhook integration tests.');
@@ -1117,9 +1118,271 @@ describe('WhatsApp webhook verification and deduplication', () => {
     ).toMatchObject({ error: null, processingStatus: 'PROCESSED' });
   });
 
+  it('recovers a previously unmatched receipt after its queue job is lost', async () => {
+    const patient = await database.client.patient.upsert({
+      where: {
+        clinicId_whatsappE164: { clinicId, whatsappE164: '+14155550100' },
+      },
+      create: { clinicId, whatsappE164: '+14155550100' },
+      update: {},
+    });
+    const conversation = await database.client.conversation.upsert({
+      where: {
+        clinicId_patientId_whatsappPhoneNumberId: {
+          clinicId,
+          patientId: patient.id,
+          whatsappPhoneNumberId: phoneNumberId,
+        },
+      },
+      create: {
+        clinicId,
+        patientId: patient.id,
+        whatsappPhoneNumberId: phoneNumberId,
+      },
+      update: {},
+    });
+    const providerMessageId = `wamid.late-correlation.${randomUUID()}`;
+    await signedPost(
+      statusPayload(
+        phoneNumberId,
+        providerMessageId,
+        'delivered',
+        '1786134300',
+      ),
+    ).expect(200);
+    const receipt = await database.client.webhookEvent.findFirstOrThrow({
+      where: { clinicId, eventKey: { startsWith: `${providerMessageId}:` } },
+    });
+    const originalJob = queue.jobs.get(receipt.id);
+    if (!originalJob) throw new Error('Expected a persisted receipt job.');
+    await expect(processor.process(originalJob)).rejects.toThrow(
+      'OUTBOUND_MESSAGE_NOT_FOUND',
+    );
+    await database.client.webhookEvent.update({
+      where: { id: receipt.id },
+      data: { receivedAt: new Date(Date.now() - 120_000) },
+    });
+    queue.jobs.delete(receipt.id);
+    const recovery = app.get(WebhookIngestionService);
+    await recovery.reconcileReceived();
+    expect(queue.jobs.has(receipt.id)).toBe(false);
+
+    // The provider response can become durable after its first receipt.
+    const outbound = await database.client.message.create({
+      data: {
+        clinicId,
+        conversationId: conversation.id,
+        direction: 'OUTBOUND',
+        messageType: 'TEXT',
+        providerMessageId,
+        outboundSendState: 'UNCERTAIN',
+        senderType: 'BOT',
+        status: 'QUEUED',
+        textBody: 'Fixture accepted before receipt correlation was available.',
+      },
+    });
+    const outboundCount = outboundQueue.jobs.size;
+    const originalConnection =
+      await database.client.whatsAppConnection.findUniqueOrThrow({
+        where: { id: connectionId },
+        select: { connectionStatus: true },
+      });
+    try {
+      await database.client.whatsAppConnection.update({
+        where: { id: connectionId },
+        data: { connectionStatus: 'ERROR' },
+      });
+      queue.available = false;
+      await recovery.reconcileReceived();
+      expect(queue.jobs.has(receipt.id)).toBe(false);
+      queue.available = true;
+      await recovery.reconcileReceived();
+    } finally {
+      queue.available = true;
+      await database.client.whatsAppConnection.update({
+        where: { id: connectionId },
+        data: originalConnection,
+      });
+    }
+    const recoveredJob = queue.jobs.get(receipt.id);
+    expect(recoveredJob).toEqual(originalJob);
+    if (!recoveredJob) throw new Error('Expected durable receipt recovery.');
+    await processor.process(recoveredJob);
+    await processor.process(recoveredJob);
+    await recovery.reconcileReceived();
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: outbound.id },
+      }),
+    ).toMatchObject({
+      status: 'DELIVERED',
+      outboundSendState: 'ACKNOWLEDGED',
+      providerMessageId,
+    });
+    expect(
+      await database.client.webhookEvent.findUniqueOrThrow({
+        where: { id: receipt.id },
+      }),
+    ).toMatchObject({
+      processingStatus: 'PROCESSED',
+      error: null,
+      retryCount: 1,
+    });
+    expect(outboundQueue.jobs.size).toBe(outboundCount);
+  });
+
+  it('reconciles a receipt for a purged message without recreating it or using another tenant reference', async () => {
+    const providerMessageId = `wamid.purged-recovery.${randomUUID()}`;
+    const messageId = randomUUID();
+    await signedPost(
+      statusPayload(
+        phoneNumberId,
+        providerMessageId,
+        'read',
+        '1786134330',
+        undefined,
+        messageId,
+      ),
+    ).expect(200);
+    const receipt = await database.client.webhookEvent.findFirstOrThrow({
+      where: { clinicId, eventKey: { startsWith: `${providerMessageId}:` } },
+    });
+    const job = queue.jobs.get(receipt.id);
+    if (!job) throw new Error('Expected a persisted purge receipt.');
+    await expect(processor.process(job)).rejects.toThrow(
+      'OUTBOUND_MESSAGE_NOT_FOUND',
+    );
+    await database.client.webhookEvent.update({
+      where: { id: receipt.id },
+      data: { receivedAt: new Date(Date.now() - 120_000) },
+    });
+    queue.jobs.delete(receipt.id);
+    await database.client.purgedMessageReference.create({
+      data: {
+        clinicId: secondClinicId,
+        messageId,
+        providerMessageId,
+      },
+    });
+    const recovery = app.get(WebhookIngestionService);
+    await recovery.reconcileReceived();
+    expect(queue.jobs.has(receipt.id)).toBe(false);
+    await database.client.purgedMessageReference.create({
+      data: { clinicId, messageId, providerMessageId },
+    });
+    const outboundCount = outboundQueue.jobs.size;
+    await recovery.reconcileReceived();
+    expect(queue.jobs.get(receipt.id)).toEqual(job);
+    await processor.process(job);
+    expect(
+      await database.client.webhookEvent.findUniqueOrThrow({
+        where: { id: receipt.id },
+      }),
+    ).toMatchObject({
+      processingStatus: 'PROCESSED',
+      error: null,
+    });
+    expect(
+      await database.client.message.count({
+        where: { clinicId, OR: [{ id: messageId }, { providerMessageId }] },
+      }),
+    ).toBe(0);
+    expect(outboundQueue.jobs.size).toBe(outboundCount);
+  });
+
+  it.each([
+    'OTHER_TENANT',
+    'OTHER_RECIPIENT',
+    'OTHER_CHANNEL',
+    'ALREADY_BOUND',
+  ] as const)(
+    'rejects an opaque receipt correlation for %s',
+    async (scenario) => {
+      const targetClinic =
+        scenario === 'OTHER_TENANT' ? secondClinicId : clinicId;
+      const patient = await database.client.patient.upsert({
+        where: {
+          clinicId_whatsappE164: {
+            clinicId: targetClinic,
+            whatsappE164:
+              scenario === 'OTHER_RECIPIENT' ? '+14155550991' : '+14155550100',
+          },
+        },
+        create: {
+          clinicId: targetClinic,
+          whatsappE164:
+            scenario === 'OTHER_RECIPIENT' ? '+14155550991' : '+14155550100',
+        },
+        update: {},
+      });
+      const targetPhone =
+        scenario === 'OTHER_CHANNEL' ? secondPhoneNumberId : phoneNumberId;
+      const conversation = await database.client.conversation.upsert({
+        where: {
+          clinicId_patientId_whatsappPhoneNumberId: {
+            clinicId: targetClinic,
+            patientId: patient.id,
+            whatsappPhoneNumberId: targetPhone,
+          },
+        },
+        create: {
+          clinicId: targetClinic,
+          patientId: patient.id,
+          whatsappPhoneNumberId: targetPhone,
+        },
+        update: {},
+      });
+      const priorProviderId =
+        scenario === 'ALREADY_BOUND' ? `wamid.prior.${randomUUID()}` : null;
+      const outbound = await database.client.message.create({
+        data: {
+          clinicId: targetClinic,
+          conversationId: conversation.id,
+          direction: 'OUTBOUND',
+          messageType: 'TEXT',
+          senderType: 'BOT',
+          status: 'QUEUED',
+          providerMessageId: priorProviderId,
+          textBody: 'Correlation-scope fixture.',
+        },
+      });
+      const providerMessageId = `wamid.bad-correlation.${randomUUID()}`;
+      await signedPost(
+        statusPayload(
+          phoneNumberId,
+          providerMessageId,
+          'delivered',
+          '1786134360',
+          undefined,
+          outbound.id,
+        ),
+      ).expect(200);
+      const event = await database.client.webhookEvent.findFirstOrThrow({
+        where: { clinicId, eventKey: { startsWith: `${providerMessageId}:` } },
+      });
+      const job = queue.jobs.get(event.id);
+      if (!job) throw new Error('Expected correlation-scope fixture job.');
+      await expect(processor.process(job)).rejects.toThrow(
+        'OUTBOUND_MESSAGE_NOT_FOUND',
+      );
+      expect(
+        await database.client.message.findUniqueOrThrow({
+          where: { id: outbound.id },
+        }),
+      ).toMatchObject({
+        status: 'QUEUED',
+        providerMessageId: priorProviderId,
+      });
+    },
+  );
+
   it('reconciles an uncertain outbound send through callback correlation', async () => {
     const conversation = await database.client.conversation.findFirstOrThrow({
-      where: { clinicId, whatsappPhoneNumberId: phoneNumberId },
+      where: {
+        clinicId,
+        whatsappPhoneNumberId: phoneNumberId,
+        patient: { whatsappE164: '+14155550100' },
+      },
     });
     const outbound = await database.client.message.create({
       data: {
@@ -1161,6 +1424,131 @@ describe('WhatsApp webhook verification and deduplication', () => {
       outboundSendState: 'ACKNOWLEDGED',
       providerMessageId,
       status: 'SENT',
+    });
+  });
+
+  it('binds only one provider ID when two callbacks race for one opaque message ID', async () => {
+    const conversation = await database.client.conversation.findFirstOrThrow({
+      where: {
+        clinicId,
+        whatsappPhoneNumberId: phoneNumberId,
+        patient: { whatsappE164: '+14155550100' },
+      },
+    });
+    const outbound = await database.client.message.create({
+      data: {
+        clinicId,
+        conversationId: conversation.id,
+        direction: 'OUTBOUND',
+        messageType: 'TEXT',
+        senderType: 'BOT',
+        status: 'QUEUED',
+        outboundSendState: 'SENDING',
+        textBody: 'Concurrent receipt fixture.',
+      },
+    });
+    const providerIds = [randomUUID(), randomUUID()].map(
+      (id) => `wamid.competing.${id}`,
+    );
+    const jobs: WebhookJobData[] = [];
+    for (const providerId of providerIds) {
+      await signedPost(
+        statusPayload(
+          phoneNumberId,
+          providerId,
+          'delivered',
+          '1786134380',
+          undefined,
+          outbound.id,
+        ),
+      ).expect(200);
+      const event = await database.client.webhookEvent.findFirstOrThrow({
+        where: { clinicId, eventKey: { startsWith: `${providerId}:` } },
+      });
+      const job = queue.jobs.get(event.id);
+      if (!job) throw new Error('Expected concurrent receipt job.');
+      jobs.push(job);
+    }
+    const results = await Promise.allSettled(
+      jobs.map((job) => processor.process(job)),
+    );
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
+    expect(
+      results.filter((result) => result.status === 'rejected'),
+    ).toHaveLength(1);
+    const bound = await database.client.message.findUniqueOrThrow({
+      where: { id: outbound.id },
+    });
+    expect(providerIds).toContain(bound.providerMessageId);
+    expect(bound).toMatchObject({
+      status: 'DELIVERED',
+      outboundSendState: 'ACKNOWLEDGED',
+    });
+    expect(
+      await database.client.webhookEvent.count({
+        where: {
+          id: { in: jobs.map((job) => job.webhookEventId) },
+          processingStatus: 'PROCESSED',
+        },
+      }),
+    ).toBe(1);
+  });
+
+  it('uses a known provider ID for a late receipt after the contact number changed', async () => {
+    const patient = await database.client.patient.create({
+      data: { clinicId, whatsappE164: '+14155550993' },
+    });
+    const conversation = await database.client.conversation.create({
+      data: {
+        clinicId,
+        patientId: patient.id,
+        whatsappPhoneNumberId: phoneNumberId,
+      },
+    });
+    const providerMessageId = `wamid.known-before-number-change.${randomUUID()}`;
+    const outbound = await database.client.message.create({
+      data: {
+        clinicId,
+        conversationId: conversation.id,
+        providerMessageId,
+        direction: 'OUTBOUND',
+        messageType: 'TEXT',
+        senderType: 'BOT',
+        status: 'QUEUED',
+        textBody: 'Known provider correlation fixture.',
+      },
+    });
+    await database.client.patient.update({
+      where: { id: patient.id },
+      data: { whatsappE164: '+14155550994' },
+    });
+    await signedPost(
+      statusPayload(
+        phoneNumberId,
+        providerMessageId,
+        'delivered',
+        '1786134390',
+        undefined,
+        undefined,
+        '14155550993',
+      ),
+    ).expect(200);
+    const event = await database.client.webhookEvent.findFirstOrThrow({
+      where: { clinicId, eventKey: { startsWith: `${providerMessageId}:` } },
+    });
+    const job = queue.jobs.get(event.id);
+    if (!job) throw new Error('Expected known-provider receipt.');
+    await processor.process(job);
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: outbound.id },
+      }),
+    ).toMatchObject({
+      status: 'DELIVERED',
+      outboundSendState: 'ACKNOWLEDGED',
+      providerMessageId,
     });
   });
 
@@ -1344,6 +1732,7 @@ function statusPayload(
   timestamp: string,
   error?: { code: number; title: string },
   clientCorrelationId?: string,
+  recipientId = '14155550100',
 ) {
   return {
     entry: [
@@ -1360,7 +1749,7 @@ function statusPayload(
                     : { biz_opaque_callback_data: clientCorrelationId }),
                   ...(error === undefined ? {} : { errors: [error] }),
                   id: providerMessageId,
-                  recipient_id: '14155550100',
+                  recipient_id: recipientId,
                   status,
                   timestamp,
                 },

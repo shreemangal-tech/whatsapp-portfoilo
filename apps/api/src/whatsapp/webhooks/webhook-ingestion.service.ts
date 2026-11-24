@@ -19,7 +19,11 @@ import {
   type MessagingProvider,
   type ProviderEvent,
 } from '../provider/messaging-provider.js';
-import { serializeProviderEvent } from '../provider/provider-event.js';
+import {
+  parseStoredProviderEvent,
+  serializeProviderEvent,
+} from '../provider/provider-event.js';
+import { findOutboundReceiptMessage } from '../processing/outbound-receipt-correlation.js';
 import {
   invalidWebhookPayload,
   invalidWebhookSignature,
@@ -66,6 +70,7 @@ export class WebhookIngestionService
   private recoveryTimer?: ReturnType<typeof setInterval>;
   private recoveryRunning = false;
   private recoveryPosition: RecoveryPosition | undefined;
+  private receiptRecoveryPosition: RecoveryPosition | undefined;
 
   constructor(
     private readonly database: DatabaseService,
@@ -158,8 +163,100 @@ export class WebhookIngestionService
           });
         }
       }
+      await this.reconcileUnmatchedReceipts(now);
     } finally {
       this.recoveryRunning = false;
+    }
+  }
+
+  /** Runs under the existing recovery guard/timer; it only replays receipts. */
+  private async reconcileUnmatchedReceipts(now: Date): Promise<void> {
+    const pending = await this.database.client.webhookEvent.findMany({
+      where: {
+        provider: META_PROVIDER_NAME,
+        processingStatus: 'FAILED',
+        error: 'OUTBOUND_MESSAGE_NOT_FOUND',
+        receivedAt: { lt: new Date(now.getTime() - 60_000) },
+        // Past delivery can be reconciled even if the connection is now offline.
+        whatsappConnection: { provider: META_PROVIDER_NAME },
+        ...(this.receiptRecoveryPosition
+          ? {
+              OR: [
+                { receivedAt: { gt: this.receiptRecoveryPosition.receivedAt } },
+                {
+                  receivedAt: this.receiptRecoveryPosition.receivedAt,
+                  id: { gt: this.receiptRecoveryPosition.id },
+                },
+              ],
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        clinicId: true,
+        whatsappConnectionId: true,
+        receivedAt: true,
+        eventKey: true,
+        payloadJson: true,
+        whatsappConnection: { select: { clinicId: true, phoneNumberId: true } },
+      },
+      orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
+      take: WEBHOOK_RECOVERY_BATCH_SIZE,
+    });
+    const last = pending.at(-1);
+    this.receiptRecoveryPosition =
+      pending.length === WEBHOOK_RECOVERY_BATCH_SIZE && last
+        ? { receivedAt: last.receivedAt, id: last.id }
+        : undefined;
+    for (const row of pending) {
+      let event: ProviderEvent;
+      try {
+        event = parseStoredProviderEvent(row.payloadJson);
+      } catch {
+        continue;
+      }
+      if (
+        row.clinicId !== row.whatsappConnection.clinicId ||
+        event.type !== 'MESSAGE_STATUS' ||
+        event.providerEventId !== row.eventKey ||
+        event.phoneNumberId !== row.whatsappConnection.phoneNumberId
+      )
+        continue;
+      const message = await findOutboundReceiptMessage(
+        this.database.client,
+        row.clinicId,
+        event,
+      );
+      if (message === null) {
+        const purged =
+          await this.database.client.purgedMessageReference.findFirst({
+            where: {
+              clinicId: row.clinicId,
+              OR: [
+                { providerMessageId: event.providerMessageId },
+                ...(event.clientCorrelationId === undefined
+                  ? []
+                  : [{ messageId: event.clientCorrelationId }]),
+              ],
+            },
+            select: { messageId: true },
+          });
+        if (purged === null) continue;
+      }
+      const job = {
+        clinicId: row.clinicId,
+        webhookEventId: row.id,
+        whatsappConnectionId: row.whatsappConnectionId,
+      };
+      try {
+        if (this.queue.replay) await this.queue.replay(job);
+        else await this.queue.enqueue(job);
+      } catch {
+        this.logger.warn({
+          event: 'WEBHOOK_RECEIPT_RECOVERY_ENQUEUE_FAILED',
+          ...job,
+        });
+      }
     }
   }
 

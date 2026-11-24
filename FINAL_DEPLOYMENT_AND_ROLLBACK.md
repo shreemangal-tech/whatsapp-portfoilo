@@ -56,3 +56,7 @@ Use a reviewed compatible prior application image only after stop/drain/reconcil
 ## Monitoring evidence required
 
 Track durable ingress ACK, oldest unprojected/unclaimed/queued age, lease churn, per-turn coverage and explicit outcomes, configured recovery readiness, verifier rejection/outage, provider acceptance versus delivery, uncertain attempts, owner takeover, template/window blocks, calendar conflicts, tenant/erasure violations and actual metered cost. Record inclusive customer latency and all failure denominators. Do not infer end-to-end SLOs from a readiness probe, unit suite or provider HTTP acceptance alone.
+
+## Receipt checkpoint migration
+
+The current worktree adds `20261124213000_unmatched_receipt_recovery`, an index-only expansion for stale unmatched receipt paging. It is migration 63 and has been applied only to the new disposable `portfolio_receipt_recovery_test` database. Review normal index-build locking on a production-shaped clone. This source is newer than the previously built API/migration images; those images do not certify or contain this checkpoint. Full validation and release approval remain required.
