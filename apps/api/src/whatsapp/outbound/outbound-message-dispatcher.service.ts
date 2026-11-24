@@ -1,6 +1,7 @@
 import {
   Inject,
   Injectable,
+  Logger,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
@@ -26,6 +27,7 @@ interface PendingOutboundMessage {
 export class OutboundMessageDispatcher
   implements OnApplicationBootstrap, OnApplicationShutdown
 {
+  private readonly logger = new Logger(OutboundMessageDispatcher.name);
   private interval: ReturnType<typeof setInterval> | undefined;
   private reconciling = false;
 
@@ -105,6 +107,11 @@ export class OutboundMessageDispatcher
             }),
           ]);
         } catch {
+          this.logger.warn({
+            event: 'OUTBOUND_DISPATCH_RETRY_PENDING',
+            clinicId: message.clinicId,
+            messageId: message.messageId,
+          });
           await this.database.client.message.updateMany({
             data: {
               failureCode: 'OUTBOUND_QUEUE_UNAVAILABLE',
@@ -126,7 +133,9 @@ export class OutboundMessageDispatcher
   }
 
   private triggerReconcile(): void {
-    void this.reconcile().catch(() => undefined);
+    void this.reconcile().catch(() => {
+      this.logger.error({ event: 'OUTBOUND_RECONCILIATION_FAILED' });
+    });
   }
 
   private workersEnabled(): boolean {
