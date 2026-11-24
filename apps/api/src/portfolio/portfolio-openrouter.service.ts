@@ -1360,21 +1360,22 @@ async function generateBusinessAnswer(
     const ownerFollowUpRequired =
       (generated.data.ownerFollowUpRequired ?? false) ||
       rawMissingTopics.length > 0;
-    const matched = generated.data.matchedIntentIds ?? [];
-    const customerFactQuotes = generated.data.customerFactQuotes ?? [];
-    if (
-      customerFactQuotes.some(
-        (excerpt) =>
-          !sanitized
-            .normalize('NFKC')
-            .toLowerCase()
-            .includes(excerpt.normalize('NFKC').toLowerCase()),
-      )
-    ) {
-      reportAiRejection('generation', 'customer_quote_not_in_message');
-      return { answer: null, outcome: 'invalid_evidence' };
-    }
+    // Retrieval hints are advisory, never proof of business facts or actions.
+    const allowedIntents = new Set(intents.map(({ id }) => id));
+    const matched = [...new Set(generated.data.matchedIntentIds ?? [])].filter(
+      (id) => allowedIntents.has(id),
+    );
     const quoted = sanitized.normalize('NFKC').toLowerCase();
+    // Advisory citations are not evidence until source validated. Discard
+    // fabricated/paraphrased quotes rather than letting irrelevant metadata
+    // veto an otherwise grounded answer. Never repair or infer their text.
+    // Unsupported numbers still fail below, and the verifier receives only
+    // these exact validated quotes, never discarded model evidence.
+    const customerFactQuotes = [
+      ...new Set(generated.data.customerFactQuotes ?? []),
+    ].filter((excerpt) =>
+      quoted.includes(excerpt.normalize('NFKC').toLowerCase()),
+    );
     // Asking what the customer needs asserts no business fact. This narrow
     // case still requires complete source-quoted coverage and independent
     // verification; it can never replace a validated booking workflow step.
@@ -1440,14 +1441,6 @@ async function generateBusinessAnswer(
       .find((reason) => reason !== null);
     if (coverageFailure) {
       reportAiRejection('generation', coverageFailure);
-      return { answer: null, outcome: 'invalid_evidence' };
-    }
-    const allowedIntents = new Set(intents.map(({ id }) => id));
-    if (
-      new Set(matched).size !== matched.length ||
-      matched.some((id) => !allowedIntents.has(id))
-    ) {
-      reportAiRejection('generation', 'unknown_or_duplicate_intent');
       return { answer: null, outcome: 'invalid_evidence' };
     }
     // Never accept an unreported gap or an empty answer as a verified reply.

@@ -2898,7 +2898,10 @@ describe('outbound WhatsApp persistence and dispatch', () => {
                   ? 'Our website price is ₹1234567.'
                   : clarification,
               matchedIntentIds: [],
-              customerFactQuotes: [],
+              customerFactQuotes:
+                scenario === 'clarification'
+                  ? ['an unrelated previous request']
+                  : [],
               requestCoverage: [
                 {
                   excerpt: question,

@@ -80,6 +80,46 @@ function generationRequest(model: ReturnType<typeof provider>) {
 }
 
 describe('Grounded FAQ reply generation', () => {
+  it.each([true, false])(
+    'discards ungrounded optional quotes but preserves verifier decision %s',
+    async (supported) => {
+      const question = 'Could you tell me the repair price?';
+      const reply = 'Repairs start at 500 rupees.';
+      const discarded = 'my budget is 99999 rupees';
+      const published = [{ question: 'Repair pricing', answer: reply }];
+      const model = provider(
+        {
+          factIds: [1],
+          reply,
+          complete: true,
+          customerFactQuotes: [discarded],
+          matchedIntentIds: ['unpublished-hint', 'unpublished-hint'],
+          requestCoverage: [
+            { excerpt: question, disposition: 'ANSWERED', factIds: [1] },
+          ],
+        },
+        { supported },
+      );
+      const result = await selectBusinessAnswer(question, published, [
+        discarded,
+      ]);
+      if (supported)
+        expect(result).toMatchObject({ reply, evidence: published });
+      else expect(result).toBeNull();
+      expect(model).toHaveBeenCalledTimes(2);
+      const call = model.mock.calls[1] as unknown as [
+        unknown,
+        { body: string },
+      ];
+      const request = JSON.parse(call[1].body) as {
+        messages: { content: string }[];
+      };
+      expect(JSON.parse(request.messages[1]?.content ?? '{}')).toMatchObject({
+        customerFactQuotes: [],
+        matchedIntentIds: [],
+      });
+    },
+  );
   it('still rejects unsupported text after reconciling clarification topics', async () => {
     const question = 'I need a tailored suit';
     const model = provider(
@@ -1441,7 +1481,11 @@ describe('Evidence and long-message response boundaries', () => {
       missingTopics: [],
       matchedIntentIds: [],
       ownerFollowUpRequired: false,
-      customerFactQuotes: ['my budget is ₹20,000'],
+      customerFactQuotes: [
+        'my budget is ₹20,000',
+        'an unrelated previous customer request',
+        'my budget is ₹20,000',
+      ],
       requestCoverage: [
         {
           excerpt: 'I want a website',
@@ -1464,6 +1508,16 @@ describe('Evidence and long-message response boundaries', () => {
       ]),
     ).resolves.toMatchObject({ reply });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    const call = fetchMock.mock.calls[1] as unknown as [
+      unknown,
+      { body: string },
+    ];
+    const request = JSON.parse(call[1].body) as {
+      messages: { content: string }[];
+    };
+    expect(JSON.parse(request.messages[1]?.content ?? '{}')).toMatchObject({
+      customerFactQuotes: ['my budget is ₹20,000'],
+    });
   });
 
   it('rejects model-invented customer budget evidence', async () => {
