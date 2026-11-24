@@ -177,6 +177,23 @@ describe('Business assistant owner isolation (code-only tests)', () => {
     expect(tx.portfolioAssistant.upsert).not.toHaveBeenCalled();
   });
 
+  it('does not allow an active ready tenant to replace recovery with the shipped example', async () => {
+    const { service, tx } = setup();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      ...config,
+      aiEnabled: true,
+    });
+    await expect(
+      service.put(
+        clinicId,
+        'OWNER',
+        { ...config, fallbackText: defaultBusinessAssistantText.fallbackText },
+        'actor',
+      ),
+    ).rejects.toThrow('Publish your own recovery message');
+    expect(tx.portfolioAssistant.upsert).not.toHaveBeenCalled();
+  });
+
   it('saves the per-business lead-analysis choice independently of AI replies', async () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-openrouter-key');
     vi.stubEnv('OPENROUTER_MODEL', 'test-model');

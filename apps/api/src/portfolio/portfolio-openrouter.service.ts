@@ -1935,210 +1935,214 @@ export class PortfolioOpenRouterService {
       }
     }
 
-    const authorized = await withTenantTransaction(this.database.client, clinicId, async (tx) => {
-      // Follow-up cases may require the clinic lock. Use the same lock order
-      // as inbound webhook transactions to avoid SHARE-to-UPDATE deadlocks.
-      await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM conversations WHERE clinic_id = ${clinicId}::uuid AND id = ${conversationId}::uuid FOR UPDATE`;
-      const current = await tx.conversation.findFirst({
-        where: {
-          id: conversationId,
-          clinicId,
-          mode: 'BOT',
-          automationRevision: revision,
-          lastInboundAt: inbound.createdAt,
-          patient: { deletedAt: null },
-          clinic: {
-            status: 'ACTIVE',
-            deletedAt: null,
-            portfolioActivatedAt: { not: null },
-          },
-        },
-        select: { id: true, botContextJson: true },
-      });
-      if (!current) return null;
-      if (
-        (await this.latestInboundSource(tx, input, inbound.createdAt)) !==
-        source
-      )
-        return null;
-      // Only server-validated actions survive an AI outage. Their internal
-      // draft wording MUST NOT be sent automatically to the customer.
-      const unchanged =
-        (input.workflow === true || assistant?.aiEnabled === true) &&
-        (await this.sameConfiguration(tx, clinicId, knowledge, assistant));
-      if (!unchanged) return null;
-      // Never send the application's shipped fallback or a code-written
-      // booking prompt. An owner-custom reply is permitted after the inbound
-      // question is recorded in Inbox; otherwise leave the message unsent.
-      const configuredFallback = assistant?.fallbackText.trim();
-      const ownerFallback =
-        configuredFallback &&
-        configuredFallback !== defaultBusinessAssistantText.fallbackText
-          ? configuredFallback
-          : null;
-      const isFallbackFailure = !answer;
-      const needsOwnerCase =
-        isFallbackFailure ||
-        unresolvedTopics.length > 0 ||
-        ownerFollowUpRequired;
-      const parsedState = z
-        .object({
-          flow: z.literal('BUSINESS_WHATSAPP_V1'),
-          fallbackCount: z.number().int().min(0).max(3).optional(),
-          pendingOwnerTopics: z
-            .array(
-              z.object({
-                excerpt: z.string().trim().min(1).max(160),
-                source: z.string().min(1).max(1000),
-                createdAt: z.iso.datetime(),
-              }),
-            )
-            .max(24)
-            .optional(),
-        })
-        .loose()
-        .safeParse(current.botContextJson);
-      const priorFallbacks = parsedState.success
-        ? (parsedState.data.fallbackCount ?? 0)
-        : 0;
-      const pendingUpdates = [
-        ...unresolvedTopics.map((excerpt) => ({
-          excerpt,
-          source,
-          createdAt: inbound.createdAt.toISOString(),
-        })),
-        ...(ownerFollowUpRequired && unresolvedTopics.length === 0
-          ? [
-              {
-                excerpt: customerQuestion.slice(0, 160),
-                source,
-                createdAt: inbound.createdAt.toISOString(),
-              },
-            ]
-          : []),
-      ];
-      const pendingTopics = [
-        ...(parsedState.success
-          ? (parsedState.data.pendingOwnerTopics ?? [])
-          : []),
-        ...pendingUpdates,
-      ]
-        .filter(
-          (item, index, all) =>
-            all.findLastIndex(
-              (other) =>
-                other.source === item.source && other.excerpt === item.excerpt,
-            ) === index &&
-            inbound.createdAt.getTime() - Date.parse(item.createdAt) <
-              24 * 60 * 60_000,
-        )
-        .slice(-24);
-      // If generation cannot verify wording, do not expose the internal
-      // transactional workflow draft. An owner may always reply from Inbox.
-      const reply: TextReply | null = answer
-        ? { type: 'TEXT', text: answer }
-        : ownerFallback
-          ? { type: 'TEXT', text: ownerFallback }
-          : null;
-      // This write is the final send authorization under the conversation lock.
-      // An inbound or takeover that commits afterwards cannot retract an in-flight send.
-      const persisted = await tx.message.updateMany({
-        where: {
-          clinicId,
-          id: input.messageId,
-          status: 'QUEUED',
-          outboundSendState: 'SENDING',
-        },
-        data: {
-          textBody: reply?.text ?? null,
-          // Keep the source and original fallback until Meta acknowledges an
-          // answer so a rejected send must re-check freshness before retrying.
-        },
-      });
-      if (persisted.count !== 1) return null;
-      // Update only this conversation's durable fallback counter while the
-      // inbound source and automation revision are still locked and current.
-      if (parsedState.success && (needsOwnerCase || priorFallbacks > 0)) {
-        await tx.conversation.updateMany({
+    const authorized = await withTenantTransaction(
+      this.database.client,
+      clinicId,
+      async (tx) => {
+        // Follow-up cases may require the clinic lock. Use the same lock order
+        // as inbound webhook transactions to avoid SHARE-to-UPDATE deadlocks.
+        await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM conversations WHERE clinic_id = ${clinicId}::uuid AND id = ${conversationId}::uuid FOR UPDATE`;
+        const current = await tx.conversation.findFirst({
           where: {
-            clinicId,
             id: conversationId,
+            clinicId,
             mode: 'BOT',
             automationRevision: revision,
-          },
-          data: {
-            botContextJson: {
-              ...parsedState.data,
-              ...(pendingTopics.length
-                ? { pendingOwnerTopics: pendingTopics }
-                : {}),
-              // A verified owner-policy reply is not an AI failure.
-              fallbackCount: isFallbackFailure
-                ? Math.min(3, priorFallbacks + 1)
-                : 0,
+            lastInboundAt: inbound.createdAt,
+            patient: { deletedAt: null },
+            clinic: {
+              status: 'ACTIVE',
+              deletedAt: null,
+              portfolioActivatedAt: { not: null },
             },
           },
+          select: { id: true, botContextJson: true },
         });
-      }
-      // The fallback is only truthful when a persisted owner case exists.
-      // AI failures must not silently turn BOT into HUMAN: a customer may
-      // immediately correct the question or request an appointment.
-      if (needsOwnerCase) {
-        if (!this.inquiries) {
-          throw new Error('PORTFOLIO_INQUIRY_SERVICE_UNAVAILABLE');
-        }
-        const recipient = await tx.conversation.findFirstOrThrow({
-          where: { clinicId, id: conversationId },
-          select: {
-            patient: { select: { whatsappE164: true, name: true } },
-          },
-        });
-        await this.inquiries.recordInboundInTransaction(
-          tx,
-          clinicId,
-          {
-            sourceMessageId: source,
-            customerPhone: recipient.patient.whatsappE164,
-            ...(recipient.patient.name
-              ? { customerName: recipient.patient.name }
-              : {}),
-            subject: customerQuestion.slice(0, 500),
-            receivedAt: inbound.createdAt.toISOString(),
-          },
-          unresolvedTopics.length
-            ? [
-                customerQuestion,
-                '',
-                'Questions requiring owner confirmation:',
-                ...unresolvedTopics.map((topic) => '- ' + topic),
-              ].join('\n')
-            : customerQuestion,
-        );
-        await this.audit.record(tx, {
-          action: 'BUSINESS_AI_OWNER_FOLLOWUP_SAVED',
-          actorType: 'SYSTEM',
-          before: {},
-          after: {
+        if (!current) return null;
+        if (
+          (await this.latestInboundSource(tx, input, inbound.createdAt)) !==
+          source
+        )
+          return null;
+        // Only server-validated actions survive an AI outage. Their internal
+        // draft wording MUST NOT be sent automatically to the customer.
+        const unchanged =
+          (input.workflow === true || assistant?.aiEnabled === true) &&
+          (await this.sameConfiguration(tx, clinicId, knowledge, assistant));
+        if (!unchanged) return null;
+        // Never send the application's shipped fallback or a code-written
+        // booking prompt. An owner-custom reply is permitted after the inbound
+        // question is recorded in Inbox; otherwise leave the message unsent.
+        const configuredFallback = assistant?.fallbackText.trim();
+        const ownerFallback =
+          configuredFallback &&
+          configuredFallback !== defaultBusinessAssistantText.fallbackText
+            ? configuredFallback
+            : null;
+        const isFallbackFailure = !answer;
+        const needsOwnerCase =
+          isFallbackFailure ||
+          unresolvedTopics.length > 0 ||
+          ownerFollowUpRequired;
+        const parsedState = z
+          .object({
+            flow: z.literal('BUSINESS_WHATSAPP_V1'),
+            fallbackCount: z.number().int().min(0).max(3).optional(),
+            pendingOwnerTopics: z
+              .array(
+                z.object({
+                  excerpt: z.string().trim().min(1).max(160),
+                  source: z.string().min(1).max(1000),
+                  createdAt: z.iso.datetime(),
+                }),
+              )
+              .max(24)
+              .optional(),
+          })
+          .loose()
+          .safeParse(current.botContextJson);
+        const priorFallbacks = parsedState.success
+          ? (parsedState.data.fallbackCount ?? 0)
+          : 0;
+        const pendingUpdates = [
+          ...unresolvedTopics.map((excerpt) => ({
+            excerpt,
             source,
-            reason: ownerFollowUpRequired
-              ? 'owner_policy'
-              : (failureReason ?? 'not_grounded'),
+            createdAt: inbound.createdAt.toISOString(),
+          })),
+          ...(ownerFollowUpRequired && unresolvedTopics.length === 0
+            ? [
+                {
+                  excerpt: customerQuestion.slice(0, 160),
+                  source,
+                  createdAt: inbound.createdAt.toISOString(),
+                },
+              ]
+            : []),
+        ];
+        const pendingTopics = [
+          ...(parsedState.success
+            ? (parsedState.data.pendingOwnerTopics ?? [])
+            : []),
+          ...pendingUpdates,
+        ]
+          .filter(
+            (item, index, all) =>
+              all.findLastIndex(
+                (other) =>
+                  other.source === item.source && other.excerpt === item.excerpt,
+              ) === index &&
+              inbound.createdAt.getTime() - Date.parse(item.createdAt) <
+                24 * 60 * 60_000,
+          )
+          .slice(-24);
+        // If generation cannot verify wording, do not expose the internal
+        // transactional workflow draft. An owner may always reply from Inbox.
+        const reply: TextReply | null = answer
+          ? { type: 'TEXT', text: answer }
+          : ownerFallback
+            ? { type: 'TEXT', text: ownerFallback }
+            : null;
+        // This write is the final send authorization under the conversation lock.
+        // An inbound or takeover that commits afterwards cannot retract an in-flight send.
+        const persisted = await tx.message.updateMany({
+          where: {
+            clinicId,
+            id: input.messageId,
+            status: 'QUEUED',
+            outboundSendState: 'SENDING',
           },
-          clinicId,
-          entityId: conversationId,
-          entityType: 'CONVERSATION',
-          requestId: currentRequestId(),
+          data: {
+            textBody: reply?.text ?? null,
+            // Keep the source and original fallback until Meta acknowledges an
+            // answer so a rejected send must re-check freshness before retrying.
+          },
         });
-      }
-      const handedOff = false;
-      // No internal workflow draft is delivered as a canned customer reply.
-      return {
-        content: reply,
-        handedOff,
-        ...(failureReason ? { failureReason } : {}),
-      };
-    });
+        if (persisted.count !== 1) return null;
+        // Update only this conversation's durable fallback counter while the
+        // inbound source and automation revision are still locked and current.
+        if (parsedState.success && (needsOwnerCase || priorFallbacks > 0)) {
+          await tx.conversation.updateMany({
+            where: {
+              clinicId,
+              id: conversationId,
+              mode: 'BOT',
+              automationRevision: revision,
+            },
+            data: {
+              botContextJson: {
+                ...parsedState.data,
+                ...(pendingTopics.length
+                  ? { pendingOwnerTopics: pendingTopics }
+                  : {}),
+                // A verified owner-policy reply is not an AI failure.
+                fallbackCount: isFallbackFailure
+                  ? Math.min(3, priorFallbacks + 1)
+                  : 0,
+              },
+            },
+          });
+        }
+        // The fallback is only truthful when a persisted owner case exists.
+        // AI failures must not silently turn BOT into HUMAN: a customer may
+        // immediately correct the question or request an appointment.
+        if (needsOwnerCase) {
+          if (!this.inquiries) {
+            throw new Error('PORTFOLIO_INQUIRY_SERVICE_UNAVAILABLE');
+          }
+          const recipient = await tx.conversation.findFirstOrThrow({
+            where: { clinicId, id: conversationId },
+            select: {
+              patient: { select: { whatsappE164: true, name: true } },
+            },
+          });
+          await this.inquiries.recordInboundInTransaction(
+            tx,
+            clinicId,
+            {
+              sourceMessageId: source,
+              customerPhone: recipient.patient.whatsappE164,
+              ...(recipient.patient.name
+                ? { customerName: recipient.patient.name }
+                : {}),
+              subject: customerQuestion.slice(0, 500),
+              receivedAt: inbound.createdAt.toISOString(),
+            },
+            unresolvedTopics.length
+              ? [
+                  customerQuestion,
+                  '',
+                  'Questions requiring owner confirmation:',
+                  ...unresolvedTopics.map((topic) => '- ' + topic),
+                ].join('\n')
+              : customerQuestion,
+          );
+          await this.audit.record(tx, {
+            action: 'BUSINESS_AI_OWNER_FOLLOWUP_SAVED',
+            actorType: 'SYSTEM',
+            before: {},
+            after: {
+              source,
+              reason: ownerFollowUpRequired
+                ? 'owner_policy'
+                : (failureReason ?? 'not_grounded'),
+            },
+            clinicId,
+            entityId: conversationId,
+            entityType: 'CONVERSATION',
+            requestId: currentRequestId(),
+          });
+        }
+        const handedOff = false;
+        // No internal workflow draft is delivered as a canned customer reply.
+        return {
+          content: reply,
+          handedOff,
+          ...(failureReason ? { failureReason } : {}),
+        };
+      },
+    );
     if (authorized && verifiedReplyToCache) {
       const { cacheKey, reply, missingTopics, ownerFollowUpRequired } =
         verifiedReplyToCache;
@@ -2165,6 +2169,18 @@ export class PortfolioOpenRouterService {
           () => this.verifiedReplies.delete(cacheKey),
           ttl,
         ).unref(),
+      });
+    }
+    if (authorized?.content === null) {
+      // The owner case was committed before this diagnostic; no raw prompt,
+      // customer text, provider ID or credentials are included.
+      logger.warn({
+        event: 'BUSINESS_AI_NO_AUTHORIZED_REPLY',
+        clinicId,
+        conversationId,
+        messageId: input.messageId,
+        ownerCaseSaved: true,
+        failureReason: authorized.failureReason ?? 'configuration_unavailable',
       });
     }
     return authorized;

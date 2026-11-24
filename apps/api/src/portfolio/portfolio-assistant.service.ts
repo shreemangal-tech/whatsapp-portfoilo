@@ -627,126 +627,132 @@ export class PortfolioAssistantService {
     const parsed = updateBusinessAssistantConfigSchema.safeParse(raw);
     if (!parsed.success)
       throw new BadRequestException(z.treeifyError(parsed.error));
-    const saved = await withTenantTransaction(this.database.client, businessId, async (tx) => {
-      await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${businessId}::uuid FOR UPDATE`;
-      const previous = await tx.portfolioAssistant.findUnique({
-        where: { clinicId: businessId },
-      });
-      if (
-        parsed.data.aiEnabled === true &&
-        previous?.aiEnabled !== true &&
-        !isOpenRouterConfigured()
-      ) {
-        throw new BadRequestException(
-          'AI replies are unavailable until OpenRouter is configured.',
-        );
-      }
-      const effectiveAi = parsed.data.aiEnabled ?? previous?.aiEnabled ?? false;
-      // Owner publication is the existing approval boundary. Preserve legacy
-      // enabled tenants, but do not allow a new activation without recovery.
-      if (
-        effectiveAi &&
-        previous?.aiEnabled !== true &&
-        parsed.data.fallbackText === defaultBusinessAssistantText.fallbackText
-      ) {
-        throw new BadRequestException(
-          'Publish your own recovery message before enabling AI replies.',
-        );
-      }
-      const effectiveLeads =
-        parsed.data.leadAnalysisEnabled ??
-        previous?.leadAnalysisEnabled ??
-        false;
-      if (effectiveLeads && !effectiveAi)
-        throw new BadRequestException(
-          'Turn on AI replies before enabling automatic lead analysis.',
-        );
-      const saved = await tx.portfolioAssistant.upsert({
-        where: { clinicId: businessId },
-        create: {
-          clinicId: businessId,
-          aiEnabled: parsed.data.aiEnabled ?? false,
-          leadAnalysisEnabled: parsed.data.leadAnalysisEnabled ?? false,
-          welcomeText: parsed.data.welcomeText,
-          fallbackText: parsed.data.fallbackText,
-          businessInstructions: parsed.data.businessInstructions ?? '',
-          responseTargetMinutes: parsed.data.responseTargetMinutes ?? null,
-          handoffEmailEnabled: parsed.data.handoffEmailEnabled ?? false,
-          itemsJson: parsed.data.items,
-          intentIndexRequestedAt: new Date(),
-          intentIndexNextAttemptAt: new Date(),
-        },
-        update: {
-          ...(parsed.data.aiEnabled === undefined
-            ? {}
-            : { aiEnabled: parsed.data.aiEnabled }),
-          ...(parsed.data.leadAnalysisEnabled === undefined
-            ? {}
-            : { leadAnalysisEnabled: parsed.data.leadAnalysisEnabled }),
-          welcomeText: parsed.data.welcomeText,
-          fallbackText: parsed.data.fallbackText,
-          ...(parsed.data.businessInstructions === undefined
-            ? {}
-            : { businessInstructions: parsed.data.businessInstructions }),
-          ...(parsed.data.responseTargetMinutes === undefined
-            ? {}
-            : { responseTargetMinutes: parsed.data.responseTargetMinutes }),
-          ...(parsed.data.handoffEmailEnabled === undefined
-            ? {}
-            : { handoffEmailEnabled: parsed.data.handoffEmailEnabled }),
-          itemsJson: parsed.data.items,
-          intentIndexRequestedAt: new Date(),
-          intentIndexNextAttemptAt: new Date(),
-          intentIndexClaimedAt: null,
-          intentIndexWorkJson: {},
-          intentIndexAttempts: 0,
-          intentIndexLastError: null,
-        },
-      });
-      const after = businessAssistantConfigSchema.parse({
-        businessId,
-        aiEnabled: saved.aiEnabled,
-        leadAnalysisEnabled: saved.leadAnalysisEnabled,
-        aiAvailable: isOpenRouterConfigured(),
-        intentLearningStatus: saved.aiEnabled ? 'UPDATING' : 'DISABLED',
-        welcomeText: saved.welcomeText,
-        fallbackText: saved.fallbackText,
-        businessInstructions: saved.businessInstructions,
-        responseTargetMinutes: saved.responseTargetMinutes ?? null,
-        handoffEmailEnabled: saved.handoffEmailEnabled,
-        items: saved.itemsJson,
-        updatedAt: saved.updatedAt.toISOString(),
-      });
-      await this.audit.record(tx, {
-        action: 'BUSINESS_ASSISTANT_UPDATED',
-        actorUserId,
-        before:
-          previous === null
-            ? { configured: false }
-            : {
-                aiEnabled: previous.aiEnabled,
-                leadAnalysisEnabled: previous.leadAnalysisEnabled,
-                welcomeText: previous.welcomeText,
-                fallbackText: previous.fallbackText,
-                businessInstructions: previous.businessInstructions,
-                responseTargetMinutes: previous.responseTargetMinutes,
-                handoffEmailEnabled: previous.handoffEmailEnabled,
-                items: previous.itemsJson,
-              },
-        after: {
-          ...parsed.data,
+    const saved = await withTenantTransaction(
+      this.database.client,
+      businessId,
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${businessId}::uuid FOR UPDATE`;
+        const previous = await tx.portfolioAssistant.findUnique({
+          where: { clinicId: businessId },
+        });
+        if (
+          parsed.data.aiEnabled === true &&
+          previous?.aiEnabled !== true &&
+          !isOpenRouterConfigured()
+        ) {
+          throw new BadRequestException(
+            'AI replies are unavailable until OpenRouter is configured.',
+          );
+        }
+        const effectiveAi = parsed.data.aiEnabled ?? previous?.aiEnabled ?? false;
+        // Owner publication is the existing approval boundary. Legacy tenants
+        // may keep their current setup; a ready tenant cannot silently lose it.
+        if (
+          effectiveAi &&
+          parsed.data.fallbackText === defaultBusinessAssistantText.fallbackText &&
+          (previous?.aiEnabled !== true ||
+            previous.fallbackText.trim() !==
+            defaultBusinessAssistantText.fallbackText)
+        ) {
+          throw new BadRequestException(
+            'Publish your own recovery message before enabling AI replies.',
+          );
+        }
+        const effectiveLeads =
+          parsed.data.leadAnalysisEnabled ??
+          previous?.leadAnalysisEnabled ??
+          false;
+        if (effectiveLeads && !effectiveAi)
+          throw new BadRequestException(
+            'Turn on AI replies before enabling automatic lead analysis.',
+          );
+        const saved = await tx.portfolioAssistant.upsert({
+          where: { clinicId: businessId },
+          create: {
+            clinicId: businessId,
+            aiEnabled: parsed.data.aiEnabled ?? false,
+            leadAnalysisEnabled: parsed.data.leadAnalysisEnabled ?? false,
+            welcomeText: parsed.data.welcomeText,
+            fallbackText: parsed.data.fallbackText,
+            businessInstructions: parsed.data.businessInstructions ?? '',
+            responseTargetMinutes: parsed.data.responseTargetMinutes ?? null,
+            handoffEmailEnabled: parsed.data.handoffEmailEnabled ?? false,
+            itemsJson: parsed.data.items,
+            intentIndexRequestedAt: new Date(),
+            intentIndexNextAttemptAt: new Date(),
+          },
+          update: {
+            ...(parsed.data.aiEnabled === undefined
+              ? {}
+              : { aiEnabled: parsed.data.aiEnabled }),
+            ...(parsed.data.leadAnalysisEnabled === undefined
+              ? {}
+              : { leadAnalysisEnabled: parsed.data.leadAnalysisEnabled }),
+            welcomeText: parsed.data.welcomeText,
+            fallbackText: parsed.data.fallbackText,
+            ...(parsed.data.businessInstructions === undefined
+              ? {}
+              : { businessInstructions: parsed.data.businessInstructions }),
+            ...(parsed.data.responseTargetMinutes === undefined
+              ? {}
+              : { responseTargetMinutes: parsed.data.responseTargetMinutes }),
+            ...(parsed.data.handoffEmailEnabled === undefined
+              ? {}
+              : { handoffEmailEnabled: parsed.data.handoffEmailEnabled }),
+            itemsJson: parsed.data.items,
+            intentIndexRequestedAt: new Date(),
+            intentIndexNextAttemptAt: new Date(),
+            intentIndexClaimedAt: null,
+            intentIndexWorkJson: {},
+            intentIndexAttempts: 0,
+            intentIndexLastError: null,
+          },
+        });
+        const after = businessAssistantConfigSchema.parse({
+          businessId,
           aiEnabled: saved.aiEnabled,
           leadAnalysisEnabled: saved.leadAnalysisEnabled,
+          aiAvailable: isOpenRouterConfigured(),
+          intentLearningStatus: saved.aiEnabled ? 'UPDATING' : 'DISABLED',
+          welcomeText: saved.welcomeText,
+          fallbackText: saved.fallbackText,
+          businessInstructions: saved.businessInstructions,
           responseTargetMinutes: saved.responseTargetMinutes ?? null,
           handoffEmailEnabled: saved.handoffEmailEnabled,
-        },
-        clinicId: businessId,
-        entityId: businessId,
-        entityType: 'BusinessAssistant',
-        requestId: currentRequestId(),
-      });
-      return after;
-    });
+          items: saved.itemsJson,
+          updatedAt: saved.updatedAt.toISOString(),
+        });
+        await this.audit.record(tx, {
+          action: 'BUSINESS_ASSISTANT_UPDATED',
+          actorUserId,
+          before:
+            previous === null
+              ? { configured: false }
+              : {
+                  aiEnabled: previous.aiEnabled,
+                  leadAnalysisEnabled: previous.leadAnalysisEnabled,
+                  welcomeText: previous.welcomeText,
+                  fallbackText: previous.fallbackText,
+                  businessInstructions: previous.businessInstructions,
+                  responseTargetMinutes: previous.responseTargetMinutes,
+                  handoffEmailEnabled: previous.handoffEmailEnabled,
+                  items: previous.itemsJson,
+                },
+          after: {
+            ...parsed.data,
+            aiEnabled: saved.aiEnabled,
+            leadAnalysisEnabled: saved.leadAnalysisEnabled,
+            responseTargetMinutes: saved.responseTargetMinutes ?? null,
+            handoffEmailEnabled: saved.handoffEmailEnabled,
+          },
+          clinicId: businessId,
+          entityId: businessId,
+          entityType: 'BusinessAssistant',
+          requestId: currentRequestId(),
+        });
+        return after;
+      },
+    );
     // Durable intent-index work was enqueued in the same PostgreSQL commit.
     // Publishing must never block on a model call.
     return saved;
