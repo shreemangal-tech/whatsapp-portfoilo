@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 
 // Run only as a standalone process. The existing verified reply function is
 // deliberately reused; this is not the unaccepted V2 end-to-end pipeline.
@@ -10,8 +11,10 @@ export async function collectAnswerCandidates({ fixtures, selectAnswer, maxCalls
   let calls = 0, credits = 0, stopReason = null;
   const rows = [];
   const restore = installFetchGuard(() => {
-    if (calls >= maxCalls || credits >= maxCredits || stopReason)
+    if (calls >= maxCalls || credits >= maxCredits || stopReason) {
+      stopReason ??= 'BUDGET_THRESHOLD';
       throw Error('ANSWER_BENCHMARK_BUDGET_EXHAUSTED');
+    }
     calls++;
   });
   try {
@@ -55,7 +58,9 @@ export async function collectAnswerCandidates({ fixtures, selectAnswer, maxCalls
 
 // CLI cannot accept a customer corpus. Restricted test account/key and
 // explicit paid approval are required. The synthetic output file is private.
-if (process.env.P3_ALLOW_PAID_ANSWER_BENCHMARK === 'true' && process.argv[1]?.endsWith('/answer-benchmark.mjs')) {
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  if (process.env.P3_ALLOW_PAID_ANSWER_BENCHMARK !== 'true')
+    throw Error('PAID_ANSWER_BENCHMARK_NOT_APPROVED');
   const model = process.env.OPENROUTER_MODEL?.trim();
   if (!model || !process.env.OPENROUTER_API_KEY?.trim() || !process.env.P3_ANSWER_OUTPUT)
     throw Error('ANSWER_BENCHMARK_ENV_MISSING');
