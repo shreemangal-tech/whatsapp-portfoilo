@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 
 import { DatabaseService } from '../../database/database.service.js';
 import { META_PROVIDER_NAME } from '../meta/meta.constants.js';
+import { OutboundMessageProcessor } from './outbound-message-processor.service.js';
 import {
   OUTBOUND_MESSAGE_QUEUE,
   type OutboundMessageQueue,
@@ -36,6 +37,7 @@ export class OutboundMessageDispatcher
     private readonly database: DatabaseService,
     @Inject(OUTBOUND_MESSAGE_QUEUE)
     private readonly queue: OutboundMessageQueue,
+    private readonly processor: OutboundMessageProcessor,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -55,6 +57,9 @@ export class OutboundMessageDispatcher
     if (this.reconciling) return;
     this.reconciling = true;
     try {
+      // PostgreSQL must account for abandoned claims even when Redis lost
+      // their jobs. This only marks uncertainty; it never repeats a send.
+      await this.processor.reconcileStrandedSends();
       const pending = await this.database.client.$queryRaw<
         PendingOutboundMessage[]
       >`

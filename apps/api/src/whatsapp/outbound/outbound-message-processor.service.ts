@@ -588,18 +588,11 @@ export class OutboundMessageProcessor {
         });
       } catch (error) {
         // The Meta send has not started. A database failure here can safely retry.
-        await this.database.client.message.updateMany({
-          where: {
-            clinicId: data.clinicId,
-            id: message.id,
-            status: 'QUEUED',
-            outboundSendState: 'SENDING',
-          },
-          data: {
-            outboundSendState: 'NOT_STARTED',
-            outboundSendStartedAt: null,
-          },
-        });
+        await this.resetUnsentClaim(
+          data.clinicId,
+          message.id,
+          message.outboundSendAttempts + 1,
+        );
         throw error;
       }
       if (prepared === null) {
@@ -633,6 +626,60 @@ export class OutboundMessageProcessor {
         await this.fail(message.id, 'MESSAGING_WINDOW_CLOSED');
         throw new UnrecoverableError('MESSAGING_WINDOW_CLOSED');
       }
+    }
+    // Preparation can outlive the original claim. A recovery scan or receipt
+    // may have revoked/resolved it while a model was running. Renew only this
+    // exact attempt immediately before crossing the external send boundary.
+    // After this update, an already-started provider call cannot be recalled.
+    const dispatchClaim = await this.database.client.message
+      .updateMany({
+        data: { outboundSendStartedAt: new Date() },
+        where: {
+          clinicId: data.clinicId,
+          id: message.id,
+          status: 'QUEUED',
+          outboundSendState: 'SENDING',
+          outboundSendAttempts: message.outboundSendAttempts + 1,
+          providerMessageId: null,
+          ...(message.senderType === 'BOT'
+            ? {
+                conversation: {
+                  mode: message.conversation.mode,
+                  automationRevision: message.conversation.automationRevision,
+                  patient: { deletedAt: null },
+                  clinic: { status: 'ACTIVE', deletedAt: null },
+                },
+              }
+            : {}),
+        },
+      })
+      .catch(async (error: unknown) => {
+        // Even an unknown transaction acknowledgement here precedes all
+        // provider I/O, so only this attempt can safely return to the queue.
+        await this.resetUnsentClaim(
+          data.clinicId,
+          message.id,
+          message.outboundSendAttempts + 1,
+        );
+        throw error;
+      });
+    if (dispatchClaim.count !== 1) {
+      // If owner control changed, suppress only this still-unstarted attempt.
+      // A receipt, uncertain outcome or newer attempt must remain untouched.
+      if (message.senderType === 'BOT') {
+        await this.fail(
+          message.id,
+          'BUSINESS_AI_REPLY_SUPERSEDED',
+          'SENDING',
+          message.outboundSendAttempts + 1,
+        );
+      }
+      this.logger.warn({
+        event: 'OUTBOUND_SEND_CLAIM_LOST',
+        clinicId: data.clinicId,
+        messageId: message.id,
+      });
+      return;
     }
     const toE164 = recipient.patient.whatsappE164;
     try {
@@ -871,6 +918,63 @@ export class OutboundMessageProcessor {
     return 'WhatsApp could not send this message because Meta is temporarily unavailable.';
   }
 
+  private async resetUnsentClaim(
+    clinicId: string,
+    messageId: string,
+    attempt: number,
+  ): Promise<void> {
+    await this.database.client.message.updateMany({
+      where: {
+        clinicId,
+        id: messageId,
+        status: 'QUEUED',
+        outboundSendState: 'SENDING',
+        outboundSendAttempts: attempt,
+        providerMessageId: null,
+      },
+      data: { outboundSendState: 'NOT_STARTED', outboundSendStartedAt: null },
+    });
+  }
+
+  async reconcileStrandedSends(): Promise<void> {
+    const staleBefore = new Date(
+      Date.now() -
+        (this.providerConfig.requestTimeoutMs +
+          OUTBOUND_WORKER_LOCK_DURATION_MS),
+    );
+    const stranded = await this.database.client.message.findMany({
+      where: {
+        direction: 'OUTBOUND',
+        status: 'QUEUED',
+        outboundSendState: 'SENDING',
+        providerMessageId: null,
+        OR: [
+          { outboundSendStartedAt: null },
+          { outboundSendStartedAt: { lte: staleBefore } },
+        ],
+      },
+      select: { clinicId: true, id: true },
+      orderBy: [{ outboundSendStartedAt: 'asc' }, { id: 'asc' }],
+      take: 500,
+    });
+    for (const message of stranded) {
+      // Conditional update preserves a receipt or renewed claim racing the
+      // scan. No channel credential, queue record or model is needed here.
+      const outcome = await this.markUncertainIfUnresolved(
+        message.clinicId,
+        message.id,
+        staleBefore,
+      );
+      if (outcome === 'MARKED') {
+        this.logger.warn({
+          event: 'OUTBOUND_STRANDED_SEND_UNCERTAIN',
+          clinicId: message.clinicId,
+          messageId: message.id,
+        });
+      }
+    }
+  }
+
   async markRetryExhausted(data: OutboundMessageJobData): Promise<void> {
     const message = await this.database.client.message.findFirst({
       where: {
@@ -930,6 +1034,7 @@ export class OutboundMessageProcessor {
     messageId: string,
     code: string,
     expectedState: 'NOT_STARTED' | 'SENDING' = 'SENDING',
+    expectedAttempt?: number,
   ): Promise<void> {
     const message = await this.database.client.$transaction(
       async (transaction) => {
@@ -951,6 +1056,9 @@ export class OutboundMessageProcessor {
             status: 'QUEUED',
             outboundSendState: expectedState,
             providerMessageId: null,
+            ...(expectedAttempt === undefined
+              ? {}
+              : { outboundSendAttempts: expectedAttempt }),
           },
         });
         if (updated.count === 0) return null;

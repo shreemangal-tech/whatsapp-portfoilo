@@ -481,3 +481,53 @@ test('owner sees the AI failure reason without a misleading reconnect instructio
     ).toBeVisible();
   }
 });
+
+test('owner can distinguish uncertain WhatsApp delivery from sending', async ({
+  page,
+}) => {
+  test.skip(process.env.NEXT_PUBLIC_WORKSPACE_MODE !== 'portfolio');
+  await installDeterministicApi(page, { inboxManagement: true });
+  await page.route('**/conversations/*/messages?*', async (route) => {
+    const conversationId = new URL(route.request().url()).pathname
+      .split('/')
+      .at(-2);
+    await route.fulfill({
+      json: [
+        {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          conversationId,
+          createdAt: '2026-09-24T04:05:00.000Z',
+          direction: 'OUTBOUND',
+          senderType: 'BOT',
+          messageType: 'TEXT',
+          status: 'QUEUED',
+          textBody: 'Synthetic uncertain message',
+          structuredPayload: null,
+          failureCode: 'OUTBOUND_DELIVERY_UNCERTAIN',
+          failureMessage:
+            'Meta may have accepted this message. Automatic resend is paused until a provider status callback reconciles it.',
+          providerMessageId: null,
+          sentByUser: null,
+        },
+      ],
+    });
+  });
+  await page.goto('/?view=Inbox');
+  await page
+    .getByLabel(/Email address|Email or login ID/)
+    .fill('owner@example.test');
+  await page.locator('input[type=password]').fill('synthetic-password');
+  await page.getByRole('button', { name: 'Sign in securely' }).click();
+  await page.getByRole('button', { name: /Asha Mehta/ }).click();
+  const thread = page.getByRole('region', {
+    name: 'Conversation with Asha Mehta',
+  });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(
+      thread.getByText('Delivery uncertain', { exact: true }),
+    ).toBeVisible();
+    await expect(thread.getByText(/Automatic resend is paused/)).toBeVisible();
+    await expect(thread.getByText('Sending…', { exact: true })).toHaveCount(0);
+  }
+});

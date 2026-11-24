@@ -148,6 +148,10 @@ function MessageBubble({
   templates: ConversationTemplateOption[];
 }) {
   const outbound = message.direction === 'OUTBOUND';
+  const uncertain =
+    outbound &&
+    message.status === 'QUEUED' &&
+    message.failureCode === 'OUTBOUND_DELIVERY_UNCERTAIN';
   const body = displayMessageText(message, templates);
 
   return (
@@ -174,14 +178,16 @@ function MessageBubble({
         <span>{formatClinicTime(message.createdAt, clinicTimezone)}</span>
         {outbound && (
           <span
-            className={`inbox-v2-delivery delivery-${message.status.toLowerCase()}`}
+            className={`inbox-v2-delivery delivery-${uncertain ? 'uncertain' : message.status.toLowerCase()}`}
           >
-            {deliveryStatusLabel(message.status)}
+            {uncertain
+              ? 'Delivery uncertain'
+              : deliveryStatusLabel(message.status)}
           </span>
         )}
         {message.sentByUser !== null && <span>{message.sentByUser.name}</span>}
       </div>
-      {message.status === 'FAILED' && (
+      {(message.status === 'FAILED' || uncertain) && (
         <div className="inbox-v2-message-failure" role="status">
           <CircleAlert aria-hidden="true" size={14} />
           <span>{friendlyDeliveryError(message)}</span>
@@ -294,6 +300,9 @@ function messageTypeLabel(message: ConversationMessage): string {
 }
 
 function friendlyDeliveryError(message: ConversationMessage): string {
+  if (message.failureCode === 'OUTBOUND_DELIVERY_UNCERTAIN') {
+    return 'WhatsApp may have accepted this message. Automatic resend is paused while delivery is checked.';
+  }
   if (
     message.failureCode === '190' ||
     message.failureCode === 'PROVIDER_AUTHENTICATION_FAILED'

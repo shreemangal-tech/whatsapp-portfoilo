@@ -20,6 +20,7 @@ import { PortfolioHandoffEmailService } from '../src/portfolio/portfolio-handoff
 import { PortfolioTurnPlannerService } from '../src/portfolio/portfolio-turn-planner.service.js';
 import { PortfolioIntentIndexerService } from '../src/portfolio/portfolio-intent-indexer.service.js';
 import { PortfolioAssistantService } from '../src/portfolio/portfolio-assistant.service.js';
+import { PortfolioOpenRouterService } from '../src/portfolio/portfolio-openrouter.service.js';
 import { latestPortfolioInbound } from '../src/whatsapp/outbound/portfolio-latest-inbound.js';
 import {
   finishPortfolioAiAttempt,
@@ -815,6 +816,217 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       status: 'QUEUED',
     });
     expect(http.requests).toHaveLength(requestCount);
+  });
+
+  it('recovers a lost queue job for a stale send without repeating provider delivery', async () => {
+    await database.client.conversation.update({
+      data: { lastInboundAt: new Date() },
+      where: { id: conversationId },
+    });
+    const queued = await service.queueMessage({
+      clinicId,
+      content: {
+        text: 'Worker disappeared after claiming this send',
+        type: 'TEXT',
+      },
+      conversationId,
+      senderType: 'BOT',
+    });
+    await database.client.message.update({
+      data: {
+        outboundSendStartedAt: new Date(Date.now() - 2 * 60_000),
+        outboundSendState: 'SENDING',
+      },
+      where: { id: queued.id },
+    });
+    queue.jobs.delete(queued.id);
+    const requestCount = http.requests.length;
+
+    await dispatcher.reconcile();
+    await dispatcher.reconcile();
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: queued.id },
+      }),
+    ).toMatchObject({
+      outboundSendState: 'UNCERTAIN',
+      failureCode: 'OUTBOUND_DELIVERY_UNCERTAIN',
+      providerMessageId: null,
+    });
+    expect(queue.jobs.has(queued.id)).toBe(false);
+    expect(http.requests).toHaveLength(requestCount);
+    // A delayed provider receipt can still resolve the original attempt.
+    // Duplicate processing and a late error must never regress delivery.
+    const providerMessageId = `wamid.stranded.${randomUUID()}`;
+    for (const status of ['DELIVERED', 'READ', 'FAILED'] as const) {
+      const occurredAt = new Date().toISOString();
+      const providerEventId = `${providerMessageId}:${status}:${occurredAt}`;
+      const receipt = await database.client.webhookEvent.create({
+        data: {
+          clinicId,
+          eventKey: providerEventId,
+          payloadHash: randomUUID().replaceAll('-', ''),
+          payloadJson: {
+            clientCorrelationId: queued.id,
+            occurredAt,
+            phoneNumberId: '800000000001',
+            providerEventId,
+            providerMessageId,
+            recipientE164: '+14155550100',
+            status,
+            type: 'MESSAGE_STATUS',
+            ...(status === 'FAILED' ? { failure: { code: '131026' } } : {}),
+          },
+          provider: META_PROVIDER_NAME,
+          whatsappConnectionId: connectionId,
+        },
+      });
+      const receiptJob = {
+        clinicId,
+        webhookEventId: receipt.id,
+        whatsappConnectionId: connectionId,
+      };
+      await webhookProcessor.process(receiptJob);
+      await webhookProcessor.process(receiptJob);
+    }
+    await dispatcher.reconcile();
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: queued.id },
+      }),
+    ).toMatchObject({
+      outboundSendState: 'ACKNOWLEDGED',
+      status: 'READ',
+      providerMessageId,
+      failureCode: null,
+    });
+    expect(queue.jobs.has(queued.id)).toBe(false);
+    expect(http.requests).toHaveLength(requestCount);
+  });
+
+  it('fences a slow preparation after recovery revokes its send claim', async () => {
+    const queued = await service.queueMessage({
+      clinicId,
+      content: { type: 'TEXT', text: 'Fixture draft' },
+      conversationId,
+      senderType: 'BOT',
+      portfolioAiSource: 'fixture-source',
+    });
+    const job = queue.jobs.get(queued.id);
+    if (!job) throw new Error('Expected an outbound job');
+    const prepare = vi
+      .spyOn(app.get(PortfolioOpenRouterService), 'prepare')
+      .mockImplementationOnce(async () => {
+        await database.client.message.update({
+          where: { id: queued.id },
+          data: { outboundSendStartedAt: new Date(Date.now() - 2 * 60_000) },
+        });
+        await dispatcher.reconcile();
+        return {
+          handedOff: false,
+          content: { type: 'TEXT', text: 'Fixture verified reply' },
+        };
+      });
+    const requestCount = http.requests.length;
+    try {
+      await processor.process(job);
+      expect(http.requests).toHaveLength(requestCount);
+      expect(
+        await database.client.message.findUniqueOrThrow({
+          where: { id: queued.id },
+        }),
+      ).toMatchObject({
+        outboundSendState: 'UNCERTAIN',
+        failureCode: 'OUTBOUND_DELIVERY_UNCERTAIN',
+        providerMessageId: null,
+      });
+    } finally {
+      prepare.mockRestore();
+    }
+  });
+
+  it('releases a known pre-send database failure for safe retry', async () => {
+    const queued = await service.queueMessage({
+      clinicId,
+      content: {
+        type: 'TEXT',
+        text: 'Retry after a pre-send database failure',
+      },
+      conversationId,
+      senderType: 'BOT',
+    });
+    const job = queue.jobs.get(queued.id);
+    if (!job) throw new Error('Expected an outbound job');
+    const requestCount = http.requests.length;
+    const update = vi
+      .spyOn(database.client.message, 'updateMany')
+      .mockRejectedValueOnce(
+        new Error('Synthetic pre-send database disconnect'),
+      );
+    try {
+      await expect(processor.process(job)).rejects.toThrow(
+        'Synthetic pre-send database disconnect',
+      );
+    } finally {
+      update.mockRestore();
+    }
+    expect(http.requests).toHaveLength(requestCount);
+    expect(
+      await database.client.message.findUniqueOrThrow({
+        where: { id: queued.id },
+      }),
+    ).toMatchObject({
+      outboundSendState: 'NOT_STARTED',
+      outboundSendAttempts: 1,
+      providerMessageId: null,
+    });
+    await processor.process(job);
+    await processor.process(job);
+    expect(http.requests).toHaveLength(requestCount + 1);
+  });
+
+  it('rechecks owner takeover at the final provider-send boundary', async () => {
+    const queued = await service.queueMessage({
+      clinicId,
+      content: { type: 'TEXT', text: 'Fixture draft before owner takeover' },
+      conversationId,
+      senderType: 'BOT',
+      portfolioAiSource: 'fixture-source',
+    });
+    const job = queue.jobs.get(queued.id);
+    if (!job) throw new Error('Expected an outbound job');
+    const prepare = vi
+      .spyOn(app.get(PortfolioOpenRouterService), 'prepare')
+      .mockImplementationOnce(async () => {
+        await database.client.conversation.update({
+          where: { id: conversationId },
+          data: { mode: 'HUMAN', automationRevision: { increment: 1 } },
+        });
+        return {
+          handedOff: false,
+          content: { type: 'TEXT', text: 'Fixture verified reply' },
+        };
+      });
+    const requestCount = http.requests.length;
+    try {
+      await processor.process(job);
+      expect(http.requests).toHaveLength(requestCount);
+      expect(
+        await database.client.message.findUniqueOrThrow({
+          where: { id: queued.id },
+        }),
+      ).toMatchObject({
+        status: 'FAILED',
+        failureCode: 'BUSINESS_AI_REPLY_SUPERSEDED',
+        providerMessageId: null,
+      });
+    } finally {
+      prepare.mockRestore();
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: { mode: 'BOT', automationRevision: { increment: 1 } },
+      });
+    }
   });
 
   it('does not blindly resend after an uncertain provider outcome', async () => {

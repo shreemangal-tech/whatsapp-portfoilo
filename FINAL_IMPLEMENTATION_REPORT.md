@@ -67,3 +67,32 @@ Read-only GitHub REST annotation inspection via the existing local Git credentia
 - A new real-DB regression reproduced INT-009: deleting the queue record while a stale `SENDING` message remains causes `dispatcher.reconcile()` to leave it stranded. `.codex-completion-stranded-red.log` fails at the missing recovered job. Fix and follow-up evidence belong to the next checkpoint; this test is intentionally excluded from the baseline restoration commit.
 
 This checkpoint restores executable tooling and exposes integration work; it does not enable V2 or certify P0–P3 acceptance.
+
+## Current official Meta contract research
+
+Meta's [business-scoped user ID documentation](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids) was retrieved directly on 24 November 2026. It documents portfolio-scoped IDs, phone-number omission, identifier regeneration, authentication-template restrictions and identity changes on the existing messages subscription. This resolves the prior documentation-access gap; actual account/API-version compatibility is still unverified. The separate system-reference/throughput requests were throttled, so they provide no fresh rate-limit verification. No parser, recipient path, phone requirement, webhook URL or BSUID activation was changed.
+
+## Outbound recovery checkpoint — 24 November 2026
+
+The production dispatcher previously scanned only `NOT_STARTED` messages. A lost Redis job could leave a persisted `SENDING` attempt without a worker to classify its outcome. A real PostgreSQL regression reproduced that failure before the fix.
+
+- The existing dispatcher now scans stale unresolved attempts through the existing processor. It marks them `UNCERTAIN` without enqueuing another send or calling Meta. Conditional writes preserve a concurrent receipt or renewed claim. An additive partial index supports this scan.
+- Immediately before provider I/O, the processor renews only its exact attempt and checks the original automation revision, conversation mode, active tenant and undeleted customer for bot messages. A recovery scan or owner takeover during preparation prevents that attempt from sending. Provider calls already in flight remain an unavoidable boundary.
+- A database exception before provider I/O resets only the same unsent attempt for safe retry. A newer attempt, reconciled receipt or uncertain outcome cannot be reset by that worker.
+- The owner inbox displays **Delivery uncertain** with a paused-resend explanation instead of indefinitely displaying **Sending…**. This owner diagnostic adds no customer-facing recovery wording and offers no blind resend.
+
+Actual affected integration result: **72/72 PASS** across outbound and appointment notification suites, `.codex-completion-final-outbound-verified.log`. New regressions cover a lost queue record, delayed/duplicate monotonic receipts, recovery during slow preparation, a pre-send database exception followed by exactly one provider call, and owner takeover after preparation. These are deterministic provider/model fault simulations over real PostgreSQL, not process-kill, network-partition or live-provider chaos certification. Focused Portfolio Chromium journeys, including uncertain delivery at desktop/mobile sizes, passed **3/3**, `.codex-completion-uncertain-browser-green.log`.
+
+The migration image ran as UID 100 and successfully executed `pnpm db:deploy` against the disposable database: **62 migrations, none pending**, `.codex-completion-migration-container-execution.log`. API and migration images built successfully. The API image predates the last owner-takeover predicate; its earlier readiness smoke is not final-source container certification. The normal index build still requires deployment-size/locking review before production approval.
+
+Current-source full integration, lint/typecheck and complete browser results are being collected separately. Earlier successful broad suites are retained as earlier evidence, not silently relabeled as current-source results. Full architecture integration, privacy erasure, RLS, approved copy, real pilot and release acceptance remain open. Paid comparisons remain pending because no spending limit has been authorized; no paid calls have been made.
+
+## Verification scheduling and additional infrastructure checks
+
+Current-source workspace lint passed (16 tasks, 14 cached), `.codex-completion-recovery-current-lint.log`. Production Compose configuration validation passed using an explicit synthetic environment file, without starting the stack. Production Nginx syntax validation passed using a one-day synthetic certificate; the existing `listen ... http2` directive emits deprecation warnings. Evidence: `.codex-completion-production-compose.log`, `.codex-completion-nginx-validation.log`.
+
+The complete Chromium stage passed 104 tests with 15 existing workspace-mode skips. The following cross-browser stage passed 11 and failed four Firefox scenarios while the host had approximately 0.55 GB free physical memory. The first layout trace has no completed browser evaluation response; deletion timed out while loading. This suggests resource contention but does not prove every failure environmental. Full command result remains FAIL. Artifacts and `.codex-completion-browser-full.log` are retained. Firefox is being rerun alone with the same assertions and timeouts.
+
+A concurrently started current-source full integration run hit test timeouts, and typecheck was building Next.js at the same time. Both were explicitly stopped to serialize heavy checks on this 8 GB host; neither aborted run counts as a pass. Logs: `.codex-completion-recovery-current-integration.log`, `.codex-completion-recovery-current-types.log`. No unrelated processes, preview servers or existing containers were stopped.
+
+The unchanged Firefox suite then passed **5/5** in 57.2 seconds when run alone, `.codex-completion-browser-firefox-serial.log`. No source, test timeout or assertion was changed between failed and successful runs. Combined with the initial stage's Edge/WebKit success, all selected cross-browser scenarios have successful evidence, but the original all-at-once command still retains its failed result. Generated `next-env.d.ts` was restored after both browser runs. Remaining heavy checks are now running sequentially.
