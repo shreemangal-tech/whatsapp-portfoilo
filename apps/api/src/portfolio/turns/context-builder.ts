@@ -1,0 +1,160 @@
+import { createHash } from 'node:crypto';
+import type { PrismaClient } from '@clinic/database';
+
+import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
+import { redactConversationContacts } from '../portfolio-context-privacy.js';
+import { publicBusinessSelect } from '../portfolio-whatsapp-menu.js';
+import { businessAssistantItemSchema } from '@clinic/contracts';
+import { z } from 'zod';
+import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
+import { buildTurnSpans } from './turn-foundation.js';
+import { lockTurnLane, type TurnScope } from './turn-scope.js';
+
+function hash(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+/**
+ * Internal scoped read snapshot; not a model-ready prompt. It intentionally
+ * stops on a deletion tombstone until all legacy/history readers and the
+ * re-disclosure policy have been migrated. No calls or sends under locks.
+ */
+export class ContextBuilder {
+  constructor(private readonly db: PrismaClient) {}
+
+  async build(raw: TurnScope, lease: TurnLease) {
+    return withTenantTransaction(this.db, raw.clinicId, async (tx) => {
+      const { scope, lane } = await lockTurnLane(tx, raw);
+      await assertCurrentLease(tx, scope, lease);
+      const tombstone = await tx.customerMemoryTombstone.findFirst({
+        where: { clinicId: scope.clinicId, contactId: scope.contactId },
+        select: { id: true },
+      });
+      if (tombstone) {
+        return { status: 'BLOCKED' as const, reason: 'MEMORY_REDACTION_REQUIRED' };
+      }
+      const business = await tx.clinic.findFirstOrThrow({
+        where: { id: scope.clinicId, deletedAt: null },
+        select: {
+          ...publicBusinessSelect,
+          portfolioAssistant: {
+            select: { itemsJson: true, businessInstructions: true, updatedAt: true, aiEnabled: true },
+          },
+        },
+      });
+      const configuration = business.portfolioAssistant;
+      if (!configuration?.aiEnabled) {
+        return { status: 'BLOCKED' as const, reason: 'ASSISTANT_DISABLED' };
+      }
+      const published = z.array(businessAssistantItemSchema).safeParse(configuration.itemsJson);
+      if (!published.success) {
+        return { status: 'BLOCKED' as const, reason: 'INVALID_PUBLISHED_KNOWLEDGE' };
+      }
+      const turn = await tx.conversationTurn.findFirstOrThrow({
+        where: { ...scope, id: lease.turnId },
+        select: {
+          inputs: {
+            orderBy: { position: 'asc' },
+            select: { message: { select: { id: true, textBody: true, messageType: true, createdAt: true } } },
+          },
+        },
+      });
+      if (!turn.inputs.length || turn.inputs.some(({ message }) => message.messageType !== 'TEXT' || message.textBody === null)) {
+        return { status: 'BLOCKED' as const, reason: 'INPUT_REQUIRES_OWNER_OR_MEDIA_HANDLER' };
+      }
+      const inbound = turn.inputs.map(({ message }) => ({ id: message.id, text: message.textBody ?? '' }));
+      const spans = buildTurnSpans(inbound);
+      const conversation = await tx.conversation.findFirstOrThrow({
+        where: { clinicId: scope.clinicId, id: scope.conversationId, patientId: scope.contactId },
+        select: { botContextJson: true },
+      });
+      // Do not use phone-based inquiry guesses: unbackfilled inquiries stay
+      // out of context until a verified stable contact link exists.
+      const objectives = await tx.portfolioInquiry.findMany({
+        where: { clinicId: scope.clinicId, contactId: scope.contactId, status: { in: ['NEW', 'FOLLOW_UP'] } },
+        select: { id: true, subject: true, status: true, revision: true, updatedAt: true },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+      });
+      const obligations = await tx.responseObligation.findMany({
+        where: {
+          clinicId: scope.clinicId, contactId: scope.contactId,
+          state: { in: ['OPEN', 'PLANNED', 'DISPATCHED', 'CAPTURED_FOR_OWNER', 'DELIVERY_FAILED_NEEDS_RECOVERY'] },
+        },
+        select: { id: true, sourceTurnId: true, sourceSpanId: true, inquiryId: true, kind: true, state: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      const now = new Date();
+      const memory = await tx.customerMemoryFact.findMany({
+        where: {
+          clinicId: scope.clinicId, contactId: scope.contactId,
+          memoryEpoch: lane.patient.memoryEpoch,
+          status: { in: ['ACTIVE', 'CONFLICT'] },
+          OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+        },
+        select: { id: true, inquiryId: true, field: true, value: true, provenance: true, sourceSpans: true, revision: true, status: true },
+        orderBy: [{ field: 'asc' }, { id: 'asc' }],
+      });
+      const conflictKeys = new Set(memory.filter((fact) => fact.status === 'CONFLICT')
+        .map((fact) => JSON.stringify([fact.inquiryId, fact.field])));
+      const customerFacts = memory.filter((fact) => fact.status === 'ACTIVE' &&
+        !conflictKeys.has(JSON.stringify([fact.inquiryId, fact.field])));
+      const prior = await tx.conversationTurn.findMany({
+        where: { ...scope, id: { not: lease.turnId }, status: { in: ['COMMITTED', 'COMPLETED', 'DEFERRED'] } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 6,
+        select: { inputs: { select: { message: { select: { createdAt: true } } }, orderBy: { position: 'asc' }, take: 1 } },
+      });
+      const firstCurrent = turn.inputs[0]?.message.createdAt;
+      if (!firstCurrent) throw new Error('TURN_INPUT_NOT_AVAILABLE');
+      const earliest = prior.flatMap(({ inputs }) => inputs.map(({ message }) => message.createdAt))
+        .reduce((oldest, date) => date < oldest ? date : oldest, firstCurrent);
+      const recent = await tx.message.findMany({
+        where: {
+          clinicId: scope.clinicId, conversationId: scope.conversationId,
+          id: { notIn: inbound.map(({ id }) => id) },
+          createdAt: { ...(prior.length ? { gte: earliest } : {}), lt: firstCurrent },
+          messageType: 'TEXT',
+          OR: [{ direction: 'INBOUND' }, { direction: 'OUTBOUND', status: { in: ['DELIVERED', 'READ'] } }],
+        },
+        select: { id: true, direction: true, senderType: true, status: true, textBody: true, createdAt: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 16,
+      });
+      const publishedFacts = published.data.filter((item) => item.enabled)
+        .map(({ id, question, answer }) => ({ id, question, answer }));
+      const businessIdentity = { name: business.name, profile: business.portfolioProfile, timezone: business.timezone };
+      const revisions = {
+        automationRevision: lane.automationRevision,
+        memoryEpoch: lane.patient.memoryEpoch,
+        memoryRevision: lane.patient.memoryRevision,
+        knowledgeHash: hash([businessIdentity, publishedFacts]),
+        configRevision: configuration.updatedAt.toISOString(),
+        workflowRevision: hash(conversation.botContextJson),
+        entityRevisions: Object.fromEntries(objectives.map(({ id, revision, updatedAt }) =>
+          [id, `${revision}:${updatedAt.toISOString()}`])),
+        leaseFence: lease.fence.toString(),
+      };
+      return {
+        status: 'READY' as const,
+        turnId: lease.turnId,
+        revisions,
+        businessIdentity,
+        publishedFacts,
+        behavioralRules: configuration.businessInstructions,
+        customerFacts,
+        objectives,
+        obligations,
+        workflow: conversation.botContextJson,
+        recentDialogue: recent.reverse().map(({ textBody, ...message }) => ({
+          ...message, text: redactConversationContacts(textBody ?? ''),
+        })),
+        // Raw spans are server evidence, not directly serialized into a prompt.
+        inbound: spans,
+        modelInbound: spans.map(({ id, rawText }) => ({ id, text: redactConversationContacts(rawText) })),
+        warnings: conflictKeys.size ? ['MEMORY_CONFLICT_REQUIRES_CLARIFICATION'] : [],
+        // Quotes, live reads, semantic retrieval, token budgets and model-safe
+        // rendering of all remaining blocks must be completed before cutover.
+      };
+    });
+  }
+}
