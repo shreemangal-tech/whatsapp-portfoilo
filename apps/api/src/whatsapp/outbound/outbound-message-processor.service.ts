@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   portfolioAiFailure,
   portfolioAiFailureMessage,
@@ -71,6 +71,8 @@ import {
 
 @Injectable()
 export class OutboundMessageProcessor {
+  private readonly logger = new Logger(OutboundMessageProcessor.name);
+
   constructor(
     private readonly database: DatabaseService,
     private readonly entitlements: EntitlementService,
@@ -960,6 +962,13 @@ export class OutboundMessageProcessor {
       },
     );
     if (message === null) return;
+    this.logger.warn({
+      event: 'OUTBOUND_MESSAGE_TERMINAL_FAILURE',
+      clinicId: message.clinicId,
+      conversationId: message.conversationId,
+      messageId,
+      code,
+    });
     this.liveEvents.publish(
       message.clinicId,
       'MESSAGE_STATUS_UPDATED',
