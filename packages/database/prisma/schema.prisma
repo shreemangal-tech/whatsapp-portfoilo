@@ -1157,6 +1157,7 @@ model ConversationTurn {
   inputs              ConversationTurnInput[]
   memoryFacts CustomerMemoryFact[]
   obligations ResponseObligation[]
+  objectiveEvidence PortfolioObjectiveEvidence[]
 
   @@unique([clinicId, conversationId, contactId, id], map: "conversation_turns_contact_scope_key")
   @@unique([clinicId, conversationId, id], map: "conversation_turns_scope_key")
@@ -1176,6 +1177,7 @@ model ConversationTurnInput {
   turn           ConversationTurn @relation(fields: [clinicId, conversationId, turnId], references: [clinicId, conversationId, id], onDelete: Cascade, onUpdate: NoAction, map: "conversation_turn_inputs_turn_fkey")
   message        Message          @relation(fields: [clinicId, conversationId, messageId, direction], references: [clinicId, conversationId, id, direction], onDelete: Cascade, onUpdate: NoAction, map: "conversation_turn_inputs_message_fkey")
   obligations ResponseObligation[]
+  objectiveEvidence PortfolioObjectiveEvidence[]
 
   @@unique([clinicId, conversationId, turnId, messageId], map: "conversation_turn_inputs_scope_key")
   @@id([clinicId, messageId])
@@ -1255,6 +1257,30 @@ model ResponseObligation {
   @@unique([clinicId, sourceTurnId, sourceSpanId], map: "response_obligations_source_key")
   @@index([clinicId, contactId, state, createdAt], map: "response_obligations_contact_state_idx")
   @@map("response_obligations")
+}
+
+/// P2 evidence association, not a second CRM. Multiple spans in one input may
+/// describe distinct objectives. A single exact source span is assigned once.
+model PortfolioObjectiveEvidence {
+  id String @id @default(uuid()) @db.Uuid
+  clinicId String @map("clinic_id") @db.Uuid
+  contactId String @map("contact_id") @db.Uuid
+  conversationId String @map("conversation_id") @db.Uuid
+  sourceTurnId String @map("source_turn_id") @db.Uuid
+  sourceMessageId String @map("source_message_id") @db.Uuid
+  sourceSpanId String @map("source_span_id")
+  inquiryId String @map("inquiry_id") @db.Uuid
+  startUtf16 Int @map("start_utf16")
+  endUtf16 Int @map("end_utf16")
+  observedAt DateTime @map("observed_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  inquiry PortfolioInquiry @relation(fields: [clinicId, contactId, inquiryId], references: [clinicId, contactId, id], onDelete: Cascade, onUpdate: NoAction, map: "objective_evidence_inquiry_fkey")
+  turn ConversationTurn @relation(fields: [clinicId, conversationId, contactId, sourceTurnId], references: [clinicId, conversationId, contactId, id], onDelete: Cascade, onUpdate: NoAction, map: "objective_evidence_turn_fkey")
+  input ConversationTurnInput @relation(fields: [clinicId, conversationId, sourceTurnId, sourceMessageId], references: [clinicId, conversationId, turnId, messageId], onDelete: Cascade, onUpdate: NoAction, map: "objective_evidence_input_fkey")
+
+  @@unique([clinicId, sourceTurnId, sourceSpanId], map: "objective_evidence_source_key")
+  @@index([clinicId, contactId, inquiryId, observedAt], map: "objective_evidence_inquiry_idx")
+  @@map("portfolio_objective_evidence")
 }
 
 model AppointmentNotification {
@@ -1566,6 +1592,7 @@ model PortfolioInquiry {
   memoryFacts CustomerMemoryFact[]
   memoryTombstones CustomerMemoryTombstone[]
   obligations ResponseObligation[]
+  objectiveEvidence PortfolioObjectiveEvidence[]
 
   @@unique([clinicId, contactId, id], map: "portfolio_inquiries_contact_scope_key")
   @@index([clinicId, contactId, status], map: "portfolio_inquiries_contact_status_idx")
