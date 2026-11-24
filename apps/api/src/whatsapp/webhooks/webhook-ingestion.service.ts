@@ -46,6 +46,13 @@ interface ResolvedConnection {
   id: string;
 }
 
+const WEBHOOK_RECOVERY_BATCH_SIZE = 100;
+
+interface RecoveryPosition {
+  receivedAt: Date;
+  id: string;
+}
+
 interface PendingWebhookJob {
   data: WebhookJobData;
   replay: boolean;
@@ -58,6 +65,8 @@ export class WebhookIngestionService
   private readonly logger = new Logger(WebhookIngestionService.name);
   private recoveryTimer?: ReturnType<typeof setInterval>;
   private recoveryRunning = false;
+  private recoveryPosition: RecoveryPosition | undefined;
+
   constructor(
     private readonly database: DatabaseService,
     private readonly credentialCipher: CredentialCipher,
@@ -92,13 +101,48 @@ export class WebhookIngestionService
         where: {
           processingStatus: 'RECEIVED',
           receivedAt: { lt: new Date(now.getTime() - 60_000) },
-          whatsappConnection: { connectionStatus: 'CONNECTED' },
+          whatsappConnection: {
+            connectionStatus: 'CONNECTED',
+            provider: META_PROVIDER_NAME,
+          },
+          ...(this.recoveryPosition
+            ? {
+                OR: [
+                  { receivedAt: { gt: this.recoveryPosition.receivedAt } },
+                  {
+                    receivedAt: this.recoveryPosition.receivedAt,
+                    id: { gt: this.recoveryPosition.id },
+                  },
+                ],
+              }
+            : {}),
         },
-        select: { id: true, clinicId: true, whatsappConnectionId: true },
+        select: {
+          id: true,
+          clinicId: true,
+          whatsappConnectionId: true,
+          receivedAt: true,
+          whatsappConnection: { select: { clinicId: true } },
+        },
         orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
-        take: 100,
+        take: WEBHOOK_RECOVERY_BATCH_SIZE,
       });
+      // Advance even if a row is rejected, so one permanently stuck batch
+      // cannot starve later events. Wrap on the next tick after the last page.
+      const last = pending.at(-1);
+      this.recoveryPosition =
+        pending.length === WEBHOOK_RECOVERY_BATCH_SIZE && last
+          ? { receivedAt: last.receivedAt, id: last.id }
+          : undefined;
       for (const row of pending) {
+        if (row.clinicId !== row.whatsappConnection.clinicId) {
+          this.logger.error({
+            event: 'WEBHOOK_RECOVERY_TENANT_MISMATCH',
+            webhookEventId: row.id,
+            clinicId: row.clinicId,
+          });
+          continue;
+        }
         const job = {
           clinicId: row.clinicId,
           webhookEventId: row.id,

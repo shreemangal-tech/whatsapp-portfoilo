@@ -5,7 +5,14 @@ import { WebhookIngestionService } from './webhook-ingestion.service.js';
 const clinicId = 'a66c1172-46d1-42ba-a173-10407f9c44e3';
 const id = 'b66c1172-46d1-42ba-a173-10407f9c44e4';
 const whatsappConnectionId = 'c66c1172-46d1-42ba-a173-10407f9c44e5';
-const row = { clinicId, id, whatsappConnectionId };
+const receivedAt = new Date('2026-11-24T09:00:00Z');
+const row = {
+  clinicId,
+  id,
+  whatsappConnectionId,
+  receivedAt,
+  whatsappConnection: { clinicId },
+};
 const job = { clinicId, webhookEventId: id, whatsappConnectionId };
 
 function setup() {
@@ -31,9 +38,18 @@ describe('Durable inbound recovery', () => {
       where: {
         processingStatus: 'RECEIVED',
         receivedAt: { lt: new Date(now.getTime() - 60_000) },
-        whatsappConnection: { connectionStatus: 'CONNECTED' },
+        whatsappConnection: {
+          connectionStatus: 'CONNECTED',
+          provider: 'META',
+        },
       },
-      select: { id: true, clinicId: true, whatsappConnectionId: true },
+      select: {
+        id: true,
+        clinicId: true,
+        whatsappConnectionId: true,
+        receivedAt: true,
+        whatsappConnection: { select: { clinicId: true } },
+      },
       orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
       take: 100,
     });
@@ -51,6 +67,54 @@ describe('Durable inbound recovery', () => {
       ...job,
       webhookEventId: second.id,
     });
+  });
+
+  it('never enqueues a mismatched connection tenant', async () => {
+    const { service, findMany, replay, enqueue } = setup();
+    findMany.mockResolvedValueOnce([
+      { ...row, whatsappConnection: { clinicId: 'another-tenant' } },
+    ]);
+    await service.reconcileReceived();
+    expect(replay).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('advances a full batch even when its jobs cannot be queued', async () => {
+    const { service, findMany, replay } = setup();
+    const batch = Array.from({ length: 100 }, (_, index) => ({
+      ...row,
+      id: `event-${String(index).padStart(3, '0')}`,
+    }));
+    findMany.mockResolvedValueOnce(batch).mockResolvedValueOnce([row]);
+    replay.mockRejectedValueOnce(new Error('queue unavailable'));
+    await service.reconcileReceived();
+    await service.reconcileReceived();
+    expect(findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            { receivedAt: { gt: receivedAt } },
+            { receivedAt, id: { gt: 'event-099' } },
+          ],
+        }) as unknown,
+      }),
+    );
+    expect(replay).toHaveBeenCalledTimes(101);
+    await service.reconcileReceived();
+    expect(findMany).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        where: {
+          processingStatus: 'RECEIVED',
+          receivedAt: expect.objectContaining({ lt: expect.any(Date) }) as unknown,
+          whatsappConnection: {
+            connectionStatus: 'CONNECTED',
+            provider: 'META',
+          },
+        },
+      }),
+    );
   });
 
   it('releases scan guard after a database failure', async () => {
