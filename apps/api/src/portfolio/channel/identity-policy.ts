@@ -66,6 +66,10 @@ export function canStageVerifiedRotation(
       current.kind !== next.kind || current.value === next.value ||
       !validIdentifier(current.kind, current.value) || !validIdentifier(next.kind, next.value))
     return false;
+  if (!allAliases.some((alias) =>
+    alias.clinicId === current.clinicId && alias.providerScope === current.providerScope &&
+    alias.kind === current.kind && alias.value === current.value &&
+    alias.contactId === current.contactId && alias.state === 'CURRENT')) return false;
   // Retired aliases cannot be recycled automatically, even for the same contact.
   return !allAliases.some((alias) =>
     alias.clinicId === next.clinicId && alias.providerScope === next.providerScope &&

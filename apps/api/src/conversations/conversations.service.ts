@@ -523,7 +523,7 @@ export class ConversationsService {
         takenOverAt: null,
         clinic: { portfolioActivatedAt: { not: null } },
       },
-      data: { takenOverAt: new Date(), takenOverByUserId: actorUserId },
+      data: { takenOverAt: new Date(), takenOverByUserId: actorUserId, automationRevision: { increment: 1 } },
     });
     return updated.count === 1;
   }
