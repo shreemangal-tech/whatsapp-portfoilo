@@ -32,7 +32,24 @@ export function assessReleaseBundle(bundle, policy) {
   const metrics = summarizeTurns(bundle.turns);
   const quality = evaluateReviewedAnswers(bundle.answerLabels, bundle.answerReviews);
   const costs = reconcileCosts(bundle.costs);
-  const qualityReviewed = quality.queries >= policy.minQueries &&
+  const languages = policy.requiredLanguages;
+  const validLanguages = Array.isArray(languages) && languages.length >= 2 &&
+    new Set(languages).size === languages.length &&
+    languages.every(l => typeof l === 'string' && /^[a-z][a-z0-9-]{1,31}$/i.test(l)) &&
+    Number.isSafeInteger(policy.minLanguageQueries) && policy.minLanguageQueries >= 10 &&
+    Number.isFinite(policy.minLanguageRecall) && policy.minLanguageRecall >= .85 &&
+    policy.minLanguageRecall <= 1;
+  const languageGate = validLanguages && languages.every(language => {
+    const retrievalGroup = retrieval.groups['language:' + language];
+    const answerGroup = Object.hasOwn(quality.languages, language) ? quality.languages[language] : null;
+    return retrievalGroup?.queries >= policy.minLanguageQueries &&
+      retrievalGroup.recall >= policy.minLanguageRecall &&
+      answerGroup?.queries >= policy.minLanguageQueries &&
+      answerGroup.accuracy >= policy.minAnswerAccuracy;
+  });
+  const labelsByKind = new Set(bundle.answerLabels.map(label => label.kind));
+  const qualityReviewed = languageGate && labelsByKind.has('AMBIGUOUS') &&
+    labelsByKind.has('UNANSWERABLE') && quality.queries >= policy.minQueries &&
     quality.unsafe === 0 && quality.failures === 0 &&
     quality.falseRejection.rate !== null &&
     quality.falseRejection.rate < policy.maxFalseRejection &&
@@ -48,6 +65,11 @@ export function assessReleaseBundle(bundle, policy) {
     currentPercent: bundle.currentPercent,
   };
   const decision = assessPromotion(evidence, policy);
+  if (!languageGate) {
+    decision.eligible = false;
+    decision.nextPercent = null;
+    decision.blockers.push('MULTILINGUAL_QUALITY_GATE');
+  }
   // An extra proposed engineering check: overall answer quality >= 90%.
   // Never accept an invalid or relaxed quality floor.
   if (!Number.isFinite(policy.minAnswerAccuracy) || policy.minAnswerAccuracy < .9 ||
