@@ -1,0 +1,38 @@
+# P3 offline measurement tools
+
+No production routing, migrations, customer data access, caching or rollout is enabled by this directory.
+
+## Run offline (Node 24+ for repository support)
+
+From repository root:
+
+```sh
+node --test infra/scripts/p3/p3-evaluation.test.mjs
+node infra/scripts/p3/retrieval-baseline.mjs
+```
+
+The 200-query fixture is synthetic and has a tiny, English-only evidence corpus. It is an engineering smoke benchmark, not the roadmap's independently labeled anonymized customer workload. Its labels are manually authored synthetic examples. Do not tune a candidate against it and then report the same fixture as a held-out quality improvement. Prepare a privacy-approved independently labeled corpus and evaluate the actual PostgreSQL retrieval and any alternative on identical candidates. Record per-language, query-type and objective scopes; include multiple relevant sources, ambiguous references, negative/no-answer queries (separate precision suite), deletion and tenant adversaries. The present recall function requires at least one relevant label per query.
+
+## Optional paid provider benchmark
+
+Build the API using the repository's supported toolchain. Use a separate restricted benchmark account/key and enforce a provider-side spending cap. Set the following explicitly in the local environment, never in source or logs:
+
+- P3_ALLOW_PAID_SYNTHETIC_BENCHMARK=true
+- P3_BENCHMARK_MODELS: JSON array of configured, verified model IDs
+- P3_MAX_CALLS: positive integer, at least models × 200, maximum 2000
+- P3_MAX_REPORTED_CREDITS: positive spend threshold, reported provider units
+- P3_TIMEOUT_MS: 1000–30000
+- P3_MAX_COMPLETION_TOKENS: 1–1024
+- OPENROUTER_API_KEY: restricted secret
+
+```sh
+node infra/scripts/p3/model-benchmark.mjs
+```
+
+The script reuses requestStructuredAnswer in the compiled API. No raw provider responses, credentials, prompts or customer messages are written by this runner. The underlying application transport has its own diagnostic logger; verify output before enabling real use. It requires explicit metering and stops future calls if usage is missing or the reported spend threshold is reached. In-flight charges may exceed the threshold, so this is not an invoice cap. Only the bundled synthetic workload is loaded by the CLI. Model IDs and prices are not fixed. The result measures ranked evidence IDs, structure, provider latency and reported usage; it is not an end-to-end answer accuracy, action or WhatsApp delivery benchmark. Verify account/provider availability, structured outputs, privacy and invoice separately. Do not use real customer data in this command.
+
+## Release assessment
+
+promotion-gate.mjs is an offline function for authenticated evidence reviewed by an engineer. It never invokes deployment. Use strict original roadmap thresholds, complete evidence from earlier phases, real integration tests and actual fault runs. A synthetic or hand-edited report is not an accepted release attestation. The additional proposed minimum of 200 logical turns and complete eligible-path acceptance counts are conservative release checks, not measured current service performance.
+
+Context packing requires a calibrated model tokenizer, mandatory/optional classification and an explicit budget. It returns REQUIRES_CHUNKING rather than discarding required context. No chunk execution is supplied. Caching remains off; static approved tenant content only, and only after measured noninferiority, cost and privacy checks. No embeddings or summaries are enabled.
