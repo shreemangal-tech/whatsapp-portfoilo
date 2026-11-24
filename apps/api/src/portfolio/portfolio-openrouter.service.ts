@@ -33,6 +33,7 @@ import {
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
 import { DatabaseService } from '../database/database.service.js';
+import { withTenantTransaction } from '../database/tenant-transaction-context.js';
 
 import {
   finishPortfolioAiAttempt,
@@ -1934,7 +1935,7 @@ export class PortfolioOpenRouterService {
       }
     }
 
-    const authorized = await this.database.client.$transaction(async (tx) => {
+    const authorized = await withTenantTransaction(this.database.client, clinicId, async (tx) => {
       // Follow-up cases may require the clinic lock. Use the same lock order
       // as inbound webhook transactions to avoid SHARE-to-UPDATE deadlocks.
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;

@@ -51,6 +51,7 @@ import {
 import { AuditService } from '../audit/audit.service.js';
 import { currentRequestId } from '../common/request-context.js';
 import { DatabaseService } from '../database/database.service.js';
+import { withTenantTransaction } from '../database/tenant-transaction-context.js';
 import {
   finishPortfolioAiAttempt,
   reservePortfolioAiAttempt,
@@ -626,7 +627,7 @@ export class PortfolioAssistantService {
     const parsed = updateBusinessAssistantConfigSchema.safeParse(raw);
     if (!parsed.success)
       throw new BadRequestException(z.treeifyError(parsed.error));
-    const saved = await this.database.client.$transaction(async (tx) => {
+    const saved = await withTenantTransaction(this.database.client, businessId, async (tx) => {
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${businessId}::uuid FOR UPDATE`;
       const previous = await tx.portfolioAssistant.findUnique({
         where: { clinicId: businessId },

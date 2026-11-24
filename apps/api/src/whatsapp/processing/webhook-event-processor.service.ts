@@ -16,6 +16,7 @@ import { Prisma } from '@clinic/database';
 
 import { ConversationAutomationService } from '../../automation/conversation-automation.service.js';
 import { DatabaseService } from '../../database/database.service.js';
+import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import { EntitlementService } from '../../entitlements/entitlement.service.js';
 import { restorePriorGrantForFailedMessage } from '../../patient-portal/appointment-link-rotation.js';
 import {
@@ -131,7 +132,9 @@ export class WebhookEventProcessor {
       }
     }
     try {
-      const outboundJob = await this.database.client.$transaction(
+      const outboundJob = await withTenantTransaction(
+        this.database.client,
+        webhookEvent.clinicId,
         async (transaction): Promise<OutboundMessageJobData | null> => {
           await transaction.$queryRaw`
           SELECT pg_advisory_xact_lock(
