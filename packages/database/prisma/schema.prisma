@@ -1147,7 +1147,7 @@ model ConversationTurn {
   replanCount         Int          @default(0) @map("replan_count")
   createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
-  conversation        Conversation @relation(fields: [clinicId, conversationId, contactId], references: [clinicId, id, patientId], onDelete: Cascade, onUpdate: NoAction)
+  conversation        Conversation @relation(fields: [clinicId, conversationId, contactId], references: [clinicId, id, patientId], onDelete: Cascade, onUpdate: NoAction, map: "conversation_turns_conversation_fkey")
   inputs              ConversationTurnInput[]
 
   @@unique([clinicId, conversationId, id], map: "conversation_turns_scope_key")
@@ -1164,8 +1164,8 @@ model ConversationTurnInput {
   messageId      String           @map("message_id") @db.Uuid
   direction      MessageDirection @default(INBOUND)
   position       Int
-  turn           ConversationTurn @relation(fields: [clinicId, conversationId, turnId], references: [clinicId, conversationId, id], onDelete: Cascade, onUpdate: NoAction)
-  message        Message          @relation(fields: [clinicId, conversationId, messageId, direction], references: [clinicId, conversationId, id, direction], onDelete: Cascade, onUpdate: NoAction)
+  turn           ConversationTurn @relation(fields: [clinicId, conversationId, turnId], references: [clinicId, conversationId, id], onDelete: Cascade, onUpdate: NoAction, map: "conversation_turn_inputs_turn_fkey")
+  message        Message          @relation(fields: [clinicId, conversationId, messageId, direction], references: [clinicId, conversationId, id, direction], onDelete: Cascade, onUpdate: NoAction, map: "conversation_turn_inputs_message_fkey")
 
   @@id([clinicId, messageId])
   @@unique([clinicId, conversationId, turnId, position], map: "conversation_turn_inputs_position_key")
