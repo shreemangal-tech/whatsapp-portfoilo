@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { Prisma } from '@clinic/database';
@@ -46,7 +52,12 @@ interface PendingWebhookJob {
 }
 
 @Injectable()
-export class WebhookIngestionService {
+export class WebhookIngestionService
+  implements OnApplicationBootstrap, OnApplicationShutdown
+{
+  private readonly logger = new Logger(WebhookIngestionService.name);
+  private recoveryTimer?: ReturnType<typeof setInterval>;
+  private recoveryRunning = false;
   constructor(
     private readonly database: DatabaseService,
     private readonly credentialCipher: CredentialCipher,
@@ -55,6 +66,55 @@ export class WebhookIngestionService {
     private readonly provider: MessagingProvider,
     @Inject(WEBHOOK_QUEUE) private readonly queue: WebhookQueue,
   ) {}
+
+  onApplicationBootstrap(): void {
+    const enabled = this.config.get<string>('QUEUE_WORKERS_ENABLED');
+    if (enabled !== 'true') return;
+    const recover = () => {
+      void this.reconcileReceived().catch(() => {
+        this.logger.error({ event: 'WEBHOOK_RECOVERY_SCAN_FAILED' });
+      });
+    };
+    this.recoveryTimer = setInterval(recover, 30_000);
+    this.recoveryTimer.unref();
+    recover();
+  }
+
+  onApplicationShutdown(): void {
+    if (this.recoveryTimer) clearInterval(this.recoveryTimer);
+  }
+
+  async reconcileReceived(now = new Date()): Promise<void> {
+    if (this.recoveryRunning) return;
+    this.recoveryRunning = true;
+    try {
+      const pending = await this.database.client.webhookEvent.findMany({
+        where: {
+          processingStatus: 'RECEIVED',
+          receivedAt: { lt: new Date(now.getTime() - 60_000) },
+          whatsappConnection: { connectionStatus: 'CONNECTED' },
+        },
+        select: { id: true, clinicId: true, whatsappConnectionId: true },
+        orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
+        take: 100,
+      });
+      for (const row of pending) {
+        const job = {
+          clinicId: row.clinicId,
+          webhookEventId: row.id,
+          whatsappConnectionId: row.whatsappConnectionId,
+        };
+        try {
+          if (this.queue.replay) await this.queue.replay(job);
+          else await this.queue.enqueue(job);
+        } catch {
+          this.logger.warn({ event: 'WEBHOOK_RECOVERY_ENQUEUE_FAILED', ...job });
+        }
+      }
+    } finally {
+      this.recoveryRunning = false;
+    }
+  }
 
   async verifySubscription(
     mode: string | undefined,
@@ -242,6 +302,7 @@ export class WebhookIngestionService {
         ),
       );
     } catch {
+      this.logger.warn({ event: 'WEBHOOK_ENQUEUE_FAILED', jobCount: jobs.length });
       throw webhookQueueUnavailable();
     }
     return {
