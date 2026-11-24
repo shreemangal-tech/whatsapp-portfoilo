@@ -29,7 +29,14 @@ export function decideObjective(
   const ids = new Set(candidates.map(({ id }) => id));
   if (ids.size !== candidates.length) throw new Error('OBJECTIVE_DUPLICATE_CANDIDATE');
   if (choice.kind === 'AMBIGUOUS') return { kind: 'CLARIFY' };
-  if (choice.kind === 'EXPLICIT_NEW') return { kind: 'CREATE' };
+  if (choice.kind === 'EXPLICIT_NEW') {
+    // A delayed analyzer must not create a replacement for a case the
+    // owner closed after the source message was recorded.
+    if (candidates.some((candidate) =>
+      !['NEW', 'FOLLOW_UP'].includes(candidate.status) && candidate.updatedAt > sourceObservedAt))
+      return { kind: 'STALE_OR_CLOSED' };
+    return { kind: 'CREATE' };
+  }
   const target = candidates.find(({ id }) => id === choice.id);
   if (!target || !['NEW', 'FOLLOW_UP'].includes(target.status) ||
       target.revision !== choice.revision || target.updatedAt > sourceObservedAt)
