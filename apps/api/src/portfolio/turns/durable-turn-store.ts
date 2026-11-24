@@ -141,7 +141,8 @@ export class DurableTurnStore {
       const [claimed] = await tx.$queryRaw<{ id: string; lease_fence: bigint; lease_expires_at: Date }[]>`
         UPDATE conversation_turns
         SET status = 'CLAIMED', lease_owner = ${lease.workerId},
-          lease_expires_at = clock_timestamp() + ${lease.durationMs} * interval '1 millisecond',
+          lease_claimed_at = clock_timestamp(),
+          lease_expires_at = clock_timestamp() + ${lease.durationMs}::int * interval '1 millisecond',
           lease_fence = lease_fence + 1, updated_at = clock_timestamp()
         WHERE id = ${head.id}::uuid AND clinic_id = ${scope.clinicId}::uuid
           AND conversation_id = ${scope.conversationId}::uuid AND contact_id = ${scope.contactId}::uuid
@@ -154,6 +155,27 @@ export class DurableTurnStore {
         fence: claimed.lease_fence,
         expiresAt: claimed.lease_expires_at,
       } : null;
+    });
+  }
+  /** Renewal never changes ownership/fence or extends past the claim's cap. */
+  async renew(raw: TurnScope, current: TurnLease, durationMs: number): Promise<TurnLease | null> {
+    const requested = leaseSchema.parse({ workerId: current.workerId, durationMs });
+    return withTenantTransaction(this.db, raw.clinicId, async (tx) => {
+      const { scope } = await lockTurnLane(tx, raw);
+      const [renewed] = await tx.$queryRaw<{ lease_expires_at: Date }[]>`
+        UPDATE conversation_turns
+        SET lease_expires_at = GREATEST(lease_expires_at, LEAST(
+          clock_timestamp() + ${requested.durationMs}::int * interval '1 millisecond',
+          lease_claimed_at + interval '120 seconds'
+        )), updated_at = clock_timestamp()
+        WHERE id = ${current.turnId}::uuid AND clinic_id = ${scope.clinicId}::uuid
+          AND conversation_id = ${scope.conversationId}::uuid AND contact_id = ${scope.contactId}::uuid
+          AND status = 'CLAIMED' AND lease_owner = ${current.workerId}
+          AND lease_fence = ${current.fence} AND lease_expires_at > clock_timestamp()
+          AND lease_claimed_at + interval '120 seconds' > clock_timestamp()
+        RETURNING lease_expires_at
+      `;
+      return renewed ? { ...current, expiresAt: renewed.lease_expires_at } : null;
     });
   }
 }

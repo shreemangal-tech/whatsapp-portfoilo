@@ -74,6 +74,7 @@ describe('P1 durable turn relational constraints', () => {
       status: 'CLAIMED',
       leaseOwner: 'test-worker',
       leaseFence: 1n,
+      leaseClaimedAt: new Date(),
       leaseExpiresAt: new Date(Date.now() + 60_000),
     };
     const results = await Promise.allSettled([

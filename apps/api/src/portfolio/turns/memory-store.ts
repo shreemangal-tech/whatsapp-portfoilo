@@ -177,7 +177,7 @@ export async function retractStagedContactMemory(
       where: { clinicId, contactId, status: { in: ['PENDING', 'CLAIMED'] } },
       data: {
         status: 'SUPERSEDED', terminalReason: 'MEMORY_RETRACTION',
-        leaseOwner: null, leaseExpiresAt: null,
+        leaseOwner: null, leaseClaimedAt: null, leaseExpiresAt: null,
       },
     });
     return { epoch, sourceWatermark: clock.now, scope: 'P1_STAGED_MEMORY_ONLY' as const };

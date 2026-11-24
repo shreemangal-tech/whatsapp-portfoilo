@@ -44,7 +44,7 @@ export async function deferTurnWithObligations(
   // throw so the transaction rolls back newly staged obligations as well.
   const updated = await tx.$executeRaw`
     UPDATE conversation_turns SET status = 'DEFERRED', terminal_reason = ${reason},
-      lease_owner = NULL, lease_expires_at = NULL, updated_at = clock_timestamp()
+      lease_owner = NULL, lease_claimed_at = NULL, lease_expires_at = NULL, updated_at = clock_timestamp()
     WHERE id = ${lease.turnId}::uuid AND clinic_id = ${scope.clinicId}::uuid
       AND conversation_id = ${scope.conversationId}::uuid AND contact_id = ${scope.contactId}::uuid
       AND status = 'CLAIMED' AND lease_owner = ${lease.workerId}

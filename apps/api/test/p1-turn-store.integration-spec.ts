@@ -85,13 +85,17 @@ describe('P1 durable turn and context staging integration', () => {
     const old = claims.find((claim) => claim !== null);
     if (!old) throw new Error('No claim');
     expect(claims.filter(Boolean)).toHaveLength(1);
+    const renewal = await store.renew(scope, old, 120_000);
+    expect(renewal?.fence).toBe(old.fence);
+    expect(renewal?.expiresAt.getTime()).toBeGreaterThanOrEqual(old.expiresAt.getTime());
     await db.conversationTurn.update({
       where: { id: staged.turnId },
-      data: { leaseExpiresAt: new Date(Date.now() - 1000) },
+      data: { leaseClaimedAt: new Date(Date.now() - 60_000), leaseExpiresAt: new Date(Date.now() - 1000) },
     });
     const reclaimed = await store.claim(scope, 'worker-c', 60_000);
     if (!reclaimed) throw new Error('No reclaimed lease');
     expect(reclaimed.fence).toBe(old.fence + 1n);
+    expect(await store.renew(scope, old, 60_000)).toBeNull();
     await expect(withTenantTransaction(db, scope.clinicId, (tx) =>
       deferTurnWithObligations(tx, scope, old, 'MODEL_UNAVAILABLE'),
     )).rejects.toThrow('TURN_LEASE_LOST');

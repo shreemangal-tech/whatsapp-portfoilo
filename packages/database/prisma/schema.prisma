@@ -1144,6 +1144,7 @@ model ConversationTurn {
   status              String       @default("PENDING")
   terminalReason      String?      @map("terminal_reason")
   leaseOwner          String?      @map("lease_owner")
+  leaseClaimedAt      DateTime?    @map("lease_claimed_at") @db.Timestamptz(3)
   leaseExpiresAt      DateTime?    @map("lease_expires_at") @db.Timestamptz(3)
   leaseFence          BigInt       @default(0) @map("lease_fence")
   observedRevisions   Json?        @map("observed_revisions") @db.JsonB
