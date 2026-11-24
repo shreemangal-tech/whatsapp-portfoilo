@@ -6,6 +6,9 @@ import { validateMemorySource } from './memory-policy.js';
 import { lockTurnLane, type TurnScope } from './turn-scope.js';
 
 type ObservedMemory = { memoryEpoch: number; memoryRevision: number };
+export type VerifiedMemoryMutation =
+  | { kind: 'ASSERTION' }
+  | { kind: 'EXPLICIT_CORRECTION'; priorFactId: string };
 
 /**
  * Transactional storage for a proposal that a trusted independent verifier
@@ -19,7 +22,11 @@ export async function persistVerifiedMemory(
   lease: TurnLease,
   observed: ObservedMemory,
   verifiedProposal: unknown,
+  mutation: VerifiedMemoryMutation = { kind: 'ASSERTION' },
 ) {
+  // This mode is a trusted verifier/owner authorization, never model output.
+  if (mutation.kind !== 'ASSERTION' && mutation.kind !== 'EXPLICIT_CORRECTION')
+    throw new Error('MEMORY_MUTATION_INVALID');
   const { scope, lane } = await lockTurnLane(tx, rawScope);
   await assertCurrentLease(tx, scope, lease);
   if (lane.patient.memoryEpoch !== observed.memoryEpoch ||
@@ -64,7 +71,7 @@ export async function persistVerifiedMemory(
     where: {
       clinicId: scope.clinicId, contactId: scope.contactId,
       inquiryId: proposal.inquiryId, field: proposal.field,
-      status: 'ACTIVE', memoryEpoch: observed.memoryEpoch,
+      status: { in: ['ACTIVE', 'CONFLICT'] }, memoryEpoch: observed.memoryEpoch,
     },
   });
   // Never treat a contradictory quote as permission to overwrite a fact.
@@ -74,8 +81,14 @@ export async function persistVerifiedMemory(
     return value !== null && typeof value === 'object' && !Array.isArray(value) &&
       value.kind === proposal.value.kind && value.text === proposal.value.text;
   });
-  if (same) return same;
-  const status = active.length && proposal.field !== 'requirement' ? 'CONFLICT' : 'ACTIVE';
+  if (mutation.kind === 'ASSERTION' && same) return same;
+  if (mutation.kind === 'EXPLICIT_CORRECTION' &&
+      !active.some((fact) => fact.id === mutation.priorFactId))
+    throw new Error('MEMORY_CORRECTION_TARGET_STALE');
+  // Insert the new revision as a conflict first to respect the partial
+  // unique ACTIVE singleton index until supersession is atomically committed.
+  const status = mutation.kind === 'EXPLICIT_CORRECTION' ||
+    (active.length && proposal.field !== 'requirement') ? 'CONFLICT' : 'ACTIVE';
   const revision = observed.memoryRevision + 1;
   const fact = await tx.customerMemoryFact.create({
     data: {
@@ -86,6 +99,24 @@ export async function persistVerifiedMemory(
       memoryEpoch: observed.memoryEpoch, idempotencyKey: proposal.idempotencyKey,
     },
   });
+  let result = fact;
+  if (mutation.kind === 'EXPLICIT_CORRECTION') {
+    const targets = proposal.field === 'requirement'
+      ? active.filter((item) => item.id === mutation.priorFactId)
+      : active;
+    const superseded = await tx.customerMemoryFact.updateMany({
+      where: {
+        clinicId: scope.clinicId, contactId: scope.contactId,
+        id: { in: targets.map(({ id }) => id) },
+        status: { in: ['ACTIVE', 'CONFLICT'] }, memoryEpoch: observed.memoryEpoch,
+      },
+      data: { status: 'SUPERSEDED', supersededById: fact.id },
+    });
+    if (superseded.count !== targets.length) throw new Error('MEMORY_CORRECTION_TARGET_STALE');
+    result = await tx.customerMemoryFact.update({
+      where: { id: fact.id }, data: { status: 'ACTIVE' },
+    });
+  }
   const updated = await tx.patient.updateMany({
     where: {
       clinicId: scope.clinicId, id: scope.contactId, deletedAt: null,
@@ -96,7 +127,7 @@ export async function persistVerifiedMemory(
   if (updated.count !== 1) throw new Error('MEMORY_REVISION_CHANGED');
   // A lease that expires during storage cannot commit stale work.
   await assertCurrentLease(tx, scope, lease);
-  return fact;
+  return result;
 }
 
 /**
@@ -132,7 +163,7 @@ export async function retractStagedContactMemory(
     });
     await tx.customerMemoryFact.updateMany({
       where: { clinicId, contactId },
-      data: { status: 'RETRACTED', value: Prisma.DbNull, sourceSpans: [] },
+      data: { status: 'RETRACTED', value: Prisma.DbNull, sourceSpans: [], supersededById: null },
     });
     await tx.responseObligation.updateMany({
       where: { clinicId, contactId, resolutionEvidence: { not: Prisma.DbNull } },

@@ -1198,13 +1198,17 @@ model CustomerMemoryFact {
   recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
   validUntil DateTime? @map("valid_until") @db.Timestamptz(3)
   status String @default("ACTIVE")
+  supersededById String? @map("superseded_by_id") @db.Uuid
   revision Int
   memoryEpoch Int @map("memory_epoch")
   idempotencyKey String @map("idempotency_key")
   contact Patient @relation(fields: [clinicId, contactId], references: [clinicId, id], onDelete: Cascade, onUpdate: NoAction, map: "memory_facts_contact_fkey")
   inquiry PortfolioInquiry? @relation(fields: [clinicId, contactId, inquiryId], references: [clinicId, contactId, id], onDelete: Restrict, onUpdate: NoAction, map: "memory_facts_inquiry_fkey")
   sourceTurn ConversationTurn @relation(fields: [clinicId, conversationId, contactId, sourceTurnId], references: [clinicId, conversationId, contactId, id], onDelete: Cascade, onUpdate: NoAction, map: "memory_facts_turn_fkey")
+  supersededBy CustomerMemoryFact? @relation("MemoryFactSupersession", fields: [clinicId, contactId, supersededById], references: [clinicId, contactId, id], onDelete: NoAction, onUpdate: NoAction, map: "memory_facts_supersession_fkey")
+  supersedes CustomerMemoryFact[] @relation("MemoryFactSupersession")
 
+  @@unique([clinicId, contactId, id], map: "memory_facts_contact_scope_key")
   @@unique([clinicId, contactId, idempotencyKey], map: "memory_facts_idempotency_key")
   @@index([clinicId, contactId, status, field], map: "memory_facts_contact_status_idx")
   @@map("customer_memory_facts")

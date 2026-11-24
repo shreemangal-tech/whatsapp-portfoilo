@@ -161,6 +161,8 @@ export class ContextBuilder {
         publishedFacts,
         behavioralRules: configuration.businessInstructions,
         customerFacts,
+        // Preserve competing evidence without presenting either as settled truth.
+        memoryConflicts: memory.filter((fact) => conflictKeys.has(JSON.stringify([fact.inquiryId, fact.field]))),
         objectives,
         obligations,
         workflow: conversation.botContextJson,

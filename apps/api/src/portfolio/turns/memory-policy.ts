@@ -27,7 +27,13 @@ export function validateMemorySource(
       message.text.slice(proposal.startUtf16, proposal.endUtf16) !== proposal.quote)
     throw new Error('MEMORY_SOURCE_INVALID');
   const value = proposal.quote.trim();
-  if (!value || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u.test(value)) throw new Error('MEMORY_VALUE_INVALID');
+  const containsUnsafeControl = [...value].some((character) => {
+    const point = character.codePointAt(0) ?? 0;
+    return point <= 8 || point === 11 || point === 12 ||
+      (point >= 14 && point <= 31) || (point >= 127 && point <= 159) ||
+      (point >= 0x202a && point <= 0x202e) || (point >= 0x2066 && point <= 0x2069);
+  });
+  if (!value || containsUnsafeControl) throw new Error('MEMORY_VALUE_INVALID');
   // Exact customer text only; semantic evidence still requires independent
   // review. Monetary values are customer claims, never official prices.
   return {

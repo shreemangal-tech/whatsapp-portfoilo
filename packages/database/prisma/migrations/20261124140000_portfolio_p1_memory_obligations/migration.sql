@@ -18,6 +18,7 @@ CREATE TABLE "customer_memory_facts" (
   "field" TEXT NOT NULL, "value" JSONB, "provenance" TEXT NOT NULL, "source_spans" JSONB NOT NULL,
   "observed_at" TIMESTAMPTZ(3) NOT NULL, "recorded_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "valid_until" TIMESTAMPTZ(3), "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+  "superseded_by_id" UUID,
   "revision" INTEGER NOT NULL, "memory_epoch" INTEGER NOT NULL, "idempotency_key" TEXT NOT NULL,
   CONSTRAINT "memory_facts_contact_fkey" FOREIGN KEY ("clinic_id","contact_id")
     REFERENCES "patients" ("clinic_id","id") ON DELETE CASCADE ON UPDATE NO ACTION,
@@ -34,6 +35,11 @@ CREATE TABLE "customer_memory_facts" (
   ),
   CONSTRAINT "memory_facts_provenance_check" CHECK ("provenance" IN ('CUSTOMER_STATED','OWNER_CONFIRMED','PROVIDER_PROFILE'))
 );
+CREATE UNIQUE INDEX "memory_facts_contact_scope_key" ON "customer_memory_facts" ("clinic_id","contact_id","id");
+ALTER TABLE "customer_memory_facts" ADD CONSTRAINT "memory_facts_supersession_fkey"
+  FOREIGN KEY ("clinic_id","contact_id","superseded_by_id") REFERENCES "customer_memory_facts" ("clinic_id","contact_id","id")
+  ON DELETE NO ACTION ON UPDATE NO ACTION,
+  ADD CONSTRAINT "memory_facts_supersession_check" CHECK ("superseded_by_id" IS NULL OR "superseded_by_id" <> "id");
 CREATE UNIQUE INDEX "memory_facts_idempotency_key" ON "customer_memory_facts" ("clinic_id","contact_id","idempotency_key");
 CREATE INDEX "memory_facts_contact_status_idx" ON "customer_memory_facts" ("clinic_id","contact_id","status","field");
 -- Active singleton contact and objective fields; requirements are multivalued.
