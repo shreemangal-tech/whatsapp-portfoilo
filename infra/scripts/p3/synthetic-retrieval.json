@@ -1,0 +1,1888 @@
+{
+  "kind": "SYNTHETIC_LABELED",
+  "version": 1,
+  "documents": [
+    {
+      "id": "budget",
+      "text": "The customer allocated ₹50,000 for the first project, not the second."
+    },
+    {
+      "id": "delivery",
+      "text": "The signed delivery target was 18 December; no earlier delivery was promised."
+    },
+    {
+      "id": "meeting",
+      "text": "The customer requested an afternoon appointment; no slot was confirmed."
+    },
+    {
+      "id": "scope",
+      "text": "The customer requested a catalogue with 12 products and no checkout."
+    },
+    {
+      "id": "revision",
+      "text": "The second revision was approved by the customer; the third is awaiting review."
+    },
+    {
+      "id": "contact",
+      "text": "The customer prefers communication by email rather than calls."
+    },
+    {
+      "id": "invoice",
+      "text": "The owner sent a draft invoice; payment has not been recorded."
+    },
+    {
+      "id": "language",
+      "text": "The customer prefers Hindi explanations with English technical terms."
+    },
+    {
+      "id": "location",
+      "text": "The customer asked about remote delivery, not an in-person visit."
+    },
+    {
+      "id": "support",
+      "text": "The owner said support lasts 30 days after handover."
+    },
+    {
+      "id": "discount",
+      "text": "The customer asked for a discount; the owner did not approve one."
+    },
+    {
+      "id": "cancellation",
+      "text": "The customer cancelled only the draft request; the confirmed appointment remains active."
+    },
+    {
+      "id": "reschedule",
+      "text": "The alternative date was unavailable, so the original booking remains unchanged."
+    },
+    {
+      "id": "identity",
+      "text": "The customer explicitly corrected the company name to Blue Cedar Studio."
+    },
+    {
+      "id": "requirement",
+      "text": "The customer requested accessibility improvements separately from visual redesign."
+    },
+    {
+      "id": "hours",
+      "text": "The published business hours are weekdays 10 AM to 6 PM."
+    },
+    {
+      "id": "owner",
+      "text": "The customer asked the owner to review a custom quote; no answer has arrived."
+    },
+    {
+      "id": "deposit",
+      "text": "The published terms require a 20% deposit before work starts."
+    },
+    {
+      "id": "document",
+      "text": "The customer asked for a PDF proposal, not a spreadsheet."
+    },
+    {
+      "id": "followup",
+      "text": "The owner agreed to follow up on Monday; no exact time was promised."
+    }
+  ],
+  "queries": [
+    {
+      "id": "budget-1",
+      "query": "What was the budget?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "budget"
+      ]
+    },
+    {
+      "id": "budget-2",
+      "query": "How much did I allocate?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "budget"
+      ]
+    },
+    {
+      "id": "budget-3",
+      "query": "first project spending limit",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "budget"
+      ]
+    },
+    {
+      "id": "budget-4",
+      "query": "What was the amount for the first project?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "budget"
+      ]
+    },
+    {
+      "id": "budget-5",
+      "query": "पहले प्रोजेक्ट का बजट क्या था",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "budget"
+      ]
+    },
+    {
+      "id": "budget-6",
+      "query": "मैंने कितना खर्च तय किया था",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "budget"
+      ]
+    },
+    {
+      "id": "budget-7",
+      "query": "budget kitna bola tha",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "budget"
+      ]
+    },
+    {
+      "id": "budget-8",
+      "query": "pehle project ka amount kya tha",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "budget"
+      ]
+    },
+    {
+      "id": "budget-9",
+      "query": "50,000 wala project",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "budget"
+      ]
+    },
+    {
+      "id": "budget-10",
+      "query": "remind me of the first project's budget",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "budget"
+      ]
+    },
+    {
+      "id": "delivery-1",
+      "query": "What was the delivery target?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "delivery"
+      ]
+    },
+    {
+      "id": "delivery-2",
+      "query": "When was it due?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "delivery"
+      ]
+    },
+    {
+      "id": "delivery-3",
+      "query": "Was an earlier delivery promised?",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "delivery"
+      ]
+    },
+    {
+      "id": "delivery-4",
+      "query": "18 December deadline",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "delivery"
+      ]
+    },
+    {
+      "id": "delivery-5",
+      "query": "डिलीवरी की तारीख क्या थी",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "delivery"
+      ]
+    },
+    {
+      "id": "delivery-6",
+      "query": "कब तक काम पूरा होना था",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "delivery"
+      ]
+    },
+    {
+      "id": "delivery-7",
+      "query": "delivery kab thi",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "delivery"
+      ]
+    },
+    {
+      "id": "delivery-8",
+      "query": "deadline kya decide hui",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "delivery"
+      ]
+    },
+    {
+      "id": "delivery-9",
+      "query": "18 December wali date",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "delivery"
+      ]
+    },
+    {
+      "id": "delivery-10",
+      "query": "remind me of the promised date",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "delivery"
+      ]
+    },
+    {
+      "id": "meeting-1",
+      "query": "Was my appointment confirmed?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "meeting"
+      ]
+    },
+    {
+      "id": "meeting-2",
+      "query": "What time did I prefer?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "meeting"
+      ]
+    },
+    {
+      "id": "meeting-3",
+      "query": "afternoon meeting request",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "meeting"
+      ]
+    },
+    {
+      "id": "meeting-4",
+      "query": "Did we finalize a slot?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "meeting"
+      ]
+    },
+    {
+      "id": "meeting-5",
+      "query": "मेरी मीटिंग पक्की हुई थी क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "meeting"
+      ]
+    },
+    {
+      "id": "meeting-6",
+      "query": "दोपहर का समय माँगा था क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "meeting"
+      ]
+    },
+    {
+      "id": "meeting-7",
+      "query": "meeting confirm hui thi",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "meeting"
+      ]
+    },
+    {
+      "id": "meeting-8",
+      "query": "afternoon appointment ki baat",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "meeting"
+      ]
+    },
+    {
+      "id": "meeting-9",
+      "query": "slot final hua kya",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "meeting"
+      ]
+    },
+    {
+      "id": "meeting-10",
+      "query": "show the earlier appointment request",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "meeting"
+      ]
+    },
+    {
+      "id": "scope-1",
+      "query": "What was the catalogue scope?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "scope"
+      ]
+    },
+    {
+      "id": "scope-2",
+      "query": "How many products were requested?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "scope"
+      ]
+    },
+    {
+      "id": "scope-3",
+      "query": "Did I ask for checkout?",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "scope"
+      ]
+    },
+    {
+      "id": "scope-4",
+      "query": "12 products requirements",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "scope"
+      ]
+    },
+    {
+      "id": "scope-5",
+      "query": "कैटलॉग में कितने उत्पाद थे",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "scope"
+      ]
+    },
+    {
+      "id": "scope-6",
+      "query": "क्या भुगतान की सुविधा चाहिए थी",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "scope"
+      ]
+    },
+    {
+      "id": "scope-7",
+      "query": "catalogue me kitne product",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "scope"
+      ]
+    },
+    {
+      "id": "scope-8",
+      "query": "checkout nahi chahiye tha",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "scope"
+      ]
+    },
+    {
+      "id": "scope-9",
+      "query": "12 products wala kaam",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "scope"
+      ]
+    },
+    {
+      "id": "scope-10",
+      "query": "remind me what the catalogue included",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "scope"
+      ]
+    },
+    {
+      "id": "revision-1",
+      "query": "Which revision did I approve?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "revision"
+      ]
+    },
+    {
+      "id": "revision-2",
+      "query": "Is the third revision approved?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "revision"
+      ]
+    },
+    {
+      "id": "revision-3",
+      "query": "second revision decision",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "revision"
+      ]
+    },
+    {
+      "id": "revision-4",
+      "query": "What is awaiting review?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "revision"
+      ]
+    },
+    {
+      "id": "revision-5",
+      "query": "कौन सा संशोधन मंजूर हुआ",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "revision"
+      ]
+    },
+    {
+      "id": "revision-6",
+      "query": "तीसरा बदलाव बाकी है क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "revision"
+      ]
+    },
+    {
+      "id": "revision-7",
+      "query": "second revision approve hua",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "revision"
+      ]
+    },
+    {
+      "id": "revision-8",
+      "query": "third revision ka status",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "revision"
+      ]
+    },
+    {
+      "id": "revision-9",
+      "query": "review pending version",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "revision"
+      ]
+    },
+    {
+      "id": "revision-10",
+      "query": "which version was accepted",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "revision"
+      ]
+    },
+    {
+      "id": "contact-1",
+      "query": "How do I prefer to be contacted?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "contact"
+      ]
+    },
+    {
+      "id": "contact-2",
+      "query": "Did I ask for calls?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "contact"
+      ]
+    },
+    {
+      "id": "contact-3",
+      "query": "preferred contact method",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "contact"
+      ]
+    },
+    {
+      "id": "contact-4",
+      "query": "email preference",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "contact"
+      ]
+    },
+    {
+      "id": "contact-5",
+      "query": "मुझसे कैसे संपर्क करना है",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "contact"
+      ]
+    },
+    {
+      "id": "contact-6",
+      "query": "फोन की जगह ईमेल कहा था क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "contact"
+      ]
+    },
+    {
+      "id": "contact-7",
+      "query": "email se contact karo bola tha",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "contact"
+      ]
+    },
+    {
+      "id": "contact-8",
+      "query": "call preference kya thi",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "contact"
+      ]
+    },
+    {
+      "id": "contact-9",
+      "query": "preferred communication channel",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "contact"
+      ]
+    },
+    {
+      "id": "contact-10",
+      "query": "remind me of my contact preference",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "contact"
+      ]
+    },
+    {
+      "id": "invoice-1",
+      "query": "Has payment been recorded?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "invoice-2",
+      "query": "Was the invoice final?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "invoice-3",
+      "query": "draft invoice status",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "invoice-4",
+      "query": "Did I pay already?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "invoice-5",
+      "query": "भुगतान दर्ज हुआ क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "invoice-6",
+      "query": "बिल का मसौदा भेजा था क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "invoice-7",
+      "query": "invoice final hai kya",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "invoice-8",
+      "query": "payment record hua",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "invoice-9",
+      "query": "draft bill wala message",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "invoice-10",
+      "query": "what was the invoice status",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "language-1",
+      "query": "Which language did I request?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "language"
+      ]
+    },
+    {
+      "id": "language-2",
+      "query": "How should technical terms be written?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "language"
+      ]
+    },
+    {
+      "id": "language-3",
+      "query": "Hindi explanations preference",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "language"
+      ]
+    },
+    {
+      "id": "language-4",
+      "query": "What language style did we agree?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "language"
+      ]
+    },
+    {
+      "id": "language-5",
+      "query": "मुझे किस भाषा में समझाना था",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "language"
+      ]
+    },
+    {
+      "id": "language-6",
+      "query": "तकनीकी शब्द किस भाषा में रखने थे",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "language"
+      ]
+    },
+    {
+      "id": "language-7",
+      "query": "Hindi me explain karna tha",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "language"
+      ]
+    },
+    {
+      "id": "language-8",
+      "query": "technical terms English me",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "language"
+      ]
+    },
+    {
+      "id": "language-9",
+      "query": "language preference batao",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "language"
+      ]
+    },
+    {
+      "id": "language-10",
+      "query": "remind me of explanation style",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "language"
+      ]
+    },
+    {
+      "id": "location-1",
+      "query": "Did I ask for an in-person visit?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "location"
+      ]
+    },
+    {
+      "id": "location-2",
+      "query": "Was remote delivery requested?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "location"
+      ]
+    },
+    {
+      "id": "location-3",
+      "query": "remote service request",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "location"
+      ]
+    },
+    {
+      "id": "location-4",
+      "query": "What delivery mode did I want?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "location"
+      ]
+    },
+    {
+      "id": "location-5",
+      "query": "क्या घर आना था",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "location"
+      ]
+    },
+    {
+      "id": "location-6",
+      "query": "दूर से सेवा चाहिए थी क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "location"
+      ]
+    },
+    {
+      "id": "location-7",
+      "query": "remote delivery chahiye thi",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "location"
+      ]
+    },
+    {
+      "id": "location-8",
+      "query": "visit ki zarurat thi kya",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "location"
+      ]
+    },
+    {
+      "id": "location-9",
+      "query": "online wala request",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "location"
+      ]
+    },
+    {
+      "id": "location-10",
+      "query": "what did I say about visiting",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "location"
+      ]
+    },
+    {
+      "id": "support-1",
+      "query": "How long is support?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "support"
+      ]
+    },
+    {
+      "id": "support-2",
+      "query": "When does support begin?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "support"
+      ]
+    },
+    {
+      "id": "support-3",
+      "query": "30 days after handover",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "support"
+      ]
+    },
+    {
+      "id": "support-4",
+      "query": "Was ongoing support included?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "support"
+      ]
+    },
+    {
+      "id": "support-5",
+      "query": "सहायता कितने दिन की है",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "support"
+      ]
+    },
+    {
+      "id": "support-6",
+      "query": "सपोर्ट कब शुरू होगा",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "support"
+      ]
+    },
+    {
+      "id": "support-7",
+      "query": "support kitne din ka",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "support"
+      ]
+    },
+    {
+      "id": "support-8",
+      "query": "handover ke baad kya support",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "support"
+      ]
+    },
+    {
+      "id": "support-9",
+      "query": "30 days wali condition",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "support"
+      ]
+    },
+    {
+      "id": "support-10",
+      "query": "remind me of the support terms",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "support"
+      ]
+    },
+    {
+      "id": "discount-1",
+      "query": "Was my discount approved?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "discount"
+      ]
+    },
+    {
+      "id": "discount-2",
+      "query": "What did the owner say about discount?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "discount"
+      ]
+    },
+    {
+      "id": "discount-3",
+      "query": "discount request status",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "discount"
+      ]
+    },
+    {
+      "id": "discount-4",
+      "query": "Did we agree a lower price?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "discount"
+      ]
+    },
+    {
+      "id": "discount-5",
+      "query": "छूट मंजूर हुई थी क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "discount"
+      ]
+    },
+    {
+      "id": "discount-6",
+      "query": "दाम कम करने की बात हुई थी",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "discount"
+      ]
+    },
+    {
+      "id": "discount-7",
+      "query": "discount mila kya",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "discount"
+      ]
+    },
+    {
+      "id": "discount-8",
+      "query": "owner ne discount approve kiya",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "discount"
+      ]
+    },
+    {
+      "id": "discount-9",
+      "query": "lower price wali baat",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "discount"
+      ]
+    },
+    {
+      "id": "discount-10",
+      "query": "what was the concession decision",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "discount"
+      ]
+    },
+    {
+      "id": "cancellation-1",
+      "query": "Which request was cancelled?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "cancellation"
+      ]
+    },
+    {
+      "id": "cancellation-2",
+      "query": "Is my confirmed appointment still active?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "cancellation"
+      ]
+    },
+    {
+      "id": "cancellation-3",
+      "query": "draft cancellation status",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "cancellation"
+      ]
+    },
+    {
+      "id": "cancellation-4",
+      "query": "Did I cancel the confirmed meeting?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "cancellation"
+      ]
+    },
+    {
+      "id": "cancellation-5",
+      "query": "कौन सा अनुरोध रद्द हुआ",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "cancellation"
+      ]
+    },
+    {
+      "id": "cancellation-6",
+      "query": "पक्की मीटिंग अभी है क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "cancellation"
+      ]
+    },
+    {
+      "id": "cancellation-7",
+      "query": "draft cancel kiya tha",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "cancellation"
+      ]
+    },
+    {
+      "id": "cancellation-8",
+      "query": "confirmed appointment cancel hui kya",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "cancellation"
+      ]
+    },
+    {
+      "id": "cancellation-9",
+      "query": "cancel wali baat",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "cancellation"
+      ]
+    },
+    {
+      "id": "cancellation-10",
+      "query": "what remains active after cancellation",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "cancellation"
+      ]
+    },
+    {
+      "id": "reschedule-1",
+      "query": "Did my booking move?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "reschedule"
+      ]
+    },
+    {
+      "id": "reschedule-2",
+      "query": "Is the original time still booked?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "reschedule"
+      ]
+    },
+    {
+      "id": "reschedule-3",
+      "query": "alternative date unavailable",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "reschedule"
+      ]
+    },
+    {
+      "id": "reschedule-4",
+      "query": "What happened to the reschedule?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "reschedule"
+      ]
+    },
+    {
+      "id": "reschedule-5",
+      "query": "क्या समय बदल गया",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "reschedule"
+      ]
+    },
+    {
+      "id": "reschedule-6",
+      "query": "पुरानी बुकिंग अभी है क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "reschedule"
+      ]
+    },
+    {
+      "id": "reschedule-7",
+      "query": "reschedule hua kya",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "reschedule"
+      ]
+    },
+    {
+      "id": "reschedule-8",
+      "query": "original time safe hai",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "reschedule"
+      ]
+    },
+    {
+      "id": "reschedule-9",
+      "query": "alternate date wali request",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "reschedule"
+      ]
+    },
+    {
+      "id": "reschedule-10",
+      "query": "remind me whether the change succeeded",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "reschedule"
+      ]
+    },
+    {
+      "id": "identity-1",
+      "query": "What is the corrected company name?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "identity"
+      ]
+    },
+    {
+      "id": "identity-2",
+      "query": "Which company did I say?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "identity"
+      ]
+    },
+    {
+      "id": "identity-3",
+      "query": "Blue Cedar Studio correction",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "identity"
+      ]
+    },
+    {
+      "id": "identity-4",
+      "query": "Did my company name change?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "identity"
+      ]
+    },
+    {
+      "id": "identity-5",
+      "query": "कंपनी का सही नाम क्या है",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "identity"
+      ]
+    },
+    {
+      "id": "identity-6",
+      "query": "मैंने नाम सुधारा था क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "identity"
+      ]
+    },
+    {
+      "id": "identity-7",
+      "query": "company name kya correct kiya",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "identity"
+      ]
+    },
+    {
+      "id": "identity-8",
+      "query": "Blue Cedar wala naam",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "identity"
+      ]
+    },
+    {
+      "id": "identity-9",
+      "query": "business identity correction",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "identity"
+      ]
+    },
+    {
+      "id": "identity-10",
+      "query": "remind me of my company name",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "identity"
+      ]
+    },
+    {
+      "id": "requirement-1",
+      "query": "What accessibility work was requested?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "requirement"
+      ]
+    },
+    {
+      "id": "requirement-2",
+      "query": "Was redesign a separate task?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "requirement"
+      ]
+    },
+    {
+      "id": "requirement-3",
+      "query": "accessibility requirement",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "requirement"
+      ]
+    },
+    {
+      "id": "requirement-4",
+      "query": "What was separate from visual redesign?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "requirement"
+      ]
+    },
+    {
+      "id": "requirement-5",
+      "query": "सुगम्यता के लिए क्या चाहिए था",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "requirement"
+      ]
+    },
+    {
+      "id": "requirement-6",
+      "query": "डिजाइन बदलना अलग काम था क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "requirement"
+      ]
+    },
+    {
+      "id": "requirement-7",
+      "query": "accessibility wala requirement",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "requirement"
+      ]
+    },
+    {
+      "id": "requirement-8",
+      "query": "redesign alag project tha",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "requirement"
+      ]
+    },
+    {
+      "id": "requirement-9",
+      "query": "separate visual task",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "requirement"
+      ]
+    },
+    {
+      "id": "requirement-10",
+      "query": "remind me of the accessibility scope",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "requirement"
+      ]
+    },
+    {
+      "id": "hours-1",
+      "query": "What are the business hours?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "hours"
+      ]
+    },
+    {
+      "id": "hours-2",
+      "query": "Are you open weekdays?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "hours"
+      ]
+    },
+    {
+      "id": "hours-3",
+      "query": "10 AM to 6 PM schedule",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "hours"
+      ]
+    },
+    {
+      "id": "hours-4",
+      "query": "When does the business close?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "hours"
+      ]
+    },
+    {
+      "id": "hours-5",
+      "query": "काम का समय क्या है",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "hours"
+      ]
+    },
+    {
+      "id": "hours-6",
+      "query": "शाम कितने बजे बंद होता है",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "hours"
+      ]
+    },
+    {
+      "id": "hours-7",
+      "query": "working hours kya hain",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "hours"
+      ]
+    },
+    {
+      "id": "hours-8",
+      "query": "weekdays kitne baje open",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "hours"
+      ]
+    },
+    {
+      "id": "hours-9",
+      "query": "10 to 6 wala timing",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "hours"
+      ]
+    },
+    {
+      "id": "hours-10",
+      "query": "what were the published hours",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "hours"
+      ]
+    },
+    {
+      "id": "owner-1",
+      "query": "Has the owner answered my quote?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "owner"
+      ]
+    },
+    {
+      "id": "owner-2",
+      "query": "What is waiting for owner review?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "owner"
+      ]
+    },
+    {
+      "id": "owner-3",
+      "query": "custom quote pending",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "owner"
+      ]
+    },
+    {
+      "id": "owner-4",
+      "query": "Did the owner respond yet?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "owner"
+      ]
+    },
+    {
+      "id": "owner-5",
+      "query": "मालिक का जवाब आया क्या",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "owner"
+      ]
+    },
+    {
+      "id": "owner-6",
+      "query": "कस्टम कोटेशन किसके पास है",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "owner"
+      ]
+    },
+    {
+      "id": "owner-7",
+      "query": "owner ka reply aya kya",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "owner"
+      ]
+    },
+    {
+      "id": "owner-8",
+      "query": "custom quote pending hai",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "owner"
+      ]
+    },
+    {
+      "id": "owner-9",
+      "query": "review wala request",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "owner"
+      ]
+    },
+    {
+      "id": "owner-10",
+      "query": "what is still awaiting the owner",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "owner"
+      ]
+    },
+    {
+      "id": "deposit-1",
+      "query": "What deposit is required?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "deposit"
+      ]
+    },
+    {
+      "id": "deposit-2",
+      "query": "When must I pay the advance?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "deposit"
+      ]
+    },
+    {
+      "id": "deposit-3",
+      "query": "20 percent deposit",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "deposit"
+      ]
+    },
+    {
+      "id": "deposit-4",
+      "query": "Do I pay before work starts?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "deposit"
+      ]
+    },
+    {
+      "id": "deposit-5",
+      "query": "अग्रिम राशि कितनी है",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "deposit"
+      ]
+    },
+    {
+      "id": "deposit-6",
+      "query": "काम शुरू करने से पहले कितना देना है",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "deposit"
+      ]
+    },
+    {
+      "id": "deposit-7",
+      "query": "advance kitna dena hai",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "deposit"
+      ]
+    },
+    {
+      "id": "deposit-8",
+      "query": "20 percent deposit wali condition",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "deposit"
+      ]
+    },
+    {
+      "id": "deposit-9",
+      "query": "payment before start",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "deposit"
+      ]
+    },
+    {
+      "id": "deposit-10",
+      "query": "remind me of the deposit terms",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "deposit"
+      ]
+    },
+    {
+      "id": "document-1",
+      "query": "What file format did I request?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "document"
+      ]
+    },
+    {
+      "id": "document-2",
+      "query": "Was a spreadsheet needed?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "document"
+      ]
+    },
+    {
+      "id": "document-3",
+      "query": "PDF proposal request",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "document"
+      ]
+    },
+    {
+      "id": "document-4",
+      "query": "Which document should be sent?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "document"
+      ]
+    },
+    {
+      "id": "document-5",
+      "query": "प्रस्ताव किस फॉर्मेट में चाहिए",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "document"
+      ]
+    },
+    {
+      "id": "document-6",
+      "query": "एक्सेल की जगह पीडीएफ कहा था",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "document"
+      ]
+    },
+    {
+      "id": "document-7",
+      "query": "PDF proposal chahiye tha",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "document"
+      ]
+    },
+    {
+      "id": "document-8",
+      "query": "spreadsheet nahi chahiye",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "document"
+      ]
+    },
+    {
+      "id": "document-9",
+      "query": "file format wala request",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "document"
+      ]
+    },
+    {
+      "id": "document-10",
+      "query": "remind me what document I asked for",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "document"
+      ]
+    },
+    {
+      "id": "followup-1",
+      "query": "When was the follow-up?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "followup"
+      ]
+    },
+    {
+      "id": "followup-2",
+      "query": "Did we agree an exact time?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "followup"
+      ]
+    },
+    {
+      "id": "followup-3",
+      "query": "Monday follow-up",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "followup"
+      ]
+    },
+    {
+      "id": "followup-4",
+      "query": "What day will the owner contact me?",
+      "language": "en",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "followup"
+      ]
+    },
+    {
+      "id": "followup-5",
+      "query": "फॉलोअप किस दिन होना था",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "followup"
+      ]
+    },
+    {
+      "id": "followup-6",
+      "query": "क्या समय तय था",
+      "language": "hi",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "followup"
+      ]
+    },
+    {
+      "id": "followup-7",
+      "query": "Monday follow up tha kya",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "followup"
+      ]
+    },
+    {
+      "id": "followup-8",
+      "query": "owner kab contact karega",
+      "language": "hinglish",
+      "queryType": "paraphrase",
+      "relevantIds": [
+        "followup"
+      ]
+    },
+    {
+      "id": "followup-9",
+      "query": "time confirm tha kya",
+      "language": "en",
+      "queryType": "keyword",
+      "relevantIds": [
+        "followup"
+      ]
+    },
+    {
+      "id": "followup-10",
+      "query": "remind me of the follow-up day",
+      "language": "en",
+      "queryType": "recall",
+      "relevantIds": [
+        "followup"
+      ]
+    }
+  ]
+}
