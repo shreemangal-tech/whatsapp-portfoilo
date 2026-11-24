@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import { lockTurnLane, type TurnScope } from './turn-scope.js';
+import { selectReadyInputGroup, type GroupPolicy } from './grouping-policy.js';
 
 const messageIdsSchema = z.array(z.uuid()).min(1);
 const leaseSchema = z.strictObject({
@@ -71,6 +72,53 @@ export class DurableTurnStore {
         })),
       });
       return { turnId: turn.id, replayed: false };
+    });
+  }
+
+  /**
+   * Select from explicit V2-eligible candidates supplied by a trusted ingress
+   * router. Never scan all historical V1 messages. Claiming membership and
+   * selecting the group happen under the same lane transaction.
+   */
+  async stageReadyGroup(raw: TurnScope, candidates: readonly string[], policy: GroupPolicy) {
+    const ids = z.array(z.uuid()).parse(candidates);
+    if (new Set(ids).size !== ids.length) throw new Error('TURN_DUPLICATE_INPUT');
+    return withTenantTransaction(this.db, raw.clinicId, async (tx) => {
+      const { scope } = await lockTurnLane(tx, raw);
+      const messages = await tx.message.findMany({
+        where: {
+          clinicId: scope.clinicId, conversationId: scope.conversationId,
+          direction: 'INBOUND', id: { in: ids },
+        },
+        select: { id: true, providerMessageId: true, createdAt: true },
+      });
+      if (messages.length !== ids.length) throw new Error('TURN_INPUT_SCOPE_MISMATCH');
+      const assigned = new Set((await tx.conversationTurnInput.findMany({
+        where: { clinicId: scope.clinicId, messageId: { in: ids } },
+        select: { messageId: true },
+      })).map(({ messageId }) => messageId));
+      const pending = messages.filter(({ id }) => !assigned.has(id));
+      const providerIds = pending.flatMap(({ providerMessageId }) => providerMessageId ? [providerMessageId] : []);
+      const arrival = new Map((await tx.webhookEvent.findMany({
+        where: { clinicId: scope.clinicId, provider: 'META', eventKey: { in: providerIds } },
+        select: { eventKey: true, receivedAt: true },
+      })).map(({ eventKey, receivedAt }) => [eventKey, receivedAt]));
+      const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+      if (!clock) throw new Error('TURN_GROUP_CLOCK_UNAVAILABLE');
+      const decision = selectReadyInputGroup(pending.map((message) => {
+        const receivedAt = message.providerMessageId ? arrival.get(message.providerMessageId) : message.createdAt;
+        if (!receivedAt) throw new Error('TURN_INPUT_ARRIVAL_UNAVAILABLE');
+        return { id: message.id, receivedAt };
+      }), policy, clock.now);
+      if (decision.status !== 'READY') return decision;
+      const turn = await tx.conversationTurn.create({ data: scope, select: { id: true } });
+      await tx.conversationTurnInput.createMany({
+        data: decision.messageIds.map((messageId, position) => ({
+          clinicId: scope.clinicId, conversationId: scope.conversationId,
+          turnId: turn.id, messageId, position,
+        })),
+      });
+      return { ...decision, turnId: turn.id };
     });
   }
 
