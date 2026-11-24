@@ -796,10 +796,12 @@ export function SettingsBusinessAssistant({
                   </small>
                   {draft.fallbackText ===
                     defaultBusinessAssistantText.fallbackText && (
-                    <small role="status">
-                      The current fallback is still the built-in example.
-                      Customize it before enabling automatic customer replies.
-                    </small>
+                    <div role="alert">
+                      <strong>Recovery setup required.</strong> Publish your own
+                      recovery message before enabling AI replies. If AI cannot
+                      answer, the built-in example will not be sent; review the
+                      customer request in Inbox.
+                    </div>
                   )}
                 </label>
                 <label className="settings-v2-field">
