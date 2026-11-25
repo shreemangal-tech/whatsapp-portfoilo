@@ -382,4 +382,36 @@ describe('P1 durable turn and context staging integration', () => {
     );
     expect(await db.conversationTurn.count({ where: first.scope })).toBe(0);
   });
+
+  it('rolls back grouped membership when the enclosing admission transaction fails', async () => {
+    const { scope, addMessage } = await fixture();
+    const message = await addMessage('Atomic admission fixture');
+    const policy = { quietMs: 0, maxWaitMs: 0, maxMessages: 10 };
+    await expect(
+      withTenantTransaction(db, scope.clinicId, async (tx) => {
+        const grouped = await store.stageReadyGroupInTransaction(
+          tx,
+          scope,
+          [message.id],
+          policy,
+        );
+        expect(grouped.status).toBe('READY');
+        throw new Error('ADMISSION_WRITE_FAILED');
+      }),
+    ).rejects.toThrow('ADMISSION_WRITE_FAILED');
+    expect(await db.conversationTurn.count({ where: scope })).toBe(0);
+    expect(
+      await db.conversationTurnInput.count({
+        where: { clinicId: scope.clinicId, messageId: message.id },
+      }),
+    ).toBe(0);
+    const recovered = await store.stageReadyGroup(scope, [message.id], policy);
+    expect(recovered.status).toBe('READY');
+    expect(await db.conversationTurn.count({ where: scope })).toBe(1);
+    expect(
+      await db.conversationTurnInput.count({
+        where: { clinicId: scope.clinicId, messageId: message.id },
+      }),
+    ).toBe(1);
+  });
 });
