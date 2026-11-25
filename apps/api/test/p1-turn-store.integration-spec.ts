@@ -488,104 +488,164 @@ describe('P1 durable turn and context staging integration', () => {
     );
   });
 
-  it('requires all linked envelopes before resolving an obligation', async () => {
-    const { scope, addMessage } = await fixture();
-    const inbound = await addMessage('Multi-envelope delivery fixture');
-    const staged = await store.stage(scope, [inbound.id]);
-    const lease = await store.claim(scope, 'envelope-ledger-fixture', 60_000);
-    if (!lease) throw new Error('Expected lease');
-    const snapshot = await context.build(scope, lease);
-    if (snapshot.status !== 'READY' || !snapshot.inbound[0])
-      throw new Error('Expected source span');
-    const span = snapshot.inbound[0];
-    const obligation = await db.responseObligation.create({
-      data: {
-        ...scope,
-        sourceTurnId: staged.turnId,
-        sourceSpanId: span.id,
-        sourceMessageId: inbound.id,
-        startUtf16: span.startUtf16,
-        endUtf16: span.endUtf16,
-        kind: 'CUSTOMER_REQUEST',
-        state: 'PLANNED',
-      },
-    });
-    await db.conversationTurn.update({
-      where: { id: staged.turnId },
-      data: {
-        status: 'COMMITTED',
-        leaseOwner: null,
-        leaseClaimedAt: null,
-        leaseExpiresAt: null,
-      },
-    });
-    const messages = [];
-    for (const status of ['DELIVERED', 'SENT'] as const) {
-      const message = await db.message.create({
+  it.each([false, true])(
+    'requires a complete delivered attempt despite prior failure=%s',
+    async (priorFailure) => {
+      const { scope, addMessage } = await fixture();
+      const inbound = await addMessage('Multi-envelope delivery fixture');
+      const staged = await store.stage(scope, [inbound.id]);
+      const lease = await store.claim(scope, 'envelope-ledger-fixture', 60_000);
+      if (!lease) throw new Error('Expected lease');
+      const snapshot = await context.build(scope, lease);
+      if (snapshot.status !== 'READY' || !snapshot.inbound[0])
+        throw new Error('Expected source span');
+      const span = snapshot.inbound[0];
+      const obligation = await db.responseObligation.create({
         data: {
-          clinicId: scope.clinicId,
-          conversationId: scope.conversationId,
-          direction: 'OUTBOUND',
-          messageType: 'TEXT',
-          senderType: 'BOT',
-          status,
-          providerMessageId: `wamid.ledger.${randomUUID()}`,
-          textBody: 'Envelope fixture',
-          outboundSendState: 'ACKNOWLEDGED',
+          ...scope,
+          sourceTurnId: staged.turnId,
+          sourceSpanId: span.id,
+          sourceMessageId: inbound.id,
+          startUtf16: span.startUtf16,
+          endUtf16: span.endUtf16,
+          kind: 'CUSTOMER_REQUEST',
+          state: 'PLANNED',
         },
       });
-      messages.push(message);
-      await db.portfolioTurnEnvelope.create({
-        data: {
-          clinicId: scope.clinicId,
-          conversationId: scope.conversationId,
-          turnId: staged.turnId,
-          messageId: message.id,
-        },
-      });
-      await db.portfolioObligationEnvelope.create({
-        data: {
-          clinicId: scope.clinicId,
-          conversationId: scope.conversationId,
-          obligationId: obligation.id,
-          messageId: message.id,
-        },
-      });
-    }
-    const first = messages[0];
-    const second = messages[1];
-    if (!first || !second) throw new Error('Expected two envelopes');
-    await db.$transaction((tx) =>
-      reconcileTurnDelivery(tx, scope.clinicId, first.id, 'DELIVERED'),
-    );
-    expect(
-      await db.responseObligation.findUniqueOrThrow({
-        where: { id: obligation.id },
-      }),
-    ).toMatchObject({ state: 'PLANNED' });
-    expect(
-      await db.conversationTurn.findUniqueOrThrow({
+      await db.conversationTurn.update({
         where: { id: staged.turnId },
-      }),
-    ).toMatchObject({ status: 'COMMITTED' });
-    await db.message.update({
-      where: { id: second.id },
-      data: { status: 'DELIVERED' },
-    });
-    await db.$transaction((tx) =>
-      reconcileTurnDelivery(tx, scope.clinicId, second.id, 'DELIVERED'),
-    );
-    expect(
-      await db.responseObligation.findUniqueOrThrow({
+        data: {
+          status: 'COMMITTED',
+          leaseOwner: null,
+          leaseClaimedAt: null,
+          leaseExpiresAt: null,
+        },
+      });
+      if (priorFailure) {
+        const priorInput = await addMessage('Earlier failed reply fixture');
+        const prior = await store.stage(scope, [priorInput.id]);
+        await db.conversationTurn.update({
+          where: { id: prior.turnId },
+          data: { status: 'DEFERRED', terminalReason: 'DELIVERY_FAILED' },
+        });
+        const failed = await db.message.create({
+          data: {
+            clinicId: scope.clinicId,
+            conversationId: scope.conversationId,
+            direction: 'OUTBOUND',
+            senderType: 'BOT',
+            messageType: 'TEXT',
+            status: 'FAILED',
+            textBody: 'Failed attempt fixture',
+          },
+        });
+        await db.portfolioTurnEnvelope.create({
+          data: {
+            clinicId: scope.clinicId,
+            conversationId: scope.conversationId,
+            turnId: prior.turnId,
+            messageId: failed.id,
+          },
+        });
+        await db.portfolioObligationEnvelope.create({
+          data: {
+            clinicId: scope.clinicId,
+            conversationId: scope.conversationId,
+            obligationId: obligation.id,
+            messageId: failed.id,
+          },
+        });
+        await db.$transaction((tx) =>
+          reconcileTurnDelivery(tx, scope.clinicId, failed.id, 'FAILED'),
+        );
+      }
+      const messages = [];
+      for (const status of ['DELIVERED', 'SENT'] as const) {
+        const message = await db.message.create({
+          data: {
+            clinicId: scope.clinicId,
+            conversationId: scope.conversationId,
+            direction: 'OUTBOUND',
+            messageType: 'TEXT',
+            senderType: 'BOT',
+            status,
+            providerMessageId: `wamid.ledger.${randomUUID()}`,
+            textBody: 'Envelope fixture',
+            outboundSendState: 'ACKNOWLEDGED',
+          },
+        });
+        messages.push(message);
+        await db.portfolioTurnEnvelope.create({
+          data: {
+            clinicId: scope.clinicId,
+            conversationId: scope.conversationId,
+            turnId: staged.turnId,
+            messageId: message.id,
+          },
+        });
+        await db.portfolioObligationEnvelope.create({
+          data: {
+            clinicId: scope.clinicId,
+            conversationId: scope.conversationId,
+            obligationId: obligation.id,
+            messageId: message.id,
+          },
+        });
+      }
+      const first = messages[0];
+      const second = messages[1];
+      if (!first || !second) throw new Error('Expected two envelopes');
+      await db.$transaction((tx) =>
+        reconcileTurnDelivery(tx, scope.clinicId, first.id, 'DELIVERED'),
+      );
+      expect(
+        await db.responseObligation.findUniqueOrThrow({
+          where: { id: obligation.id },
+        }),
+      ).toMatchObject({
+        state: priorFailure ? 'DELIVERY_FAILED_NEEDS_RECOVERY' : 'PLANNED',
+      });
+      expect(
+        await db.conversationTurn.findUniqueOrThrow({
+          where: { id: staged.turnId },
+        }),
+      ).toMatchObject({ status: 'COMMITTED' });
+      await db.message.update({
+        where: { id: second.id },
+        data: { status: 'DELIVERED' },
+      });
+      await db.$transaction((tx) =>
+        reconcileTurnDelivery(tx, scope.clinicId, second.id, 'DELIVERED'),
+      );
+      expect(
+        await db.responseObligation.findUniqueOrThrow({
+          where: { id: obligation.id },
+        }),
+      ).toMatchObject({
+        state: 'RESOLVED',
+        resolutionEvidence: {
+          kind: 'WHATSAPP_DELIVERY',
+        },
+      });
+      const resolved = await db.responseObligation.findUniqueOrThrow({
         where: { id: obligation.id },
-      }),
-    ).toMatchObject({ state: 'RESOLVED' });
-    expect(
-      await db.conversationTurn.findUniqueOrThrow({
-        where: { id: staged.turnId },
-      }),
-    ).toMatchObject({ status: 'COMPLETED' });
-  });
+      });
+      expect(resolved.resolutionEvidence).toHaveProperty(
+        'messageIds',
+        expect.arrayContaining([first.id, second.id]),
+      );
+      expect(
+        await db.portfolioObligationEnvelope.count({
+          where: { clinicId: scope.clinicId, obligationId: obligation.id },
+        }),
+      ).toBe(priorFailure ? 3 : 2);
+      expect(
+        await db.conversationTurn.findUniqueOrThrow({
+          where: { id: staged.turnId },
+        }),
+      ).toMatchObject({ status: 'COMPLETED' });
+    },
+  );
 
   it.each([true, false])(
     'meters independent model proposals without delivery authority (accepted=%s)',

@@ -40,20 +40,29 @@ export async function reconcileTurnDelivery(
         where: { clinicId, obligationId: link.obligationId },
         include: { envelope: { include: { message: true } } },
       });
-      if (
-        links.length &&
-        links.every((item) =>
+      // A later verified recovery is a new complete reply attempt. Retain
+      // failed attempt links for audit, but require all fragments of one
+      // attempt rather than delivery of every historical failed envelope.
+      const attempts = new Map<string, typeof links>();
+      for (const item of links) {
+        const attempt = attempts.get(item.envelope.turnId) ?? [];
+        attempt.push(item);
+        attempts.set(item.envelope.turnId, attempt);
+      }
+      const delivered = [...attempts.values()].find((attempt) =>
+        attempt.every((item) =>
           ['DELIVERED', 'READ'].includes(item.envelope.message.status),
-        )
-      ) {
+        ),
+      );
+      if (delivered) {
         await tx.responseObligation.updateMany({
           where,
           data: {
             state: 'RESOLVED',
             resolutionEvidence: {
               kind: 'WHATSAPP_DELIVERY',
-              messageIds: links.map((item) => item.messageId),
-              providerMessageIds: links.map(
+              messageIds: delivered.map((item) => item.messageId),
+              providerMessageIds: delivered.map(
                 (item) => item.envelope.message.providerMessageId,
               ),
             },
