@@ -120,3 +120,16 @@ The affected webhook/outbound/appointment suites subsequently passed **97/97**, 
 Acceptance correction: T103 has been changed from PASS to NOT_RUN after inspecting its actual test. It proves `app.clinic_id` configuration reset across commit/rollback and pooled reuse, but does not test row visibility with a restricted RLS role. That component success is insufficient for full tenant-isolation scenario acceptance. No test result was changed or weakened.
 
 Final scoped checkpoint checks: all **26 webhook integration tests passed**, including the actual two-transaction callback race (`.codex-completion-receipt-webhook-verified.log`). Exactly one competing callback binds; the other remains an accountable failure. Changed-file lint and complete API typecheck passed (`.codex-completion-receipt-changed-lint.log`, `.codex-completion-receipt-types.log`). An intermediate full API lint run found two issues (optional-chain style and an unsafe mock return); both were corrected without disabling rules. A complete sequential unit/integration/API-E2E/build/lint run is now active against `portfolio_receipt_recovery_test`. Its final results are not yet claimed. Source/log hashes are recorded in `docs/portfolio/completion-recovery-evidence.json`.
+
+## Completed broad verification for receipt checkpoint
+
+The sequential run against fresh `portfolio_receipt_recovery_test` completed successfully for source commit `39fd8bc`:
+
+- `pnpm test`: PASS, 14 tasks (10 cached); API 875 tests and admin 234 tests executed.
+- PostgreSQL integration: PASS, API **328/328 across 41 files**, database **16/16 across four files**. All 63 migrations are applied to this disposable database.
+- API E2E: PASS **6/6**.
+- `pnpm build`: PASS, nine tasks (seven cached).
+- `pnpm lint`: PASS, 16 tasks (13 cached).
+- Complete API typecheck and changed-file formatting passed separately before this broad run.
+
+Evidence: `.codex-completion-receipt-full-unit.log`, `.codex-completion-receipt-full-integration.log`, `.codex-completion-receipt-full-e2e.log`, `.codex-completion-receipt-full-build.log`, `.codex-completion-receipt-full-lint.log`. Earlier interrupted/failed runs remain disclosed; this successful fresh-database result supersedes their pending verification status for this checkpoint only. Whole-directory formatting still reports the original unrelated untracked audit. Hosted CI, live provider/pilot, production images for this source, RLS, full memory erasure and integrated V2 remain incomplete. No deployment or main merge occurred.

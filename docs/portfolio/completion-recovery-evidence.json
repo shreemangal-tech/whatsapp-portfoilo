@@ -121,24 +121,50 @@
       "path": ".codex-completion-production-compose.log",
       "sha256": "f184d1cadfad6b7b314198f7f105b9ed3b9762b324ba9382b50d28576d9756f7",
       "bytes": 10
+    },
+    {
+      "path": ".codex-completion-receipt-full-unit.log",
+      "sha256": "1fab0a8494b543da37251368fd9af3a28fd64c56023de1d79731d7f3b2abaa00",
+      "bytes": 97733
+    },
+    {
+      "path": ".codex-completion-receipt-full-integration.log",
+      "sha256": "aac0ab6b7bf0df41499696da2968a561e07a51ed001f9d650f58fb58bcc5514a",
+      "bytes": 725565
+    },
+    {
+      "path": ".codex-completion-receipt-full-e2e.log",
+      "sha256": "44a973ce4ce94ec288ae6ac4b8d364307c6363658716aead12a988a4fdb58325",
+      "bytes": 6203
+    },
+    {
+      "path": ".codex-completion-receipt-full-build.log",
+      "sha256": "c1cd72151b7f05ec6188d447ca11321e13a51237560bc0d9af3025c47611d149",
+      "bytes": 3141
+    },
+    {
+      "path": ".codex-completion-receipt-full-lint.log",
+      "sha256": "eaef934b2163b8b2ad310980a6059869dfff9498ca463578c21c32d4057751ea",
+      "bytes": 2770
     }
   ],
-  "pendingRun": {
-    "sessionId": 41977,
-    "prefix": ".codex-completion-receipt-full-",
-    "commands": [
-      "pnpm test",
-      "pnpm --filter @clinic/database --filter @clinic/api test:integration",
-      "pnpm --filter @clinic/api test:e2e",
-      "pnpm build",
-      "pnpm lint"
-    ]
-  },
   "limitations": [
     "No complete P0-P3 acceptance",
     "No restricted-role RLS certification",
     "No live provider acceptance or paid benchmarks",
     "Earlier failed and aborted broad runs are retained",
     "Initial browser aggregate failed; unchanged Firefox rerun passed"
-  ]
+  ],
+  "verifiedSourceCommit": "39fd8bc",
+  "completedRun": {
+    "exitCode": 0,
+    "apiUnitTests": 875,
+    "adminUnitTests": 234,
+    "apiIntegrationTests": 328,
+    "databaseIntegrationTests": 16,
+    "apiE2eTests": 6,
+    "buildTasks": 9,
+    "lintTasks": 16,
+    "releaseAccepted": false
+  }
 }

@@ -709,3 +709,7 @@ Production reconciliation now classifies stale `SENDING` attempts even if Redis 
 ### Unmatched receipt and correlation checkpoint — 24 November 2026
 
 The existing ingress recovery timer now replays scoped, now-correlatable unmatched receipts even after job loss or connection failure. Shared live/recovery correlation prevents opaque-ID wrong-recipient/channel acknowledgment and provider-ID rebinding. Known provider IDs still reconcile after a number change, and scoped purge references retire receipts without recreating messages. Affected integration passed 97 tests; the refreshed webhook suite passed 26 including actual competing callbacks. Recovery unit tests passed 17; changed-file lint and API typecheck passed. The index-only migration is applied to the new disposable database (63 total). Full sequential checks are active and all P0–P3/P-001–P-008 release gaps remain tracked. T103 acceptance was corrected to NOT_RUN because the existing configuration-reset test does not prove RLS row isolation.
+
+### Receipt checkpoint broad verification completed
+
+Source `39fd8bc` passed the sequential fresh-database run: API unit 875, admin unit 234, PostgreSQL API integration 328 plus database integration 16, API E2E six, workspace build nine tasks, and lint 16 tasks. Cached tasks are disclosed in the root report. These results verify the recovery/correlation checkpoint, not complete P0–P3 acceptance. Production V2 orchestration, erasure, restricted-role RLS, live providers/pilot, hosted CI and deployment verification remain open.
