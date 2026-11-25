@@ -90,6 +90,41 @@ async function fixture() {
 }
 
 describe('P1 durable turn and context staging integration', () => {
+  it('rejects cross-tenant and inbound-message frozen envelope links in PostgreSQL', async () => {
+    const first = await fixture();
+    const second = await fixture();
+    const inbound = await first.addMessage('Current request');
+    const foreign = await db.message.create({
+      data: {
+        clinicId: second.scope.clinicId,
+        conversationId: second.scope.conversationId,
+        direction: 'OUTBOUND',
+        senderType: 'BOT',
+        messageType: 'TEXT',
+        status: 'QUEUED',
+        textBody: 'Other tenant reply',
+      },
+    });
+    const turn = await store.stage(first.scope, [inbound.id]);
+    for (const messageId of [inbound.id, foreign.id]) {
+      await expect(
+        db.portfolioTurnEnvelope.create({
+          data: {
+            clinicId: first.scope.clinicId,
+            conversationId: first.scope.conversationId,
+            turnId: turn.turnId,
+            messageId,
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'P2003' });
+    }
+    expect(
+      await db.portfolioTurnEnvelope.count({
+        where: { clinicId: first.scope.clinicId },
+      }),
+    ).toBe(0);
+  });
+
   afterAll(async () => {
     await db.responseObligation.deleteMany({
       where: { clinicId: { in: clinics } },
