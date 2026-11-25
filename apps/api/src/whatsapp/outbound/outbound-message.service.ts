@@ -1,3 +1,7 @@
+import {
+  assertCurrentLease,
+  type TurnLease,
+} from '../../portfolio/turns/durable-turn-store.js';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   assistantIntroduction,
@@ -36,6 +40,7 @@ export interface QueueOutboundMessageInput {
   conversationId: string;
   senderType: 'BOT' | 'SYSTEM' | 'USER';
   sentByUserId?: string;
+  portfolioTurnLease?: TurnLease;
   portfolioAiSource?: string;
   portfolioAiSideQuestion?: boolean;
   portfolioAiWorkflow?: boolean;
@@ -124,6 +129,38 @@ export class OutboundMessageService {
     if (conversation.patient.deletedAt != null) {
       throw new OutboundMessageError('PATIENT_DELETED');
     }
+    if (rawInput.portfolioTurnLease) {
+      if (
+        rawInput.senderType !== 'BOT' ||
+        parsed.data.type !== 'TEXT' ||
+        rawInput.portfolioAiSource
+      )
+        throw new OutboundMessageError('TURN_ENVELOPE_INVALID');
+      const scope = {
+        clinicId: rawInput.clinicId,
+        conversationId: conversation.id,
+        contactId: conversation.patientId,
+      };
+      await assertCurrentLease(transaction, scope, rawInput.portfolioTurnLease);
+      const admitted = await transaction.portfolioTurnAdmission.count({
+        where: {
+          ...scope,
+          engineVersion: 2,
+          state: 'ASSIGNED',
+          turnId: rawInput.portfolioTurnLease.turnId,
+        },
+      });
+      const runtime = await transaction.portfolioAutomationRuntime.findUnique({
+        where: { clinicId: rawInput.clinicId },
+      });
+      if (
+        !admitted ||
+        runtime?.engineVersion !== 2 ||
+        runtime.phase !== 'ACTIVE' ||
+        conversation.mode !== 'BOT'
+      )
+        throw new OutboundMessageError('TURN_ENVELOPE_NOT_ADMITTED');
+    }
     this.policy.assertCanSend(parsed.data, conversation.lastInboundAt);
     if (rawInput.sentByUserId !== undefined) {
       const authorizedSender = await transaction.user.findFirst({
@@ -164,7 +201,8 @@ export class OutboundMessageService {
       isBusiness &&
       rawInput.senderType === 'BOT' &&
       parsed.data.type === 'TEXT' &&
-      !rawInput.portfolioAiSource
+      !rawInput.portfolioAiSource &&
+      !rawInput.portfolioTurnLease
     ) {
       // Fail closed: future automation code must not bypass the grounded AI
       // reply worker and send canned wording. The only direct text paths are
@@ -302,7 +340,12 @@ export class OutboundMessageService {
                   ? { portfolioAiWorkflow: true }
                   : {}),
               }
-            : parsed.data,
+            : rawInput.portfolioTurnLease
+              ? {
+                  ...parsed.data,
+                  portfolioTurnId: rawInput.portfolioTurnLease.turnId,
+                }
+              : parsed.data,
         ...(parsed.data.type === 'TEXT' ? { textBody: parsed.data.text } : {}),
         ...(rawInput.sentByUserId === undefined
           ? {}

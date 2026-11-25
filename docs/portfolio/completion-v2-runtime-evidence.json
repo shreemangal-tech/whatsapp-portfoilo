@@ -1,0 +1,168 @@
+{
+  "date": "2026-11-25",
+  "baseCommit": "1ebde6397973ea67d894141ce1ffa5dee17fa1a1",
+  "releaseAccepted": false,
+  "sourceFiles": [
+    {
+      "path": "apps/api/src/portfolio/objectives/objective-history-search.ts",
+      "sha256": "0b44974c7fca1267523ab316f5def01b650994026c853b67af294a9b64137dad",
+      "bytes": 4792
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/context-builder.ts",
+      "sha256": "989c58e678fc0519b32223b834c90d4bff6e1d8304535f3a3f02f6f310de0515",
+      "bytes": 13573
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/durable-turn-store.ts",
+      "sha256": "ef30e57e35b8ad418af4dd4f8eb52bcce323c8677e8668df76657382e62af45d",
+      "bytes": 12653
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/portfolio-frozen-reply.service.ts",
+      "sha256": "342150c0e7e6972a5ea910bbeef65398fbdccf545560d48cbc5e2344dfadc1fc",
+      "bytes": 3966
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/portfolio-turn-grouping.service.ts",
+      "sha256": "45c5bc914d0163e8c75ade1547c23d8f4a910f053d4c230c03199c886531f84f",
+      "bytes": 4283
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/portfolio-turn-model.service.ts",
+      "sha256": "7b0545ddc8bac943ae235abfb1323bc2de73638a00c29c6eba4e2a88f152aef2",
+      "bytes": 8866
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/portfolio-turn-processor.service.ts",
+      "sha256": "df480e0877b9fc792216f495940e4f34039b1172b78f6a3863d69cf89cf8ce30",
+      "bytes": 8008
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/reply-literal-policy.ts",
+      "sha256": "2cb988f11035906680de71e28bb3751c5cd76e9aeb72aff3c931832cd72799de",
+      "bytes": 457
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/shadow-plan.ts",
+      "sha256": "dd86bcfcfd3704fbeff6af5fdfb9c241248aa0ace85b8bec7ae2e087050fac2c",
+      "bytes": 5896
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/turn-delivery-reconciliation.ts",
+      "sha256": "57bf6d27b6df5d1634f27ff07f0e3c7417cba67769dd8bf10e768f8bd1604968",
+      "bytes": 3121
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/turn-foundation.ts",
+      "sha256": "6706cb3dd78b16384ea5a2b68b6e0c35f39e4967c42b7e6e042ec92a3b9d4c58",
+      "bytes": 5474
+    },
+    {
+      "path": "apps/api/src/whatsapp/outbound/outbound-message-processor.service.ts",
+      "sha256": "b0b9d7974b85b286d466ff67e29453fc8365865984c31fe9cd1151b4f58579b1",
+      "bytes": 48764
+    },
+    {
+      "path": "apps/api/src/whatsapp/outbound/outbound-message.service.ts",
+      "sha256": "3ad4b3e61d9a38fd0b9e8bd390da4ba7f9685e245078253f939f0ee9dc5a6d6d",
+      "bytes": 14808
+    },
+    {
+      "path": "apps/api/src/whatsapp/processing/webhook-event-processor.service.ts",
+      "sha256": "789d484484c6b4d022a39e6db9e385b6067907b43b68b8bb9a5a8bc518f3f4d5",
+      "bytes": 27705
+    },
+    {
+      "path": "apps/api/src/whatsapp/whatsapp.module.ts",
+      "sha256": "d8c84a4c7d078eed3329e32062fb0e0309b03918fa5a49f5409c64e6c7492aee",
+      "bytes": 4992
+    },
+    {
+      "path": "apps/api/test/p1-turn-store.integration-spec.ts",
+      "sha256": "54a9ac1540c0f5efbbf18ee712d1f5eebc380e5de18796ddef00e0442b93c3fc",
+      "bytes": 26909
+    },
+    {
+      "path": "apps/api/test/webhook.integration-spec.ts",
+      "sha256": "4ca8bb4786bc7e6b1c7380e2fb55a95a49af3f939b4a4f823abedd033d81bedc",
+      "bytes": 74322
+    },
+    {
+      "path": "packages/database/prisma/migrations/20261125110000_portfolio_turn_admission/migration.sql",
+      "sha256": "6240fd8e21883dd7687016accccb2d4174e78e35e141bf0dcfbe0917e0919a7f",
+      "bytes": 1894
+    },
+    {
+      "path": "packages/database/prisma/migrations/20261125113000_portfolio_turn_envelopes/migration.sql",
+      "sha256": "12ccab80b3427785aa0b22e3ebb4a8ab05b82fc53cc5a79274ec4cf5ed83d787",
+      "bytes": 1613
+    },
+    {
+      "path": "packages/database/prisma/schema.prisma",
+      "sha256": "a68a4430d515c7e74743e8c531ed116a7961b1a8a0b70a0b4fe88241390d47f8",
+      "bytes": 89379
+    }
+  ],
+  "logs": [
+    {
+      "path": ".codex-completion-v2-full-unit.log",
+      "sha256": "a321024074200be0b54ba631c1585c5bf03b376dd18d250f79965164eac7dda5",
+      "bytes": 96888
+    },
+    {
+      "path": ".codex-completion-v2-full-integration.log",
+      "sha256": "014bd0b68e02eb9b3806d756d76ae732392024fbccf186386b30f4973d51da2b",
+      "bytes": 740162
+    },
+    {
+      "path": ".codex-completion-v2-full-e2e.log",
+      "sha256": "37c103eef8ab602ebf8343f149b974f7cd3fc746e1ec1d8bc7ab102195426aa8",
+      "bytes": 6201
+    },
+    {
+      "path": ".codex-completion-v2-full-types.log",
+      "sha256": "a7b26171f2038da8191fb2523fc8f280754a685295f287c57f08ac354c5801e0",
+      "bytes": 4278
+    },
+    {
+      "path": ".codex-completion-v2-full-lint.log",
+      "sha256": "f79814a5ad3e27e1e4f54e2f0b1ef09ea83831ecf75ee05963f926ecbb54c029",
+      "bytes": 3562
+    },
+    {
+      "path": ".codex-completion-carried-e2e.log",
+      "sha256": "7485c36f78a98af939a3f15c53c1524fe81f7b15557c4a83291a8b927c659584",
+      "bytes": 15512
+    },
+    {
+      "path": ".codex-completion-model-projection-integration.log",
+      "sha256": "d77f388cd89924c6cb8fad8761ef046ba5151a87c27922dac0421553540b1a3e",
+      "bytes": 1227
+    },
+    {
+      "path": ".codex-completion-runtime-history-integration.log",
+      "sha256": "eec8ba6b99bf7e1c9e9c6ee122cfd9cbfae38b3c9696032b30a9bd303ea41833",
+      "bytes": 1227
+    },
+    {
+      "path": ".codex-completion-multi-envelope-verified.log",
+      "sha256": "52311b043c0a3062818a61209e1399c24beb4ccf7eb5c7f4bdbe6a52b4bb9615",
+      "bytes": 1222
+    },
+    {
+      "path": ".codex-completion-frozen-races-integration.log",
+      "sha256": "053beb83a6e71f81813081a11a87db230d2b93e579850edb4a4b653db4e8930f",
+      "bytes": 9521
+    }
+  ],
+  "scope": "Informational V2 vertical slice; earlier broad runs precede later scoped changes; full P0-P3 acceptance remains incomplete",
+  "database": "portfolio_receipt_recovery_test",
+  "migrations": 65,
+  "currentChecks": {
+    "typecheck": "18/18 tasks passed; 16 cached",
+    "lint": "16/16 tasks passed; 15 cached",
+    "build": "9/9 tasks passed; 9 cached",
+    "format": "Only pre-existing untracked SYSTEM_ARCHITECTURE_AUDIT.md fails repository-wide check"
+  }
+}

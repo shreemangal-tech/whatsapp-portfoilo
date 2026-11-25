@@ -1,3 +1,4 @@
+import { reconcileTurnDelivery } from '../../portfolio/turns/turn-delivery-reconciliation.js';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   PortfolioTurnPlannerService,
@@ -6,6 +7,7 @@ import {
 } from '../../portfolio/portfolio-turn-planner.service.js';
 import { latestPortfolioInbound } from '../outbound/portfolio-latest-inbound.js';
 import { findOutboundReceiptMessage } from './outbound-receipt-correlation.js';
+import { DurableTurnStore } from '../../portfolio/turns/durable-turn-store.js';
 import {
   customerServiceWindowClosed,
   nextDeliveryStatus,
@@ -94,7 +96,16 @@ export class WebhookEventProcessor {
     // AI planning runs outside the webhook DB transaction and all row locks.
     // Plan failure is non-fatal: the existing verified workflow stays usable.
     let turnPlan: ContextualTurnPlan | null = null;
-    if (automationAllowed && this.turnPlanner) {
+    const routingPin =
+      await this.database.client.portfolioAutomationRuntime.findUnique({
+        where: { clinicId: data.clinicId },
+        select: { engineVersion: true },
+      });
+    if (
+      routingPin?.engineVersion !== 2 &&
+      automationAllowed &&
+      this.turnPlanner
+    ) {
       try {
         const event = parseStoredProviderEvent(webhookEvent.payloadJson);
         if (
@@ -444,6 +455,11 @@ export class WebhookEventProcessor {
     const lockedConversation = await transaction.conversation.findFirstOrThrow({
       where: { clinicId, id: conversation.id },
     });
+    // Serialize ownership decisions with runtime configuration writes.
+    await transaction.$queryRaw`SELECT clinic_id FROM portfolio_automation_runtimes WHERE clinic_id = ${clinicId}::uuid FOR SHARE`;
+    const runtime = await transaction.portfolioAutomationRuntime.findUnique({
+      where: { clinicId },
+    });
     const latestPersistedInbound = await transaction.message.findFirst({
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { createdAt: true },
@@ -464,6 +480,7 @@ export class WebhookEventProcessor {
         )
       : undefined;
     if (
+      runtime?.engineVersion !== 2 &&
       turnPlan &&
       isStaleContextualTurnPlan(turnPlan, {
         clinicId,
@@ -482,7 +499,7 @@ export class WebhookEventProcessor {
     const isLateInbound =
       latestStateDrivingAt !== null &&
       occurredAt.getTime() < latestStateDrivingAt.getTime();
-    await transaction.message.create({
+    const inboundMessage = await transaction.message.create({
       data: {
         clinicId,
         conversationId: conversation.id,
@@ -525,6 +542,53 @@ export class WebhookEventProcessor {
     const isBusiness =
       clinic?.businessWorkspace === true ||
       clinic?.portfolioActivatedAt != null;
+    if (runtime?.engineVersion === 2) {
+      const reason = !clinicIsActive
+        ? 'BUSINESS_INACTIVE'
+        : !isBusiness || !clinic.portfolioActivatedAt
+          ? 'BUSINESS_NOT_ACTIVATED'
+          : !automationAllowed
+            ? 'AUTOMATION_NOT_ENTITLED'
+            : patient.deletedAt != null
+              ? 'CONTACT_DELETED'
+              : lockedConversation.mode !== 'BOT'
+                ? 'OWNER_CONTROLLED'
+                : isLateInbound
+                  ? 'OUT_OF_ORDER_INPUT'
+                  : customerServiceWindowClosed(occurredAt, new Date())
+                    ? 'SERVICE_WINDOW_CLOSED'
+                    : runtime.phase !== 'ACTIVE'
+                      ? 'RUNTIME_PAUSED'
+                      : null;
+      await transaction.portfolioTurnAdmission.create({
+        data: {
+          clinicId,
+          conversationId: conversation.id,
+          contactId: patient.id,
+          messageId: inboundMessage.id,
+          engineVersion: 2,
+          runtimeRevision: runtime.revision,
+          state:
+            reason === 'OWNER_CONTROLLED'
+              ? 'OWNER_CONTROLLED'
+              : reason !== null && reason !== 'RUNTIME_PAUSED'
+                ? 'BLOCKED'
+                : 'PENDING',
+          reason,
+        },
+      });
+      if (reason === null) {
+        await new DurableTurnStore(
+          this.database.client,
+        ).stageAdmittedGroupInTransaction(
+          transaction,
+          { clinicId, conversationId: conversation.id, contactId: patient.id },
+          { quietMs: 1000, maxWaitMs: 3000, maxMessages: 15 },
+        );
+      }
+      // V2 owns this input even while paused. Never fall back to V1.
+      return { ignored: false };
+    }
     if (
       !clinicIsActive ||
       (isBusiness && !clinic.portfolioActivatedAt) ||
@@ -629,6 +693,7 @@ export class WebhookEventProcessor {
       },
       where: { id: message.id },
     });
+    await reconcileTurnDelivery(transaction, clinicId, message.id, status);
     await transaction.reminderRecord.updateMany({
       data:
         status === 'FAILED'

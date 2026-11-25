@@ -25,6 +25,46 @@ export interface TurnLease {
 export class DurableTurnStore {
   constructor(private readonly db: PrismaClient) {}
 
+  async stageAdmittedGroupInTransaction(
+    tx: Prisma.TransactionClient,
+    raw: TurnScope,
+    policy: GroupPolicy,
+  ) {
+    const { scope } = await lockTurnLane(tx, raw);
+    await tx.$queryRaw`SELECT clinic_id FROM portfolio_automation_runtimes WHERE clinic_id = ${scope.clinicId}::uuid FOR SHARE`;
+    const runtime = await tx.portfolioAutomationRuntime.findUnique({
+      where: { clinicId: scope.clinicId },
+    });
+    if (runtime?.engineVersion !== 2 || runtime.phase !== 'ACTIVE')
+      return { status: 'PAUSED' as const };
+    const candidates = await tx.portfolioTurnAdmission.findMany({
+      where: { ...scope, engineVersion: 2, state: 'PENDING', turnId: null },
+      orderBy: [{ createdAt: 'asc' }, { messageId: 'asc' }],
+      take: 100,
+      select: { messageId: true },
+    });
+    const result = await this.stageReadyGroupInTransaction(
+      tx,
+      scope,
+      candidates.map(({ messageId }) => messageId),
+      policy,
+    );
+    if (result.status !== 'READY') return result;
+    const assigned = await tx.portfolioTurnAdmission.updateMany({
+      where: {
+        ...scope,
+        engineVersion: 2,
+        state: 'PENDING',
+        turnId: null,
+        messageId: { in: result.messageIds },
+      },
+      data: { state: 'ASSIGNED', turnId: result.turnId, reason: null },
+    });
+    if (assigned.count !== result.messageIds.length)
+      throw new Error('TURN_ADMISSION_CHANGED');
+    return result;
+  }
+
   async stage(raw: TurnScope, rawMessageIds: readonly string[]) {
     const messageIds = messageIdsSchema.parse(rawMessageIds);
     if (new Set(messageIds).size !== messageIds.length)
@@ -184,10 +224,19 @@ export class DurableTurnStore {
     raw: TurnScope,
     workerId: string,
     durationMs: number,
+    admittedOnly = false,
   ): Promise<TurnLease | null> {
     const lease = leaseSchema.parse({ workerId, durationMs });
     return withTenantTransaction(this.db, raw.clinicId, async (tx) => {
       const { scope } = await lockTurnLane(tx, raw);
+      if (admittedOnly) {
+        await tx.$queryRaw`SELECT clinic_id FROM portfolio_automation_runtimes WHERE clinic_id = ${scope.clinicId}::uuid FOR SHARE`;
+        const runtime = await tx.portfolioAutomationRuntime.findUnique({
+          where: { clinicId: scope.clinicId },
+        });
+        if (runtime?.engineVersion !== 2 || runtime.phase !== 'ACTIVE')
+          return null;
+      }
       // Prefer an existing claim, even when expired. Never jump ahead of it.
       // Database clock, not worker clock, controls lease expiry.
       const [head] = await tx.$queryRaw<{ id: string }[]>`
@@ -196,6 +245,14 @@ export class DurableTurnStore {
           AND conversation_id = ${scope.conversationId}::uuid
           AND contact_id = ${scope.contactId}::uuid
           AND status IN ('CLAIMED', 'PENDING')
+          AND (${!admittedOnly} OR EXISTS (
+            SELECT 1 FROM portfolio_turn_admissions admission
+            WHERE admission.clinic_id = conversation_turns.clinic_id
+              AND admission.conversation_id = conversation_turns.conversation_id
+              AND admission.contact_id = conversation_turns.contact_id
+              AND admission.turn_id = conversation_turns.id
+              AND admission.engine_version = 2 AND admission.state = 'ASSIGNED'
+          ))
         ORDER BY CASE WHEN status = 'CLAIMED' THEN 0 ELSE 1 END, created_at, id
         LIMIT 1 FOR UPDATE
       `;

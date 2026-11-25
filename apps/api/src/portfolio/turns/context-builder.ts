@@ -1,9 +1,13 @@
+import { ObjectiveHistorySearch } from '../objectives/objective-history-search.js';
 import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@clinic/database';
 
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import { redactConversationContacts } from '../portfolio-context-privacy.js';
-import { publicBusinessSelect } from '../portfolio-whatsapp-menu.js';
+import {
+  publicBusinessSelect,
+  publicBusinessView,
+} from '../portfolio-whatsapp-menu.js';
 import { businessAssistantItemSchema } from '@clinic/contracts';
 import { z } from 'zod';
 import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
@@ -37,8 +41,36 @@ export class ContextBuilder {
     raw: TurnScope,
     lease: TurnLease,
   ) {
+    await lockTurnLane(tx, raw);
+    await assertCurrentLease(tx, raw, lease);
+    return this.readSnapshot(tx, raw, lease.turnId, lease.fence);
+  }
+
+  /** Read-only dispatch snapshot; committed state never grants send permission itself. */
+  async buildCommittedInTransaction(
+    tx: Prisma.TransactionClient,
+    raw: TurnScope,
+    turnId: string,
+  ) {
+    await lockTurnLane(tx, raw);
+    const turn = await tx.conversationTurn.findFirstOrThrow({
+      where: { ...raw, id: turnId, status: 'COMMITTED' },
+      select: { leaseFence: true },
+    });
+    return this.readSnapshot(tx, raw, turnId, turn.leaseFence);
+  }
+
+  private async readSnapshot(
+    tx: Prisma.TransactionClient,
+    raw: TurnScope,
+    turnId: string,
+    fence: bigint,
+  ) {
     const { scope, lane } = await lockTurnLane(tx, raw);
-    await assertCurrentLease(tx, scope, lease);
+    const runtimePin = await tx.portfolioAutomationRuntime.findUnique({
+      where: { clinicId: scope.clinicId },
+      select: { engineVersion: true, phase: true, revision: true },
+    });
     const tombstone = await tx.customerMemoryTombstone.findFirst({
       where: { clinicId: scope.clinicId, contactId: scope.contactId },
       select: { id: true },
@@ -70,6 +102,7 @@ export class ContextBuilder {
       },
     });
     const configuration = business.portfolioAssistant;
+    const booking = publicBusinessView(business);
     if (!configuration?.aiEnabled) {
       return { status: 'BLOCKED' as const, reason: 'ASSISTANT_DISABLED' };
     }
@@ -83,7 +116,7 @@ export class ContextBuilder {
       };
     }
     const turn = await tx.conversationTurn.findFirstOrThrow({
-      where: { ...scope, id: lease.turnId },
+      where: { ...scope, id: turnId },
       select: {
         inputs: {
           orderBy: { position: 'asc' },
@@ -146,6 +179,7 @@ export class ContextBuilder {
       where: {
         clinicId: scope.clinicId,
         contactId: scope.contactId,
+        conversationId: scope.conversationId,
         state: {
           in: [
             'OPEN',
@@ -235,7 +269,7 @@ export class ContextBuilder {
     const prior = await tx.conversationTurn.findMany({
       where: {
         ...scope,
-        id: { not: lease.turnId },
+        id: { not: turnId },
         status: { in: ['COMMITTED', 'COMPLETED', 'DEFERRED'] },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -289,6 +323,25 @@ export class ContextBuilder {
       publishedPhone: business.phone,
       publishedEmail: business.email,
     };
+    const pendingAdmissions = await tx.portfolioTurnAdmission.findMany({
+      where: {
+        clinicId: scope.clinicId,
+        conversationId: scope.conversationId,
+        contactId: scope.contactId,
+        engineVersion: 2,
+        state: 'PENDING',
+      },
+      select: { messageId: true, createdAt: true },
+      orderBy: [{ createdAt: 'asc' }, { messageId: 'asc' }],
+    });
+    const historicalEvidence = await new ObjectiveHistorySearch(
+      this.db,
+    ).searchInTransaction(
+      tx,
+      scope,
+      turnId,
+      inbound.map((item) => redactConversationContacts(item.text)).join('\n'),
+    );
     const revisions = {
       automationRevision: lane.automationRevision,
       memoryEpoch: lane.patient.memoryEpoch,
@@ -309,16 +362,29 @@ export class ContextBuilder {
         ['memory', hash(memory)],
         ['inbound', hash(spans)],
         ['dialogue', hash(recent)],
+        ['runtime', hash(runtimePin)],
+        ['history', hash(historicalEvidence)],
+        ['pendingAdmissions', hash(pendingAdmissions)],
       ]),
-      leaseFence: lease.fence.toString(),
+      leaseFence: fence.toString(),
     };
     return {
       status: 'READY' as const,
-      turnId: lease.turnId,
+      turnId: turnId,
+      observedAt: now,
+      runtimePin,
       revisions,
       businessIdentity,
+      // Published configuration describes capabilities, never live availability
+      // or a committed appointment. Tools must still read and authorize those.
+      bookingConfiguration: {
+        policy: booking.policy,
+        meetingTypes: booking.meetingTypes,
+        timezone: booking.timezone,
+      },
       publishedFacts,
       behavioralRules: configuration.businessInstructions,
+      historicalEvidence,
       customerFacts,
       // Preserve competing evidence without presenting either as settled truth.
       memoryConflicts: memory.filter((fact) =>

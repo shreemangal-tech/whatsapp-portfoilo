@@ -60,3 +60,7 @@ Track durable ingress ACK, oldest unprojected/unclaimed/queued age, lease churn,
 ## Receipt checkpoint migration
 
 The current worktree adds `20261124213000_unmatched_receipt_recovery`, an index-only expansion for stale unmatched receipt paging. It is migration 63 and has been applied only to the new disposable `portfolio_receipt_recovery_test` database. Review normal index-build locking on a production-shaped clone. This source is newer than the previously built API/migration images; those images do not certify or contain this checkpoint. Full validation and release approval remain required.
+
+## Current V2 development source (not approved for activation)
+
+Two further additive migrations create persisted runtime/admission ownership and relational turn/envelope/obligation links. They are applied only to `portfolio_receipt_recovery_test` (65 migrations total). Existing tenants are not switched by migration; no public activation operation is accepted yet. Do not insert production V2 routing pins manually. Drain/cutover validation and restricted runtime roles remain incomplete, as do typed actions, full memory lifecycle and owner obligation controls. The earlier container images predate this source and do not certify it. Rebuild and test exact candidate images, migration locks and rollback before requesting deployment approval.

@@ -146,6 +146,14 @@ export function isTurnRevisionCurrent(
   now: Date,
 ): boolean {
   if (!(leaseExpiresAt.getTime() > now.getTime())) return false;
+  return areTurnRevisionsEqual(observed, current);
+}
+
+/** Revision equality is separate from generation lease validity. */
+export function areTurnRevisionsEqual(
+  observed: TurnRevision,
+  current: TurnRevision,
+): boolean {
   if (
     observed.automationRevision !== current.automationRevision ||
     observed.memoryEpoch !== current.memoryEpoch ||

@@ -1,3 +1,6 @@
+import { reconcileTurnDelivery } from '../../portfolio/turns/turn-delivery-reconciliation.js';
+import type { Prisma } from '@clinic/database';
+import { PortfolioFrozenReplyService } from '../../portfolio/turns/portfolio-frozen-reply.service.js';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   portfolioAiFailure,
@@ -86,12 +89,14 @@ export class OutboundMessageProcessor {
     @Inject(WHATSAPP_PROVIDER_CONFIG)
     private readonly providerConfig: WhatsAppProviderConfig,
     private readonly messagingPolicy: WhatsAppMessagingPolicy,
+    private readonly frozenReplies: PortfolioFrozenReplyService,
     @Optional() private readonly portfolioAi?: PortfolioOpenRouterService,
   ) {}
 
   async process(data: OutboundMessageJobData): Promise<void> {
     const message = await this.database.client.message.findFirst({
       include: {
+        turnEnvelopes: { select: { turnId: true } },
         conversation: {
           select: {
             whatsappPhoneNumberId: true,
@@ -146,6 +151,26 @@ export class OutboundMessageProcessor {
     const parsed = outboundMessageContentSchema.safeParse(
       message.structuredPayloadJson,
     );
+    const rawEnvelope = message.structuredPayloadJson;
+    const frozenReply =
+      message.turnEnvelopes.length > 0 ||
+      (rawEnvelope !== null &&
+        typeof rawEnvelope === 'object' &&
+        !Array.isArray(rawEnvelope) &&
+        Object.hasOwn(rawEnvelope, 'portfolioTurnId'));
+    if (
+      frozenReply &&
+      (!parsed.success ||
+        parsed.data.type !== 'TEXT' ||
+        message.senderType !== 'BOT')
+    ) {
+      await this.fail(
+        message.id,
+        'FROZEN_REPLY_ENVELOPE_INVALID',
+        'NOT_STARTED',
+      );
+      return;
+    }
     const claimed = await this.database.client.$transaction(
       async (transaction) => {
         if (message.senderType === 'SYSTEM') {
@@ -417,7 +442,11 @@ export class OutboundMessageProcessor {
         typeof rawPayload === 'object' &&
         !Array.isArray(rawPayload) &&
         rawPayload.portfolioDirectReplyAuthorized === true;
-      if (!getPortfolioAiRequest(rawPayload) && !directAuthorized) {
+      if (
+        !getPortfolioAiRequest(rawPayload) &&
+        !directAuthorized &&
+        !frozenReply
+      ) {
         // A queued message from an older version must not bypass the
         // present dynamic-reply policy after a new release is deployed.
         await this.fail(message.id, 'BUSINESS_DYNAMIC_REPLY_REQUIRED');
@@ -566,7 +595,12 @@ export class OutboundMessageProcessor {
     let content = parsed.data;
     const aiRequest = getPortfolioAiRequest(message.structuredPayloadJson);
     let handedOff = false;
-    if (content.type === 'TEXT' && message.senderType === 'BOT' && aiRequest) {
+    if (
+      content.type === 'TEXT' &&
+      message.senderType === 'BOT' &&
+      aiRequest &&
+      !frozenReply
+    ) {
       if (!this.portfolioAi) {
         await this.fail(
           message.id,
@@ -631,38 +665,53 @@ export class OutboundMessageProcessor {
     // may have revoked/resolved it while a model was running. Renew only this
     // exact attempt immediately before crossing the external send boundary.
     // After this update, an already-started provider call cannot be recalled.
-    const dispatchClaim = await this.database.client.message
-      .updateMany({
-        data: { outboundSendStartedAt: new Date() },
-        where: {
-          clinicId: data.clinicId,
-          id: message.id,
-          status: 'QUEUED',
-          outboundSendState: 'SENDING',
-          outboundSendAttempts: message.outboundSendAttempts + 1,
-          providerMessageId: null,
-          ...(message.senderType === 'BOT'
-            ? {
-                conversation: {
-                  mode: message.conversation.mode,
-                  automationRevision: message.conversation.automationRevision,
-                  patient: { deletedAt: null },
-                  clinic: { status: 'ACTIVE', deletedAt: null },
-                },
-              }
-            : {}),
-        },
-      })
-      .catch(async (error: unknown) => {
-        // Even an unknown transaction acknowledgement here precedes all
-        // provider I/O, so only this attempt can safely return to the queue.
-        await this.resetUnsentClaim(
-          data.clinicId,
-          message.id,
-          message.outboundSendAttempts + 1,
-        );
-        throw error;
-      });
+    const dispatchUpdate = {
+      data: { outboundSendStartedAt: new Date() },
+      where: {
+        clinicId: data.clinicId,
+        id: message.id,
+        status: 'QUEUED',
+        outboundSendState: 'SENDING',
+        outboundSendAttempts: message.outboundSendAttempts + 1,
+        providerMessageId: null,
+        ...(message.senderType === 'BOT'
+          ? {
+              conversation: {
+                mode: message.conversation.mode,
+                automationRevision: message.conversation.automationRevision,
+                patient: { deletedAt: null },
+                clinic: { status: 'ACTIVE', deletedAt: null },
+              },
+            }
+          : {}),
+      },
+    } satisfies Prisma.MessageUpdateManyArgs;
+    const dispatchClaim = await (
+      frozenReply
+        ? this.database.client.$transaction(async (tx) => {
+            if (
+              content.type !== 'TEXT' ||
+              !(await this.frozenReplies.validateInTransaction(
+                tx,
+                data.clinicId,
+                message.id,
+                content.text,
+              ))
+            )
+              return { count: 0 };
+            return tx.message.updateMany(dispatchUpdate);
+          })
+        : this.database.client.message.updateMany(dispatchUpdate)
+    ).catch(async (error: unknown) => {
+      // Even an unknown transaction acknowledgement here precedes all
+      // provider I/O, so only this attempt can safely return to the queue.
+      await this.resetUnsentClaim(
+        data.clinicId,
+        message.id,
+        message.outboundSendAttempts + 1,
+      );
+      throw error;
+    });
     if (dispatchClaim.count !== 1) {
       // If owner control changed, suppress only this still-unstarted attempt.
       // A receipt, uncertain outcome or newer attempt must remain untouched.
@@ -1070,10 +1119,17 @@ export class OutboundMessageProcessor {
           data: { lastError: code, status: 'FAILED' },
           where: { messageId },
         });
-        return transaction.message.findUniqueOrThrow({
+        const scoped = await transaction.message.findUniqueOrThrow({
           where: { id: messageId },
           select: { clinicId: true, conversationId: true },
         });
+        await reconcileTurnDelivery(
+          transaction,
+          scoped.clinicId,
+          messageId,
+          'FAILED',
+        );
+        return scoped;
       },
     );
     if (message === null) return;

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { createDatabaseClient } from '@clinic/database';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { ConfigService } from '@nestjs/config';
+import { PortfolioTurnModelService } from '../src/portfolio/turns/portfolio-turn-model.service.js';
 
 import { withTenantTransaction } from '../src/database/tenant-transaction-context.js';
 import { ContextBuilder } from '../src/portfolio/turns/context-builder.js';
@@ -11,6 +13,8 @@ import {
 } from '../src/portfolio/turns/memory-store.js';
 import { deferTurnWithObligations } from '../src/portfolio/turns/response-obligation-store.js';
 import { rehearseClaimedTurn } from './helpers/p1-rehearsal.js';
+import { purgeRecord } from '../src/record-deletion/deletion-mutations.js';
+import { reconcileTurnDelivery } from '../src/portfolio/turns/turn-delivery-reconciliation.js';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString || !new URL(connectionString).pathname.endsWith('_test'))
@@ -381,6 +385,359 @@ describe('P1 durable turn and context staging integration', () => {
       'TURN_INPUT_SCOPE_MISMATCH',
     );
     expect(await db.conversationTurn.count({ where: first.scope })).toBe(0);
+  });
+
+  it('builds scoped historical evidence and fences later history changes', async () => {
+    const { scope, addMessage } = await fixture();
+    const other = await fixture();
+    const old = await addMessage(
+      'Orchid requirement; contact author@example.test',
+    );
+    await db.message.update({
+      where: { id: old.id },
+      data: { createdAt: new Date(Date.now() - 60_000) },
+    });
+    const unrelated = await other.addMessage(
+      'Orchid unrelated private requirement',
+    );
+    const delivered = await db.message.create({
+      data: {
+        clinicId: scope.clinicId,
+        conversationId: scope.conversationId,
+        direction: 'OUTBOUND',
+        senderType: 'USER',
+        messageType: 'TEXT',
+        status: 'DELIVERED',
+        textBody: 'Orchid earlier reply',
+        createdAt: new Date(Date.now() - 50_000),
+      },
+    });
+    const failed = await db.message.create({
+      data: {
+        clinicId: scope.clinicId,
+        conversationId: scope.conversationId,
+        direction: 'OUTBOUND',
+        senderType: 'BOT',
+        messageType: 'TEXT',
+        status: 'FAILED',
+        textBody: 'Orchid failed draft must not be history',
+        createdAt: new Date(Date.now() - 40_000),
+      },
+    });
+    const current = await addMessage('Orchid requirement status?');
+    await store.stage(scope, [current.id]);
+    const lease = await store.claim(scope, 'history-context-fixture', 60_000);
+    if (!lease) throw new Error('Expected lease');
+    const before = await context.build(scope, lease);
+    if (
+      before.status !== 'READY' ||
+      before.historicalEvidence.status !== 'READY'
+    )
+      throw new Error('Expected history');
+    const ids = before.historicalEvidence.matches.map((item) => item.id);
+    expect(ids).toContain(old.id);
+    expect(ids).toContain(delivered.id);
+    expect(ids).not.toContain(failed.id);
+    expect(ids).not.toContain(unrelated.id);
+    expect(JSON.stringify(before.historicalEvidence)).not.toContain(
+      'author@example.test',
+    );
+    await db.message.update({
+      where: { id: delivered.id },
+      data: { textBody: 'Orchid amended earlier reply' },
+    });
+    const after = await context.build(scope, lease);
+    if (after.status !== 'READY') throw new Error('Expected refreshed history');
+    expect(after.revisions.entityRevisions.history).not.toBe(
+      before.revisions.entityRevisions.history,
+    );
+  });
+
+  it('requires all linked envelopes before resolving an obligation', async () => {
+    const { scope, addMessage } = await fixture();
+    const inbound = await addMessage('Multi-envelope delivery fixture');
+    const staged = await store.stage(scope, [inbound.id]);
+    const lease = await store.claim(scope, 'envelope-ledger-fixture', 60_000);
+    if (!lease) throw new Error('Expected lease');
+    const snapshot = await context.build(scope, lease);
+    if (snapshot.status !== 'READY' || !snapshot.inbound[0])
+      throw new Error('Expected source span');
+    const span = snapshot.inbound[0];
+    const obligation = await db.responseObligation.create({
+      data: {
+        ...scope,
+        sourceTurnId: staged.turnId,
+        sourceSpanId: span.id,
+        sourceMessageId: inbound.id,
+        startUtf16: span.startUtf16,
+        endUtf16: span.endUtf16,
+        kind: 'CUSTOMER_REQUEST',
+        state: 'PLANNED',
+      },
+    });
+    await db.conversationTurn.update({
+      where: { id: staged.turnId },
+      data: {
+        status: 'COMMITTED',
+        leaseOwner: null,
+        leaseClaimedAt: null,
+        leaseExpiresAt: null,
+      },
+    });
+    const messages = [];
+    for (const status of ['DELIVERED', 'SENT'] as const) {
+      const message = await db.message.create({
+        data: {
+          clinicId: scope.clinicId,
+          conversationId: scope.conversationId,
+          direction: 'OUTBOUND',
+          messageType: 'TEXT',
+          senderType: 'BOT',
+          status,
+          providerMessageId: `wamid.ledger.${randomUUID()}`,
+          textBody: 'Envelope fixture',
+          outboundSendState: 'ACKNOWLEDGED',
+        },
+      });
+      messages.push(message);
+      await db.portfolioTurnEnvelope.create({
+        data: {
+          clinicId: scope.clinicId,
+          conversationId: scope.conversationId,
+          turnId: staged.turnId,
+          messageId: message.id,
+        },
+      });
+      await db.portfolioObligationEnvelope.create({
+        data: {
+          clinicId: scope.clinicId,
+          conversationId: scope.conversationId,
+          obligationId: obligation.id,
+          messageId: message.id,
+        },
+      });
+    }
+    const first = messages[0];
+    const second = messages[1];
+    if (!first || !second) throw new Error('Expected two envelopes');
+    await db.$transaction((tx) =>
+      reconcileTurnDelivery(tx, scope.clinicId, first.id, 'DELIVERED'),
+    );
+    expect(
+      await db.responseObligation.findUniqueOrThrow({
+        where: { id: obligation.id },
+      }),
+    ).toMatchObject({ state: 'PLANNED' });
+    expect(
+      await db.conversationTurn.findUniqueOrThrow({
+        where: { id: staged.turnId },
+      }),
+    ).toMatchObject({ status: 'COMMITTED' });
+    await db.message.update({
+      where: { id: second.id },
+      data: { status: 'DELIVERED' },
+    });
+    await db.$transaction((tx) =>
+      reconcileTurnDelivery(tx, scope.clinicId, second.id, 'DELIVERED'),
+    );
+    expect(
+      await db.responseObligation.findUniqueOrThrow({
+        where: { id: obligation.id },
+      }),
+    ).toMatchObject({ state: 'RESOLVED' });
+    expect(
+      await db.conversationTurn.findUniqueOrThrow({
+        where: { id: staged.turnId },
+      }),
+    ).toMatchObject({ status: 'COMPLETED' });
+  });
+
+  it.each([true, false])(
+    'meters independent model proposals without delivery authority (accepted=%s)',
+    async (accepted) => {
+      const { scope, addMessage } = await fixture();
+      await db.clinic.update({
+        where: { id: scope.clinicId },
+        data: { phone: '+15551234567' },
+      });
+      const message = await addMessage(
+        'Published question? Email author@example.test',
+      );
+      await store.stage(scope, [message.id]);
+      const lease = await store.claim(scope, 'model-fixture', 60_000);
+      if (!lease) throw new Error('Expected lease');
+      const snapshot = await context.build(scope, lease);
+      if (snapshot.status !== 'READY') throw new Error('Expected context');
+      const span = snapshot.inbound[0];
+      const fact = snapshot.publishedFacts[0];
+      if (!span || !fact) throw new Error('Expected scoped evidence');
+      const response = (value: unknown) =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: { content: JSON.stringify(value) },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 20, completion_tokens: 10, cost: 0.0001 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      const fetch = vi
+        .spyOn(globalThis, 'fetch')
+        .mockRejectedValue(new Error('Unexpected provider call'))
+        .mockResolvedValueOnce(
+          response({
+            units: [
+              {
+                id: 'unit-one',
+                spanIds: [span.id],
+                evidenceIds: [fact.id],
+                text: 'Published answer',
+              },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(
+          response({
+            replyAccepted: accepted,
+            units: [{ id: 'unit-one', accepted }],
+          }),
+        );
+      try {
+        const models = new PortfolioTurnModelService(
+          { client: db } as never,
+          new ConfigService({
+            OPENROUTER_API_KEY: 'synthetic-model-test-key',
+            PORTFOLIO_ANALYZER_MODEL: 'fixture/analyzer',
+            PORTFOLIO_VERIFIER_MODEL: 'fixture/verifier',
+          }),
+        );
+        const result = await models.evaluate(scope, snapshot);
+        expect(result?.deliveryAuthorized).toBe(false);
+        expect(result?.candidates).toHaveLength(accepted ? 1 : 0);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        const body = fetch.mock.calls[0]?.[1]?.body;
+        if (typeof body !== 'string')
+          throw new Error('Expected provider request body');
+        expect(body).toContain('+15551234567');
+        expect(body).toContain(span.id);
+        expect(body).not.toContain('author@example.test');
+
+        const attempt = await db.portfolioAiReplyAttempt.findFirstOrThrow({
+          where: {
+            clinicId: scope.clinicId,
+            conversationId: scope.conversationId,
+          },
+        });
+        expect(attempt).toMatchObject({
+          providerCalls: 2,
+          meteredCalls: 2,
+          promptTokens: 40,
+          completionTokens: 20,
+          costReportedCalls: 2,
+        });
+        expect(attempt.finishedAt).not.toBeNull();
+        expect(Number(attempt.providerCostCredits)).toBe(0.0002);
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
+
+  it('assigns admitted input once and preserves the tenant purge path', async () => {
+    const { scope, addMessage } = await fixture();
+    const message = await addMessage('Persisted ownership fixture');
+    await db.portfolioAutomationRuntime.create({
+      data: { clinicId: scope.clinicId, engineVersion: 2, phase: 'ACTIVE' },
+    });
+    await db.portfolioTurnAdmission.create({
+      data: {
+        ...scope,
+        messageId: message.id,
+        engineVersion: 2,
+        runtimeRevision: 1,
+      },
+    });
+    const policy = { quietMs: 0, maxWaitMs: 0, maxMessages: 10 };
+    const first = await withTenantTransaction(db, scope.clinicId, (tx) =>
+      store.stageAdmittedGroupInTransaction(tx, scope, policy),
+    );
+    expect(first.status).toBe('READY');
+    expect(
+      await withTenantTransaction(db, scope.clinicId, (tx) =>
+        store.stageAdmittedGroupInTransaction(tx, scope, policy),
+      ),
+    ).toEqual({ status: 'EMPTY' });
+    expect(
+      await db.portfolioTurnAdmission.findUniqueOrThrow({
+        where: {
+          clinicId_messageId: {
+            clinicId: scope.clinicId,
+            messageId: message.id,
+          },
+        },
+      }),
+    ).toMatchObject({ state: 'ASSIGNED' });
+    await db.$transaction((tx) =>
+      purgeRecord(tx, 'clinics', scope.clinicId, scope.clinicId),
+    );
+    expect(
+      await db.portfolioTurnAdmission.count({
+        where: { clinicId: scope.clinicId },
+      }),
+    ).toBe(0);
+    expect(await db.clinic.count({ where: { id: scope.clinicId } })).toBe(0);
+  });
+
+  it('claims only admitted V2 work and stops while paused', async () => {
+    const { scope, addMessage } = await fixture();
+    const historical = await addMessage('Unadmitted staging input');
+    const old = await store.stage(scope, [historical.id]);
+    const message = await addMessage('Explicitly admitted input');
+    await db.portfolioAutomationRuntime.create({
+      data: { clinicId: scope.clinicId, engineVersion: 2, phase: 'ACTIVE' },
+    });
+    await db.portfolioTurnAdmission.create({
+      data: {
+        ...scope,
+        messageId: message.id,
+        engineVersion: 2,
+        runtimeRevision: 1,
+      },
+    });
+    const grouped = await withTenantTransaction(db, scope.clinicId, (tx) =>
+      store.stageAdmittedGroupInTransaction(tx, scope, {
+        quietMs: 0,
+        maxWaitMs: 0,
+        maxMessages: 10,
+      }),
+    );
+    if (grouped.status !== 'READY') throw new Error('Expected admitted turn');
+    await db.portfolioAutomationRuntime.update({
+      where: { clinicId: scope.clinicId },
+      data: { phase: 'PAUSED' },
+    });
+    expect(await store.claim(scope, 'paused-worker', 60_000, true)).toBeNull();
+    await db.portfolioAutomationRuntime.update({
+      where: { clinicId: scope.clinicId },
+      data: { phase: 'ACTIVE' },
+    });
+    const claims = await Promise.all([
+      store.claim(scope, 'first-production-worker', 60_000, true),
+      store.claim(scope, 'second-production-worker', 60_000, true),
+    ]);
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    expect(claims.find((claim) => claim !== null)?.turnId).toBe(grouped.turnId);
+    expect(
+      await db.conversationTurn.findUniqueOrThrow({
+        where: { id: old.turnId },
+      }),
+    ).toMatchObject({ status: 'PENDING', leaseOwner: null });
+    await db.portfolioTurnAdmission.deleteMany({
+      where: { clinicId: scope.clinicId },
+    });
   });
 
   it('rolls back grouped membership when the enclosing admission transaction fails', async () => {

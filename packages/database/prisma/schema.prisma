@@ -429,6 +429,7 @@ enum MailDeliveryStatus {
 }
 
 model Clinic {
+  portfolioAutomationRuntime PortfolioAutomationRuntime?
   businessWorkspace Boolean @default(false) @map("business_workspace")
   portfolioActivatedAt DateTime? @map("portfolio_activated_at") @db.Timestamptz(3)
   portfolioInquiries PortfolioInquiry[]
@@ -1088,6 +1089,7 @@ model Conversation {
   messages              Message[]
   leadAnalysisCursor    PortfolioLeadAnalysisCursor?
   turns                 ConversationTurn[]
+  turnAdmissions        PortfolioTurnAdmission[]
 
   @@unique([clinicId, patientId, whatsappPhoneNumberId])
   @@unique([clinicId, id, patientId], map: "conversations_turn_scope_key")
@@ -1124,7 +1126,9 @@ model Message {
   sentByUser              User?                                    @relation(fields: [sentByUserId], references: [id], onDelete: SetNull)
   reminder                ReminderRecord?
   appointmentNotification AppointmentNotification?
+  turnEnvelopes           PortfolioTurnEnvelope[]
   turnInputs              ConversationTurnInput[]
+  turnAdmissions          PortfolioTurnAdmission[]
 
   @@unique([clinicId, providerMessageId])
   @@unique([clinicId, id])
@@ -1155,6 +1159,8 @@ model ConversationTurn {
   updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   conversation        Conversation @relation(fields: [clinicId, conversationId, contactId], references: [clinicId, id, patientId], onDelete: Cascade, onUpdate: NoAction, map: "conversation_turns_conversation_fkey")
   inputs              ConversationTurnInput[]
+  envelopes           PortfolioTurnEnvelope[]
+  admissions          PortfolioTurnAdmission[]
   memoryFacts CustomerMemoryFact[]
   obligations ResponseObligation[]
   objectiveEvidence PortfolioObjectiveEvidence[]
@@ -1257,6 +1263,9 @@ model ResponseObligation {
   @@unique([clinicId, sourceTurnId, sourceSpanId], map: "response_obligations_source_key")
   @@index([clinicId, contactId, state, createdAt], map: "response_obligations_contact_state_idx")
   @@map("response_obligations")
+  envelopes PortfolioObligationEnvelope[]
+  @@unique([clinicId, conversationId, id], map: "response_obligations_envelope_scope_key")
+
 }
 
 /// P2 evidence association, not a second CRM. Multiple spans in one input may
@@ -1661,4 +1670,65 @@ model PortfolioAiReplyAttempt {
 
   @@index([clinicId, createdAt], map: "portfolio_ai_reply_attempts_clinic_created_idx")
   @@map("portfolio_ai_reply_attempts")
+}
+
+
+/// Tenant routing pin. Absence means the existing V1 processing path.
+model PortfolioAutomationRuntime {
+  clinicId String @id @map("clinic_id") @db.Uuid
+  engineVersion Int @default(1) @map("engine_version")
+  phase String @default("PAUSED")
+  revision Int @default(1)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@map("portfolio_automation_runtimes")
+}
+
+/// Explicit input ownership; historical V1 messages are never inferred as V2.
+model PortfolioTurnAdmission {
+  clinicId String @map("clinic_id") @db.Uuid
+  conversationId String @map("conversation_id") @db.Uuid
+  contactId String @map("contact_id") @db.Uuid
+  messageId String @map("message_id") @db.Uuid
+  direction MessageDirection @default(INBOUND)
+  engineVersion Int @map("engine_version")
+  runtimeRevision Int @map("runtime_revision")
+  state String @default("PENDING")
+  reason String?
+  turnId String? @map("turn_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  conversation Conversation @relation(fields: [clinicId, conversationId, contactId], references: [clinicId, id, patientId], onDelete: Cascade, onUpdate: NoAction)
+  message Message @relation(fields: [clinicId, conversationId, messageId, direction], references: [clinicId, conversationId, id, direction], onDelete: Cascade, onUpdate: NoAction)
+  turn ConversationTurn? @relation(fields: [clinicId, conversationId, turnId], references: [clinicId, conversationId, id], onDelete: Restrict, onUpdate: NoAction)
+  @@id([clinicId, messageId])
+  @@index([engineVersion, state, createdAt, messageId], map: "portfolio_turn_admissions_recovery_idx")
+  @@map("portfolio_turn_admissions")
+}
+
+
+model PortfolioTurnEnvelope {
+  clinicId String @map("clinic_id") @db.Uuid
+  conversationId String @map("conversation_id") @db.Uuid
+  turnId String @map("turn_id") @db.Uuid
+  messageId String @map("message_id") @db.Uuid
+  direction MessageDirection @default(OUTBOUND)
+  turn ConversationTurn @relation(fields: [clinicId, conversationId, turnId], references: [clinicId, conversationId, id], onDelete: Cascade, onUpdate: NoAction)
+  message Message @relation(fields: [clinicId, conversationId, messageId, direction], references: [clinicId, conversationId, id, direction], onDelete: Cascade, onUpdate: NoAction)
+  obligations PortfolioObligationEnvelope[]
+  @@id([clinicId, messageId])
+  @@unique([clinicId, conversationId, messageId])
+  @@index([clinicId, turnId])
+  @@map("portfolio_turn_envelopes")
+}
+
+model PortfolioObligationEnvelope {
+  clinicId String @map("clinic_id") @db.Uuid
+  conversationId String @map("conversation_id") @db.Uuid
+  obligationId String @map("obligation_id") @db.Uuid
+  messageId String @map("message_id") @db.Uuid
+  obligation ResponseObligation @relation(fields: [clinicId, conversationId, obligationId], references: [clinicId, conversationId, id], onDelete: Cascade, onUpdate: NoAction)
+  envelope PortfolioTurnEnvelope @relation(fields: [clinicId, conversationId, messageId], references: [clinicId, conversationId, messageId], onDelete: Cascade, onUpdate: NoAction)
+  @@id([clinicId, obligationId, messageId])
+  @@index([clinicId, messageId])
+  @@map("portfolio_obligation_envelopes")
 }

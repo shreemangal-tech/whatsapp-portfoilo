@@ -1,9 +1,14 @@
+import { retractStagedContactMemory } from '../src/portfolio/turns/memory-store.js';
+import { PortfolioTurnModelService } from '../src/portfolio/turns/portfolio-turn-model.service.js';
+import { OutboundMessageProcessor } from '../src/whatsapp/outbound/outbound-message-processor.service.js';
+import { META_HTTP_CLIENT } from '../src/whatsapp/meta/meta-http-client.js';
+import { PortfolioTurnGroupingService } from '../src/portfolio/turns/portfolio-turn-grouping.service.js';
 import { createHmac, randomUUID } from 'node:crypto';
 
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createConversationContext } from '../src/automation/conversation-state.js';
 import { AppModule } from '../src/app.module.js';
@@ -86,6 +91,19 @@ describe('WhatsApp webhook verification and deduplication', () => {
   let queue: RecordingWebhookQueue;
   let processor: WebhookEventProcessor;
   let readReceiptQueue: RecordingReadReceiptQueue;
+  const sentProviderIds: string[] = [];
+  const metaHttp = {
+    get: () => Promise.reject(new Error('Unexpected Meta GET')),
+    post: () => {
+      const id = `wamid.frozen-test.${randomUUID()}`;
+      sentProviderIds.push(id);
+      return Promise.resolve({
+        status: 200,
+        headers: {},
+        body: { messages: [{ id }], contacts: [{ wa_id: '14155550803' }] },
+      });
+    },
+  };
   let clinicId: string;
   let secondClinicId: string;
   let connectionId: string;
@@ -102,6 +120,8 @@ describe('WhatsApp webhook verification and deduplication', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     })
+      .overrideProvider(META_HTTP_CLIENT)
+      .useValue(metaHttp)
       .overrideProvider(WEBHOOK_QUEUE)
       .useValue(queue)
       .overrideProvider(OUTBOUND_MESSAGE_QUEUE)
@@ -203,6 +223,12 @@ describe('WhatsApp webhook verification and deduplication', () => {
   });
 
   afterAll(async () => {
+    await database.client.portfolioTurnAdmission.deleteMany({
+      where: { clinicId: { in: [clinicId, secondClinicId] } },
+    });
+    await database.client.conversationTurn.deleteMany({
+      where: { clinicId: { in: [clinicId, secondClinicId] } },
+    });
     await database.client.auditLog.deleteMany({
       where: { clinicId: { in: [clinicId, secondClinicId] } },
     });
@@ -1592,6 +1618,416 @@ describe('WhatsApp webhook verification and deduplication', () => {
       }),
     ).toMatchObject({ status: 'DELIVERED' });
   });
+
+  it.each([
+    'VALID',
+    'ALTERED_TEXT',
+    'KNOWLEDGE_CHANGED',
+    'TAKEOVER',
+    'MEMORY_RETRACTED',
+    'CARRIED_REQUEST',
+  ] as const)(
+    'commits and sends one frozen V2 reply with final gate: %s',
+    async (scenario) => {
+      const testPhone =
+        '141555508' +
+        String(
+          [
+            'VALID',
+            'ALTERED_TEXT',
+            'KNOWLEDGE_CHANGED',
+            'TAKEOVER',
+            'MEMORY_RETRACTED',
+            'CARRIED_REQUEST',
+          ].indexOf(scenario),
+        ).padStart(2, '0');
+      const original = await database.client.clinic.findUniqueOrThrow({
+        where: { id: clinicId },
+        select: { businessWorkspace: true, portfolioActivatedAt: true },
+      });
+      await database.client.clinic.update({
+        where: { id: clinicId },
+        data: { businessWorkspace: true, portfolioActivatedAt: new Date() },
+      });
+      await database.client.portfolioAutomationRuntime.create({
+        data: { clinicId, engineVersion: 2, phase: 'ACTIVE' },
+      });
+      const originalConnection =
+        await database.client.whatsAppConnection.findUniqueOrThrow({
+          where: { id: connectionId },
+          select: { connectionStatus: true },
+        });
+      await database.client.whatsAppConnection.update({
+        where: { id: connectionId },
+        data: { connectionStatus: 'CONNECTED' },
+      });
+      const factId = randomUUID();
+      await database.client.portfolioAssistant.upsert({
+        where: { clinicId },
+        create: {
+          clinicId,
+          aiEnabled: true,
+          welcomeText: 'Fixture greeting',
+          fallbackText: 'Fixture recovery',
+          itemsJson: [
+            {
+              id: factId,
+              question: 'Published fixture question',
+              answer: 'Published fixture answer',
+              enabled: true,
+              keywords: [],
+              showInMenu: false,
+            },
+          ],
+        },
+        update: {
+          aiEnabled: true,
+          itemsJson: [
+            {
+              id: factId,
+              question: 'Published fixture question',
+              answer: 'Published fixture answer',
+              enabled: true,
+              keywords: [],
+              showInMenu: false,
+            },
+          ],
+        },
+      });
+      const model = vi
+        .spyOn(app.get(PortfolioTurnModelService), 'evaluate')
+        .mockImplementation((_scope, snapshot) =>
+          Promise.resolve({
+            candidates: [
+              {
+                id: 'fixture-unit',
+                spanIds: [
+                  ...snapshot.inbound.map((span) => span.id),
+                  ...snapshot.obligations
+                    .filter((item) =>
+                      ['OPEN', 'DELIVERY_FAILED_NEEDS_RECOVERY'].includes(
+                        item.state,
+                      ),
+                    )
+                    .map((item) => item.sourceSpanId),
+                ],
+                evidenceIds: [factId],
+                text: 'Published fixture answer',
+              },
+            ],
+            deliveryAuthorized: false,
+          }),
+        );
+      let carriedTurnId: string | undefined;
+      const expectedCalls = scenario === 'CARRIED_REQUEST' ? 2 : 1;
+      try {
+        if (scenario === 'CARRIED_REQUEST') {
+          model.mockResolvedValueOnce(null);
+          const priorId = `wamid.carried-request.${randomUUID()}`;
+          await signedPost(
+            inboundPayload(
+              phoneNumberId,
+              priorId,
+              'Published fixture question?',
+              testPhone,
+            ),
+          ).expect(200);
+          const prior = await database.client.webhookEvent.findFirstOrThrow({
+            where: { clinicId, eventKey: priorId },
+          });
+          const priorJob = queue.jobs.get(prior.id);
+          if (!priorJob) throw new Error('Expected prior input');
+          await processor.process(priorJob);
+          await database.client.webhookEvent.update({
+            where: { id: prior.id },
+            data: { receivedAt: new Date(Date.now() - 5000) },
+          });
+          await app.get(PortfolioTurnGroupingService).reconcile();
+          const source = await database.client.message.findFirstOrThrow({
+            where: { clinicId, providerMessageId: priorId },
+          });
+          const obligation =
+            await database.client.responseObligation.findFirstOrThrow({
+              where: { clinicId, sourceMessageId: source.id },
+            });
+          expect(obligation.state).toBe('OPEN');
+          carriedTurnId = obligation.sourceTurnId;
+        }
+        const eventId = `wamid.frozen-ingress.${randomUUID()}`;
+        await signedPost(
+          inboundPayload(
+            phoneNumberId,
+            eventId,
+            'Published fixture question?',
+            testPhone,
+          ),
+        ).expect(200);
+        const event = await database.client.webhookEvent.findFirstOrThrow({
+          where: { clinicId, eventKey: eventId },
+        });
+        const job = queue.jobs.get(event.id);
+        if (!job) throw new Error('Expected ingress job');
+        await processor.process(job);
+        await database.client.webhookEvent.update({
+          where: { id: event.id },
+          data: { receivedAt: new Date(Date.now() - 5000) },
+        });
+        await app.get(PortfolioTurnGroupingService).reconcile();
+        const inbound = await database.client.message.findFirstOrThrow({
+          where: { clinicId, providerMessageId: eventId },
+        });
+        const admission =
+          await database.client.portfolioTurnAdmission.findUniqueOrThrow({
+            where: { clinicId_messageId: { clinicId, messageId: inbound.id } },
+          });
+        if (!admission.turnId) throw new Error('Expected frozen turn');
+        expect(
+          await database.client.conversationTurn.findUniqueOrThrow({
+            where: { id: admission.turnId },
+          }),
+        ).toMatchObject({ status: 'COMMITTED', leaseOwner: null });
+        const envelope =
+          await database.client.portfolioTurnEnvelope.findFirstOrThrow({
+            where: { clinicId, turnId: admission.turnId },
+          });
+        const outboundJob = outboundQueue.jobs.get(envelope.messageId);
+        if (!outboundJob) throw new Error('Expected committed outbox job');
+        if (scenario === 'ALTERED_TEXT')
+          await database.client.message.update({
+            where: { id: envelope.messageId },
+            data: {
+              textBody: 'Altered after verification',
+              structuredPayloadJson: {
+                type: 'TEXT',
+                text: 'Altered after verification',
+                portfolioTurnId: admission.turnId,
+              },
+            },
+          });
+        if (scenario === 'KNOWLEDGE_CHANGED')
+          await database.client.portfolioAssistant.update({
+            where: { clinicId },
+            data: { itemsJson: [] },
+          });
+        if (scenario === 'TAKEOVER')
+          await database.client.conversation.update({
+            where: { id: inbound.conversationId },
+            data: { mode: 'HUMAN', automationRevision: { increment: 1 } },
+          });
+        if (scenario === 'MEMORY_RETRACTED')
+          await retractStagedContactMemory(
+            database.client,
+            clinicId,
+            admission.contactId,
+            'OWNER',
+          );
+        const sends = sentProviderIds.length;
+        await app.get(OutboundMessageProcessor).process(outboundJob);
+        await app.get(OutboundMessageProcessor).process(outboundJob);
+        if (scenario !== 'VALID' && scenario !== 'CARRIED_REQUEST') {
+          expect(sentProviderIds).toHaveLength(sends);
+          expect(
+            await database.client.message.findUniqueOrThrow({
+              where: { id: envelope.messageId },
+            }),
+          ).toMatchObject({ status: 'FAILED' });
+          expect(model).toHaveBeenCalledTimes(expectedCalls);
+          expect(
+            await database.client.responseObligation.findFirstOrThrow({
+              where: { clinicId, sourceTurnId: admission.turnId },
+            }),
+          ).toMatchObject({ state: 'DELIVERY_FAILED_NEEDS_RECOVERY' });
+          return;
+        }
+        expect(sentProviderIds).toHaveLength(sends + 1);
+        expect(model).toHaveBeenCalledTimes(expectedCalls);
+        expect(
+          await database.client.message.findUniqueOrThrow({
+            where: { id: envelope.messageId },
+          }),
+        ).toMatchObject({
+          status: 'SENT',
+          textBody: 'Published fixture answer',
+        });
+        expect(
+          await database.client.responseObligation.findFirstOrThrow({
+            where: { clinicId, sourceTurnId: admission.turnId },
+          }),
+        ).toMatchObject({ state: 'PLANNED' });
+        const deliveredMessage =
+          await database.client.message.findUniqueOrThrow({
+            where: { id: envelope.messageId },
+          });
+        if (!deliveredMessage.providerMessageId)
+          throw new Error('Expected provider acceptance');
+        for (const status of ['sent', 'delivered', 'read', 'failed'] as const) {
+          await signedPost(
+            statusPayload(
+              phoneNumberId,
+              deliveredMessage.providerMessageId,
+              status,
+              String(Math.floor(Date.now() / 1000)),
+              status === 'failed'
+                ? { code: 131026, title: 'Late failure fixture' }
+                : undefined,
+              envelope.messageId,
+              testPhone,
+            ),
+          ).expect(200);
+          const receipt = await database.client.webhookEvent.findFirstOrThrow({
+            where: {
+              clinicId,
+              eventKey: {
+                startsWith: `${deliveredMessage.providerMessageId}:`,
+              },
+              payloadJson: { path: ['status'], equals: status.toUpperCase() },
+            },
+          });
+          const receiptJob = queue.jobs.get(receipt.id);
+          if (!receiptJob) throw new Error('Expected receipt job');
+          await processor.process(receiptJob);
+          await processor.process(receiptJob);
+          expect(
+            await database.client.responseObligation.findFirstOrThrow({
+              where: { clinicId, sourceTurnId: admission.turnId },
+            }),
+          ).toMatchObject({
+            state: status === 'sent' ? 'DISPATCHED' : 'RESOLVED',
+          });
+        }
+        expect(
+          await database.client.conversationTurn.findUniqueOrThrow({
+            where: { id: admission.turnId },
+          }),
+        ).toMatchObject({
+          status: 'COMPLETED',
+          terminalReason: 'DELIVERY_CONFIRMED',
+        });
+        if (carriedTurnId) {
+          expect(
+            await database.client.responseObligation.findFirstOrThrow({
+              where: { clinicId, sourceTurnId: carriedTurnId },
+            }),
+          ).toMatchObject({ state: 'RESOLVED' });
+          expect(
+            await database.client.conversationTurn.findUniqueOrThrow({
+              where: { id: carriedTurnId },
+            }),
+          ).toMatchObject({ status: 'COMPLETED' });
+        }
+        expect(sentProviderIds).toHaveLength(sends + 1);
+      } finally {
+        model.mockRestore();
+        await database.client.whatsAppConnection.update({
+          where: { id: connectionId },
+          data: originalConnection,
+        });
+        await database.client.portfolioAutomationRuntime.delete({
+          where: { clinicId },
+        });
+        await database.client.clinic.update({
+          where: { id: clinicId },
+          data: original,
+        });
+      }
+    },
+  );
+
+  it.each(['ACTIVE', 'PAUSED'] as const)(
+    'persists V2 ownership without a V1 reply while %s',
+    async (phase) => {
+      const original = await database.client.clinic.findUniqueOrThrow({
+        where: { id: clinicId },
+        select: { businessWorkspace: true, portfolioActivatedAt: true },
+      });
+      await database.client.clinic.update({
+        where: { id: clinicId },
+        data: { businessWorkspace: true, portfolioActivatedAt: new Date() },
+      });
+      await database.client.portfolioAutomationRuntime.create({
+        data: { clinicId, engineVersion: 2, phase },
+      });
+      try {
+        const eventId = `wamid.v2-admission.${randomUUID()}`;
+        const before = outboundQueue.jobs.size;
+        const payload = inboundPayload(
+          phoneNumberId,
+          eventId,
+          'A complete business question for the durable processor',
+          phase === 'ACTIVE' ? '14155550801' : '14155550802',
+        );
+        await signedPost(payload).expect(200);
+        await signedPost(payload).expect(200);
+        const event = await database.client.webhookEvent.findFirstOrThrow({
+          where: { clinicId, eventKey: eventId },
+        });
+        const job = queue.jobs.get(event.id);
+        if (!job) throw new Error('Expected V2 webhook job');
+        await processor.process(job);
+        await processor.process(job);
+        const message = await database.client.message.findFirstOrThrow({
+          where: { clinicId, providerMessageId: eventId },
+        });
+        const admissions =
+          await database.client.portfolioTurnAdmission.findMany({
+            where: { clinicId, messageId: message.id },
+          });
+        expect(admissions).toHaveLength(1);
+        expect(admissions[0]).toMatchObject({
+          engineVersion: 2,
+          runtimeRevision: 1,
+          state: 'PENDING',
+          turnId: null,
+          reason: phase === 'PAUSED' ? 'RUNTIME_PAUSED' : null,
+        });
+        await database.client.webhookEvent.update({
+          where: { id: event.id },
+          data: { receivedAt: new Date(Date.now() - 5000) },
+        });
+        const grouping = app.get(PortfolioTurnGroupingService);
+        await grouping.reconcile();
+        await grouping.reconcile();
+        const recovered =
+          await database.client.portfolioTurnAdmission.findUniqueOrThrow({
+            where: { clinicId_messageId: { clinicId, messageId: message.id } },
+          });
+        expect(recovered.state).toBe(
+          phase === 'ACTIVE' ? 'ASSIGNED' : 'PENDING',
+        );
+        expect(
+          await database.client.conversationTurnInput.count({
+            where: { clinicId, messageId: message.id },
+          }),
+        ).toBe(phase === 'ACTIVE' ? 1 : 0);
+        if (phase === 'ACTIVE') {
+          if (!recovered.turnId) throw new Error('Expected assigned turn');
+          expect(
+            await database.client.conversationTurn.findUniqueOrThrow({
+              where: { id: recovered.turnId },
+            }),
+          ).toMatchObject({ status: 'DEFERRED', leaseOwner: null });
+          expect(
+            await database.client.responseObligation.count({
+              where: {
+                clinicId,
+                sourceTurnId: recovered.turnId,
+                state: 'OPEN',
+              },
+            }),
+          ).toBe(1);
+        }
+        expect(outboundQueue.jobs.size).toBe(before);
+      } finally {
+        await database.client.portfolioAutomationRuntime.delete({
+          where: { clinicId },
+        });
+        await database.client.clinic.update({
+          where: { id: clinicId },
+          data: original,
+        });
+      }
+    },
+  );
 
   function signedPost(payload: object) {
     const rawBody = JSON.stringify(payload);

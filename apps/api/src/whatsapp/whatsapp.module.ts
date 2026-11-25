@@ -1,5 +1,9 @@
+import { PortfolioFrozenReplyService } from '../portfolio/turns/portfolio-frozen-reply.service.js';
+import { PortfolioTurnModelService } from '../portfolio/turns/portfolio-turn-model.service.js';
+import { PortfolioTurnProcessorService } from '../portfolio/turns/portfolio-turn-processor.service.js';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PortfolioTurnGroupingService } from '../portfolio/turns/portfolio-turn-grouping.service.js';
 
 import { AutomationModule } from '../automation/automation.module.js';
 import { AuditModule } from '../audit/audit.module.js';
@@ -74,6 +78,10 @@ import { ReadReceiptWorker } from './read-receipts/read-receipt.worker.js';
     WEBHOOK_QUEUE,
   ],
   providers: [
+    PortfolioTurnGroupingService,
+    PortfolioTurnProcessorService,
+    PortfolioTurnModelService,
+    PortfolioFrozenReplyService,
     FetchMetaHttpClient,
     { provide: META_HTTP_CLIENT, useExisting: FetchMetaHttpClient },
     {
