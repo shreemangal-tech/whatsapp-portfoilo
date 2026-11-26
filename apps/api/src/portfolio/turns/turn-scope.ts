@@ -38,7 +38,14 @@ export async function lockTurnLane(
     },
     select: {
       automationRevision: true,
-      patient: { select: { memoryEpoch: true, memoryRevision: true } },
+      patient: {
+        select: {
+          memoryEpoch: true,
+          memoryRevision: true,
+          name: true,
+          whatsappE164: true,
+        },
+      },
     },
   });
   if (!lane) throw new Error('TURN_LANE_NOT_AVAILABLE');

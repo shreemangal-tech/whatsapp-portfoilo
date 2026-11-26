@@ -1,3 +1,10 @@
+import type { Prisma } from '@clinic/database';
+import { PortfolioMeetingsService } from '../portfolio-meetings.service.js';
+import {
+  bookingActionResultSchema,
+  validateBookingActionResults,
+  type BookingActionResult,
+} from './turn-booking-actions.js';
 import { validateAvailabilityReads } from './turn-availability.js';
 import { OutboundMessageService } from '../../whatsapp/outbound/outbound-message.service.js';
 import { committedReplyPlanSchema } from './portfolio-frozen-reply.service.js';
@@ -21,6 +28,58 @@ export class PortfolioTurnProcessorService {
     private readonly models: PortfolioTurnModelService,
     private readonly outbound: OutboundMessageService,
   ) {}
+  private async ensureUnnotifiedActionFallbacks(
+    tx: Prisma.TransactionClient,
+    clinicId: string,
+    turnId: string,
+    actionResults: readonly BookingActionResult[],
+    coveredEvidenceIds: ReadonlySet<string>,
+  ): Promise<void> {
+    let committedActions = actionResults;
+    if (!committedActions.length) {
+      const persistedTurn = await tx.conversationTurn.findUnique({
+        where: { id: turnId },
+        select: { segments: true },
+      });
+      const persistedSegments =
+        persistedTurn &&
+        typeof persistedTurn.segments === 'object' &&
+        persistedTurn.segments !== null &&
+        !Array.isArray(persistedTurn.segments) &&
+        'actionResults' in persistedTurn.segments &&
+        Array.isArray(persistedTurn.segments.actionResults)
+          ? persistedTurn.segments.actionResults
+          : [];
+      committedActions = persistedSegments
+        .map((entry) => bookingActionResultSchema.safeParse(entry))
+        .filter((parsed) => parsed.success)
+        .map((parsed) => parsed.data);
+    }
+    const unnotified = committedActions.filter(
+      (action) => !coveredEvidenceIds.has(action.evidenceId),
+    );
+    if (!unnotified.length) return;
+    const fallbackMeetings = new PortfolioMeetingsService(this.database);
+    for (const action of unnotified) {
+      if (!action.meetingId) continue;
+      if (action.status === 'CONFIRMED' || action.status === 'RESCHEDULED') {
+        await fallbackMeetings.ensureNotificationFallback(
+          tx,
+          clinicId,
+          action.meetingId,
+          'CONFIRMED',
+        );
+      } else if (action.status === 'CANCELLED') {
+        await fallbackMeetings.ensureNotificationFallback(
+          tx,
+          clinicId,
+          action.meetingId,
+          'CANCELLED',
+        );
+      }
+    }
+  }
+
   async processNext(scope: TurnScope): Promise<void> {
     const lease = await new DurableTurnStore(this.database.client).claim(
       scope,
@@ -44,6 +103,17 @@ export class PortfolioTurnProcessorService {
           ),
         )
       : [];
+    const allActionResults: BookingActionResult[] =
+      proposal?.actionResults ?? [];
+    const citedActionResults = allActionResults.filter((action) =>
+      proposal?.candidates.some((unit) =>
+        unit.evidenceIds.includes(action.evidenceId),
+      ),
+    );
+    const expectedRevisions =
+      context.status === 'READY'
+        ? (proposal?.postActionRevisions ?? context.revisions)
+        : null;
     const job = await withTenantTransaction(
       this.database.client,
       scope.clinicId,
@@ -55,9 +125,10 @@ export class PortfolioTurnProcessorService {
         ).buildInTransaction(tx, scope, lease);
         const fresh =
           context.status === 'READY' &&
+          expectedRevisions !== null &&
           current.status === 'READY' &&
           isTurnRevisionCurrent(
-            context.revisions,
+            expectedRevisions,
             current.revisions,
             lease.expiresAt,
             current.observedAt,
@@ -68,13 +139,35 @@ export class PortfolioTurnProcessorService {
             scope.clinicId,
             lease.turnId,
             readResults,
+          )) &&
+          (await validateBookingActionResults(
+            tx,
+            scope.clinicId,
+            lease.turnId,
+            citedActionResults,
           ));
         if (fresh) {
           await tx.conversationTurn.update({
             where: { id: lease.turnId },
             data: {
-              observedRevisions: context.revisions,
-              ...(proposal ? { segments: proposal } : {}),
+              observedRevisions: JSON.parse(
+                JSON.stringify(expectedRevisions),
+              ) as Prisma.InputJsonValue,
+              ...(proposal
+                ? {
+                    segments: JSON.parse(
+                      JSON.stringify({
+                        analysis: proposal.analysis,
+                        readResults: proposal.readResults,
+                        ...(proposal.actionResults
+                          ? { actionResults: proposal.actionResults }
+                          : {}),
+                        candidates: proposal.candidates,
+                        deliveryAuthorized: proposal.deliveryAuthorized,
+                      }),
+                    ) as Prisma.InputJsonValue,
+                  }
+                : {}),
             },
           });
         }
@@ -161,7 +254,17 @@ export class PortfolioTurnProcessorService {
               obligationId: obligation.id,
             })),
           });
+          const stagedActionSet = recovery
+            ? new Set<string>()
+            : new Set(citedActionResults.map((action) => action.evidenceId));
           if (!staged) {
+            await this.ensureUnnotifiedActionFallbacks(
+              tx,
+              scope.clinicId,
+              lease.turnId,
+              allActionResults,
+              new Set(),
+            );
             await tx.responseObligation.updateMany({
               where: {
                 ...scope,
@@ -173,6 +276,13 @@ export class PortfolioTurnProcessorService {
             await deferTurnWithObligations(tx, scope, lease, 'CONTEXT_BLOCKED');
             return null;
           }
+          await this.ensureUnnotifiedActionFallbacks(
+            tx,
+            scope.clinicId,
+            lease.turnId,
+            allActionResults,
+            stagedActionSet,
+          );
           const after = await new ContextBuilder(
             this.database.client,
           ).buildInTransaction(tx, scope, lease);
@@ -185,6 +295,9 @@ export class PortfolioTurnProcessorService {
             turnId: lease.turnId,
             revisions: after.revisions,
             readResults,
+            ...(citedActionResults.length
+              ? { actionResults: citedActionResults }
+              : {}),
             ...(recovery ? { approvedRecoveryVersion: recovery.version } : {}),
             envelopes: [
               {
@@ -207,6 +320,15 @@ export class PortfolioTurnProcessorService {
           if (committed !== 1) throw new Error('TURN_LEASE_LOST');
           return staged;
         }
+        // If composition failed after a real meeting mutation committed, fall back
+        // to the durable approved utility notice so the customer is never left unnotified.
+        await this.ensureUnnotifiedActionFallbacks(
+          tx,
+          scope.clinicId,
+          lease.turnId,
+          allActionResults,
+          new Set(),
+        );
         // Unsupported, unavailable or stale proposals retain durable obligations.
         await deferTurnWithObligations(
           tx,

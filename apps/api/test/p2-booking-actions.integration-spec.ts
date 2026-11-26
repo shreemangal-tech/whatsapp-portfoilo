@@ -1,0 +1,1564 @@
+import { createHmac, randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+import { AppModule } from '../src/app.module.js';
+import { configureApplication } from '../src/app.setup.js';
+import { DatabaseService } from '../src/database/database.service.js';
+import { PortfolioApprovedRecoveryService } from '../src/portfolio/portfolio-approved-recovery.service.js';
+import { PortfolioMeetingsService } from '../src/portfolio/portfolio-meetings.service.js';
+import {
+  ContextBuilder,
+  offeredSlotRef,
+} from '../src/portfolio/turns/context-builder.js';
+import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
+import { PortfolioTurnGroupingService } from '../src/portfolio/turns/portfolio-turn-grouping.service.js';
+import {
+  executeTurnBookingActions,
+  type BookingActionResult,
+} from '../src/portfolio/turns/turn-booking-actions.js';
+import { buildTurnSpans } from '../src/portfolio/turns/turn-foundation.js';
+import { CredentialCipher } from '../src/whatsapp/credentials/credential-cipher.js';
+import {
+  META_HTTP_CLIENT,
+  type MetaHttpClient,
+  type MetaHttpGetRequest,
+  type MetaHttpRequest,
+  type MetaHttpResponse,
+} from '../src/whatsapp/meta/meta-http-client.js';
+import { META_PROVIDER_NAME } from '../src/whatsapp/meta/meta.constants.js';
+import {
+  OUTBOUND_MESSAGE_QUEUE,
+  type OutboundMessageJobData,
+  type OutboundMessageQueue,
+} from '../src/whatsapp/outbound/outbound-message-queue.js';
+import { OutboundMessageProcessor } from '../src/whatsapp/outbound/outbound-message-processor.service.js';
+import { outboundMessageContentSchema } from '../src/whatsapp/outbound/outbound-message.types.js';
+import { WebhookEventProcessor } from '../src/whatsapp/processing/webhook-event-processor.service.js';
+import {
+  READ_RECEIPT_QUEUE,
+  type ReadReceiptJobData,
+  type ReadReceiptQueue,
+} from '../src/whatsapp/read-receipts/read-receipt-queue.js';
+import {
+  WEBHOOK_QUEUE,
+  type WebhookJobData,
+  type WebhookQueue,
+} from '../src/whatsapp/webhooks/webhook-queue.js';
+
+const connectionString = process.env.DATABASE_URL;
+if (
+  !connectionString ||
+  !new URL(connectionString).pathname.endsWith('_test')
+) {
+  throw new Error('P2 booking action tests require a _test database.');
+}
+
+process.env.AUTH_SECRET = 'test-only-auth-secret-at-least-32-characters';
+process.env.META_APP_SECRET = 'test-only-meta-application-secret';
+process.env.QUEUE_WORKERS_ENABLED = 'false';
+process.env.OPENROUTER_API_KEY = 'test-only-openrouter-key';
+process.env.PORTFOLIO_ANALYZER_MODEL = 'test/analyzer-model';
+process.env.PORTFOLIO_VERIFIER_MODEL = 'test/verifier-model';
+process.env.PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE = '50';
+
+function must<T>(value: T | null | undefined, message = 'Expected value'): T {
+  if (value === null || value === undefined) throw new Error(message);
+  return value;
+}
+
+class RecordingWebhookQueue implements WebhookQueue {
+  readonly jobs = new Map<string, WebhookJobData>();
+  enqueue(data: WebhookJobData): Promise<void> {
+    this.jobs.set(data.webhookEventId, data);
+    return Promise.resolve();
+  }
+}
+
+class RecordingOutboundQueue implements OutboundMessageQueue {
+  readonly jobs = new Map<string, OutboundMessageJobData>();
+  enqueue(data: OutboundMessageJobData): Promise<void> {
+    this.jobs.set(data.messageId, data);
+    return Promise.resolve();
+  }
+}
+
+class RecordingReadReceiptQueue implements ReadReceiptQueue {
+  readonly jobs: ReadReceiptJobData[] = [];
+  enqueue(data: ReadReceiptJobData): Promise<void> {
+    this.jobs.push(data);
+    return Promise.resolve();
+  }
+}
+
+class RecordingMetaHttpClient implements MetaHttpClient {
+  readonly requests: MetaHttpRequest[] = [];
+  get(_input: MetaHttpGetRequest): Promise<MetaHttpResponse> {
+    return Promise.reject(new Error('Unexpected Meta GET request.'));
+  }
+  post(input: MetaHttpRequest): Promise<MetaHttpResponse> {
+    this.requests.push(input);
+    return Promise.resolve({
+      status: 200,
+      headers: {},
+      body: {
+        contacts: [{ wa_id: '14155550100' }],
+        messages: [{ id: `wamid.out.${randomUUID()}` }],
+      },
+    });
+  }
+}
+
+interface AnalyzerTurnInput {
+  spans: {
+    id: string;
+    messageId: string;
+    startUtf16: number;
+    endUtf16: number;
+  }[];
+  customerMeetings: { id: string; startsAt: string; status: string }[];
+  offeredSlots: { slotRef: string; meetingTypeId: string; startsAt: string }[];
+  readResults?: {
+    evidenceId: string;
+    segmentId: string;
+    available: boolean;
+    slots: string[];
+    localSlots: { startsAt: string; localDate: string; localTime: string }[];
+  }[];
+  actionResults?: (BookingActionResult & { confirmed?: boolean })[];
+}
+
+function futureDayIso(daysAhead = 3): string {
+  const target = new Date();
+  target.setUTCDate(target.getUTCDate() + daysAhead);
+  return target.toISOString().slice(0, 10);
+}
+
+describe('P2 booking action execution, savepoints, invalidation and fallbacks', () => {
+  let app: INestApplication;
+  let db: DatabaseService;
+  let webhookQueue: RecordingWebhookQueue;
+  let outboundQueue: RecordingOutboundQueue;
+  let metaHttp: RecordingMetaHttpClient;
+  const clinicIds: string[] = [];
+  const userIds: string[] = [];
+
+  beforeAll(async () => {
+    webhookQueue = new RecordingWebhookQueue();
+    outboundQueue = new RecordingOutboundQueue();
+    metaHttp = new RecordingMetaHttpClient();
+    const module = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(META_HTTP_CLIENT)
+      .useValue(metaHttp)
+      .overrideProvider(WEBHOOK_QUEUE)
+      .useValue(webhookQueue)
+      .overrideProvider(OUTBOUND_MESSAGE_QUEUE)
+      .useValue(outboundQueue)
+      .overrideProvider(READ_RECEIPT_QUEUE)
+      .useValue(new RecordingReadReceiptQueue())
+      .compile();
+    app = module.createNestApplication({ rawBody: true });
+    configureApplication(app);
+    await app.init();
+    db = app.get(DatabaseService);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    metaHttp.requests.length = 0;
+  });
+
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+    const where = { clinicId: { in: clinicIds } };
+    await db.client.portfolioObligationEnvelope.deleteMany({ where });
+    await db.client.portfolioTurnEnvelope.deleteMany({ where });
+    await db.client.responseObligation.deleteMany({ where });
+    await db.client.portfolioTurnAdmission.deleteMany({ where });
+    await db.client.conversationTurn.deleteMany({ where });
+    await db.client.portfolioMeetingNotice.deleteMany({ where });
+    await db.client.portfolioMeeting.deleteMany({ where });
+    await db.client.portfolioAiReplyAttempt.deleteMany({ where });
+    await db.client.portfolioAutomationRuntime.deleteMany({ where });
+    await db.client.portfolioCalendar.deleteMany({ where });
+    await db.client.webhookEvent.deleteMany({ where });
+    await db.client.auditLog.deleteMany({
+      where: {
+        OR: [{ clinicId: { in: clinicIds } }, { actorUserId: { in: userIds } }],
+      },
+    });
+    await db.client.clinic.deleteMany({ where: { id: { in: clinicIds } } });
+    await db.client.user.deleteMany({ where: { id: { in: userIds } } });
+    await app.close();
+  });
+
+  async function setupBusiness(options: {
+    mode: 'INSTANT' | 'OWNER_APPROVAL' | 'REQUEST_ONLY';
+    customerName?: string | null;
+    assistantItems?: {
+      id: string;
+      question: string;
+      answer: string;
+      keywords: string[];
+      enabled: boolean;
+      showInMenu: boolean;
+    }[];
+  }) {
+    const typeId = randomUUID();
+    const phoneNumberId = String(7_000_000_000_100 + clinicIds.length);
+    const clinic = await db.client.clinic.create({
+      data: {
+        name: 'Booking Actions Studio',
+        slug: `booking-v2-${randomUUID()}`,
+        currency: 'USD',
+        timezone: 'UTC',
+        businessWorkspace: true,
+        portfolioActivatedAt: new Date(),
+      },
+    });
+    clinicIds.push(clinic.id);
+    const cipher = app.get(CredentialCipher);
+    const verifyPlain = `meta-verify-${randomUUID()}`;
+    const accessToken = cipher.encrypt('meta-access-token');
+    const verifyToken = cipher.encrypt(verifyPlain);
+    const connection = await db.client.whatsAppConnection.create({
+      data: {
+        clinicId: clinic.id,
+        provider: META_PROVIDER_NAME,
+        connectionStatus: 'CONNECTED',
+        displayPhoneNumber: `+1415555${String(clinicIds.length).padStart(4, '0')}`,
+        phoneNumberId,
+        wabaId: `waba-${randomUUID()}`,
+        accessTokenCiphertext: accessToken.ciphertext,
+        tokenKeyVersion: accessToken.keyVersion,
+        verifyTokenCiphertext: verifyToken.ciphertext,
+        verifyTokenHash: cipher.hashLookup(verifyPlain),
+      },
+    });
+    const policy = {
+      businessId: clinic.id,
+      mode: options.mode,
+      timezone: 'UTC',
+      bufferBeforeMinutes: 0,
+      bufferAfterMinutes: 0,
+      minimumNoticeMinutes: 0,
+      maximumAdvanceDays: 30,
+      meetingTypes: [
+        { id: typeId, name: 'Consultation', durationMinutes: 30, active: true },
+      ],
+      weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+        weekday,
+        windows: [{ startMinute: 540, endMinute: 1020 }],
+        breaks: [],
+      })),
+      closedDates: [],
+      updatedAt: new Date().toISOString(),
+    };
+    await db.client.portfolioCalendar.create({
+      data: {
+        clinicId: clinic.id,
+        timezone: 'UTC',
+        mode: options.mode,
+        policyJson: policy,
+      },
+    });
+    await db.client.portfolioAssistant.create({
+      data: {
+        clinicId: clinic.id,
+        aiEnabled: true,
+        welcomeText: 'Hello from Booking Actions Studio.',
+        fallbackText: 'Sorry, we could not answer that right now.',
+        itemsJson: options.assistantItems ?? [],
+      },
+    });
+    await db.client.portfolioAutomationRuntime.create({
+      data: {
+        clinicId: clinic.id,
+        engineVersion: 2,
+        phase: 'ACTIVE',
+      },
+    });
+    const customerPhone = '+14155550155';
+    const patient = await db.client.patient.create({
+      data: {
+        clinicId: clinic.id,
+        whatsappE164: customerPhone,
+        name:
+          options.customerName === undefined
+            ? 'Asha Rao'
+            : options.customerName,
+      },
+    });
+    const owner = await db.client.user.create({
+      data: {
+        email: `owner-${randomUUID()}@example.test`,
+        name: 'Studio Owner',
+        emailVerifiedAt: new Date(),
+        passwordHash: 'hash',
+        memberships: { create: { clinicId: clinic.id, role: 'OWNER' } },
+      },
+      include: { memberships: { select: { id: true } } },
+    });
+    userIds.push(owner.id);
+    return {
+      clinicId: clinic.id,
+      connectionId: connection.id,
+      phoneNumberId,
+      typeId,
+      patientId: patient.id,
+      customerPhone,
+      ownerId: owner.id,
+      ownerMembershipId: must(owner.memberships[0]?.id, 'Expected membership'),
+    };
+  }
+
+  async function ingestAndProcessTurn(
+    business: Awaited<ReturnType<typeof setupBusiness>>,
+    text: string,
+  ) {
+    const eventId = `wamid.in.${randomUUID()}`;
+    const payload = {
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                metadata: { phone_number_id: business.phoneNumberId },
+                messages: [
+                  {
+                    from: business.customerPhone.replace(/^\+/, ''),
+                    id: eventId,
+                    text: { body: text },
+                    timestamp: Math.floor(Date.now() / 1_000).toString(),
+                    type: 'text',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const rawBody = JSON.stringify(payload);
+    const appSecret =
+      app.get(ConfigService).get<string>('META_APP_SECRET') ??
+      process.env.META_APP_SECRET ??
+      '';
+    const sig = `sha256=${createHmac('sha256', appSecret)
+      .update(rawBody)
+      .digest('hex')}`;
+    await request(app.getHttpServer())
+      .post('/webhooks/whatsapp')
+      .set('Content-Type', 'application/json')
+      .set('X-Hub-Signature-256', sig)
+      .send(rawBody)
+      .expect(200);
+    const event = await db.client.webhookEvent.findFirstOrThrow({
+      where: { eventKey: eventId },
+    });
+    const webhookJob = must(
+      webhookQueue.jobs.get(event.id),
+      'Expected inbound webhook job',
+    );
+    await app.get(WebhookEventProcessor).process(webhookJob);
+    const aged = new Date(Date.now() - 10_000);
+    await db.client.webhookEvent.updateMany({
+      where: { clinicId: business.clinicId, eventKey: eventId },
+      data: { receivedAt: aged },
+    });
+    await db.client.portfolioTurnAdmission.updateMany({
+      where: { clinicId: business.clinicId, state: 'PENDING' },
+      data: { createdAt: aged },
+    });
+    await app.get(PortfolioTurnGroupingService).reconcile();
+    const inboundMsg = await db.client.message.findFirstOrThrow({
+      where: { clinicId: business.clinicId, providerMessageId: eventId },
+      select: { conversationId: true },
+    });
+    const turnInput = await db.client.conversationTurnInput.findFirst({
+      where: {
+        clinicId: business.clinicId,
+        conversationId: inboundMsg.conversationId,
+        message: { providerMessageId: eventId },
+      },
+      select: { turnId: true },
+    });
+    const outbound = turnInput
+      ? await db.client.message.findFirst({
+          where: {
+            clinicId: business.clinicId,
+            conversationId: inboundMsg.conversationId,
+            direction: 'OUTBOUND',
+            structuredPayloadJson: {
+              path: ['portfolioTurnId'],
+              equals: turnInput.turnId,
+            },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        })
+      : null;
+    return { conversationId: inboundMsg.conversationId, outbound };
+  }
+
+  function stubOpenRouter(
+    handler: (schemaName: string, input: AnalyzerTurnInput) => unknown,
+  ) {
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      if (typeof init?.body !== 'string') {
+        throw new Error('Expected OpenRouter JSON body');
+      }
+      const parsed = JSON.parse(init.body) as {
+        response_format: { json_schema: { name: string } };
+        messages: { content: string }[];
+      };
+      const schemaName = parsed.response_format.json_schema.name;
+      const input = JSON.parse(
+        parsed.messages[1]?.content ?? '{}',
+      ) as AnalyzerTurnInput;
+      const result = await Promise.resolve(handler(schemaName, input));
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: JSON.stringify(result) },
+            },
+          ],
+          usage: { prompt_tokens: 15, completion_tokens: 12, cost: 0.0001 },
+        }),
+        { status: 200 },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  function buildReadAvailabilityReply(
+    schemaName: string,
+    input: AnalyzerTurnInput,
+    meetingTypeId: string,
+    day: string,
+    slotCount = 1,
+  ) {
+    const span = must(input.spans[0], 'Expected inbound span');
+    if (schemaName === 'portfolio_turn_analysis') {
+      return {
+        analysis: {
+          segments: [
+            {
+              id: 's-read',
+              spanIds: [span.id],
+              topic: 'Check availability',
+              kind: 'ACTION',
+              evidenceRefs: ['business-profile'],
+              action: {
+                capability: 'READ_AVAILABILITY',
+                input: { meetingTypeRef: meetingTypeId, date: day },
+              },
+            },
+          ],
+        },
+        units: [
+          {
+            id: 'u-read',
+            spanIds: [span.id],
+            evidenceIds: ['business-profile'],
+            text: 'Checking slots.',
+          },
+        ],
+      };
+    }
+    if (schemaName === 'portfolio_turn_composition') {
+      const read = must(input.readResults?.[0], 'Expected availability read');
+      const times = read.localSlots
+        .slice(0, slotCount)
+        .map((slot) => `${slot.localDate} at ${slot.localTime}`)
+        .join(', ');
+      return {
+        units: [
+          {
+            id: 'u-read',
+            spanIds: [span.id],
+            evidenceIds: [read.evidenceId],
+            text: `Consultation is available on ${times} UTC.`,
+          },
+        ],
+      };
+    }
+    return { replyAccepted: true, units: [{ id: 'u-read', accepted: true }] };
+  }
+
+  it('START_BOOKING updates botContextJson without creating a meeting', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    stubOpenRouter((schemaName, input) => {
+      const span = must(input.spans[0]);
+      if (schemaName === 'portfolio_turn_analysis') {
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 'seg-start',
+                spanIds: [span.id],
+                topic: 'Start booking',
+                kind: 'ACTION',
+                evidenceRefs: ['business-profile'],
+                action: {
+                  capability: 'START_BOOKING',
+                  input: { meetingTypeRef: biz.typeId },
+                },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u1',
+              spanIds: [span.id],
+              evidenceIds: ['business-profile'],
+              text: 'Sure, let us start Consultation booking.',
+            },
+          ],
+        };
+      }
+      if (schemaName === 'portfolio_turn_composition') {
+        const action = must(input.actionResults?.[0]);
+        return {
+          units: [
+            {
+              id: 'u1',
+              spanIds: [span.id],
+              evidenceIds: [action.evidenceId],
+              text: `I can help book your ${action.meetingTypeName ?? 'Consultation'}. Which date works for you (${action.timezone ?? 'UTC'})?`,
+            },
+          ],
+        };
+      }
+      return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
+    });
+
+    const { conversationId, outbound } = await ingestAndProcessTurn(
+      biz,
+      'I want to book a consultation',
+    );
+    expect(outbound).not.toBeNull();
+    const conv = await db.client.conversation.findUniqueOrThrow({
+      where: { id: conversationId },
+      select: { botContextJson: true },
+    });
+    expect(conv.botContextJson).toMatchObject({
+      flow: 'BUSINESS_WHATSAPP_V2',
+      stage: 'SELECT_DATE',
+      meetingTypeId: biz.typeId,
+    });
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId },
+      }),
+    ).toBe(0);
+  });
+
+  it('completes 2-turn READ_AVAILABILITY -> CONFIRM_BOOKING (INSTANT) with reminders, audit and zero duplicate notice', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const day = futureDayIso(3);
+    stubOpenRouter((schemaName, input) => {
+      if (input.offeredSlots.length === 0) {
+        return buildReadAvailabilityReply(schemaName, input, biz.typeId, day);
+      }
+      const span = must(input.spans[0]);
+      const offered = must(input.offeredSlots[0]);
+      if (schemaName === 'portfolio_turn_analysis') {
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 'seg-confirm',
+                spanIds: [span.id],
+                topic: 'Confirm slot',
+                kind: 'ACTION',
+                evidenceRefs: ['business-profile'],
+                action: {
+                  capability: 'CONFIRM_BOOKING',
+                  input: {
+                    slotRef: offered.slotRef,
+                    confirmationSpanId: span.id,
+                  },
+                },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u-confirm',
+              spanIds: [span.id],
+              evidenceIds: ['business-profile'],
+              text: 'Booking slot.',
+            },
+          ],
+        };
+      }
+      if (schemaName === 'portfolio_turn_composition') {
+        const action = must(input.actionResults?.[0]);
+        const localDate = must(action.localDate);
+        const localStart = must(action.localStart);
+        return {
+          units: [
+            {
+              id: 'u-confirm',
+              spanIds: [span.id],
+              evidenceIds: [action.evidenceId],
+              text: `Confirmed Consultation on ${localDate} at ${localStart} UTC.`,
+            },
+          ],
+        };
+      }
+      return {
+        replyAccepted: true,
+        units: [{ id: 'u-confirm', accepted: true }],
+      };
+    });
+
+    const turn1 = await ingestAndProcessTurn(
+      biz,
+      `Do you have consultation slots on ${day}?`,
+    );
+    const turn1Outbound = must(turn1.outbound);
+    await app.get(OutboundMessageProcessor).process({
+      clinicId: biz.clinicId,
+      messageId: turn1Outbound.id,
+      whatsappConnectionId: biz.connectionId,
+    });
+    expect(metaHttp.requests).toHaveLength(1);
+
+    const turn2 = await ingestAndProcessTurn(biz, 'Yes, confirm that slot.');
+    const turn2Outbound = must(turn2.outbound);
+    const content = outboundMessageContentSchema.parse(
+      turn2Outbound.structuredPayloadJson,
+    );
+    expect(content.type === 'TEXT' ? content.text : '').toContain('Confirmed');
+
+    const meetings = await db.client.portfolioMeeting.findMany({
+      where: { clinicId: biz.clinicId },
+    });
+    expect(meetings).toHaveLength(1);
+    const meeting = must(meetings[0]);
+    expect(meeting.status).toBe('CONFIRMED');
+
+    const notices = await db.client.portfolioMeetingNotice.findMany({
+      where: { clinicId: biz.clinicId, meetingId: meeting.id },
+    });
+    expect(notices.filter((n) => n.kind === 'CONFIRMED')).toHaveLength(0);
+    expect(notices.map((n) => n.kind).sort()).toEqual([
+      'DAY_BEFORE',
+      'HOUR_BEFORE',
+    ]);
+
+    const audits = await db.client.auditLog.findMany({
+      where: {
+        clinicId: biz.clinicId,
+        entityId: meeting.id,
+        action: 'BUSINESS_MEETING_V2_REQUESTED',
+      },
+    });
+    expect(audits).toHaveLength(1);
+  });
+
+  it('keeps OWNER_APPROVAL booking PENDING and rejects a false confirmed claim, then sends honest pending notice', async () => {
+    const biz = await setupBusiness({ mode: 'OWNER_APPROVAL' });
+    const day = futureDayIso(3);
+    let rejectFalseConfirm = true;
+    stubOpenRouter((schemaName, input) => {
+      const offered = input.offeredSlots[0];
+      if (!offered) {
+        return buildReadAvailabilityReply(schemaName, input, biz.typeId, day);
+      }
+      const span = must(input.spans[0]);
+      if (schemaName === 'portfolio_turn_analysis') {
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 's-req',
+                spanIds: [span.id],
+                topic: 'Request booking',
+                kind: 'ACTION',
+                evidenceRefs: ['business-profile'],
+                action: {
+                  capability: 'CONFIRM_BOOKING',
+                  input: {
+                    slotRef: offered.slotRef,
+                    confirmationSpanId: span.id,
+                  },
+                },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u-req',
+              spanIds: [span.id],
+              evidenceIds: ['business-profile'],
+              text: 'Requesting.',
+            },
+          ],
+        };
+      }
+      if (schemaName === 'portfolio_turn_composition') {
+        const action = must(input.actionResults?.[0]);
+        expect(action.status).toBe('PENDING_OWNER_APPROVAL');
+        expect(action.confirmed).toBe(false);
+        const localDate = must(action.localDate);
+        const localStart = must(action.localStart);
+        return {
+          units: [
+            {
+              id: 'u-req',
+              spanIds: [span.id],
+              evidenceIds: [action.evidenceId],
+              text: rejectFalseConfirm
+                ? `Your Consultation on ${localDate} at ${localStart} UTC is confirmed!`
+                : `Your Consultation request for ${localDate} at ${localStart} UTC is pending owner approval.`,
+            },
+          ],
+        };
+      }
+      return {
+        replyAccepted: !rejectFalseConfirm,
+        units: [{ id: 'u-req', accepted: !rejectFalseConfirm }],
+      };
+    });
+
+    await ingestAndProcessTurn(biz, `Slots on ${day}?`);
+    const turn2Blocked = await ingestAndProcessTurn(biz, 'Book first slot');
+    expect(turn2Blocked.outbound).toBeNull();
+    const pendingMeetings = await db.client.portfolioMeeting.findMany({
+      where: { clinicId: biz.clinicId },
+    });
+    expect(pendingMeetings).toHaveLength(1);
+    expect(pendingMeetings[0]?.status).toBe('PENDING');
+
+    rejectFalseConfirm = false;
+    const turn3 = await ingestAndProcessTurn(biz, 'Please book first slot');
+    const turn3Outbound = must(turn3.outbound);
+    const reply = outboundMessageContentSchema.parse(
+      turn3Outbound.structuredPayloadJson,
+    );
+    expect(reply.type === 'TEXT' ? reply.text : '').toContain(
+      'pending owner approval',
+    );
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId, status: 'CONFIRMED' },
+      }),
+    ).toBe(0);
+  });
+
+  it('returns NEEDS_CUSTOMER_NAME without creating a meeting when customer name is missing', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT', customerName: null });
+    const day = futureDayIso(3);
+    stubOpenRouter((schemaName, input) => {
+      const offered = input.offeredSlots[0];
+      if (!offered) {
+        return buildReadAvailabilityReply(schemaName, input, biz.typeId, day);
+      }
+      const span = must(input.spans[0]);
+      if (schemaName === 'portfolio_turn_analysis') {
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 's-conf',
+                spanIds: [span.id],
+                topic: 'Confirm',
+                kind: 'ACTION',
+                evidenceRefs: ['business-profile'],
+                action: {
+                  capability: 'CONFIRM_BOOKING',
+                  input: {
+                    slotRef: offered.slotRef,
+                    confirmationSpanId: span.id,
+                  },
+                },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u1',
+              spanIds: [span.id],
+              evidenceIds: ['business-profile'],
+              text: 'Checking name.',
+            },
+          ],
+        };
+      }
+      if (schemaName === 'portfolio_turn_composition') {
+        const action = must(input.actionResults?.[0]);
+        expect(action.status).toBe('NEEDS_CUSTOMER_NAME');
+        return {
+          units: [
+            {
+              id: 'u1',
+              spanIds: [span.id],
+              evidenceIds: [action.evidenceId],
+              text: 'Please share your full name so I can complete your booking.',
+            },
+          ],
+        };
+      }
+      return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
+    });
+
+    await ingestAndProcessTurn(biz, `Availability on ${day}?`);
+    const turn2 = await ingestAndProcessTurn(biz, 'Confirm the first slot');
+    expect(turn2.outbound).not.toBeNull();
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId },
+      }),
+    ).toBe(0);
+  });
+
+  it('handles slot contention via SQL savepoint and still answers an independent FAQ segment on the same turn', async () => {
+    const faqId = randomUUID();
+    const biz = await setupBusiness({
+      mode: 'INSTANT',
+      assistantItems: [
+        {
+          id: faqId,
+          question: 'What is your consultation fee?',
+          answer: 'Consultations start at 500 USD.',
+          keywords: ['fee', 'price'],
+          enabled: true,
+          showInMenu: false,
+        },
+      ],
+    });
+    const day = futureDayIso(3);
+    let capturedSlotStartsAt = '';
+    let firstTurnDone = false;
+
+    stubOpenRouter((schemaName, input) => {
+      const offered = input.offeredSlots[0];
+      if (!firstTurnDone || !offered) {
+        const out = buildReadAvailabilityReply(
+          schemaName,
+          input,
+          biz.typeId,
+          day,
+        );
+        if (schemaName === 'portfolio_turn_composition') {
+          const slot = must(input.readResults?.[0]?.localSlots[0]);
+          capturedSlotStartsAt = slot.startsAt;
+          firstTurnDone = true;
+        }
+        return out;
+      }
+
+      const bookSpan = must(input.spans[0]);
+      const faqSpan = must(input.spans[1]);
+      if (schemaName === 'portfolio_turn_analysis') {
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 's-book',
+                spanIds: [bookSpan.id],
+                topic: 'Confirm slot',
+                kind: 'ACTION',
+                evidenceRefs: ['business-profile'],
+                action: {
+                  capability: 'CONFIRM_BOOKING',
+                  input: {
+                    slotRef: offered.slotRef,
+                    confirmationSpanId: bookSpan.id,
+                  },
+                },
+              },
+              {
+                id: 's-faq',
+                spanIds: [faqSpan.id],
+                topic: 'Fee question',
+                kind: 'QUESTION',
+                evidenceRefs: [faqId],
+                action: {
+                  capability: 'NO_ACTION',
+                  input: {},
+                },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u-book',
+              spanIds: [bookSpan.id],
+              evidenceIds: ['business-profile'],
+              text: 'Checking slot.',
+            },
+            {
+              id: 'u-faq',
+              spanIds: [faqSpan.id],
+              evidenceIds: [faqId],
+              text: 'Consultations start at 500 USD.',
+            },
+          ],
+        };
+      }
+      if (schemaName === 'portfolio_turn_composition') {
+        const action = must(input.actionResults?.[0]);
+        expect(action.status).toBe('SLOT_UNAVAILABLE');
+        return {
+          units: [
+            {
+              id: 'u-book',
+              spanIds: [bookSpan.id],
+              evidenceIds: [action.evidenceId],
+              text: 'Sorry, that Consultation slot is no longer available.',
+            },
+            {
+              id: 'u-faq',
+              spanIds: [faqSpan.id],
+              evidenceIds: [faqId],
+              text: 'Consultations start at 500 USD.',
+            },
+          ],
+        };
+      }
+      return {
+        replyAccepted: true,
+        units: [
+          { id: 'u-book', accepted: true },
+          { id: 'u-faq', accepted: true },
+        ],
+      };
+    });
+
+    await ingestAndProcessTurn(biz, `Slots on ${day}?`);
+    await app.get(PortfolioMeetingsService).request(biz.clinicId, {
+      meetingTypeId: biz.typeId,
+      customerName: 'Other Customer',
+      customerPhone: '+14155550177',
+      startsAt: capturedSlotStartsAt,
+      idempotencyKey: randomUUID(),
+    });
+
+    const turn2 = await ingestAndProcessTurn(
+      biz,
+      'Please book that slot! What is your fee?',
+    );
+    const turn2Outbound = must(turn2.outbound);
+    const reply = outboundMessageContentSchema.parse(
+      turn2Outbound.structuredPayloadJson,
+    );
+    const bodyText = reply.type === 'TEXT' ? reply.text : '';
+    expect(bodyText).toContain('no longer available');
+    expect(bodyText).toContain('500 USD');
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId, status: 'CONFIRMED' },
+      }),
+    ).toBe(1);
+  });
+
+  it('handles busy and valid RESCHEDULE_BOOKING and CANCEL_BOOKING cleanly with zero duplicate notices', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const day = futureDayIso(4);
+    const seenStatuses: { mode: string; status: string }[] = [];
+    let mode:
+      'READ' | 'CONFIRM' | 'RESCHEDULE_BUSY' | 'RESCHEDULE_FREE' | 'CANCEL' =
+      'READ';
+
+    stubOpenRouter((schemaName, input) => {
+      if (mode === 'READ') {
+        return buildReadAvailabilityReply(
+          schemaName,
+          input,
+          biz.typeId,
+          day,
+          5,
+        );
+      }
+      const span = must(input.spans[0]);
+
+      if (mode === 'CONFIRM') {
+        const slot = must(input.offeredSlots[0]);
+        if (schemaName === 'portfolio_turn_analysis') {
+          return {
+            analysis: {
+              segments: [
+                {
+                  id: 's-confirm',
+                  spanIds: [span.id],
+                  topic: 'Confirm',
+                  kind: 'ACTION',
+                  evidenceRefs: ['business-profile'],
+                  action: {
+                    capability: 'CONFIRM_BOOKING',
+                    input: {
+                      slotRef: slot.slotRef,
+                      confirmationSpanId: span.id,
+                    },
+                  },
+                },
+              ],
+            },
+            units: [
+              {
+                id: 'u1',
+                spanIds: [span.id],
+                evidenceIds: ['business-profile'],
+                text: 'Booking.',
+              },
+            ],
+          };
+        }
+        if (schemaName === 'portfolio_turn_composition') {
+          const a = must(input.actionResults?.[0]);
+          const localDate = must(a.localDate);
+          const localStart = must(a.localStart);
+          return {
+            units: [
+              {
+                id: 'u1',
+                spanIds: [span.id],
+                evidenceIds: [a.evidenceId],
+                text: `Confirmed on ${localDate} at ${localStart} UTC.`,
+              },
+            ],
+          };
+        }
+        return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
+      }
+
+      if (mode === 'RESCHEDULE_BUSY' || mode === 'RESCHEDULE_FREE') {
+        const existingMeeting = must(
+          input.customerMeetings.find((m) => m.status === 'CONFIRMED'),
+        );
+        const targetSlot = must(
+          mode === 'RESCHEDULE_BUSY'
+            ? input.offeredSlots[2]
+            : input.offeredSlots[4],
+        );
+        if (schemaName === 'portfolio_turn_analysis') {
+          return {
+            analysis: {
+              segments: [
+                {
+                  id: 's-resched',
+                  spanIds: [span.id],
+                  topic: 'Reschedule',
+                  kind: 'ACTION',
+                  evidenceRefs: ['business-profile'],
+                  action: {
+                    capability: 'RESCHEDULE_BOOKING',
+                    input: {
+                      meetingRef: existingMeeting.id,
+                      slotRef: targetSlot.slotRef,
+                      confirmationSpanId: span.id,
+                    },
+                  },
+                },
+              ],
+            },
+            units: [
+              {
+                id: 'u1',
+                spanIds: [span.id],
+                evidenceIds: ['business-profile'],
+                text: 'Rescheduling.',
+              },
+            ],
+          };
+        }
+        if (schemaName === 'portfolio_turn_composition') {
+          const a = must(input.actionResults?.[0]);
+          seenStatuses.push({ mode, status: a.status });
+          const text =
+            a.status === 'SLOT_UNAVAILABLE'
+              ? 'That slot is unavailable; your original booking remains unchanged.'
+              : `Rescheduled to ${must(a.localDate)} at ${must(a.localStart)} UTC.`;
+          return {
+            units: [
+              {
+                id: 'u1',
+                spanIds: [span.id],
+                evidenceIds: [a.evidenceId],
+                text,
+              },
+            ],
+          };
+        }
+        return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
+      }
+
+      const active = must(
+        input.customerMeetings.find((m) => m.status === 'CONFIRMED'),
+      );
+      if (schemaName === 'portfolio_turn_analysis') {
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 's-cancel',
+                spanIds: [span.id],
+                topic: 'Cancel',
+                kind: 'ACTION',
+                evidenceRefs: ['business-profile'],
+                action: {
+                  capability: 'CANCEL_BOOKING',
+                  input: {
+                    meetingRef: active.id,
+                    confirmationSpanId: span.id,
+                  },
+                },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u1',
+              spanIds: [span.id],
+              evidenceIds: ['business-profile'],
+              text: 'Cancelling.',
+            },
+          ],
+        };
+      }
+      if (schemaName === 'portfolio_turn_composition') {
+        const a = must(input.actionResults?.[0]);
+        expect(a.status).toBe('CANCELLED');
+        return {
+          units: [
+            {
+              id: 'u1',
+              spanIds: [span.id],
+              evidenceIds: [a.evidenceId],
+              text: `Cancelled your booking for ${must(a.localDate)} at ${must(a.localStart)} UTC.`,
+            },
+          ],
+        };
+      }
+      return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
+    });
+
+    await ingestAndProcessTurn(biz, `Slots on ${day}?`);
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId },
+      }),
+    ).toBe(0);
+
+    mode = 'CONFIRM';
+    await ingestAndProcessTurn(biz, 'Book the first slot');
+    const initialMeeting = await db.client.portfolioMeeting.findFirstOrThrow({
+      where: { clinicId: biz.clinicId, status: 'CONFIRMED' },
+    });
+
+    const slotsTurn = await db.client.conversationTurn.findFirstOrThrow({
+      where: {
+        clinicId: biz.clinicId,
+        frozenReplyPlan: { not: { equals: null } },
+      },
+      orderBy: [{ createdAt: 'asc' }],
+    });
+    const slotsPlan = slotsTurn.frozenReplyPlan as {
+      readResults?: { slots: string[] }[];
+    };
+    const busyStartsAt = must(slotsPlan.readResults?.[0]?.slots[2]);
+    await app.get(PortfolioMeetingsService).request(biz.clinicId, {
+      meetingTypeId: biz.typeId,
+      customerName: 'Blocking Guest',
+      customerPhone: '+14155550188',
+      startsAt: busyStartsAt,
+      idempotencyKey: randomUUID(),
+    });
+
+    mode = 'RESCHEDULE_BUSY';
+    await ingestAndProcessTurn(biz, 'Move me to the second slot');
+    const afterBusy = await db.client.portfolioMeeting.findUniqueOrThrow({
+      where: { id: initialMeeting.id },
+    });
+    expect(afterBusy.status).toBe('CONFIRMED');
+
+    mode = 'RESCHEDULE_FREE';
+    await ingestAndProcessTurn(biz, 'Then move me to the third slot');
+    expect(seenStatuses).toEqual([
+      { mode: 'RESCHEDULE_BUSY', status: 'SLOT_UNAVAILABLE' },
+      { mode: 'RESCHEDULE_FREE', status: 'RESCHEDULED' },
+    ]);
+    const oldMeetingAfterMove =
+      await db.client.portfolioMeeting.findUniqueOrThrow({
+        where: { id: initialMeeting.id },
+      });
+    expect(oldMeetingAfterMove.status).toBe('CANCELLED');
+    const newMeeting = await db.client.portfolioMeeting.findFirstOrThrow({
+      where: {
+        clinicId: biz.clinicId,
+        customerPhone: biz.customerPhone,
+        status: 'CONFIRMED',
+      },
+    });
+    expect(newMeeting.id).not.toBe(initialMeeting.id);
+    expect(
+      await db.client.portfolioMeetingNotice.count({
+        where: {
+          clinicId: biz.clinicId,
+          meetingId: { in: [initialMeeting.id, newMeeting.id] },
+          kind: { in: ['CONFIRMED', 'CANCELLED'] },
+        },
+      }),
+    ).toBe(0);
+
+    mode = 'CANCEL';
+    await ingestAndProcessTurn(biz, 'Actually please cancel my booking');
+    const cancelledNew = await db.client.portfolioMeeting.findUniqueOrThrow({
+      where: { id: newMeeting.id },
+    });
+    expect(cancelledNew.status).toBe('CANCELLED');
+    expect(
+      await db.client.portfolioMeetingNotice.count({
+        where: {
+          clinicId: biz.clinicId,
+          meetingId: newMeeting.id,
+          kind: 'CANCELLED',
+        },
+      }),
+    ).toBe(0);
+    expect(
+      await db.client.auditLog.count({
+        where: {
+          clinicId: biz.clinicId,
+          action: {
+            in: [
+              'BUSINESS_MEETING_CUSTOMER_RESCHEDULED',
+              'BUSINESS_MEETING_CUSTOMER_CANCELLED',
+            ],
+          },
+        },
+      }),
+    ).toBe(2);
+  });
+
+  it('suppresses a frozen CONFIRM_BOOKING reply before Meta send if owner cancels in the meantime', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const day = futureDayIso(3);
+    let step: 'READ' | 'CONFIRM' = 'READ';
+    stubOpenRouter((schemaName, input) => {
+      if (step === 'READ') {
+        return buildReadAvailabilityReply(schemaName, input, biz.typeId, day);
+      }
+      const span = must(input.spans[0]);
+      const offered = must(input.offeredSlots[0]);
+      if (schemaName === 'portfolio_turn_analysis') {
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 's-confirm',
+                spanIds: [span.id],
+                topic: 'Confirm',
+                kind: 'ACTION',
+                evidenceRefs: ['business-profile'],
+                action: {
+                  capability: 'CONFIRM_BOOKING',
+                  input: {
+                    slotRef: offered.slotRef,
+                    confirmationSpanId: span.id,
+                  },
+                },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u1',
+              spanIds: [span.id],
+              evidenceIds: ['business-profile'],
+              text: 'Booking.',
+            },
+          ],
+        };
+      }
+      if (schemaName === 'portfolio_turn_composition') {
+        const a = must(input.actionResults?.[0]);
+        return {
+          units: [
+            {
+              id: 'u1',
+              spanIds: [span.id],
+              evidenceIds: [a.evidenceId],
+              text: `Confirmed Consultation on ${must(a.localDate)} at ${must(a.localStart)} UTC.`,
+            },
+          ],
+        };
+      }
+      return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
+    });
+
+    await ingestAndProcessTurn(biz, `Slots on ${day}?`);
+    step = 'CONFIRM';
+    const turn2 = await ingestAndProcessTurn(biz, 'Yes, confirm slot 1');
+    const turn2Outbound = must(turn2.outbound);
+    const meeting = await db.client.portfolioMeeting.findFirstOrThrow({
+      where: { clinicId: biz.clinicId, status: 'CONFIRMED' },
+    });
+
+    await app
+      .get(PortfolioMeetingsService)
+      .decide(biz.clinicId, 'OWNER', meeting.id, { status: 'CANCELLED' });
+
+    await app.get(OutboundMessageProcessor).process({
+      clinicId: biz.clinicId,
+      messageId: turn2Outbound.id,
+      whatsappConnectionId: biz.connectionId,
+    });
+    expect(metaHttp.requests).toHaveLength(0);
+    const failed = await db.client.message.findUniqueOrThrow({
+      where: { id: turn2Outbound.id },
+      select: { status: true, failureCode: true },
+    });
+    expect(failed.status).toBe('FAILED');
+  });
+
+  it('creates durable CONFIRMED fallback notice when composition rejects, approved recovery sends, or post-commit LLM fails', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const day = futureDayIso(3);
+    let step: 'READ' | 'FAIL_VERIFY' | 'THROW_COMPOSE' = 'READ';
+    stubOpenRouter((schemaName, input) => {
+      if (step === 'READ') {
+        return buildReadAvailabilityReply(
+          schemaName,
+          input,
+          biz.typeId,
+          day,
+          3,
+        );
+      }
+      const span = must(input.spans[0]);
+      const offered = must(input.offeredSlots[step === 'FAIL_VERIFY' ? 0 : 2]);
+      if (schemaName === 'portfolio_turn_analysis') {
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 's-conf',
+                spanIds: [span.id],
+                topic: 'Confirm',
+                kind: 'ACTION',
+                evidenceRefs: ['business-profile'],
+                action: {
+                  capability: 'CONFIRM_BOOKING',
+                  input: {
+                    slotRef: offered.slotRef,
+                    confirmationSpanId: span.id,
+                  },
+                },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u1',
+              spanIds: [span.id],
+              evidenceIds: ['business-profile'],
+              text: 'Confirming.',
+            },
+          ],
+        };
+      }
+      if (step === 'THROW_COMPOSE') {
+        throw new Error('Synthetic OpenRouter outage after booking commit');
+      }
+      if (schemaName === 'portfolio_turn_composition') {
+        const a = must(input.actionResults?.[0]);
+        return {
+          units: [
+            {
+              id: 'u1',
+              spanIds: [span.id],
+              evidenceIds: [a.evidenceId],
+              text: `Confirmed on ${must(a.localDate)} at ${must(a.localStart)} UTC.`,
+            },
+          ],
+        };
+      }
+      return { replyAccepted: false, units: [{ id: 'u1', accepted: false }] };
+    });
+
+    await ingestAndProcessTurn(biz, `Slots on ${day}?`);
+
+    await app.get(PortfolioApprovedRecoveryService).approve(
+      {
+        clinicId: biz.clinicId,
+        role: 'OWNER',
+        membershipId: biz.ownerMembershipId,
+        permissions: ['CLINIC_READ', 'CLINIC_UPDATE'],
+        timezone: 'UTC',
+        currency: 'USD',
+      },
+      biz.ownerId,
+      {
+        enabled: true,
+        text: 'We received your message and will reply shortly.',
+        expectedVersion: 0,
+        approvesExactWording: true,
+      },
+    );
+
+    step = 'FAIL_VERIFY';
+    const recoveryTurn = await ingestAndProcessTurn(
+      biz,
+      'Confirm slot 1 please',
+    );
+    expect(recoveryTurn.outbound).not.toBeNull();
+    const meetingA = await db.client.portfolioMeeting.findFirstOrThrow({
+      where: { clinicId: biz.clinicId, status: 'CONFIRMED' },
+    });
+    expect(
+      await db.client.portfolioMeetingNotice.count({
+        where: {
+          clinicId: biz.clinicId,
+          meetingId: meetingA.id,
+          kind: 'CONFIRMED',
+        },
+      }),
+    ).toBe(1);
+
+    step = 'THROW_COMPOSE';
+    await ingestAndProcessTurn(biz, 'Also confirm slot 2 please');
+    const meetings = await db.client.portfolioMeeting.findMany({
+      where: { clinicId: biz.clinicId, status: 'CONFIRMED' },
+      orderBy: [{ createdAt: 'asc' }],
+    });
+    expect(meetings).toHaveLength(2);
+    const meetingB = must(meetings[1]);
+    expect(
+      await db.client.portfolioMeetingNotice.count({
+        where: {
+          clinicId: biz.clinicId,
+          meetingId: meetingB.id,
+          kind: 'CONFIRMED',
+        },
+      }),
+    ).toBe(1);
+  });
+
+  it('commits executeTurnBookingActions atomically under a valid lease', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const startsAt = `${futureDayIso(5)}T10:00:00.000Z`;
+    const conversation = await db.client.conversation.create({
+      data: {
+        clinicId: biz.clinicId,
+        patientId: biz.patientId,
+        whatsappPhoneNumberId: biz.phoneNumberId,
+      },
+    });
+    const slotRef = offeredSlotRef(
+      biz.clinicId,
+      conversation.id,
+      biz.typeId,
+      startsAt,
+    );
+    const setupMsg = await db.client.message.create({
+      data: {
+        clinicId: biz.clinicId,
+        conversationId: conversation.id,
+        direction: 'INBOUND',
+        senderType: 'PATIENT',
+        messageType: 'TEXT',
+        status: 'RECEIVED',
+        textBody: 'Book 10:00 UTC',
+      },
+    });
+    const scope = {
+      clinicId: biz.clinicId,
+      contactId: biz.patientId,
+      conversationId: conversation.id,
+    };
+    const store = new DurableTurnStore(db.client);
+    await store.stage(scope, [setupMsg.id]);
+    const lease = must(
+      await store.claim(scope, 'direct-worker', 60_000),
+      'Expected lease',
+    );
+    const priorMsg = await db.client.message.create({
+      data: {
+        clinicId: biz.clinicId,
+        conversationId: scope.conversationId,
+        direction: 'INBOUND',
+        senderType: 'PATIENT',
+        messageType: 'TEXT',
+        status: 'RECEIVED',
+        createdAt: new Date(Date.now() - 60_000),
+        textBody: 'Availability?',
+      },
+    });
+    await db.client.conversationTurn.create({
+      data: {
+        clinicId: biz.clinicId,
+        conversationId: scope.conversationId,
+        contactId: biz.patientId,
+        status: 'COMMITTED',
+        inputs: {
+          create: {
+            messageId: priorMsg.id,
+            position: 0,
+          },
+        },
+        frozenReplyPlan: {
+          readResults: [
+            {
+              meetingTypeId: biz.typeId,
+              timezone: 'UTC',
+              slots: [startsAt],
+              observedAt: new Date().toISOString(),
+            },
+          ],
+        },
+      },
+    });
+
+    const refreshed = await new ContextBuilder(db.client).build(scope, lease);
+    if (refreshed.status !== 'READY')
+      throw new Error('Expected refreshed READY');
+    const span = must(
+      buildTurnSpans([{ id: setupMsg.id, text: 'Book 10:00 UTC' }])[0],
+    );
+    const res1 = await executeTurnBookingActions(
+      db,
+      undefined,
+      scope,
+      lease,
+      {
+        accepted: [
+          {
+            id: 'seg-1',
+            spanIds: [span.id],
+            topic: 'Book',
+            kind: 'ACTION',
+            evidenceRefs: ['business-profile'],
+            action: {
+              capability: 'CONFIRM_BOOKING',
+              input: { slotRef, confirmationSpanId: span.id },
+            },
+          },
+        ],
+        unresolvedSpanIds: [],
+      },
+      refreshed.revisions,
+    );
+    expect(res1?.actionResults[0]?.status).toBe('CONFIRMED');
+  });
+});

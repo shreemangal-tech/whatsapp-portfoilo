@@ -1,4 +1,8 @@
 import {
+  bookingActionResultSchema,
+  validateBookingActionResults,
+} from './turn-booking-actions.js';
+import {
   availabilityReadSchema,
   validateAvailabilityReads,
 } from './turn-availability.js';
@@ -25,6 +29,7 @@ export const committedReplyPlanSchema = z.strictObject({
     leaseFence: z.string(),
   }),
   readResults: z.array(availabilityReadSchema).optional(),
+  actionResults: z.array(bookingActionResultSchema).optional(),
   approvedRecoveryVersion: z.number().int().positive().optional(),
   envelopes: z
     .array(
@@ -116,16 +121,33 @@ export class PortfolioFrozenReplyService {
     if (!areTurnRevisionsEqual(parsed.data.revisions, current.revisions))
       return false;
     const reads = parsed.data.readResults ?? [];
+    const actions = parsed.data.actionResults ?? [];
     const stored = z
-      .object({ readResults: z.array(availabilityReadSchema) })
+      .object({
+        readResults: z.array(availabilityReadSchema).optional(),
+        actionResults: z.array(bookingActionResultSchema).optional(),
+      })
       .safeParse(link.turn.segments);
     if (
       reads.length &&
       (!stored.success ||
+        !stored.data.readResults ||
         reads.some(
           (read) =>
-            !stored.data.readResults.some(
+            !stored.data.readResults?.some(
               (item) => JSON.stringify(item) === JSON.stringify(read),
+            ),
+        ))
+    )
+      return false;
+    if (
+      actions.length &&
+      (!stored.success ||
+        !stored.data.actionResults ||
+        actions.some(
+          (action) =>
+            !stored.data.actionResults?.some(
+              (item) => JSON.stringify(item) === JSON.stringify(action),
             ),
         ))
     )
@@ -140,13 +162,18 @@ export class PortfolioFrozenReplyService {
       ))
     )
       return false;
+    if (
+      !(await validateBookingActionResults(tx, clinicId, link.turnId, actions))
+    )
+      return false;
     if (parsed.data.approvedRecoveryVersion !== undefined) {
       const recovery = current.approvedRecovery;
       if (
         recovery?.version !== parsed.data.approvedRecoveryVersion ||
         recovery.text !== text ||
         parsed.data.envelopes.length !== 1 ||
-        reads.length
+        reads.length ||
+        actions.length
       )
         return false;
       const [envelope] = envelopes;
@@ -189,6 +216,7 @@ export class PortfolioFrozenReplyService {
       ...current.publishedFacts.map((fact) => fact.id),
       'business-profile',
       ...reads.map((read) => read.evidenceId),
+      ...actions.map((action) => action.evidenceId),
     ]);
     return envelopes.every(
       (item) =>

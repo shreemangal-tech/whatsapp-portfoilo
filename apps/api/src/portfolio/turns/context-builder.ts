@@ -21,6 +21,52 @@ function hash(value: unknown): string {
   return createHash('sha256').update(serialized).digest('hex');
 }
 
+const storedReadResultsSchema = z.object({
+  readResults: z
+    .array(
+      z.object({
+        meetingTypeId: z.uuid(),
+        timezone: z.string().min(1),
+        slots: z.array(z.iso.datetime()),
+        observedAt: z.iso.datetime(),
+      }),
+    )
+    .optional(),
+});
+
+export function offeredSlotRef(
+  clinicId: string,
+  conversationId: string,
+  meetingTypeId: string,
+  startsAt: string,
+): string {
+  return (
+    'slot:' +
+    createHash('sha256')
+      .update(
+        JSON.stringify([clinicId, conversationId, meetingTypeId, startsAt]),
+      )
+      .digest('hex')
+      .slice(0, 32)
+  );
+}
+
+function formatLocalInstant(instant: Date, timezone: string) {
+  const date = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(instant);
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(instant);
+  return { localDate: date, localTime: time };
+}
+
 /**
  * Internal scoped read snapshot; not a model-ready prompt. It intentionally
  * stops on a deletion tombstone until all legacy/history readers and the
@@ -279,6 +325,8 @@ export class ContextBuilder {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 6,
       select: {
+        status: true,
+        frozenReplyPlan: true,
         inputs: {
           select: { message: { select: { createdAt: true } } },
           orderBy: { position: 'asc' },
@@ -286,6 +334,93 @@ export class ContextBuilder {
         },
       },
     });
+    const customerMeetingRows = lane.patient.whatsappE164
+      ? await tx.portfolioMeeting.findMany({
+          where: {
+            clinicId: scope.clinicId,
+            customerPhone: lane.patient.whatsappE164,
+            startsAt: { gt: now },
+            status: { in: ['PENDING', 'CONFIRMED'] },
+          },
+          select: {
+            id: true,
+            meetingTypeId: true,
+            startsAt: true,
+            endsAt: true,
+            status: true,
+          },
+          orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+          take: 20,
+        })
+      : [];
+    const customerMeetings = customerMeetingRows.map((meeting) => {
+      const startLocal = formatLocalInstant(meeting.startsAt, booking.timezone);
+      const endLocal = formatLocalInstant(meeting.endsAt, booking.timezone);
+      return {
+        id: meeting.id,
+        meetingTypeId: meeting.meetingTypeId,
+        startsAt: meeting.startsAt.toISOString(),
+        endsAt: meeting.endsAt.toISOString(),
+        status: meeting.status,
+        timezone: booking.timezone,
+        localDate: startLocal.localDate,
+        localStart: startLocal.localTime,
+        localEnd: endLocal.localTime,
+      };
+    });
+    const offeredSlotMap = new Map<
+      string,
+      {
+        slotRef: string;
+        meetingTypeId: string;
+        startsAt: string;
+        localDate: string;
+        localTime: string;
+        timezone: string;
+        observedAt: string;
+      }
+    >();
+    const activeMeetingTypes = new Set(
+      booking.meetingTypes.map((item) => item.id),
+    );
+    if (booking.policy && booking.policy.mode !== 'REQUEST_ONLY') {
+      for (const priorTurn of prior) {
+        if (
+          priorTurn.status !== 'COMMITTED' &&
+          priorTurn.status !== 'COMPLETED'
+        )
+          continue;
+        const parsedPlan = storedReadResultsSchema.safeParse(
+          priorTurn.frozenReplyPlan,
+        );
+        if (!parsedPlan.success || !parsedPlan.data.readResults) continue;
+        for (const read of parsedPlan.data.readResults) {
+          if (!activeMeetingTypes.has(read.meetingTypeId)) continue;
+          for (const slotIso of read.slots) {
+            const instant = new Date(slotIso);
+            if (Number.isNaN(instant.getTime()) || instant <= now) continue;
+            const slotRef = offeredSlotRef(
+              scope.clinicId,
+              scope.conversationId,
+              read.meetingTypeId,
+              slotIso,
+            );
+            if (offeredSlotMap.has(slotRef)) continue;
+            const local = formatLocalInstant(instant, booking.timezone);
+            offeredSlotMap.set(slotRef, {
+              slotRef,
+              meetingTypeId: read.meetingTypeId,
+              startsAt: slotIso,
+              localDate: local.localDate,
+              localTime: local.localTime,
+              timezone: booking.timezone,
+              observedAt: read.observedAt,
+            });
+          }
+        }
+      }
+    }
+    const offeredSlots = [...offeredSlotMap.values()];
     const firstCurrent = turn.inputs[0]?.message.createdAt;
     if (!firstCurrent) throw new Error('TURN_INPUT_NOT_AVAILABLE');
     const earliest = prior
@@ -388,6 +523,9 @@ export class ContextBuilder {
             text: configuration.recoveryText ?? null,
           }),
         ],
+        ['customerMeetings', hash(customerMeetings)],
+        ['offeredSlots', hash(offeredSlots)],
+        ['customerName', hash(lane.patient.name ?? null)],
       ]),
       leaseFence: fence.toString(),
     };
@@ -405,6 +543,13 @@ export class ContextBuilder {
         meetingTypes: booking.meetingTypes,
         timezone: booking.timezone,
       },
+      customerIdentity: {
+        contactId: scope.contactId,
+        name: lane.patient.name ?? null,
+        hasPhone: Boolean(lane.patient.whatsappE164),
+      },
+      customerMeetings,
+      offeredSlots,
       publishedFacts,
       behavioralRules: configuration.businessInstructions,
       // Server-only operational authority; not included in the model prompt.

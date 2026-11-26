@@ -438,6 +438,7 @@ export class PortfolioMeetingsService {
     clinicId: string,
     customerPhone: string,
     meetingId: string,
+    options: { customerAlreadyNotified?: boolean } = {},
   ) {
     await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
     const meeting = await this.customerBooking(
@@ -455,8 +456,8 @@ export class PortfolioMeetingsService {
       data: { status: 'CANCELLED' },
     });
     // The customer receives the status through a durable, approved
-    // business utility template. No canned BOT confirmation is sent.
-    await recordPortfolioMeetingTransition(tx, cancelled);
+    // business utility template unless a verified V2 reply covers this turn.
+    await recordPortfolioMeetingTransition(tx, cancelled, options);
     return { meeting: cancelled, changed: true };
   }
 
@@ -499,6 +500,7 @@ export class PortfolioMeetingsService {
     meetingId: string,
     raw: unknown,
     actor: { kind: 'OWNER' } | { kind: 'CUSTOMER'; phone: string },
+    options: { customerAlreadyNotified?: boolean } = {},
   ) {
     const parsed = rescheduleSchema.safeParse(raw);
     if (!parsed.success)
@@ -557,11 +559,31 @@ export class PortfolioMeetingsService {
         replaces: previous,
         ownerConfirmed: actor.kind === 'OWNER',
         // A customer-initiated instant reschedule also needs a durable
-        // approved-template status notification; never assume bot delivery.
-        customerAlreadyNotified: false,
+        // approved-template status notification unless a verified V2 reply covers it.
+        customerAlreadyNotified: options.customerAlreadyNotified ?? false,
       },
     );
     return { meeting, changed: true };
+  }
+
+  async ensureNotificationFallback(
+    tx: Prisma.TransactionClient,
+    clinicId: string,
+    meetingId: string,
+    kind: 'CONFIRMED' | 'CANCELLED',
+  ): Promise<void> {
+    await tx.portfolioMeetingNotice.createMany({
+      data: [
+        {
+          clinicId,
+          meetingId,
+          kind,
+          scheduledFor: new Date(),
+          nextAttemptAt: new Date(),
+        },
+      ],
+      skipDuplicates: true,
+    });
   }
 
   private assertCanReplace(meeting: { status: string; startsAt: Date }): void {

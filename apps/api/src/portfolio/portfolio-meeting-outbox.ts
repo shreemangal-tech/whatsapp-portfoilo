@@ -88,7 +88,8 @@ export async function recordPortfolioMeetingTransition(
       });
     }
   }
-  if (options.suppressCancellationNotice) return;
+  if (options.suppressCancellationNotice || options.customerAlreadyNotified)
+    return;
   await tx.portfolioMeetingNotice.create({
     data: {
       clinicId: meeting.clinicId,
