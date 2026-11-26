@@ -1,3 +1,7 @@
+import {
+  availabilityReadSchema,
+  validateAvailabilityReads,
+} from './turn-availability.js';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@clinic/database';
 import { z } from 'zod';
@@ -20,6 +24,7 @@ export const committedReplyPlanSchema = z.strictObject({
     entityRevisions: z.record(z.string(), z.string()),
     leaseFence: z.string(),
   }),
+  readResults: z.array(availabilityReadSchema).optional(),
   envelopes: z
     .array(
       z.strictObject({
@@ -109,6 +114,31 @@ export class PortfolioFrozenReplyService {
       return false;
     if (!areTurnRevisionsEqual(parsed.data.revisions, current.revisions))
       return false;
+    const reads = parsed.data.readResults ?? [];
+    const stored = z
+      .object({ readResults: z.array(availabilityReadSchema) })
+      .safeParse(link.turn.segments);
+    if (
+      reads.length &&
+      (!stored.success ||
+        reads.some(
+          (read) =>
+            !stored.data.readResults.some(
+              (item) => JSON.stringify(item) === JSON.stringify(read),
+            ),
+        ))
+    )
+      return false;
+    if (
+      !(await validateAvailabilityReads(
+        this.database,
+        tx,
+        clinicId,
+        link.turnId,
+        reads,
+      ))
+    )
+      return false;
     const source = new Set([
       ...current.inbound.map((span) => span.id),
       ...current.obligations.map((item) => item.sourceSpanId),
@@ -116,6 +146,7 @@ export class PortfolioFrozenReplyService {
     const evidence = new Set([
       ...current.publishedFacts.map((fact) => fact.id),
       'business-profile',
+      ...reads.map((read) => read.evidenceId),
     ]);
     return envelopes.every(
       (item) =>

@@ -184,6 +184,7 @@ export class PortfolioMeetingsService {
     clinicId: string,
     raw: unknown,
     transaction?: Prisma.TransactionClient,
+    observedAt?: Date,
   ) {
     const client = transaction ?? this.database.client;
     const parsed = slotsQuerySchema.safeParse(raw);
@@ -226,7 +227,7 @@ export class PortfolioMeetingsService {
       },
       select: { reservedStartsAt: true, reservedEndsAt: true },
     });
-    const now = new Date();
+    const now = observedAt ?? new Date();
     const slots: string[] = [];
     // UTC candidates correctly handle offset changes and nonexistent local DST times.
     for (

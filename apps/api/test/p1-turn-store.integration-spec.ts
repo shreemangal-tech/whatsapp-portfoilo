@@ -1,4 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import {
+  availabilityReadProjection,
+  availabilityReadSchema,
+  readTurnAvailability,
+  validateAvailabilityReads,
+} from '../src/portfolio/turns/turn-availability.js';
+import { randomUUID, createHash } from 'node:crypto';
 import { createDatabaseClient } from '@clinic/database';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { ConfigService } from '@nestjs/config';
@@ -647,9 +654,321 @@ describe('P1 durable turn and context staging integration', () => {
     },
   );
 
-  it.each([true, false])(
-    'meters independent model proposals without delivery authority (accepted=%s)',
-    async (accepted) => {
+  it.each([
+    'CURRENT',
+    'BUSY',
+    'TAMPERED',
+    'EXPIRED',
+    'FOREIGN',
+    'KOLKATA',
+    'NEW_YORK',
+  ] as const)(
+    'revalidates public availability against PostgreSQL: %s',
+    async (scenario) => {
+      const { scope, addMessage } = await fixture();
+      const typeId = randomUUID();
+      const timezone =
+        scenario === 'KOLKATA'
+          ? 'Asia/Kolkata'
+          : scenario === 'NEW_YORK'
+            ? 'America/New_York'
+            : 'UTC';
+      const policy = {
+        businessId: scope.clinicId,
+        mode: 'INSTANT',
+        timezone,
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
+        minimumNoticeMinutes: 0,
+        maximumAdvanceDays: 60,
+        meetingTypes: [
+          {
+            id: typeId,
+            name: 'Fixture consultation',
+            durationMinutes: 30,
+            active: true,
+          },
+        ],
+        weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+          weekday,
+          windows: [{ startMinute: 540, endMinute: 660 }],
+          breaks: [],
+        })),
+        closedDates: [],
+        updatedAt: new Date().toISOString(),
+      };
+      const calendar = await db.portfolioCalendar.create({
+        data: {
+          clinicId: scope.clinicId,
+          timezone,
+          mode: 'INSTANT',
+          policyJson: policy,
+        },
+      });
+      await db.portfolioAutomationRuntime.create({
+        data: { clinicId: scope.clinicId, engineVersion: 2, phase: 'ACTIVE' },
+      });
+      const message = await addMessage(
+        'Please check the fixture consultation availability',
+      );
+      await store.stage(scope, [message.id]);
+      const lease = await store.claim(scope, 'availability-reader', 60_000);
+      if (!lease) throw new Error('Expected read lease');
+      const snapshot = await context.build(scope, lease);
+      if (snapshot.status !== 'READY' || !snapshot.inbound[0])
+        throw new Error('Expected read context');
+      const date = new Date(snapshot.observedAt.getTime() + 2 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const reads = await readTurnAvailability(
+        { client: db } as never,
+        scope,
+        lease,
+        {
+          accepted: [
+            {
+              id: 'availability-request',
+              spanIds: [snapshot.inbound[0].id],
+              topic: 'Calendar availability',
+              kind: 'ACTION',
+              evidenceRefs: [],
+              action: {
+                capability: 'READ_AVAILABILITY',
+                input: { meetingTypeRef: typeId, date },
+              },
+            },
+          ],
+          unresolvedSpanIds: [],
+        },
+        snapshot.revisions,
+      );
+      const read = reads[0];
+      if (!read?.slots[0]) throw new Error('Expected actual available slots');
+      expect(reads).toHaveLength(1);
+      const projection = availabilityReadProjection(read);
+      expect(
+        projection.localSlots.every((slot) => slot.localDate === date),
+      ).toBe(true);
+      expect(projection.localSlots[0]?.localTime).toBe('09:00');
+      expect(projection.reservationCreated).toBe(false);
+      expect(
+        await db.portfolioMeeting.count({
+          where: { clinicId: scope.clinicId },
+        }),
+      ).toBe(0);
+      if (scenario === 'CURRENT') {
+        const firstSpan = snapshot.inbound[0];
+        const wireSchema = z.object({
+          response_format: z.object({
+            json_schema: z.object({ name: z.string() }),
+          }),
+          messages: z.array(
+            z.object({ role: z.string(), content: z.string() }),
+          ),
+        });
+        let composedText = '';
+        const fetch = vi
+          .spyOn(globalThis, 'fetch')
+          .mockImplementation((_url, init) => {
+            if (typeof init?.body !== 'string')
+              throw new Error('Expected structured request body');
+            const wire = wireSchema.parse(JSON.parse(init.body));
+            const stage = wire.response_format.json_schema.name;
+            let value: unknown;
+            if (stage === 'portfolio_turn_analysis')
+              value = {
+                analysis: {
+                  segments: [
+                    {
+                      id: 'availability-request',
+                      spanIds: [firstSpan.id],
+                      topic: 'Calendar availability',
+                      kind: 'ACTION',
+                      evidenceRefs: [],
+                      action: {
+                        capability: 'READ_AVAILABILITY',
+                        input: { meetingTypeRef: typeId, date },
+                      },
+                    },
+                  ],
+                },
+                units: [],
+              };
+            else if (stage === 'portfolio_turn_composition') {
+              const content = wire.messages.find(
+                (message) => message.role === 'user',
+              )?.content;
+              if (!content) throw new Error('Expected composition input');
+              const input = z
+                .object({
+                  readResults: z.array(
+                    availabilityReadSchema.extend({
+                      reservationCreated: z.literal(false),
+                      localSlots: z.array(z.object({ localTime: z.string() })),
+                    }),
+                  ),
+                })
+                .parse(JSON.parse(content));
+              const tool = input.readResults[0];
+              if (!tool?.localSlots[0])
+                throw new Error('Expected scoped public read in composer');
+              composedText = `Availability: ${tool.date} ${tool.localSlots[0].localTime} UTC; no reservation created.`;
+              value = {
+                units: [
+                  {
+                    id: 'availability-unit',
+                    spanIds: [firstSpan.id],
+                    evidenceIds: [tool.evidenceId],
+                    text: composedText,
+                  },
+                ],
+              };
+            } else if (stage === 'portfolio_turn_verification') {
+              const content = wire.messages.find(
+                (message) => message.role === 'user',
+              )?.content;
+              if (!content) throw new Error('Expected verification input');
+              expect(
+                z
+                  .object({ composedText: z.string() })
+                  .parse(JSON.parse(content)).composedText,
+              ).toBe(composedText);
+              value = {
+                replyAccepted: true,
+                units: [{ id: 'availability-unit', accepted: true }],
+              };
+            } else throw new Error('Unexpected model stage');
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  choices: [
+                    {
+                      message: { content: JSON.stringify(value) },
+                      finish_reason: 'stop',
+                    },
+                  ],
+                  usage: {
+                    prompt_tokens: 20,
+                    completion_tokens: 10,
+                    cost: 0.0001,
+                  },
+                }),
+                {
+                  status: 200,
+                  headers: { 'Content-Type': 'application/json' },
+                },
+              ),
+            );
+          });
+        try {
+          const model = new PortfolioTurnModelService(
+            { client: db } as never,
+            new ConfigService({
+              OPENROUTER_API_KEY: 'synthetic-model-test-key',
+              PORTFOLIO_ANALYZER_MODEL: 'fixture/analyzer',
+              PORTFOLIO_VERIFIER_MODEL: 'fixture/verifier',
+            }),
+          );
+          const result = await model.evaluate(scope, snapshot, lease);
+          expect(result?.deliveryAuthorized).toBe(false);
+          expect(result?.candidates).toHaveLength(1);
+          expect(result?.candidates[0]?.text).toBe(composedText);
+          expect(result?.readResults).toHaveLength(1);
+          expect(fetch).toHaveBeenCalledTimes(3);
+          expect(
+            await db.portfolioMeeting.count({
+              where: { clinicId: scope.clinicId },
+            }),
+          ).toBe(0);
+          const attempt = await db.portfolioAiReplyAttempt.findFirstOrThrow({
+            where: {
+              clinicId: scope.clinicId,
+              conversationId: scope.conversationId,
+            },
+          });
+          expect(attempt).toMatchObject({
+            providerCalls: 3,
+            meteredCalls: 3,
+            promptTokens: 60,
+            completionTokens: 30,
+            costReportedCalls: 3,
+          });
+          expect(attempt.finishedAt).not.toBeNull();
+          expect(Number(attempt.providerCostCredits)).toBeCloseTo(0.0003, 8);
+        } finally {
+          fetch.mockRestore();
+        }
+      }
+      let clinicId = scope.clinicId;
+      if (scenario === 'BUSY') {
+        const startsAt = new Date(read.slots[0]);
+        const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
+        await db.portfolioMeeting.create({
+          data: {
+            clinicId,
+            calendarId: calendar.id,
+            meetingTypeId: typeId,
+            customerName: 'Other appointment fixture',
+            customerPhone: '+15559999999',
+            startsAt,
+            endsAt,
+            reservedStartsAt: startsAt,
+            reservedEndsAt: endsAt,
+            status: 'CONFIRMED',
+            idempotencyKey: randomUUID(),
+          },
+        });
+      }
+      if (scenario === 'TAMPERED' || scenario === 'EXPIRED') {
+        if (scenario === 'TAMPERED') read.slots = ['2040-01-01T00:00:00.000Z'];
+        else {
+          read.observedAt = new Date(Date.now() - 60_000).toISOString();
+          read.expiresAt = new Date(
+            Date.parse(read.observedAt) + 30_000,
+          ).toISOString();
+        }
+        // Even a recomputed public digest cannot authorize fabricated/stale data.
+        const { evidenceId: ignored, ...value } = read;
+        void ignored;
+        read.evidenceId =
+          'availability:' +
+          createHash('sha256')
+            .update(JSON.stringify([clinicId, value]))
+            .digest('hex');
+      }
+      if (scenario === 'FOREIGN') {
+        const foreign = await fixture();
+        clinicId = foreign.scope.clinicId;
+        await db.portfolioCalendar.create({
+          data: {
+            clinicId,
+            timezone,
+            mode: 'INSTANT',
+            policyJson: { ...policy, businessId: clinicId },
+          },
+        });
+      }
+      const valid = await db.$transaction((tx) =>
+        validateAvailabilityReads(
+          { client: db } as never,
+          tx,
+          clinicId,
+          lease.turnId,
+          reads,
+        ),
+      );
+      expect(valid).toBe(['CURRENT', 'KOLKATA', 'NEW_YORK'].includes(scenario));
+    },
+  );
+
+  it.each([
+    { accepted: true, capability: 'NO_ACTION', unknownSpan: false },
+    { accepted: false, capability: 'NO_ACTION', unknownSpan: false },
+    { accepted: true, capability: 'REQUEST_OWNER', unknownSpan: false },
+    { accepted: true, capability: 'NO_ACTION', unknownSpan: true },
+  ] as const)(
+    'validates and meters analysis without action authority ($accepted/$capability/foreign=$unknownSpan)',
+    async ({ accepted, capability, unknownSpan }) => {
       const { scope, addMessage } = await fixture();
       await db.clinic.update({
         where: { id: scope.clinicId },
@@ -684,6 +1003,18 @@ describe('P1 durable turn and context staging integration', () => {
         .mockRejectedValue(new Error('Unexpected provider call'))
         .mockResolvedValueOnce(
           response({
+            analysis: {
+              segments: [
+                {
+                  id: 'segment-one',
+                  spanIds: [unknownSpan ? 'foreign-span' : span.id],
+                  topic: 'Published fixture question',
+                  kind: 'QUESTION',
+                  evidenceRefs: [fact.id],
+                  action: { capability, input: {} },
+                },
+              ],
+            },
             units: [
               {
                 id: 'unit-one',
@@ -709,9 +1040,22 @@ describe('P1 durable turn and context staging integration', () => {
             PORTFOLIO_VERIFIER_MODEL: 'fixture/verifier',
           }),
         );
-        const result = await models.evaluate(scope, snapshot);
+        const result = await models.evaluate(scope, snapshot, lease);
         expect(result?.deliveryAuthorized).toBe(false);
-        expect(result?.candidates).toHaveLength(accepted ? 1 : 0);
+        expect(result?.candidates).toHaveLength(
+          accepted && capability === 'NO_ACTION' && !unknownSpan ? 1 : 0,
+        );
+        expect(result?.analysis.accepted).toHaveLength(unknownSpan ? 0 : 1);
+        expect(
+          await db.conversation.findUniqueOrThrow({
+            where: { id: scope.conversationId },
+          }),
+        ).toMatchObject({ mode: 'BOT' });
+        expect(
+          await db.portfolioMeeting.count({
+            where: { clinicId: scope.clinicId },
+          }),
+        ).toBe(0);
         expect(fetch).toHaveBeenCalledTimes(2);
         const body = fetch.mock.calls[0]?.[1]?.body;
         if (typeof body !== 'string')

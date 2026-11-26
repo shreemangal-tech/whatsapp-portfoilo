@@ -1,3 +1,7 @@
+import {
+  readTurnAvailability,
+  type AvailabilityRead,
+} from '../src/portfolio/turns/turn-availability.js';
 import { PortfolioObligationResolutionService } from '../src/portfolio/turns/portfolio-obligation-resolution.service.js';
 import { retractStagedContactMemory } from '../src/portfolio/turns/memory-store.js';
 import { PortfolioTurnModelService } from '../src/portfolio/turns/portfolio-turn-model.service.js';
@@ -1628,6 +1632,8 @@ describe('WhatsApp webhook verification and deduplication', () => {
     'MEMORY_RETRACTED',
     'CARRIED_REQUEST',
     'OWNER_RESOLVED',
+    'AVAILABILITY_VALID',
+    'AVAILABILITY_CHANGED',
   ] as const)(
     'commits and sends one frozen V2 reply with final gate: %s',
     async (scenario) => {
@@ -1642,6 +1648,8 @@ describe('WhatsApp webhook verification and deduplication', () => {
             'MEMORY_RETRACTED',
             'CARRIED_REQUEST',
             'OWNER_RESOLVED',
+            'AVAILABILITY_VALID',
+            'AVAILABILITY_CHANGED',
           ].indexOf(scenario),
         ).padStart(2, '0');
       const original = await database.client.clinic.findUniqueOrThrow({
@@ -1697,10 +1705,105 @@ describe('WhatsApp webhook verification and deduplication', () => {
           ],
         },
       });
+      const isAvailability =
+        scenario === 'AVAILABILITY_VALID' ||
+        scenario === 'AVAILABILITY_CHANGED';
+      const meetingTypeId = randomUUID();
+      const readDate = new Date(Date.now() + 2 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      let availabilityCalendarId: string | undefined;
+      let busyMeetingId: string | undefined;
+      let activeRead: AvailabilityRead | undefined;
+      let expectedReply = 'Published fixture answer';
+      if (isAvailability) {
+        expect(
+          await database.client.portfolioCalendar.findUnique({
+            where: { clinicId },
+          }),
+        ).toBeNull();
+        const calendar = await database.client.portfolioCalendar.create({
+          data: {
+            clinicId,
+            mode: 'INSTANT',
+            timezone: 'UTC',
+            policyJson: {
+              businessId: clinicId,
+              mode: 'INSTANT',
+              timezone: 'UTC',
+              bufferBeforeMinutes: 0,
+              bufferAfterMinutes: 0,
+              minimumNoticeMinutes: 0,
+              maximumAdvanceDays: 60,
+              updatedAt: new Date().toISOString(),
+              closedDates: [],
+              meetingTypes: [
+                {
+                  id: meetingTypeId,
+                  name: 'Fixture consultation',
+                  durationMinutes: 30,
+                  active: true,
+                },
+              ],
+              weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+                weekday,
+                windows: [{ startMinute: 540, endMinute: 660 }],
+                breaks: [],
+              })),
+            },
+          },
+        });
+        availabilityCalendarId = calendar.id;
+      }
       const model = vi
         .spyOn(app.get(PortfolioTurnModelService), 'evaluate')
-        .mockImplementation((_scope, snapshot) =>
-          Promise.resolve({
+        .mockImplementation(async (_scope, snapshot, lease) => {
+          if (isAvailability) {
+            const firstSpan = snapshot.inbound[0];
+            if (!firstSpan)
+              throw new Error('Expected availability source span');
+            const analysis = {
+              accepted: [
+                {
+                  id: 'availability-request',
+                  spanIds: [firstSpan.id],
+                  topic: 'Availability',
+                  kind: 'ACTION' as const,
+                  evidenceRefs: [],
+                  action: {
+                    capability: 'READ_AVAILABILITY' as const,
+                    input: { meetingTypeRef: meetingTypeId, date: readDate },
+                  },
+                },
+              ],
+              unresolvedSpanIds: [],
+            };
+            const readResults = await readTurnAvailability(
+              database,
+              _scope,
+              lease,
+              analysis,
+              snapshot.revisions,
+            );
+            activeRead = readResults[0];
+            if (!activeRead?.slots[0])
+              throw new Error('Expected live public availability');
+            expectedReply = `Availability ${activeRead.date} ${activeRead.slots[0]} UTC; not reserved.`;
+            return {
+              analysis,
+              readResults,
+              candidates: [
+                {
+                  id: 'availability-unit',
+                  spanIds: [firstSpan.id],
+                  evidenceIds: [activeRead.evidenceId],
+                  text: expectedReply,
+                },
+              ],
+              deliveryAuthorized: false as const,
+            };
+          }
+          return {
             candidates: [
               {
                 id: 'fixture-unit',
@@ -1718,9 +1821,11 @@ describe('WhatsApp webhook verification and deduplication', () => {
                 text: 'Published fixture answer',
               },
             ],
-            deliveryAuthorized: false,
-          }),
-        );
+            analysis: { accepted: [], unresolvedSpanIds: [] },
+            readResults: [],
+            deliveryAuthorized: false as const,
+          };
+        });
       let carriedTurnId: string | undefined;
       let resolutionOwnerId: string | undefined;
       const expectedCalls = scenario === 'CARRIED_REQUEST' ? 2 : 1;
@@ -1762,7 +1867,9 @@ describe('WhatsApp webhook verification and deduplication', () => {
           inboundPayload(
             phoneNumberId,
             eventId,
-            'Published fixture question?',
+            isAvailability
+              ? `Please check availability on ${readDate}`
+              : 'Published fixture question?',
             testPhone,
           ),
         ).expect(200);
@@ -1796,6 +1903,28 @@ describe('WhatsApp webhook verification and deduplication', () => {
           });
         const outboundJob = outboundQueue.jobs.get(envelope.messageId);
         if (!outboundJob) throw new Error('Expected committed outbox job');
+        if (scenario === 'AVAILABILITY_CHANGED') {
+          if (!activeRead?.slots[0] || !availabilityCalendarId)
+            throw new Error('Expected committed read');
+          const startsAt = new Date(activeRead.slots[0]);
+          const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
+          const busy = await database.client.portfolioMeeting.create({
+            data: {
+              clinicId,
+              calendarId: availabilityCalendarId,
+              meetingTypeId,
+              customerName: 'Other appointment fixture',
+              customerPhone: '+15559999999',
+              startsAt,
+              endsAt,
+              reservedStartsAt: startsAt,
+              reservedEndsAt: endsAt,
+              status: 'CONFIRMED',
+              idempotencyKey: randomUUID(),
+            },
+          });
+          busyMeetingId = busy.id;
+        }
         if (scenario === 'ALTERED_TEXT')
           await database.client.message.update({
             where: { id: envelope.messageId },
@@ -1873,7 +2002,11 @@ describe('WhatsApp webhook verification and deduplication', () => {
         const sends = sentProviderIds.length;
         await app.get(OutboundMessageProcessor).process(outboundJob);
         await app.get(OutboundMessageProcessor).process(outboundJob);
-        if (scenario !== 'VALID' && scenario !== 'CARRIED_REQUEST') {
+        if (
+          scenario !== 'VALID' &&
+          scenario !== 'CARRIED_REQUEST' &&
+          scenario !== 'AVAILABILITY_VALID'
+        ) {
           expect(sentProviderIds).toHaveLength(sends);
           expect(
             await database.client.message.findUniqueOrThrow({
@@ -1910,7 +2043,7 @@ describe('WhatsApp webhook verification and deduplication', () => {
           }),
         ).toMatchObject({
           status: 'SENT',
-          textBody: 'Published fixture answer',
+          textBody: expectedReply,
         });
         expect(
           await database.client.responseObligation.findFirstOrThrow({
@@ -1981,6 +2114,14 @@ describe('WhatsApp webhook verification and deduplication', () => {
         expect(sentProviderIds).toHaveLength(sends + 1);
       } finally {
         model.mockRestore();
+        if (busyMeetingId)
+          await database.client.portfolioMeeting.delete({
+            where: { id: busyMeetingId },
+          });
+        if (availabilityCalendarId)
+          await database.client.portfolioCalendar.delete({
+            where: { id: availabilityCalendarId },
+          });
         if (resolutionOwnerId)
           await database.client.user.delete({
             where: { id: resolutionOwnerId },

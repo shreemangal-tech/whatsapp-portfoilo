@@ -1,0 +1,176 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { Prisma } from '@clinic/database';
+import { businessBookingPolicySchema } from '@clinic/contracts';
+import type { DatabaseService } from '../../database/database.service.js';
+import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
+import { PortfolioMeetingsService } from '../portfolio-meetings.service.js';
+import { ContextBuilder } from './context-builder.js';
+import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
+import { areTurnRevisionsEqual, type TurnRevision } from './turn-foundation.js';
+import type { TurnScope } from './turn-scope.js';
+import type { validateAnalysis } from './analysis-contract.js';
+
+export const availabilityReadSchema = z.strictObject({
+  evidenceId: z.string(),
+  turnId: z.uuid(),
+  segmentId: z.string().min(1),
+  capability: z.literal('READ_AVAILABILITY'),
+  meetingTypeId: z.uuid(),
+  date: z.iso.date(),
+  timezone: z.string().min(1),
+  slots: z.array(z.iso.datetime()).max(208),
+  observedAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime(),
+});
+export type AvailabilityRead = z.infer<typeof availabilityReadSchema>;
+function evidenceId(
+  clinicId: string,
+  value: Omit<AvailabilityRead, 'evidenceId'>,
+) {
+  return (
+    'availability:' +
+    createHash('sha256')
+      .update(JSON.stringify([clinicId, value]))
+      .digest('hex')
+  );
+}
+
+/** Public calendar read only. A proposal cannot reserve or confirm a slot. */
+export async function readTurnAvailability(
+  database: DatabaseService,
+  scope: TurnScope,
+  lease: TurnLease,
+  analysis: ReturnType<typeof validateAnalysis>,
+  expected: TurnRevision,
+): Promise<AvailabilityRead[]> {
+  const requests = analysis.accepted.filter(
+    (segment) => segment.action.capability === 'READ_AVAILABILITY',
+  );
+  if (!requests.length) return [];
+  return withTenantTransaction(database.client, scope.clinicId, async (tx) => {
+    const context = await new ContextBuilder(
+      database.client,
+    ).buildInTransaction(tx, scope, lease);
+    if (
+      context.status !== 'READY' ||
+      context.runtimePin?.engineVersion !== 2 ||
+      context.runtimePin.phase !== 'ACTIVE' ||
+      !areTurnRevisionsEqual(expected, context.revisions) ||
+      !context.bookingConfiguration.policy ||
+      context.bookingConfiguration.policy.mode === 'REQUEST_ONLY'
+    )
+      return [];
+    const clock = await tx.$queryRaw<
+      { now: Date }[]
+    >`SELECT clock_timestamp() AS now`;
+    const now = clock[0]?.now;
+    if (!now) throw new Error('CONTEXT_CLOCK_UNAVAILABLE');
+    const result: AvailabilityRead[] = [];
+    for (const segment of requests) {
+      if (segment.action.capability !== 'READ_AVAILABILITY') continue;
+      const input = segment.action.input;
+      const slots = await new PortfolioMeetingsService(database).slots(
+        scope.clinicId,
+        { meetingTypeId: input.meetingTypeRef, date: input.date },
+        tx,
+        now,
+      );
+      const value: Omit<AvailabilityRead, 'evidenceId'> = {
+        turnId: lease.turnId,
+        segmentId: segment.id,
+        capability: 'READ_AVAILABILITY',
+        meetingTypeId: input.meetingTypeRef,
+        date: input.date,
+        timezone: context.bookingConfiguration.timezone,
+        slots,
+        observedAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + 30_000).toISOString(),
+      };
+      result.push(
+        availabilityReadSchema.parse({
+          evidenceId: evidenceId(scope.clinicId, value),
+          ...value,
+        }),
+      );
+    }
+    await assertCurrentLease(tx, scope, lease);
+    return result;
+  });
+}
+
+/** Re-read under the caller's commit/send transaction; stored digests alone grant nothing. */
+export async function validateAvailabilityReads(
+  database: DatabaseService,
+  tx: Prisma.TransactionClient,
+  clinicId: string,
+  turnId: string,
+  reads: readonly AvailabilityRead[],
+): Promise<boolean> {
+  if (!reads.length) return true;
+  const calendar = await tx.portfolioCalendar.findUnique({
+    where: { clinicId },
+  });
+  const policy = businessBookingPolicySchema.safeParse(calendar?.policyJson);
+  if (!policy.success || policy.data.mode === 'REQUEST_ONLY') return false;
+  const clock = await tx.$queryRaw<
+    { now: Date }[]
+  >`SELECT clock_timestamp() AS now`;
+  const now = clock[0]?.now;
+  if (!now) return false;
+  const seen = new Set<string>();
+  for (const raw of reads) {
+    const parsed = availabilityReadSchema.safeParse(raw);
+    if (!parsed.success) return false;
+    const { evidenceId: id, ...value } = parsed.data;
+    const observed = Date.parse(value.observedAt),
+      expiry = Date.parse(value.expiresAt);
+    if (
+      seen.has(id) ||
+      value.turnId !== turnId ||
+      id !== evidenceId(clinicId, value) ||
+      value.timezone !== policy.data.timezone ||
+      observed > now.getTime() ||
+      expiry <= now.getTime() ||
+      expiry - observed !== 30_000 ||
+      !policy.data.meetingTypes.some(
+        (type) => type.active && type.id === value.meetingTypeId,
+      )
+    )
+      return false;
+    seen.add(id);
+    const slots = await new PortfolioMeetingsService(database).slots(
+      clinicId,
+      { meetingTypeId: value.meetingTypeId, date: value.date },
+      tx,
+      now,
+    );
+    if (JSON.stringify(slots) !== JSON.stringify(value.slots)) return false;
+  }
+  return true;
+}
+
+/** Model projection of public read evidence; no customer or reservation identities. */
+export function availabilityReadProjection(read: AvailabilityRead) {
+  const date = new Intl.DateTimeFormat('en-CA', {
+    timeZone: read.timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: read.timezone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  return {
+    ...read,
+    reservationCreated: false,
+    localSlots: read.slots.map((startsAt) => ({
+      startsAt,
+      localDate: date.format(new Date(startsAt)),
+      localTime: time.format(new Date(startsAt)),
+    })),
+  };
+}

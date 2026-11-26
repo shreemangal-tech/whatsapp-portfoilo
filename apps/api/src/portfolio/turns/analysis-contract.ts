@@ -51,7 +51,7 @@ const actionSchema = z.discriminatedUnion('capability', [
   }),
   z.strictObject({ capability: z.literal('NO_ACTION'), input: empty }),
 ]);
-const analysisSchema = z.strictObject({
+export const analysisSchema = z.strictObject({
   segments: z.array(
     z.strictObject({
       id: reference,

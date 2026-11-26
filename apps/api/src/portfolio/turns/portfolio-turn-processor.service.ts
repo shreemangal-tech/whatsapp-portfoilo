@@ -1,3 +1,4 @@
+import { validateAvailabilityReads } from './turn-availability.js';
 import { OutboundMessageService } from '../../whatsapp/outbound/outbound-message.service.js';
 import { committedReplyPlanSchema } from './portfolio-frozen-reply.service.js';
 import { PortfolioTurnModelService } from './portfolio-turn-model.service.js';
@@ -34,8 +35,15 @@ export class PortfolioTurnProcessorService {
     );
     const proposal =
       context.status === 'READY'
-        ? await this.models.evaluate(scope, context).catch(() => null)
+        ? await this.models.evaluate(scope, context, lease).catch(() => null)
         : null;
+    const readResults = proposal
+      ? proposal.readResults.filter((read) =>
+          proposal.candidates.some((unit) =>
+            unit.evidenceIds.includes(read.evidenceId),
+          ),
+        )
+      : [];
     const job = await withTenantTransaction(
       this.database.client,
       scope.clinicId,
@@ -53,7 +61,14 @@ export class PortfolioTurnProcessorService {
             current.revisions,
             lease.expiresAt,
             current.observedAt,
-          );
+          ) &&
+          (await validateAvailabilityReads(
+            this.database,
+            tx,
+            scope.clinicId,
+            lease.turnId,
+            readResults,
+          ));
         if (fresh) {
           await tx.conversationTurn.update({
             where: { id: lease.turnId },
@@ -160,6 +175,7 @@ export class PortfolioTurnProcessorService {
             deliveryAuthorized: true,
             turnId: lease.turnId,
             revisions: after.revisions,
+            readResults,
             envelopes: [
               {
                 messageId: message.id,
@@ -185,13 +201,16 @@ export class PortfolioTurnProcessorService {
           if (committed !== 1) throw new Error('TURN_LEASE_LOST');
           return staged;
         }
-        // A draft/rehearsal cannot authorize delivery. Preserve all unanswered
-        // inputs until production verification and commit are connected.
+        // Unsupported, unavailable or stale proposals retain durable obligations.
         await deferTurnWithObligations(
           tx,
           scope,
           lease,
-          !fresh ? 'CONTEXT_BLOCKED' : 'REHEARSAL_NOT_AUTHORIZED',
+          !fresh
+            ? 'CONTEXT_BLOCKED'
+            : proposal
+              ? 'VERIFICATION_FAILED'
+              : 'MODEL_UNAVAILABLE',
         );
       },
     );

@@ -1,0 +1,116 @@
+{
+  "baseCommit": "94a969d9d525d0726425cdd5468c36fc64a16871",
+  "releaseAccepted": false,
+  "scope": "Dynamic analyzer proposals and read-only availability through composition, verification, commit and dispatch revalidation; booking mutations remain incomplete",
+  "sourceFiles": [
+    {
+      "path": "apps/api/src/portfolio/portfolio-meetings.service.ts",
+      "sha256": "3dc56bc4e7299eb6cd51b988da5e1fbdf4a7c2554ed8ea3e968b6e3737f2ec92"
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/analysis-contract.ts",
+      "sha256": "cae1cf82b9daba97af9500c6c429df87ded8717e0d81924becad0c1de508bf7c"
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/portfolio-frozen-reply.service.ts",
+      "sha256": "396d4699c5cf56b114d67a034879d847c4a9d1d415ca14bea3fa2750ecae9007"
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/portfolio-turn-model.service.ts",
+      "sha256": "aff2727ac3461972fb91a83e818ed10295e8c82c674615b843b13e8f1862b3ba"
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/portfolio-turn-processor.service.ts",
+      "sha256": "842482518f3869c54aaac0a209f1f8a43b3978e62bec75e3c22a95f7141db891"
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/turn-availability.ts",
+      "sha256": "663e413c5a49b5aa7715861b9044cbdec4fd92601c86dece28886c5de41bf57b"
+    },
+    {
+      "path": "apps/api/test/p1-turn-store.integration-spec.ts",
+      "sha256": "f4aa2bcf5f08270ff9b5902a3d0a26e31ecbdb0d06a4d15ebc1c3e6fb885f70e"
+    },
+    {
+      "path": "apps/api/test/webhook.integration-spec.ts",
+      "sha256": "81446df27d44d2f6e706f77f96e2aadf9688f561d621f13d6fdca8aeba3ccf37"
+    }
+  ],
+  "checks": {
+    "turnModelIntegration": {
+      "passed": 24,
+      "log": ".codex-completion-availability-timezones.log"
+    },
+    "frozenDispatch": {
+      "passed": 9,
+      "excludedByFocusedFilter": 28,
+      "log": ".codex-completion-availability-dispatch-integration.log"
+    },
+    "apiUnit": {
+      "passed": 875,
+      "log": ".codex-completion-availability-full-unit.log"
+    },
+    "build": {
+      "tasksPassed": 9,
+      "cached": 8,
+      "log": ".codex-completion-availability-full-build.log"
+    },
+    "lint": {
+      "tasksPassed": 16,
+      "cached": 15,
+      "log": ".codex-completion-availability-full-lint.log",
+      "scope": "Before final timezone test additions"
+    },
+    "typecheck": {
+      "tasksPassed": 18,
+      "cached": 14,
+      "log": ".codex-completion-availability-full-types.log",
+      "scope": "Before final timezone test additions"
+    },
+    "finalApiTypecheck": {
+      "passed": true,
+      "log": ".codex-completion-availability-final-types.log"
+    },
+    "finalApiLint": {
+      "passed": true,
+      "log": ".codex-completion-availability-final-lint.log"
+    },
+    "format": {
+      "passed": true,
+      "scope": "Changed files only; pre-existing user audit untouched",
+      "log": ".codex-completion-availability-final-format.log"
+    },
+    "apiIntegration": {
+      "passed": 358,
+      "files": 41,
+      "log": ".codex-completion-availability-final-api-integration.log"
+    },
+    "databaseIntegration": {
+      "passed": 16,
+      "files": 4,
+      "log": ".codex-completion-availability-final-db-integration.log"
+    },
+    "apiE2E": {
+      "passed": 6,
+      "files": 1,
+      "log": ".codex-completion-availability-final-api-e2e.log"
+    }
+  },
+  "pending": [],
+  "liveModelQualityVerified": false,
+  "paidCallsMade": false,
+  "logHashes": {
+    ".codex-completion-availability-timezones.log": "5dd3ffe16f4365524bcbdae4e0f09d5cd3e81f28054f3b5fac1e99177894572a",
+    ".codex-completion-availability-dispatch-integration.log": "8e3330fb128d1b33c53c6f1f6492683124817af3741b1f973190a1a186be5d3d",
+    ".codex-completion-availability-full-unit.log": "9b9583f6dec77f8f3a9c38527f23933b56a9303110d0967f482b82337a1e091b",
+    ".codex-completion-availability-full-build.log": "99a4c02a481cf83282e64fb74600152a709052d0f44c593de4d6495689b2400c",
+    ".codex-completion-availability-full-lint.log": "9b41a4e129616bb2deb6dc19ab2e33e6fc3910c065b828306e32f9a81ed27132",
+    ".codex-completion-availability-full-types.log": "b490731d40d4845a0fe8847cacc8248634640f4e99a1b0879c4e58ee8247a053",
+    ".codex-completion-availability-final-types.log": "19f696f2661e94dc27615631e68dcd8d158f3faaed38425fc49e6d12703f1796",
+    ".codex-completion-availability-final-lint.log": "129bb72f5a37d6b2a8652593f809d03a94b07b9c6af9018538da49fbe4003c6e",
+    ".codex-completion-availability-final-format.log": "f20510a9da4717c51c4cffee6d0dd88d6c9a723d0a83711d01216f5b48961283",
+    ".codex-completion-availability-final-api-integration.log": "7611618ee35d7bf807c9563429727c5e888594ac42c86c8354020a0ebeb9542d",
+    ".codex-completion-availability-final-db-integration.log": "e5c7e6635c7be6b4e10fed2e0b3556497df0e96c2904f2480db0479f976a97ec",
+    ".codex-completion-availability-final-api-e2e.log": "ea02e54e0f9abbeec470569729488674f268667146fd38deae5462e04056bcd9"
+  }
+}
