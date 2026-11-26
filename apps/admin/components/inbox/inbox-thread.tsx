@@ -5,7 +5,7 @@ import {
   MaterialSelect,
   MaterialTextarea,
 } from '../ui/material-controls';
-import type { KeyboardEvent, SyntheticEvent } from 'react';
+import type { KeyboardEvent, SyntheticEvent, ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
@@ -49,6 +49,7 @@ const handoffReasons: Record<ConversationHandoffReason, string> = {
 };
 
 export function InboxConversationThread({
+  obligationPanel,
   canWrite = true,
   actionError,
   assignees,
@@ -69,6 +70,7 @@ export function InboxConversationThread({
   setReply,
   thread,
 }: {
+  obligationPanel?: ReactNode;
   canWrite?: boolean;
   actionError: string;
   assignees: AssigneeState;
@@ -292,6 +294,7 @@ export function InboxConversationThread({
         </aside>
       )}
 
+      {obligationPanel}
       <InboxMessageThread
         clinicTimezone={clinicTimezone}
         conversationId={detail.id}

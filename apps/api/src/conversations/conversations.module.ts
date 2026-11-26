@@ -1,3 +1,4 @@
+import { PortfolioObligationQueryService } from '../portfolio/turns/portfolio-obligation-query.service.js';
 import { Module } from '@nestjs/common';
 
 import { AuditModule } from '../audit/audit.module.js';
@@ -20,6 +21,6 @@ import { ConversationsService } from './conversations.service.js';
     TenancyModule,
     WhatsAppModule,
   ],
-  providers: [ConversationsService],
+  providers: [ConversationsService, PortfolioObligationQueryService],
 })
 export class ConversationsModule {}

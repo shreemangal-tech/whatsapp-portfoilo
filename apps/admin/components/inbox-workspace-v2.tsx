@@ -34,6 +34,7 @@ import {
   nextLiveRetryDelay,
   type InboxFilter,
 } from './inbox/inbox-runtime';
+import { InboxObligations } from './inbox/inbox-obligations';
 import { InboxConversationThread } from './inbox/inbox-thread';
 import type {
   AssigneeState,
@@ -773,6 +774,20 @@ export function InboxWorkspace({
           viewFiltered={currentViewIsFiltered}
         />
         <InboxConversationThread
+          obligationPanel={
+            portfolio && selectedId ? (
+              <InboxObligations
+                key={`${clinicId}:${selectedId}`}
+                clinicId={clinicId}
+                clinicTimezone={clinicTimezone}
+                messages={thread.status === 'ready' ? thread.messages : []}
+                conversationId={selectedId}
+                token={token}
+                revision={threadReload}
+                onUnauthorized={onUnauthorized}
+              />
+            ) : undefined
+          }
           canWrite={canWrite}
           actionError={actionError}
           assignees={assignees}

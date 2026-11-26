@@ -1,0 +1,145 @@
+{
+  "baseCommit": "9d3b73a45be53d80c0bf6e4d8c31c386b71d326b",
+  "scope": "Read-only owner request visibility; owner resolution and recovery authorization incomplete",
+  "releaseAccepted": false,
+  "sourceFiles": [
+    {
+      "path": "apps/admin/app/inbox-architecture.css",
+      "sha256": "243d6b8a985735d70728580f2fc09f79a075dd59c1696d47d8ba7071928ce654"
+    },
+    {
+      "path": "apps/admin/components/inbox-workspace-v2.tsx",
+      "sha256": "544cda89d2293427fbf05fcb6229f01c1f5aab13dac39bf954d28a2721105ba4"
+    },
+    {
+      "path": "apps/admin/components/inbox/inbox-obligations.tsx",
+      "sha256": "d908329b8042570281cbeb472584ed8f6a441ec341d1ea2d5ca778d81cc0e2a3"
+    },
+    {
+      "path": "apps/admin/components/inbox/inbox-thread.tsx",
+      "sha256": "a1e7f47d6f97c6288a7062ff582234d53bda31753a6c4111c6bdecc59d0e99c5"
+    },
+    {
+      "path": "apps/admin/e2e/fixtures/mock-api.ts",
+      "sha256": "26212c631336dd5398f33b2f66a68483fbda8fd5e4765fe492954ebf03c0f439"
+    },
+    {
+      "path": "apps/admin/e2e/portfolio-platform.spec.ts",
+      "sha256": "75f6c40c05ff14964cb85129e18ed2b2656f51246818b80f88b5b3ae22adf222"
+    },
+    {
+      "path": "apps/api/src/conversations/conversations.controller.ts",
+      "sha256": "055526987493d95a93ede895929114f06e22eada3c1c04949565feefb921d482"
+    },
+    {
+      "path": "apps/api/src/conversations/conversations.module.ts",
+      "sha256": "4eb8fc74b1d6eadd830d00803cdea6f073dd0add42db6bce00bb46ba18f86df8"
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/portfolio-obligation-query.service.ts",
+      "sha256": "64a6d943557649984e7d67b7cb365354ceaf2a19235cd609bf96d443edfa698c"
+    },
+    {
+      "path": "apps/api/test/conversation-handoff.integration-spec.ts",
+      "sha256": "0171e257442c4e4d8cf29dfac87328f8fae9a691d80540893f2ee49d9d3795ec"
+    },
+    {
+      "path": "packages/contracts/src/index.ts",
+      "sha256": "1bb8edb862565683153b2a3be88a538eaffed9d20aceeedfd1ad923d1a9a70d4"
+    },
+    {
+      "path": "packages/contracts/src/response-obligation.ts",
+      "sha256": "da76562e7aaa7b3ca0e9c4e10c27f7c4cd1eed0a0b77b63341584bcce4580f3f"
+    },
+    {
+      "path": "packages/database/prisma/migrations/20261126110000_portfolio_obligation_pagination/migration.sql",
+      "sha256": "36e1246c3ddb1b403cc88a66c17fe9ea0ec5f9de17a99be9f12fe280511b00c3"
+    },
+    {
+      "path": "packages/database/prisma/schema.prisma",
+      "sha256": "c61dad23f5fff5f4ab465003abb6c22d1eecbed9f5874147993e2551a19b4d2e"
+    }
+  ],
+  "checks": {
+    "httpIntegration": {
+      "passed": 10,
+      "log": ".codex-completion-obligation-http-pagination.log"
+    },
+    "adminUnit": {
+      "passed": 234,
+      "files": 54,
+      "maxWorkers": 1,
+      "log": ".codex-completion-obligation-admin-serial.log"
+    },
+    "browser": {
+      "passed": 1,
+      "project": "chromium",
+      "log": ".codex-completion-obligation-browser-current.log",
+      "mobileScreenshotInspected": true
+    },
+    "migrations": {
+      "count": 66,
+      "database": "portfolio_receipt_recovery_test",
+      "log": ".codex-completion-obligation-pagination-migration.log"
+    },
+    "apiUnit": {
+      "passed": 875,
+      "files": 84,
+      "maxWorkers": 1,
+      "log": ".codex-completion-obligation-api-serial.log"
+    },
+    "build": {
+      "tasksPassed": 9,
+      "cached": 6,
+      "log": ".codex-completion-obligation-build-current.log"
+    },
+    "typecheck": {
+      "tasksPassed": 18,
+      "cached": 15,
+      "log": ".codex-completion-obligation-types-fixed.log",
+      "scope": "Before final presentation-only changes; build subsequently typechecked current UI"
+    },
+    "lint": {
+      "tasksPassed": 16,
+      "cached": 13,
+      "log": ".codex-completion-owner-final-lint.log"
+    },
+    "format": {
+      "scope": "changed files and tracked security report",
+      "passed": true,
+      "log": ".codex-completion-owner-scoped-format.log",
+      "repositoryWide": "Earlier repository check flagged preserved user audit plus tracked report; tracked report subsequently formatted"
+    },
+    "apiIntegration": {
+      "passed": 346,
+      "files": 41,
+      "log": ".codex-completion-owner-final-api-integration.log"
+    },
+    "databaseIntegration": {
+      "passed": 16,
+      "files": 4,
+      "log": ".codex-completion-owner-final-db-integration.log"
+    },
+    "apiE2E": {
+      "passed": 6,
+      "files": 1,
+      "log": ".codex-completion-owner-final-api-e2e.log"
+    }
+  },
+  "pending": [],
+  "earlierFailedRun": ".codex-completion-obligation-units-fixed.log",
+  "logHashes": {
+    ".codex-completion-obligation-http-pagination.log": "04d3e8009d89e797fb93dba72a7dfdf185b1baf85c17b088864098ac3cc5ce55",
+    ".codex-completion-obligation-admin-serial.log": "9ce44cef8bdaa6086ec73b8a547fd9445b9c68f7478ad045bae6af41791859a5",
+    ".codex-completion-obligation-browser-current.log": "36c1f7a8f6575212f451d58d5d7586e61e943cfe5870b52bf571214093c530bf",
+    ".codex-completion-obligation-pagination-migration.log": "320d75e9a23c3ad62003b81c12c98c24b24f969b10e7325cba53c2fb4f2cbfce",
+    ".codex-completion-obligation-api-serial.log": "6dc04f977e42e104d2884fad6834c72e58c0b1dacc016d82ff376fcb9d9ab2f9",
+    ".codex-completion-obligation-build-current.log": "57c24c0896b61cc789704ebbe5172045b6b8abe33cbb0d637659c96023a8b294",
+    ".codex-completion-obligation-types-fixed.log": "e85de5238927918133fa9cabe43b6f5b7802d0ef5a45b7071e342bb96d210169",
+    ".codex-completion-owner-final-lint.log": "f4a33aa82cfeba03945d045d5924ac7c8adc5bd1ce6afbaa0a4a9491a8cd2fd2",
+    ".codex-completion-owner-scoped-format.log": "f20510a9da4717c51c4cffee6d0dd88d6c9a723d0a83711d01216f5b48961283",
+    ".codex-completion-owner-final-api-integration.log": "99d0d70431b68c1ad4e5df709f3dacdc4b6234735e90db5f1590f7d80a90bbae",
+    ".codex-completion-owner-final-db-integration.log": "0d3d3733f3669db768f14900c70210de783ce9c65fe2a3ae9cdcd0024f288fb3",
+    ".codex-completion-owner-final-api-e2e.log": "b66e55c79051727d0f1aa45c143b6fdcf60945925ef89d65b23ac7196108c7d4"
+  }
+}

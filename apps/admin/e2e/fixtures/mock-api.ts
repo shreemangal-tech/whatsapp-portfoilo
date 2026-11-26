@@ -266,6 +266,8 @@ export async function installDeterministicApi(
         return json(route, 200, detail);
       if (path === `/conversations/${conversationId}/messages`)
         return json(route, 200, reviewMessages(outboundStatus));
+      if (path === `/conversations/${conversationId}/response-obligations`)
+        return json(route, 200, []);
       if (path === `/conversations/${conversationId}/templates`)
         return json(route, 200, []);
     }

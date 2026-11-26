@@ -1,4 +1,7 @@
-﻿import { randomUUID } from 'node:crypto';
+import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
+import { deferTurnWithObligations } from '../src/portfolio/turns/response-obligation-store.js';
+import { withTenantTransaction } from '../src/database/tenant-transaction-context.js';
+import { randomUUID } from 'node:crypto';
 
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -7,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   authResponseSchema,
+  responseObligationSchema,
   conversationActionResultSchema,
   conversationSummarySchema,
   conversationTemplateOptionSchema,
@@ -257,6 +261,104 @@ describe('conversation handoff and manual reply', () => {
       where: { id: { in: [clinicId, otherClinicId] } },
     });
     await app.close();
+  });
+
+  it('restricts the response obligation ledger to the tenant owner', async () => {
+    const endpoint = `/api/v1/conversations/${conversationId}/response-obligations`;
+    const get = (path: string) =>
+      request(app.getHttpServer())
+        .get(path)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .set('X-Clinic-Id', clinicId);
+    await request(app.getHttpServer()).get(endpoint).expect(401);
+    await get(endpoint).expect(403);
+    await database.client.user.update({
+      where: { id: userId },
+      data: { emailVerifiedAt: new Date() },
+    });
+    await database.client.clinicUser.updateMany({
+      where: { clinicId, userId },
+      data: { role: 'OWNER' },
+    });
+    await database.client.clinic.update({
+      where: { id: clinicId },
+      data: { portfolioActivatedAt: new Date() },
+    });
+    let ledgerTurnId: string | undefined;
+    try {
+      const response = await get(endpoint).expect(200);
+      expect(response.body).toEqual([]);
+      const lane = await database.client.conversation.findUniqueOrThrow({
+        where: { id: conversationId },
+      });
+      const scope = { clinicId, conversationId, contactId: lane.patientId };
+      const messageIds: string[] = [];
+      for (const textBody of [
+        'First unanswered request',
+        'Second unanswered request',
+      ]) {
+        const message = await database.client.message.create({
+          data: {
+            clinicId,
+            conversationId,
+            direction: 'INBOUND',
+            senderType: 'PATIENT',
+            messageType: 'TEXT',
+            status: 'RECEIVED',
+            textBody,
+          },
+        });
+        messageIds.push(message.id);
+      }
+      const store = new DurableTurnStore(database.client);
+      ledgerTurnId = (await store.stage(scope, messageIds)).turnId;
+      const lease = await store.claim(scope, 'owner-ledger-fixture', 60_000);
+      if (!lease) throw new Error('Expected ledger fixture lease');
+      await withTenantTransaction(database.client, clinicId, (tx) =>
+        deferTurnWithObligations(tx, scope, lease, 'MODEL_UNAVAILABLE'),
+      );
+      const firstPage = responseObligationSchema
+        .array()
+        .parse((await get(`${endpoint}?limit=1`).expect(200)).body);
+      expect(firstPage).toHaveLength(1);
+      const boundary = firstPage[0];
+      if (!boundary) throw new Error('Expected ledger boundary');
+      expect(boundary.state).toBe('OPEN');
+      const secondPage = responseObligationSchema
+        .array()
+        .parse(
+          (
+            await get(
+              `${endpoint}?limit=1&before=${encodeURIComponent(boundary.createdAt)}&beforeId=${boundary.id}`,
+            ).expect(200)
+          ).body,
+        );
+      expect(secondPage).toHaveLength(1);
+      expect(secondPage[0]?.id).not.toBe(boundary.id);
+      expect(
+        [...firstPage, ...secondPage].map((row) => row.sourceMessageId).sort(),
+      ).toEqual(messageIds.sort());
+
+      await get(
+        `/api/v1/conversations/${otherConversationId}/response-obligations`,
+      ).expect(404);
+      await get(`${endpoint}?limit=101`).expect(400);
+      await get(`${endpoint}?beforeId=${randomUUID()}`).expect(400);
+      await get(`${endpoint}?clinicId=${otherClinicId}`).expect(400);
+    } finally {
+      if (ledgerTurnId)
+        await database.client.conversationTurn.deleteMany({
+          where: { clinicId, id: ledgerTurnId },
+        });
+      await database.client.clinicUser.updateMany({
+        where: { clinicId, userId },
+        data: { role: 'RECEPTIONIST' },
+      });
+      await database.client.clinic.update({
+        where: { id: clinicId },
+        data: { portfolioActivatedAt: null },
+      });
+    }
   });
 
   it('retrieves conversations beyond the former 250-row cap', async () => {

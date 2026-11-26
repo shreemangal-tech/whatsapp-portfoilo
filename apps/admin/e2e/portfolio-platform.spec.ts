@@ -531,3 +531,74 @@ test('owner can distinguish uncertain WhatsApp delivery from sending', async ({
     await expect(thread.getByText('Sending…', { exact: true })).toHaveCount(0);
   }
 });
+
+test('owner reviews failed request delivery and recovers ledger loading', async ({
+  page,
+}) => {
+  test.skip(process.env.NEXT_PUBLIC_WORKSPACE_MODE !== 'portfolio');
+  await installDeterministicApi(page, { inboxManagement: true });
+  let mode: 'error' | 'failed' | 'empty' = 'error';
+  await page.route(
+    '**/conversations/*/response-obligations?*',
+    async (route) => {
+      if (mode === 'error')
+        return route.fulfill({
+          status: 503,
+          json: { message: 'Tracking temporarily unavailable' },
+        });
+      await route.fulfill({
+        json:
+          mode === 'empty'
+            ? []
+            : [
+                {
+                  id: '12345678-1234-4234-8234-123456789abc',
+                  sourceTurnId: '23456789-1234-4234-8234-123456789abc',
+                  sourceSpanId: 'fixture-span',
+                  sourceMessageId: 'f3333333-3333-4333-8333-333333333333',
+                  startUtf16: 0,
+                  endUtf16: 55,
+                  kind: 'CUSTOMER_REQUEST',
+                  state: 'DELIVERY_FAILED_NEEDS_RECOVERY',
+                  createdAt: '2026-09-24T04:00:00.000Z',
+                  updatedAt: '2026-09-24T04:05:00.000Z',
+                },
+              ],
+      });
+    },
+  );
+  await page.goto('/?view=Inbox');
+  await page
+    .getByLabel(/Email address|Email or login ID/)
+    .fill('owner@example.test');
+  await page.locator('input[type=password]').fill('synthetic-password');
+  await page.getByRole('button', { name: 'Sign in securely' }).click();
+  await page.getByRole('button', { name: /Asha Mehta/ }).click();
+  const panel = page.getByLabel('Customer request tracking');
+  await panel.locator('summary').click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  mode = 'failed';
+  await panel.getByRole('button', { name: 'Refresh requests' }).click();
+  await expect(
+    panel.getByText('Reply failed; needs attention', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    panel.getByText(/Please help me choose an appointment/),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    panel.getByText('Reply failed; needs attention', { exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('body')).toHaveJSProperty('scrollWidth', 390);
+  await page.screenshot({
+    path: test.info().outputPath('request-tracking-mobile.png'),
+  });
+  mode = 'empty';
+  await panel.getByRole('button', { name: 'Refresh requests' }).click();
+  await expect(
+    panel.getByText('No tracked requests in this conversation.'),
+  ).toBeVisible();
+  await expect(
+    panel.getByText('Reply failed; needs attention', { exact: true }),
+  ).toHaveCount(0);
+});

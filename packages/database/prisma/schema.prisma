@@ -1262,6 +1262,7 @@ model ResponseObligation {
 
   @@unique([clinicId, sourceTurnId, sourceSpanId], map: "response_obligations_source_key")
   @@index([clinicId, contactId, state, createdAt], map: "response_obligations_contact_state_idx")
+  @@index([clinicId, conversationId, createdAt(sort: Desc), id(sort: Desc)], map: "response_obligations_conversation_page_idx")
   @@map("response_obligations")
   envelopes PortfolioObligationEnvelope[]
   @@unique([clinicId, conversationId, id], map: "response_obligations_envelope_scope_key")

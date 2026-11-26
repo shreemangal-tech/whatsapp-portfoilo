@@ -1,3 +1,4 @@
+import { PortfolioObligationQueryService } from '../portfolio/turns/portfolio-obligation-query.service.js';
 import {
   Body,
   Controller,
@@ -47,6 +48,7 @@ import { ConversationsService } from './conversations.service.js';
 export class ConversationsController {
   constructor(
     private readonly conversations: ConversationsService,
+    private readonly obligations: PortfolioObligationQueryService,
     @Inject(CONVERSATION_LIVE_EVENT_BUS)
     private readonly liveEvents: ConversationLiveEventBus,
   ) {}
@@ -88,6 +90,21 @@ export class ConversationsController {
       clinic.clinicId,
       conversationId,
       clinic.portfolioWorkspace,
+    );
+  }
+
+  @Get(':id/response-obligations')
+  @RequireClinicPermissions('CONVERSATION_READ')
+  responseObligations(
+    @CurrentClinic() clinic: ClinicContext,
+    @Param('id', new ParseUUIDPipe()) conversationId: string,
+    @Query() query: unknown,
+  ) {
+    return this.obligations.list(
+      clinic.clinicId,
+      clinic.role,
+      conversationId,
+      query,
     );
   }
 

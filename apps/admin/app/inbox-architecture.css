@@ -863,3 +863,28 @@
     color: var(--muted);
   }
 }
+
+@layer components {
+  .inbox-request-tracking {
+    flex: 0 0 auto;
+    max-height: 30dvh;
+    overflow: auto;
+    padding: 0.65rem 1rem;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+    font-size: 0.85rem;
+  }
+  .inbox-request-tracking summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .inbox-request-tracking p {
+    margin: 0.4rem 0;
+  }
+  .inbox-request-tracking ul {
+    padding-left: 1.2rem;
+  }
+  .inbox-request-tracking li + li {
+    margin-top: 0.6rem;
+  }
+}
