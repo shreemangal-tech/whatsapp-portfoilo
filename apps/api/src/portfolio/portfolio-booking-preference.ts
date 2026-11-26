@@ -53,7 +53,7 @@ export function isNaturalBookingRequest(text: string): boolean {
     /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:(?:i|we) (?:really )?(?:need|want|would like)(?: to (?:book|schedule|arrange|reserve|make|get|have))? |(?:(?:can|could|would|will) (?:i|we|you) )?(?:please )?(?:book|schedule|arrange|reserve|make|get|have)(?: me| us)? )(?:a |an |some )?(?:booking|appointment|meeting|consultation|reservation|slot|call)\b(?:[,\s]+.*)?$/u.test(
       request,
     ) ||
-    /(?:meeting|appointment|booking|मीटिंग|अपॉइंटमेंट)\s+(?:chahiye|karni hai|book karni hai|lena hai|चाहिए|करनी है)(?:[.!?]|$)/iu.test(
+    /(?:meeting|appointment|booking|call|consultation|मीटिंग|अपॉइंटमेंट)\s+(?:chahiye|karni hai|book karni hai|lena hai|karwa\s*(?:do|de|dijiye|dejiye|dena)|fix\s*(?:karni hai|kar\s*(?:do|dijiye|dejiye|dena))|schedule\s*(?:karni hai|kar\s*(?:do|dijiye|dejiye|dena))|arrange\s*(?:karni hai|kar\s*(?:do|dijiye|dejiye|dena))|rakhni hai|चाहिए|करनी है|करवा\s*(?:ओ|दें|दीजिए))(?:\s+(?:please|plz|pls|ji|sir))?(?:[.!?]|$)/iu.test(
       input,
     ) ||
     /^(?:can|could|may) (?:i|we) meet(?:\s+.*)?$/u.test(input) ||

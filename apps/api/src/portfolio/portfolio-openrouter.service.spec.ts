@@ -2002,3 +2002,180 @@ describe('Per-clause long-message coverage guard', () => {
     ).toEqual(['Website price?', 'What is the delivery timeline?']);
   });
 });
+
+describe('Compound intake and workflow clarification regression checks', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('locks missingTopics to exact customer segments on multi-clause messages', async () => {
+    const question =
+      'My business name is Vijay sales , and I am looking for flipkart likes website';
+    const expectedSegments = [
+      'My business name is Vijay sales',
+      'I am looking for flipkart likes website',
+    ];
+    const reply =
+      'I have saved Vijay sales. Could you share key features you want for a marketplace website, or reply yes if you want to request a meeting?';
+    const fetchMock = provider(
+      {
+        factIds: [1],
+        reply,
+        complete: false,
+        missingTopics: ['I am looking for flipkart likes website'],
+        matchedIntentIds: [],
+        ownerFollowUpRequired: false,
+        customerFactQuotes: ['Vijay sales'],
+        requestCoverage: [
+          {
+            excerpt: 'My business name is Vijay sales',
+            disposition: 'CUSTOMER_FACT',
+            factIds: [],
+          },
+          {
+            excerpt: 'I am looking for flipkart likes website',
+            disposition: 'NEEDS_CLARIFICATION',
+            factIds: [],
+          },
+        ],
+      },
+      { supported: true, reason: 'supported' },
+    );
+    await expect(
+      selectWorkflowAnswer(
+        question,
+        "I've saved the details you shared for Vijay sales (flipkart likes website). Would you like to request a meeting or add anything else?",
+      ),
+    ).resolves.toMatchObject({ reply });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const request = generationRequest(fetchMock);
+    expect(
+      request.response_format.json_schema.schema.properties.missingTopics.items
+        .enum,
+    ).toEqual(expectedSegments);
+    expect(
+      request.response_format.json_schema.schema.properties.missingTopics
+        .maxItems,
+    ).toBe(2);
+    const verifyBody = JSON.parse(
+      (fetchMock.mock.calls[1]?.[1] as { body: string }).body,
+    ) as { messages: { content: string }[] };
+    expect(JSON.parse(verifyBody.messages[1]?.content ?? '{}')).toMatchObject({
+      missingTopics: [],
+      clarificationTopics: ['I am looking for flipkart likes website'],
+      requirementsClarification: true,
+    });
+  });
+
+  it('accepts a cited workflow intake acknowledgment with customer details and clarifies project details', async () => {
+    const reply =
+      "I've noted Vijay sales. What kind of ecommerce features would you like, or should we schedule a meeting?";
+    const fetchMock = provider(
+      {
+        factIds: [1],
+        reply,
+        complete: false,
+        missingTopics: [],
+        matchedIntentIds: [],
+        ownerFollowUpRequired: false,
+        customerFactQuotes: ['Vijay sales'],
+        requestCoverage: [
+          {
+            excerpt: 'My business name is Vijay sales',
+            disposition: 'CUSTOMER_FACT',
+            factIds: [],
+          },
+        ],
+      },
+      { supported: true, reason: 'supported' },
+    );
+    await expect(
+      selectWorkflowAnswer(
+        'My business name is Vijay sales',
+        "I've saved the details you shared for Vijay sales. Would you like to request a meeting or add anything else?",
+      ),
+    ).resolves.toMatchObject({ reply });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retrieves published service facts per clause alongside a workflow intake step', async () => {
+    const question =
+      'My business name is Vijay sales and I want flipkart type website';
+    const reply =
+      "I've noted Vijay sales and your interest in an ecommerce website (starting at ₹15000). Would you like to request a meeting or share more features?";
+    const extraFacts = [
+      {
+        question: 'Ecommerce website pricing',
+        answer: 'Ecommerce website starting at ₹15000.',
+      },
+      {
+        question: 'Mobile app development',
+        answer: 'Apps start at ₹25000.',
+      },
+    ];
+    const fetchMock = provider(
+      {
+        factIds: [1, 2],
+        reply,
+        complete: false,
+        missingTopics: [],
+        matchedIntentIds: [],
+        ownerFollowUpRequired: false,
+        customerFactQuotes: ['Vijay sales'],
+        requestCoverage: [
+          {
+            excerpt: 'My business name is Vijay sales',
+            disposition: 'CUSTOMER_FACT',
+            factIds: [],
+          },
+          {
+            excerpt: 'I want flipkart type website',
+            disposition: 'NEEDS_CLARIFICATION',
+            factIds: [2],
+          },
+        ],
+      },
+      { supported: true, reason: 'supported' },
+    );
+    await expect(
+      selectWorkflowAnswer(
+        question,
+        "I've saved the details you shared for Vijay sales (flipkart type website). Would you like to request a meeting or add anything else?",
+        extraFacts,
+      ),
+    ).resolves.toMatchObject({ reply });
+    const generationBody = JSON.parse(
+      (fetchMock.mock.calls[0]?.[1] as { body: string }).body,
+    ) as { messages: { content: string }[] };
+    expect(generationBody.messages[1]?.content).toContain(
+      'Ecommerce website starting at ₹15000.',
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('still blocks workflow bypass when CUSTOMER_FACT omits server workflow fact 1', async () => {
+    const model = provider({
+      factIds: [],
+      reply: 'What kind of website do you need?',
+      complete: false,
+      missingTopics: [],
+      ownerFollowUpRequired: false,
+      requestCoverage: [
+        {
+          excerpt: 'My business name is Vijay sales',
+          disposition: 'CUSTOMER_FACT',
+          factIds: [],
+        },
+      ],
+    });
+    await expect(
+      selectWorkflowAnswer(
+        'My business name is Vijay sales',
+        'Your meeting request is PENDING.',
+      ),
+    ).resolves.toBeNull();
+    expect(model).toHaveBeenCalledTimes(1);
+  });
+});

@@ -26,6 +26,13 @@ describe('Independent customer request boundaries', () => {
       ['SEO services', 'Instagram pricing', 'meeting?'],
     ],
     ['Price, delivery and support', ['Price', 'delivery', 'support']],
+    [
+      'My business name is Vijay sales , and I am looking for flipkart likes website',
+      [
+        'My business name is Vijay sales',
+        'I am looking for flipkart likes website',
+      ],
+    ],
     ['Budget ₹20,000 aur delivery time?', ['Budget ₹20,000', 'delivery time?']],
     [
       'I need this. Also please arrange a consultation!',

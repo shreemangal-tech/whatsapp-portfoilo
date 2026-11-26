@@ -4,6 +4,7 @@ import {
   parseBookingPreference,
   formatBookingPreference,
   isFutureBookingPreference,
+  isNaturalBookingRequest,
 } from './portfolio-booking-preference.js';
 
 describe('Portfolio booking preferences', () => {
@@ -82,5 +83,16 @@ describe('Portfolio booking preferences', () => {
       ),
     ).toEqual(['2026-11-01T05:30:00.000Z', '2026-11-01T06:30:00.000Z']);
     expect(parseBookingPreference('2026-10-30', date, timezone)).toBeNull();
+  });
+
+  it('recognizes polite Hinglish meeting requests while keeping negative guards strict', () => {
+    expect(
+      isNaturalBookingRequest('Bs mujhe apne owner se meeting karwa dijiye'),
+    ).toBe(true);
+    expect(isNaturalBookingRequest('Meeting karwa do please')).toBe(true);
+    expect(isNaturalBookingRequest('Appointment fix karni hai')).toBe(true);
+    expect(isNaturalBookingRequest('मीटिंग करवा दीजिए')).toBe(true);
+    expect(isNaturalBookingRequest('Meeting cancel karwa dijiye')).toBe(false);
+    expect(isNaturalBookingRequest('Meeting karwa do nahi')).toBe(false);
   });
 });

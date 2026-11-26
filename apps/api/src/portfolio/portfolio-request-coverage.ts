@@ -6,7 +6,7 @@
  * The original customer text is never rewritten for source attribution.
  */
 const REQUEST_SEPARATOR =
-  /(?:\r?\n+|;\s*|(?<=[.!?।])\s+|,\s+|\s+(?:as well as|and|aur|और|also|plus|तथा|एवं)\s+)/giu;
+  /(?:\r?\n+|;\s*|(?<=[.!?।])\s+|,\s+(?:(?:and|aur|और|तथा|एवं)\s+)?|\s+(?:as well as|and|aur|और|also|plus|तथा|एवं)\s+)/giu;
 
 const REQUEST_LIMIT = 24;
 const MAX_COVERAGE_EXCERPT = 200;

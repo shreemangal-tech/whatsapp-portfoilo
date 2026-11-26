@@ -337,4 +337,16 @@ describe('Deterministic WhatsApp menu', () => {
     ).toContain('Our team can reply to your message.');
     expect(findPortfolioAnswer('Unrelated question', assistant)).toBeNull();
   });
+
+  it('routes polite Hinglish meeting and owner-contact requests without hardcoding replies', () => {
+    expect(
+      classifyPortfolioMenuInput('Bs mujhe apne owner se meeting karwa dijiye'),
+    ).toBe('BOOK');
+    expect(classifyPortfolioMenuInput('Owner se baat karwa dijiye')).toBe(
+      'TALK_TO_OWNER',
+    );
+    expect(classifyPortfolioMenuInput('Mujhe owner se baat karwa dijiye')).toBe(
+      'TALK_TO_OWNER',
+    );
+  });
 });

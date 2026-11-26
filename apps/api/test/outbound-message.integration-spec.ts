@@ -3559,6 +3559,174 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     }
   });
 
+  it('delivers verified workflow intake clarification with priorConversation context and Hinglish booking routing', async () => {
+    await setupContactJourney();
+    await database.client.portfolioAssistant.update({
+      where: { clinicId },
+      data: {
+        aiEnabled: true,
+        fallbackText: 'Owner custom fallback should not trigger here.',
+      },
+    });
+    const clarificationText = 'What kind of website do you need?';
+    await database.client.message.create({
+      data: {
+        clinicId,
+        conversationId,
+        direction: 'OUTBOUND',
+        senderType: 'BOT',
+        messageType: 'TEXT',
+        textBody: clarificationText,
+        status: 'SENT',
+        providerMessageId: 'wamid.prior.bot.clarify',
+        createdAt: new Date(Date.now() - 60_000),
+      },
+    });
+    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'false');
+    vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
+    vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
+    const verifiedReply =
+      'Saved Vijay sales (flipkart likes website). Share key marketplace features you need or reply yes to request a meeting.';
+    let capturedGeneration: {
+      priorConversation?: { role: string; text: string }[];
+      missingTopicsEnum?: string[];
+    } = {};
+    const model = vi.fn((_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(init?.body as string) as {
+        response_format: {
+          json_schema: {
+            name: string;
+            schema: {
+              properties: {
+                missingTopics?: { items?: { enum?: string[] } };
+              };
+            };
+          };
+        };
+        messages: { content: string }[];
+      };
+      if (
+        body.response_format.json_schema.name === 'business_reply_verification'
+      ) {
+        return Promise.resolve(
+          Response.json({
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: {
+                  content: JSON.stringify({
+                    supported: true,
+                    reason: 'supported',
+                  }),
+                },
+              },
+            ],
+          }),
+        );
+      }
+      const promptInput = JSON.parse(body.messages[1]?.content ?? '{}') as {
+        priorConversation?: { role: string; text: string }[];
+      };
+      const missingTopicsEnum =
+        body.response_format.json_schema.schema.properties.missingTopics?.items
+          ?.enum;
+      capturedGeneration = {
+        ...(promptInput.priorConversation
+          ? { priorConversation: promptInput.priorConversation }
+          : {}),
+        ...(missingTopicsEnum ? { missingTopicsEnum } : {}),
+      };
+      return Promise.resolve(
+        Response.json({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: {
+                content: JSON.stringify({
+                  factIds: [1],
+                  reply: verifiedReply,
+                  complete: false,
+                  missingTopics: ['I am looking for flipkart likes website'],
+                  matchedIntentIds: [],
+                  ownerFollowUpRequired: false,
+                  customerFactQuotes: ['Vijay sales'],
+                  requestCoverage: [
+                    {
+                      excerpt: 'My business name is Vijay sales',
+                      disposition: 'CUSTOMER_FACT',
+                      factIds: [],
+                    },
+                    {
+                      excerpt: 'I am looking for flipkart likes website',
+                      disposition: 'NEEDS_CLARIFICATION',
+                      factIds: [],
+                    },
+                  ],
+                }),
+              },
+            },
+          ],
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', model);
+    try {
+      const intakeTurn = await receiveContactText(
+        'My business name is Vijay sales , and I am looking for flipkart likes website',
+      );
+      if (!intakeTurn.job) throw new Error('Expected a queued workflow reply.');
+      await processor.process(intakeTurn.job);
+      await processor.process(intakeTurn.job);
+      expect(model).toHaveBeenCalledTimes(2);
+      expect(capturedGeneration.priorConversation).toContainEqual({
+        role: 'business',
+        text: clarificationText,
+      });
+      expect(capturedGeneration.missingTopicsEnum).toEqual([
+        'My business name is Vijay sales',
+        'I am looking for flipkart likes website',
+      ]);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: intakeTurn.job.messageId },
+        }),
+      ).resolves.toMatchObject({
+        status: 'SENT',
+        textBody: verifiedReply,
+      });
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+        }),
+      ).resolves.toMatchObject({
+        mode: 'BOT',
+        botContextJson: {
+          pendingOffer: { kind: 'MEETING_REQUEST' },
+          customerMemory: {
+            businessName: { value: 'Vijay sales', source: intakeTurn.source },
+          },
+        },
+      });
+      const bookingTurn = await receiveContactText(
+        'Bs mujhe apne owner se meeting karwa dijiye',
+      );
+      if (!bookingTurn.job)
+        throw new Error('Expected a booking workflow turn.');
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+        }),
+      ).resolves.toMatchObject({
+        mode: 'BOT',
+        botContextJson: { stage: 'INQUIRY_NAME' },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each(['tied-source', 'revision', 'tenant'] as const)(
     'rejects a stale contextual plan under the webhook lock: %s',
     async (kind) => {
