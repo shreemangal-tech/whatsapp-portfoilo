@@ -216,3 +216,216 @@ test('owner plans their day and confirms a WhatsApp appointment', async ({
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(320);
 });
+
+test('interactive portfolio dashboard passes accessibility and interactive flows across desktop and mobile', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installDeterministicApi(page, { settingsManagement: true });
+  const inquiryId = randomUUID();
+  const meetingId = randomUUID();
+  let noteText = 'Initial note';
+
+  await page.route('**/business/current/summary', async (route) => {
+    await route.fulfill({
+      json: { todayMeetings: 2, pendingMeetings: 1, newInquiries: 3 },
+    });
+  });
+  await page.route('**/business/current/assistant', async (route) => {
+    await route.fulfill({
+      json: {
+        businessId: '11111111-1111-4111-8111-111111111111',
+        aiEnabled: true,
+        welcomeText: 'Welcome to our business!',
+        fallbackText: 'We will get back to you soon.',
+        items: [
+          {
+            id: randomUUID(),
+            question: 'Pricing',
+            answer: 'Starts at ₹15000.',
+            keywords: ['price'],
+            enabled: true,
+            showInMenu: true,
+          },
+        ],
+        businessInstructions: '',
+        updatedAt: '2026-09-24T00:00:00.000Z',
+      },
+    });
+  });
+  await page.route('**/business/current/booking-policy', async (route) => {
+    await route.fulfill({
+      json: {
+        businessId: randomUUID(),
+        mode: 'OWNER_APPROVAL',
+        timezone: 'Asia/Kolkata',
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
+        minimumNoticeMinutes: 60,
+        maximumAdvanceDays: 60,
+        meetingTypes: [
+          {
+            id: randomUUID(),
+            name: 'Discovery Call',
+            durationMinutes: 30,
+            active: true,
+          },
+        ],
+        weeklyHours: [
+          {
+            weekday: 1,
+            windows: [{ startMinute: 540, endMinute: 1020 }],
+            breaks: [],
+          },
+          ...Array.from({ length: 6 }, (_, idx) => ({
+            weekday: idx === 0 ? 0 : idx + 1,
+            windows: [],
+            breaks: [],
+          })),
+        ],
+        closedDates: [],
+        updatedAt: '2026-09-24T00:00:00.000Z',
+      },
+    });
+  });
+  await page.route('**/business/current/meetings?*', async (route) => {
+    const status = new URL(route.request().url()).searchParams.get('status');
+    await route.fulfill({
+      json:
+        status === 'CONFIRMED'
+          ? [
+              {
+                id: meetingId,
+                customerName: 'Aarav Mehta',
+                customerEmail: 'aarav@example.test',
+                purpose: 'Marketplace consultation',
+                startsAt: '2026-09-25T06:00:00.000Z',
+                endsAt: '2026-09-25T06:30:00.000Z',
+                status: 'CONFIRMED',
+              },
+            ]
+          : [],
+    });
+  });
+  await page.route('**/business/current/inquiries?*', async (route) => {
+    const group = new URL(route.request().url()).searchParams.get('group');
+    await route.fulfill({
+      json:
+        group === 'CLOSED'
+          ? []
+          : [
+              {
+                id: inquiryId,
+                customerName: 'Vijay Sales',
+                customerPhone: '+919876543210',
+                subject: 'Looking for marketplace website',
+                status: 'NEW',
+                lastMessageAt: '2026-09-24T12:00:00.000Z',
+                updatedAt: '2026-09-24T12:00:00.000Z',
+              },
+            ],
+    });
+  });
+  await page.route(
+    new RegExp(`/business/current/inquiries/${inquiryId}$`),
+    async (route) => {
+      if (route.request().method() === 'PATCH') {
+        const body = route.request().postDataJSON() as { notes?: string };
+        if (typeof body.notes === 'string') noteText = body.notes;
+      }
+      await route.fulfill({
+        json: {
+          id: inquiryId,
+          customerName: 'Vijay Sales',
+          customerPhone: '+919876543210',
+          subject: 'Looking for marketplace website',
+          status: 'NEW',
+          lastMessageAt: '2026-09-24T12:00:00.000Z',
+          updatedAt: '2026-09-24T12:00:00.000Z',
+          notes: noteText,
+          conversationId: null,
+          events: [
+            {
+              id: randomUUID(),
+              content:
+                'My business name is Vijay sales and I want a marketplace site.',
+              receivedAt: '2026-09-24T12:00:00.000Z',
+            },
+          ],
+        },
+      });
+    },
+  );
+  await page.route('**/business/current/tasks?*', async (route) => {
+    await route.fulfill({ json: [] });
+  });
+
+  await page.goto('/?view=Dashboard');
+  await page
+    .getByLabel('Email address', { exact: true })
+    .fill('owner@example.test');
+  await page.locator('input[type=password]').fill('synthetic-password');
+  await page.getByRole('button', { name: 'Sign in securely' }).click();
+
+  await expect(page.getByText('Live workload distribution')).toBeVisible();
+  await expect(
+    page.getByText('6 active items · 1 answer active'),
+  ).toBeVisible();
+  await expect(page.getByText('3 of 3 core channels verified')).toBeVisible();
+  await expect(page.getByText('WhatsApp live')).toBeVisible();
+
+  await page
+    .getByRole('button', { name: 'View inquiry from Vijay Sales' })
+    .click();
+  const drawer = page.getByRole('region', { name: 'Inquiry details' });
+  await expect(drawer).toBeVisible();
+  await drawer.getByLabel(/Private note/).fill('Follow up with proposal');
+  await expect(drawer.getByText('Unsaved')).toBeVisible();
+  await drawer.getByRole('button', { name: 'Save note' }).click();
+  await expect(drawer.getByText('Private note saved.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Refresh dashboard' }).click();
+  await expect(page.getByText(/Updated /)).toBeVisible();
+
+  const fullScreenShot = await page.screenshot({
+    fullPage: true,
+    path: testInfo.outputPath('portfolio-dashboard-desktop.png'),
+  });
+  await testInfo.attach('portfolio-dashboard-desktop', {
+    body: fullScreenShot,
+    contentType: 'image/png',
+  });
+
+  const desktopAxe = await new AxeBuilder({ page })
+    .include('.portfolio-dashboard')
+    .withTags(['wcag2a', 'wcag2aa'])
+    .analyze();
+  expect(
+    desktopAxe.violations.map(({ id, nodes }) => ({
+      id,
+      elements: nodes.map(({ target, failureSummary }) => ({
+        target,
+        failureSummary,
+      })),
+    })),
+  ).toEqual([]);
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(320);
+
+  const mobileAxe = await new AxeBuilder({ page })
+    .include('.portfolio-dashboard')
+    .withTags(['wcag2a', 'wcag2aa'])
+    .analyze();
+  expect(
+    mobileAxe.violations.map(({ id, nodes }) => ({
+      id,
+      elements: nodes.map(({ target, failureSummary }) => ({
+        target,
+        failureSummary,
+      })),
+    })),
+  ).toEqual([]);
+});

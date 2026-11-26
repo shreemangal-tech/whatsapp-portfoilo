@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
   CalendarCheck2,
   CalendarDays,
+  CheckCircle2,
   Clock3,
   Inbox,
   MessageCircleMore,
@@ -20,7 +22,6 @@ import {
   type WhatsappConnection,
 } from '@clinic/contracts';
 import { z, type ZodType } from 'zod';
-import type { LucideIcon } from 'lucide-react';
 
 import {
   ApiRequestError,
@@ -33,6 +34,14 @@ import {
   type PortfolioSetupTarget,
 } from '../../lib/portfolio-readiness';
 import { MaterialButton } from '../ui/material-controls';
+import {
+  ActivityMixBar,
+  InteractiveMetricCard,
+  MotionPanel,
+  ReadinessRing,
+  SkeletonList,
+  useSpotlightPointer,
+} from './portfolio-dashboard-ui';
 import { PortfolioDayTasks } from './portfolio-day-tasks';
 
 const summarySchema = z.object({
@@ -293,12 +302,17 @@ function localTime(date: string | Date, timezone: string): string {
   }).format(new Date(date));
 }
 
+function customerInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const first = parts.at(0);
+  if (!first) return '?';
+  if (parts.length === 1) return first.slice(0, 2).toUpperCase();
+  const last = parts.at(-1) ?? '';
+  return `${first.charAt(0)}${last.charAt(0)}`.toUpperCase();
+}
+
 function LoadingCard({ label }: { label: string }) {
-  return (
-    <div className="portfolio-dash-loading" role="status">
-      Loading {label}…
-    </div>
-  );
+  return <SkeletonList label={label} rows={label === 'requests' ? 2 : 3} />;
 }
 
 function ErrorCard({
@@ -472,6 +486,19 @@ export function PortfolioDashboard({
     text: string;
     error: boolean;
   } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const onHeroPointerMove = useSpotlightPointer();
+
+  useEffect(() => {
+    if (!refreshing) return;
+    const timer = window.setTimeout(() => {
+      setRefreshing(false);
+    }, 600);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [refreshing]);
 
   async function confirmMeeting(id: string) {
     if (readOnly || !canManageDay || confirming) return;
@@ -562,6 +589,37 @@ export function PortfolioDashboard({
     assistant.state.status === 'ready'
       ? assistant.state.data.items.filter((item) => item.enabled).length
       : null;
+  const checksTotal = canManageWhatsApp ? 3 : 2;
+  const checksReady =
+    (booking.state.status === 'ready' && bookingStatus.ready ? 1 : 0) +
+    (canManageWhatsApp
+      ? connection.state.status === 'ready' && whatsappReady
+        ? 1
+        : 0
+      : 0) +
+    (publishedAnswers !== null && publishedAnswers > 0 ? 1 : 0);
+  const summaryValues =
+    summary.state.status === 'ready' ? summary.state.data : null;
+  const maxWorkload = Math.max(
+    1,
+    summaryValues?.todayMeetings ?? 0,
+    summaryValues?.pendingMeetings ?? 0,
+    summaryValues?.newInquiries ?? 0,
+    publishedAnswers ?? 0,
+  );
+  const jumpToInquiries = () => {
+    if (onOpenLeads) {
+      onOpenLeads();
+      return;
+    }
+    const heading = document.getElementById('portfolio-dash-inquiries-title');
+    heading?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    heading?.focus();
+  };
+  const jumpToRequests = () => {
+    const heading = document.getElementById('portfolio-dash-requests-title');
+    heading?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const nextStep: {
     title: string;
     detail: string;
@@ -600,14 +658,17 @@ export function PortfolioDashboard({
     >
       {!readOnly && nextStep && onOpenSettings && (
         <section
-          className="rounded-xl border border-amber-300 bg-amber-50 p-4 mb-4"
+          className="portfolio-dash-setup-alert"
           aria-label="Next setup step"
           role="status"
         >
-          <h2 className="text-lg font-semibold text-slate-900">
-            {nextStep.title}
-          </h2>
-          <p className="text-sm text-slate-700">{nextStep.detail}</p>
+          <span className="portfolio-dash-setup-alert-icon" aria-hidden="true">
+            <AlertTriangle size={19} />
+          </span>
+          <div className="portfolio-dash-setup-alert-copy">
+            <h2>{nextStep.title}</h2>
+            <p>{nextStep.detail}</p>
+          </div>
           <MaterialButton
             type="button"
             variant="contained"
@@ -622,13 +683,91 @@ export function PortfolioDashboard({
       <section
         className="portfolio-dash-hero"
         aria-labelledby="business-dashboard-heading"
+        onPointerMove={onHeroPointerMove}
       >
+        <div className="portfolio-dash-hero-aura" aria-hidden="true" />
         <div className="portfolio-dash-hero-copy">
-          <span className="portfolio-dash-kicker">{today}</span>
+          <div className="portfolio-dash-hero-meta">
+            <span className="portfolio-dash-kicker">{today}</span>
+            {canManageWhatsApp && connection.state.status === 'ready' && (
+              <span
+                className={`portfolio-dash-live-pill ${whatsappReady ? 'live' : 'attention'}`}
+              >
+                <span className="portfolio-dash-live-dot" aria-hidden="true" />
+                {whatsappReady ? 'WhatsApp live' : 'Setup needed'}
+              </span>
+            )}
+          </div>
           <h1 id="business-dashboard-heading">Welcome to {businessName}</h1>
+          <p className="portfolio-dash-hero-sub">
+            Bookings, WhatsApp leads, and automated readiness in {timezone}.
+          </p>
+          {(onOpenCalendar ?? onOpenInbox ?? onOpenLeads ?? onOpenSettings) && (
+            <div
+              className="portfolio-dash-hero-actions"
+              aria-label="Workspace shortcuts"
+            >
+              {onOpenCalendar && (
+                <button
+                  type="button"
+                  className="portfolio-dash-hero-chip"
+                  onClick={onOpenCalendar}
+                >
+                  <CalendarDays size={15} aria-hidden="true" />
+                  <span>Calendar</span>
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </button>
+              )}
+              {onOpenInbox && (
+                <button
+                  type="button"
+                  className="portfolio-dash-hero-chip"
+                  onClick={() => {
+                    onOpenInbox();
+                  }}
+                >
+                  <Inbox size={15} aria-hidden="true" />
+                  <span>Inbox</span>
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </button>
+              )}
+              {onOpenLeads && (
+                <button
+                  type="button"
+                  className="portfolio-dash-hero-chip"
+                  onClick={onOpenLeads}
+                >
+                  <MessageCircleMore size={15} aria-hidden="true" />
+                  <span>Leads</span>
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </button>
+              )}
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  className="portfolio-dash-hero-chip"
+                  onClick={() => {
+                    onOpenSettings('assistant');
+                  }}
+                >
+                  <ShieldCheck size={15} aria-hidden="true" />
+                  <span>Assistant setup</span>
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <div className="portfolio-dash-hero-aside">
-          <small>Next confirmed meeting</small>
+          <div className="portfolio-dash-hero-aside-head">
+            <small>Next confirmed meeting</small>
+            {nextMeeting && (
+              <span className="portfolio-dash-hero-badge">
+                <CheckCircle2 size={12} aria-hidden="true" />
+                Confirmed
+              </span>
+            )}
+          </div>
           {upcomingMeetings.state.status === 'loading' ? (
             <span>Checking your schedule…</span>
           ) : upcomingMeetings.state.status === 'error' ? (
@@ -643,9 +782,21 @@ export function PortfolioDashboard({
                 {localDate(nextMeeting.startsAt, timezone)} ·{' '}
                 {nextMeeting.customerName}
               </span>
+              {nextMeeting.purpose && (
+                <span className="portfolio-dash-hero-purpose">
+                  {nextMeeting.purpose}
+                </span>
+              )}
             </>
           ) : (
-            <strong>No upcoming meetings</strong>
+            <>
+              <strong>No upcoming meetings</strong>
+              <span>
+                {checksReady === checksTotal
+                  ? 'All setup checks are green and ready for customers.'
+                  : `${String(checksReady)} of ${String(checksTotal)} setup checks completed.`}
+              </span>
+            </>
           )}
         </div>
       </section>
@@ -655,14 +806,21 @@ export function PortfolioDashboard({
         aria-labelledby="portfolio-dash-stats-title"
       >
         <div className="portfolio-dash-section-head">
-          <div>
+          <div className="portfolio-dash-section-title">
             <h2 id="portfolio-dash-stats-title">Your business today</h2>
+            {lastSyncedAt && (
+              <span className="portfolio-dash-synced-tag" aria-live="polite">
+                Updated {lastSyncedAt}
+              </span>
+            )}
           </div>
           <button
             type="button"
-            className="portfolio-dash-icon-button"
+            className={`portfolio-dash-icon-button${refreshing ? ' is-refreshing' : ''}`}
             aria-label="Refresh dashboard"
             onClick={() => {
+              setRefreshing(true);
+              setLastSyncedAt(localTime(new Date(), timezone));
               summary.reload();
               upcomingMeetings.reload();
               pendingMeetings.reload();
@@ -676,64 +834,50 @@ export function PortfolioDashboard({
           </button>
         </div>
         <div className="portfolio-dash-metrics">
-          <Metric
+          <InteractiveMetricCard
+            index={0}
             title="Meetings today"
             actionLabel="Open calendar"
-            value={
-              summary.state.status === 'ready'
-                ? summary.state.data.todayMeetings
-                : null
-            }
+            value={summaryValues ? summaryValues.todayMeetings : null}
             caption="Confirmed for today"
             icon={CalendarCheck2}
             tone="green"
+            barRatio={(summaryValues?.todayMeetings ?? 0) / maxWorkload}
             onClick={onOpenCalendar}
           />
-          <Metric
+          <InteractiveMetricCard
+            index={1}
             title="Pending requests"
             actionLabel="Review meeting requests"
-            value={
-              summary.state.status === 'ready'
-                ? summary.state.data.pendingMeetings
-                : null
-            }
+            value={summaryValues ? summaryValues.pendingMeetings : null}
             caption={pendingRequestsCaption(policy?.mode ?? null)}
             icon={Clock3}
             tone="amber"
+            barRatio={(summaryValues?.pendingMeetings ?? 0) / maxWorkload}
             onClick={onOpenCalendar}
           />
-          <Metric
+          <InteractiveMetricCard
+            index={2}
             title="New inquiries"
             actionLabel={
               onOpenLeads ? 'Open Leads' : 'Jump to recent inquiries'
             }
-            value={
-              summary.state.status === 'ready'
-                ? summary.state.data.newInquiries
-                : null
-            }
+            value={summaryValues ? summaryValues.newInquiries : null}
             caption="Waiting to be reviewed"
             icon={Inbox}
             tone="blue"
-            onClick={() => {
-              if (onOpenLeads) {
-                onOpenLeads();
-                return;
-              }
-              const heading = document.getElementById(
-                'portfolio-dash-inquiries-title',
-              );
-              heading?.scrollIntoView({ block: 'start' });
-              heading?.focus();
-            }}
+            barRatio={(summaryValues?.newInquiries ?? 0) / maxWorkload}
+            onClick={jumpToInquiries}
           />
-          <Metric
+          <InteractiveMetricCard
+            index={3}
             title="Answers ready"
             actionLabel="Manage published answers"
             value={publishedAnswers}
             caption="Customer questions covered"
             icon={MessageCircleMore}
             tone="purple"
+            barRatio={(publishedAnswers ?? 0) / maxWorkload}
             onClick={
               onOpenSettings
                 ? () => {
@@ -743,6 +887,15 @@ export function PortfolioDashboard({
             }
           />
         </div>
+        <ActivityMixBar
+          todayMeetings={summaryValues ? summaryValues.todayMeetings : null}
+          pendingMeetings={summaryValues ? summaryValues.pendingMeetings : null}
+          newInquiries={summaryValues ? summaryValues.newInquiries : null}
+          publishedAnswers={publishedAnswers}
+          onSelectToday={onOpenCalendar}
+          onSelectPending={pending.length > 0 ? jumpToRequests : onOpenCalendar}
+          onSelectInquiries={jumpToInquiries}
+        />
         {summary.state.status === 'error' && (
           <ErrorCard
             label="overview"
@@ -752,13 +905,21 @@ export function PortfolioDashboard({
         )}
       </section>
 
-      <section
+      <MotionPanel
+        index={0}
         className="portfolio-dash-panel"
-        aria-labelledby="portfolio-dash-requests-title"
+        labelledBy="portfolio-dash-requests-title"
       >
         <div className="portfolio-dash-panel-head">
-          <div>
-            <h2 id="portfolio-dash-requests-title">Meeting requests</h2>
+          <div className="portfolio-dash-heading-group">
+            <h2 id="portfolio-dash-requests-title" tabIndex={-1}>
+              Meeting requests
+            </h2>
+            {pending.length > 0 && (
+              <span className="portfolio-dash-count-badge amber">
+                {pending.length} pending
+              </span>
+            )}
           </div>
           {onOpenCalendar && (
             <button
@@ -804,20 +965,31 @@ export function PortfolioDashboard({
               {pending.map((meeting) => (
                 <tr key={meeting.id}>
                   <td>
-                    <strong>{meeting.customerName}</strong>
-                    {meeting.customerEmail && (
-                      <a
-                        href={`mailto:${encodeURIComponent(meeting.customerEmail).replace('%40', '@')}`}
+                    <div className="portfolio-request-customer">
+                      <span
+                        className="portfolio-dash-avatar"
+                        aria-hidden="true"
                       >
-                        {meeting.customerEmail}
-                      </a>
-                    )}
-                    {meeting.purpose && <p>{meeting.purpose}</p>}
+                        {customerInitials(meeting.customerName)}
+                      </span>
+                      <div className="portfolio-dash-row-content">
+                        <strong>{meeting.customerName}</strong>
+                        {meeting.customerEmail && (
+                          <a
+                            href={`mailto:${encodeURIComponent(meeting.customerEmail).replace('%40', '@')}`}
+                          >
+                            {meeting.customerEmail}
+                          </a>
+                        )}
+                        {meeting.purpose && <p>{meeting.purpose}</p>}
+                      </div>
+                    </div>
                   </td>
                   <td>
-                    {localDate(meeting.startsAt, timezone)}
-                    <br />
-                    {localTime(meeting.startsAt, timezone)}
+                    <span className="portfolio-request-time">
+                      <strong>{localDate(meeting.startsAt, timezone)}</strong>
+                      <small>{localTime(meeting.startsAt, timezone)}</small>
+                    </span>
                   </td>
                   <td>
                     {canManageDay && !readOnly ? (
@@ -844,16 +1016,22 @@ export function PortfolioDashboard({
             </tbody>
           </table>
         )}
-      </section>
+      </MotionPanel>
 
       <div className="portfolio-dash-main-grid">
-        <section
+        <MotionPanel
+          index={1}
           className="portfolio-dash-panel"
-          aria-labelledby="portfolio-dash-upcoming-title"
+          labelledBy="portfolio-dash-upcoming-title"
         >
           <div className="portfolio-dash-panel-head">
-            <div>
+            <div className="portfolio-dash-heading-group">
               <h2 id="portfolio-dash-upcoming-title">Upcoming meetings</h2>
+              {upcoming.length > 0 && (
+                <span className="portfolio-dash-count-badge green">
+                  {upcoming.length}
+                </span>
+              )}
             </div>
             {onOpenCalendar && (
               <button
@@ -878,7 +1056,7 @@ export function PortfolioDashboard({
               No confirmed meetings coming up. New bookings will appear here.
             </Empty>
           ) : (
-            <ol className="portfolio-dash-rows">
+            <ol className="portfolio-dash-rows portfolio-dash-timeline">
               {upcoming.map((meeting) => (
                 <li className="portfolio-dash-meeting" key={meeting.id}>
                   <span className="portfolio-dash-date-badge">
@@ -903,17 +1081,23 @@ export function PortfolioDashboard({
               ))}
             </ol>
           )}
-        </section>
+        </MotionPanel>
 
-        <section
+        <MotionPanel
+          index={2}
           className="portfolio-dash-panel"
-          aria-labelledby="portfolio-dash-inquiries-title"
+          labelledBy="portfolio-dash-inquiries-title"
         >
           <div className="portfolio-dash-panel-head">
-            <div>
+            <div className="portfolio-dash-heading-group">
               <h2 id="portfolio-dash-inquiries-title" tabIndex={-1}>
                 Recent inquiries
               </h2>
+              {recentInquiries.length > 0 && (
+                <span className="portfolio-dash-count-badge blue">
+                  {recentInquiries.length}
+                </span>
+              )}
             </div>
             {onOpenInbox && (
               <button
@@ -927,7 +1111,7 @@ export function PortfolioDashboard({
               </button>
             )}
           </div>
-          <label className="flex min-h-11 items-center gap-2">
+          <label className="portfolio-dash-switch">
             <input
               type="checkbox"
               checked={showClosed}
@@ -937,15 +1121,18 @@ export function PortfolioDashboard({
                 setSelectedInquiry(null);
               }}
             />
-            Show closed inquiries
+            <span className="portfolio-dash-switch-track" aria-hidden="true">
+              <span className="portfolio-dash-switch-thumb" />
+            </span>
+            <span className="portfolio-dash-switch-label">
+              Show closed inquiries
+            </span>
           </label>
           {inquiryMessage && (
             <p
               role={inquiryMessage.error ? 'alert' : 'status'}
               className={
-                inquiryMessage.error
-                  ? 'text-xs text-red-700 font-medium'
-                  : 'text-xs text-emerald-700 font-medium'
+                inquiryMessage.error ? 'inline-error' : 'success-banner'
               }
             >
               {inquiryMessage.text}
@@ -968,17 +1155,24 @@ export function PortfolioDashboard({
           ) : (
             <ul className="portfolio-dash-rows">
               {recentInquiries.map((inquiry) => (
-                <li className="portfolio-dash-meeting" key={inquiry.id}>
+                <li
+                  className={`portfolio-dash-meeting portfolio-inquiry-row${selectedInquiry === inquiry.id ? ' is-selected' : ''}`}
+                  key={inquiry.id}
+                >
                   <span
                     className="portfolio-dash-avatar message"
                     aria-hidden="true"
                   >
-                    <MessageCircleMore size={18} />
+                    {inquiry.customerName?.trim() ? (
+                      customerInitials(inquiry.customerName)
+                    ) : (
+                      <MessageCircleMore size={18} />
+                    )}
                   </span>
                   <div className="portfolio-dash-row-content">
                     <button
                       type="button"
-                      className="min-h-11 text-left font-semibold underline focus-visible:outline-2"
+                      className="portfolio-inquiry-name-btn"
                       aria-expanded={selectedInquiry === inquiry.id}
                       aria-label={`View inquiry from ${inquiry.customerName?.trim() ? inquiry.customerName : inquiry.customerPhone}`}
                       onClick={() => {
@@ -995,7 +1189,7 @@ export function PortfolioDashboard({
                   </div>
                   <select
                     aria-label={`Status for ${inquiry.customerName?.trim() ? inquiry.customerName : inquiry.customerPhone}`}
-                    className="min-h-11 rounded-md border border-slate-300 bg-white px-2 text-sm"
+                    className={`portfolio-dash-status-select status-${inquiry.status.toLowerCase()}`}
                     disabled={readOnly || inquiryPending}
                     value={inquiry.status}
                     onChange={(event) => {
@@ -1020,7 +1214,10 @@ export function PortfolioDashboard({
             </ul>
           )}
           {(inquiryPages.length > 0 || nextCursor) && (
-            <nav className="flex flex-wrap gap-2" aria-label="Inquiry pages">
+            <nav
+              className="portfolio-dash-pagination"
+              aria-label="Inquiry pages"
+            >
               <MaterialButton
                 type="button"
                 variant="outlined"
@@ -1056,15 +1253,25 @@ export function PortfolioDashboard({
               readOnly={readOnly}
             />
           )}
-        </section>
+        </MotionPanel>
 
-        <section
+        <MotionPanel
+          index={3}
           className="portfolio-dash-panel portfolio-dash-setup"
-          aria-labelledby="portfolio-dash-setup-title"
+          labelledBy="portfolio-dash-setup-title"
         >
           <div className="portfolio-dash-panel-head">
-            <div>
-              <h2 id="portfolio-dash-setup-title">Business readiness</h2>
+            <div className="portfolio-dash-readiness-heading">
+              <ReadinessRing
+                readyCount={checksReady}
+                totalCount={checksTotal}
+              />
+              <div>
+                <h2 id="portfolio-dash-setup-title">Business readiness</h2>
+                <p className="portfolio-dash-readiness-sub">
+                  {checksReady} of {checksTotal} core channels verified
+                </p>
+              </div>
             </div>
             {onOpenSettings && (
               <button
@@ -1079,38 +1286,74 @@ export function PortfolioDashboard({
             )}
           </div>
           <div className="portfolio-dash-readiness">
-            <div className="portfolio-dash-readiness-row">
-              <span className="portfolio-dash-readiness-icon">
-                <CalendarDays size={19} aria-hidden="true" />
-              </span>
-              <div>
-                <strong>Booking availability</strong>
-                <small>
-                  {booking.state.status === 'ready'
-                    ? bookingStatus.detail
-                    : booking.state.status === 'error'
-                      ? 'Booking settings unavailable'
-                      : 'Checking availability…'}
-                </small>
-              </div>
-              {booking.state.status === 'ready' && (
-                <span
-                  className={`portfolio-dash-status ${bookingStatus.ready ? 'confirmed' : 'waiting'}`}
-                >
-                  {bookingStatus.label}
+            {onOpenSettings && !readOnly ? (
+              <button
+                type="button"
+                className="portfolio-dash-readiness-row clickable"
+                onClick={() => {
+                  onOpenSettings('booking');
+                }}
+              >
+                <span className="portfolio-dash-readiness-icon">
+                  <CalendarDays size={19} aria-hidden="true" />
                 </span>
-              )}
-            </div>
-            <div className="portfolio-dash-readiness-row">
-              <span className="portfolio-dash-readiness-icon whatsapp">
-                <MessageCircleMore size={19} aria-hidden="true" />
-              </span>
-              <div>
-                <strong>WhatsApp Business</strong>
-                <small>
-                  {!canManageWhatsApp
-                    ? 'View connection in Settings'
-                    : connection.state.status === 'loading'
+                <div>
+                  <strong>Booking availability</strong>
+                  <small>
+                    {booking.state.status === 'ready'
+                      ? bookingStatus.detail
+                      : booking.state.status === 'error'
+                        ? 'Booking settings unavailable'
+                        : 'Checking availability…'}
+                  </small>
+                </div>
+                {booking.state.status === 'ready' && (
+                  <span
+                    className={`portfolio-dash-status ${bookingStatus.ready ? 'confirmed' : 'waiting'}`}
+                  >
+                    {bookingStatus.label}
+                  </span>
+                )}
+              </button>
+            ) : (
+              <div className="portfolio-dash-readiness-row">
+                <span className="portfolio-dash-readiness-icon">
+                  <CalendarDays size={19} aria-hidden="true" />
+                </span>
+                <div>
+                  <strong>Booking availability</strong>
+                  <small>
+                    {booking.state.status === 'ready'
+                      ? bookingStatus.detail
+                      : booking.state.status === 'error'
+                        ? 'Booking settings unavailable'
+                        : 'Checking availability…'}
+                  </small>
+                </div>
+                {booking.state.status === 'ready' && (
+                  <span
+                    className={`portfolio-dash-status ${bookingStatus.ready ? 'confirmed' : 'waiting'}`}
+                  >
+                    {bookingStatus.label}
+                  </span>
+                )}
+              </div>
+            )}
+            {onOpenSettings && !readOnly && canManageWhatsApp ? (
+              <button
+                type="button"
+                className="portfolio-dash-readiness-row clickable"
+                onClick={() => {
+                  onOpenSettings('whatsapp');
+                }}
+              >
+                <span className="portfolio-dash-readiness-icon whatsapp">
+                  <MessageCircleMore size={19} aria-hidden="true" />
+                </span>
+                <div>
+                  <strong>WhatsApp Business</strong>
+                  <small>
+                    {connection.state.status === 'loading'
                       ? 'Checking connection…'
                       : connection.state.status === 'error'
                         ? 'Connection status unavailable'
@@ -1118,16 +1361,45 @@ export function PortfolioDashboard({
                           ? (whatsApp?.displayPhoneNumber ??
                             'Business number connected')
                           : 'Connection needs attention'}
-                </small>
-              </div>
-              {canManageWhatsApp && connection.state.status === 'ready' && (
-                <span
-                  className={`portfolio-dash-status ${whatsappReady ? 'confirmed' : 'waiting'}`}
-                >
-                  {whatsappReady ? 'Connected' : 'Review'}
+                  </small>
+                </div>
+                {connection.state.status === 'ready' && (
+                  <span
+                    className={`portfolio-dash-status ${whatsappReady ? 'confirmed' : 'waiting'}`}
+                  >
+                    {whatsappReady ? 'Connected' : 'Review'}
+                  </span>
+                )}
+              </button>
+            ) : (
+              <div className="portfolio-dash-readiness-row">
+                <span className="portfolio-dash-readiness-icon whatsapp">
+                  <MessageCircleMore size={19} aria-hidden="true" />
                 </span>
-              )}
-            </div>
+                <div>
+                  <strong>WhatsApp Business</strong>
+                  <small>
+                    {!canManageWhatsApp
+                      ? 'View connection in Settings'
+                      : connection.state.status === 'loading'
+                        ? 'Checking connection…'
+                        : connection.state.status === 'error'
+                          ? 'Connection status unavailable'
+                          : whatsappReady
+                            ? (whatsApp?.displayPhoneNumber ??
+                              'Business number connected')
+                            : 'Connection needs attention'}
+                  </small>
+                </div>
+                {canManageWhatsApp && connection.state.status === 'ready' && (
+                  <span
+                    className={`portfolio-dash-status ${whatsappReady ? 'confirmed' : 'waiting'}`}
+                  >
+                    {whatsappReady ? 'Connected' : 'Review'}
+                  </span>
+                )}
+              </div>
+            )}
             <div className="portfolio-dash-readiness-row">
               <span className="portfolio-dash-readiness-icon">
                 <ShieldCheck size={19} aria-hidden="true" />
@@ -1139,7 +1411,7 @@ export function PortfolioDashboard({
               <span className="portfolio-dash-status neutral">Local</span>
             </div>
           </div>
-        </section>
+        </MotionPanel>
       </div>
 
       {/* Customer actions and readiness come before optional personal planning. */}
@@ -1151,54 +1423,6 @@ export function PortfolioDashboard({
         />
       )}
     </div>
-  );
-}
-
-type MetricTone = 'green' | 'amber' | 'blue' | 'purple';
-
-function Metric({
-  title,
-  actionLabel,
-  value,
-  caption,
-  icon: Icon,
-  tone,
-  onClick,
-}: {
-  title: string;
-  actionLabel: string;
-  value: number | null;
-  caption: string;
-  icon: LucideIcon;
-  tone: MetricTone;
-  onClick?: (() => void) | undefined;
-}) {
-  const body = (
-    <>
-      <span className={`portfolio-dash-metric-icon ${tone}`}>
-        <Icon size={19} aria-hidden="true" />
-      </span>
-      <span className="portfolio-dash-metric-name">{title}</span>
-      <strong className="portfolio-dash-metric-value">{value ?? '—'}</strong>
-      <span className="portfolio-dash-metric-caption">{caption}</span>
-    </>
-  );
-  return onClick ? (
-    <button
-      type="button"
-      className="portfolio-dash-metric clickable"
-      onClick={onClick}
-      aria-label={`${title}: ${String(value ?? 'unavailable')}. ${actionLabel}`}
-    >
-      {body}
-      <ArrowUpRight
-        className="portfolio-dash-metric-arrow"
-        size={16}
-        aria-hidden="true"
-      />
-    </button>
-  ) : (
-    <div className="portfolio-dash-metric">{body}</div>
   );
 }
 
@@ -1262,56 +1486,64 @@ function InquiryDetails({
   const inquiry = details.state.data;
   const isDirty = draft !== null && draft !== inquiry.notes;
   return (
-    <section
-      aria-label="Inquiry details"
-      className="mt-3 grid gap-3 rounded-lg border p-3"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
-        <h3 className="text-base font-semibold text-slate-900">
+    <section aria-label="Inquiry details" className="portfolio-inquiry-drawer">
+      <div className="portfolio-inquiry-drawer-head">
+        <h3>
           Inquiry:{' '}
           {inquiry.customerName?.trim()
             ? inquiry.customerName
             : inquiry.customerPhone}
         </h3>
-        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+        <span className="portfolio-inquiry-phone-pill">
           {inquiry.customerPhone}
         </span>
       </div>
       {inquiry.events.length > 0 ? (
-        <ul className="grid max-h-48 gap-2 overflow-auto">
+        <ul className="portfolio-inquiry-events">
           {inquiry.events.map((event) => (
-            <li key={event.id} className="break-words">
-              {event.content}
+            <li key={event.id} className="portfolio-inquiry-event">
+              <span
+                className="portfolio-inquiry-event-dot"
+                aria-hidden="true"
+              />
+              <span>{event.content}</span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-slate-500">
+        <p className="portfolio-dash-empty-inline">
           No message history recorded for this inquiry.
         </p>
       )}
       {inquiry.conversationId && onOpenInbox && (
-        <MaterialButton
-          type="button"
-          variant="outlined"
-          onClick={() => {
-            onOpenInbox(inquiry.conversationId ?? undefined);
-          }}
-        >
-          Open conversation
-        </MaterialButton>
+        <div>
+          <MaterialButton
+            type="button"
+            variant="outlined"
+            onClick={() => {
+              onOpenInbox(inquiry.conversationId ?? undefined);
+            }}
+          >
+            Open conversation
+          </MaterialButton>
+        </div>
       )}
       <form
-        className="grid gap-2.5"
+        className="portfolio-inquiry-note-form"
         onSubmit={(event) => {
           event.preventDefault();
           void save();
         }}
       >
-        <label className="grid gap-1.5 text-xs font-semibold text-slate-700">
-          Private note
+        <label className="portfolio-inquiry-note-label">
+          <span>
+            Private note
+            {isDirty && (
+              <small className="portfolio-dirty-badge">Unsaved</small>
+            )}
+          </span>
           <textarea
-            className="block w-full rounded border border-slate-300 p-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+            className="portfolio-inquiry-textarea"
             maxLength={2000}
             rows={3}
             value={draft ?? inquiry.notes}
@@ -1335,11 +1567,7 @@ function InquiryDetails({
         {notice && (
           <p
             role={notice.error ? 'alert' : 'status'}
-            className={
-              notice.error
-                ? 'text-xs text-red-700 font-medium'
-                : 'text-xs text-emerald-700 font-medium'
-            }
+            className={notice.error ? 'inline-error' : 'success-banner'}
           >
             {notice.text}
           </p>

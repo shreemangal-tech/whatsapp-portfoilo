@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type SyntheticEvent } from 'react';
+import { Sparkles } from 'lucide-react';
 import { z } from 'zod';
 import {
   portfolioDayPlanLimit,
@@ -14,6 +15,7 @@ import {
   errorMessage,
 } from '../../lib/api-client';
 import { MaterialButton, MaterialInput } from '../ui/material-controls';
+import { SkeletonList } from './portfolio-dashboard-ui';
 
 const tasksSchema = portfolioTaskSchema.array();
 const deletedSchema = z.object({ deleted: z.literal(true) });
@@ -175,9 +177,30 @@ function DayTaskList({
   const ordered = [...(tasks ?? [])].sort((a, b) =>
     (a.localTime ?? '24:00').localeCompare(b.localTime ?? '24:00'),
   );
+  const completedCount = ordered.filter((item) => item.completed).length;
+  const completionPct =
+    ordered.length > 0
+      ? Math.round((completedCount / ordered.length) * 100)
+      : 0;
 
   return (
     <>
+      {tasks !== null && ordered.length > 0 && (
+        <div className="portfolio-day-progress" aria-label="Task progress">
+          <div className="portfolio-day-progress-meta">
+            <span>
+              {completedCount} of {ordered.length} completed
+            </span>
+            <strong>{completionPct}%</strong>
+          </div>
+          <div className="portfolio-day-progress-track" aria-hidden="true">
+            <span
+              className="portfolio-day-progress-fill"
+              style={{ width: `${String(completionPct)}%` }}
+            />
+          </div>
+        </div>
+      )}
       {error && (
         <p role="alert" className="inline-error">
           {error}
@@ -196,7 +219,7 @@ function DayTaskList({
           Retry tasks
         </MaterialButton>
       ) : tasks === null ? (
-        <p role="status">Loading tasks…</p>
+        <SkeletonList label="tasks" rows={2} />
       ) : (
         <>
           <form
@@ -256,7 +279,8 @@ function DayTaskList({
                       setOrganizeWithAi(event.target.checked);
                     }}
                   />
-                  Organize with AI
+                  <Sparkles size={15} aria-hidden="true" />
+                  <span>Organize with AI</span>
                 </label>
                 <p id="portfolio-day-plan-help">
                   Enter your tasks and any times. With AI enabled, your notes

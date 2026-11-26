@@ -1,6 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { CalendarCheck2 } from 'lucide-react';
 import { describe, expect, it, vi } from 'vitest';
 
+import {
+  ActivityMixBar,
+  InteractiveMetricCard,
+  ReadinessRing,
+  SkeletonList,
+} from './portfolio-dashboard-ui';
 import {
   meetingConfirmationFeedback,
   meetingRequestsEmptyMessage,
@@ -123,5 +130,55 @@ describe('Portfolio business dashboard (code-only tests)', () => {
     expect(html).not.toMatch(/\b(clinic|doctor|patient)\b/i);
     expect(html).not.toMatch(/https?:\/\/meet\./i);
     expect(html).not.toContain('Join meeting');
+  });
+
+  it('renders interactive readiness gauge, telemetry breakdown, metric meter, and skeleton cards cleanly', () => {
+    const gauge = renderToStaticMarkup(
+      <ReadinessRing readyCount={2} totalCount={3} />,
+    );
+    expect(gauge).toContain('67%');
+    expect(gauge).toContain('2 of 3 readiness checks completed');
+
+    const telemetry = renderToStaticMarkup(
+      <ActivityMixBar
+        todayMeetings={2}
+        pendingMeetings={1}
+        newInquiries={3}
+        publishedAnswers={5}
+      />,
+    );
+    expect(telemetry).toContain('Live workload distribution');
+    expect(telemetry).toContain('6 active items');
+    expect(telemetry).toContain('5 answers active');
+    const oneTelemetry = renderToStaticMarkup(
+      <ActivityMixBar
+        todayMeetings={1}
+        pendingMeetings={0}
+        newInquiries={0}
+        publishedAnswers={1}
+      />,
+    );
+    expect(oneTelemetry).toContain('1 active item · 1 answer active');
+
+    const metric = renderToStaticMarkup(
+      <InteractiveMetricCard
+        index={0}
+        title="Meetings today"
+        actionLabel="Open calendar"
+        value={4}
+        caption="Confirmed for today"
+        icon={CalendarCheck2}
+        tone="green"
+        barRatio={0.8}
+        onClick={vi.fn()}
+      />,
+    );
+    expect(metric).toContain('--metric-fill:80%');
+    expect(metric).toContain('Open calendar');
+
+    const skeleton = renderToStaticMarkup(
+      <SkeletonList label="requests" rows={2} />,
+    );
+    expect(skeleton).toContain('Loading requests…');
   });
 });
