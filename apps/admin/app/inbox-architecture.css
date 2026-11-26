@@ -888,3 +888,30 @@
     margin-top: 0.6rem;
   }
 }
+
+@layer components {
+  .inbox-request-tracking form {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.25rem 0;
+  }
+  .inbox-request-tracking form select {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 2.75rem;
+    padding: 0.5rem;
+    line-height: 1.5;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+  }
+  .inbox-request-tracking form label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .inbox-resolution-reply {
+    white-space: pre-wrap;
+  }
+}

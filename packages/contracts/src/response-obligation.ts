@@ -30,3 +30,13 @@ export const responseObligationSchema = z.strictObject({
   updatedAt: z.iso.datetime(),
 });
 export type ResponseObligation = z.infer<typeof responseObligationSchema>;
+
+export const resolveResponseObligationSchema = z.strictObject({
+  messageId: z.uuid(),
+  confirmsRequestAnswered: z.literal(true),
+});
+
+export const resolvedResponseObligationSchema = z.strictObject({
+  id: z.uuid(),
+  state: z.literal('RESOLVED'),
+});

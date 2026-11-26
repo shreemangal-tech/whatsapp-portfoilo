@@ -1,0 +1,158 @@
+{
+  "baseCommit": "448ab7a6be2ba7b94b5bacdb72f2cad7fd11566b",
+  "releaseAccepted": false,
+  "scope": "Explicit owner resolution backed by delivered manual reply; not automatic recovery or task capture",
+  "sourceFiles": [
+    {
+      "path": "apps/admin/app/inbox-architecture.css",
+      "sha256": "e19a9a4bdcdc8c3cf40b10b19b64800e6f0f4b80afe42436318bf6fea60fa183"
+    },
+    {
+      "path": "apps/admin/components/inbox-workspace-v2.tsx",
+      "sha256": "70d2d715084b28cef8b2af8ac39278cbe502e532ccb04da354daf42663ef4228"
+    },
+    {
+      "path": "apps/admin/components/inbox/inbox-obligations.tsx",
+      "sha256": "dd0115adb1cf10622b317380ec0d4313d39c17c677a3919b0455e3d2de1af8c1"
+    },
+    {
+      "path": "apps/admin/e2e/portfolio-platform.spec.ts",
+      "sha256": "da8e18203b1797e77413d5e3d0c089274f43b3d1947b73d69af2ed1f120dd429"
+    },
+    {
+      "path": "apps/api/src/conversations/conversations.controller.ts",
+      "sha256": "f8d9583a0230d5dbb6a4bf49d3c636dc9d75f0beb857936d8a7ed31f3a317f9b"
+    },
+    {
+      "path": "apps/api/src/conversations/conversations.module.ts",
+      "sha256": "852cf2db3019ba186fbabeb40c0fe6a5fc13db45a75e3fb0893453872628107d"
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/portfolio-obligation-resolution.service.ts",
+      "sha256": "2bc32c9cca0044178de4b7fd497ff7ee0f6ec5f05cb2c43a7d4f7a0ce0cad01f"
+    },
+    {
+      "path": "apps/api/src/portfolio/turns/turn-delivery-reconciliation.ts",
+      "sha256": "cec879332f2c1ad609eb93598aab8a2d2b9c8e17b7df168bf47b3758ccc0b34a"
+    },
+    {
+      "path": "apps/api/test/conversation-handoff.integration-spec.ts",
+      "sha256": "3f719161fb7470dc9812f269d15cb1d97246a2c6a4276ee6eca14fd4ea32e2eb"
+    },
+    {
+      "path": "apps/api/test/webhook.integration-spec.ts",
+      "sha256": "3357b48b673a48ada412a74729c12864fbe43827cfd7e1091ff15e0b88b41d88"
+    },
+    {
+      "path": "packages/contracts/src/response-obligation.ts",
+      "sha256": "0861b96e2d418e89dae60f4defae67be68774fc09df46fe44516591460c30900"
+    }
+  ],
+  "checks": {
+    "adversarialHTTPAndTurnRegression": {
+      "passed": 25,
+      "log": ".codex-completion-owner-resolution-adversarial.log",
+      "scope": "Before final consistent-lock-order refinement"
+    },
+    "frozenSendGate": {
+      "passed": 7,
+      "excludedByFocusedFilter": 28,
+      "log": ".codex-completion-resolution-frozen-gate.log",
+      "scope": "Includes owner resolution suppressing queued V2 reply; before final consistent-lock-order refinement"
+    },
+    "browserResolutionAndLedger": {
+      "passed": 2,
+      "log": ".codex-completion-owner-resolution-browser.log",
+      "scope": "Before final selector presentation fix"
+    },
+    "mobileAccessibility": {
+      "passed": 1,
+      "axeViolations": 0,
+      "screenshotInspected": true,
+      "log": ".codex-completion-resolution-accessibility-fixed.log",
+      "scope": "Current selector and full reply preview"
+    },
+    "lint": {
+      "tasksPassed": 16,
+      "cached": 12,
+      "log": ".codex-completion-resolution-full-lint.log",
+      "scope": "Before presentation-only fixes"
+    },
+    "typecheck": {
+      "tasksPassed": 18,
+      "cached": 12,
+      "log": ".codex-completion-resolution-full-types.log"
+    },
+    "apiUnit": {
+      "passed": 875,
+      "files": 84,
+      "maxWorkers": 1,
+      "log": ".codex-completion-resolution-full-api-unit.log"
+    },
+    "adminUnit": {
+      "passed": 234,
+      "files": 54,
+      "maxWorkers": 1,
+      "log": ".codex-completion-resolution-full-admin-unit.log"
+    },
+    "build": {
+      "tasksPassed": 9,
+      "cached": 7,
+      "log": ".codex-completion-resolution-full-build.log"
+    },
+    "contractsUnit": {
+      "passed": 158,
+      "files": 32,
+      "maxWorkers": 1,
+      "log": ".codex-completion-resolution-contracts-unit.log"
+    },
+    "finalApiTypecheck": {
+      "passed": true,
+      "log": ".codex-completion-resolution-final-api-types.log"
+    },
+    "format": {
+      "passed": true,
+      "scope": "changed files; pre-existing user audit preserved",
+      "log": ".codex-completion-resolution-final-format.log"
+    },
+    "finalLint": {
+      "tasksPassed": 16,
+      "cached": 14,
+      "log": ".codex-completion-resolution-final-lint.log"
+    },
+    "apiIntegration": {
+      "passed": 347,
+      "files": 41,
+      "log": ".codex-completion-resolution-final-api-integration.log"
+    },
+    "databaseIntegration": {
+      "passed": 16,
+      "files": 4,
+      "log": ".codex-completion-resolution-final-db-integration.log"
+    },
+    "apiE2E": {
+      "passed": 6,
+      "files": 1,
+      "log": ".codex-completion-resolution-final-api-e2e.log"
+    }
+  },
+  "pending": [],
+  "logHashes": {
+    ".codex-completion-owner-resolution-adversarial.log": "a2b053e10b8c3b355ec739927f983373ee8a18c6352f94286da025a8ae4b7eb3",
+    ".codex-completion-resolution-frozen-gate.log": "175240234cd129928577095f867057c1ce8680544a32ab6c053878c54608ed49",
+    ".codex-completion-owner-resolution-browser.log": "c7e47e94b165415af4903f02ad3ffa894e65cdda0f091fb987ebe9e0752b5675",
+    ".codex-completion-resolution-accessibility-fixed.log": "b3c7086ad15f0c8cbb9eeaed3ff2bef30147fea9c32fa66a5c8f111f25813e51",
+    ".codex-completion-resolution-full-lint.log": "3fddaf4a3db2c98de7165b94220a688c42ee64a62a2d07e33ef1139188166306",
+    ".codex-completion-resolution-full-types.log": "d1dcbb56e71baa0e78f9148c66f2d327d8484667b25afeaf02171474e42bf7b9",
+    ".codex-completion-resolution-full-api-unit.log": "60797406645e79a7502787f0dbd1d6a87cb460203d5b472a33a638be098f53e9",
+    ".codex-completion-resolution-full-admin-unit.log": "a5d67c7f28af4a37ff1863e378437d9670d7ec2d3c15edcd3acdeba2e221a689",
+    ".codex-completion-resolution-full-build.log": "ce55fd0fd75c4cf132755cb896fafc1cc1c8a76e7fb06c185bd1abb6044ad19f",
+    ".codex-completion-resolution-contracts-unit.log": "fb2bae2db56d6a00e7de82c7cb7839f95ebcfef5ba7164c1e45ca68ebb34ae74",
+    ".codex-completion-resolution-final-api-types.log": "19f696f2661e94dc27615631e68dcd8d158f3faaed38425fc49e6d12703f1796",
+    ".codex-completion-resolution-final-format.log": "f20510a9da4717c51c4cffee6d0dd88d6c9a723d0a83711d01216f5b48961283",
+    ".codex-completion-resolution-final-lint.log": "346beb29b3014616d54025d0042bbcfc7d11f209881ecb8e5f9acf8f1a4d4c8f",
+    ".codex-completion-resolution-final-api-integration.log": "7623d815745e744705e89e6726e2dfb8edeec66112aa54194cb4bf2a4bbb4876",
+    ".codex-completion-resolution-final-db-integration.log": "76f518efc355566d982c88f174d41fd42869c118d6d3a7f20b8d9cf2d844cec0",
+    ".codex-completion-resolution-final-api-e2e.log": "06a4ec0b29b7eee54def9899ab507c1dfa08ba470c26130b3099f719856745e2"
+  }
+}

@@ -777,6 +777,7 @@ export function InboxWorkspace({
           obligationPanel={
             portfolio && selectedId ? (
               <InboxObligations
+                canResolve={canWrite}
                 key={`${clinicId}:${selectedId}`}
                 clinicId={clinicId}
                 clinicTimezone={clinicTimezone}

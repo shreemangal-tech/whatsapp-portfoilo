@@ -1,3 +1,4 @@
+import { PortfolioObligationResolutionService } from '../src/portfolio/turns/portfolio-obligation-resolution.service.js';
 import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
 import { deferTurnWithObligations } from '../src/portfolio/turns/response-obligation-store.js';
 import { withTenantTransaction } from '../src/database/tenant-transaction-context.js';
@@ -272,6 +273,13 @@ describe('conversation handoff and manual reply', () => {
         .set('X-Clinic-Id', clinicId);
     await request(app.getHttpServer()).get(endpoint).expect(401);
     await get(endpoint).expect(403);
+    await request(app.getHttpServer())
+      .post(`${endpoint}/${randomUUID()}/resolve`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .set('X-Clinic-Id', clinicId)
+      .send({ messageId: randomUUID(), confirmsRequestAnswered: true })
+      .expect(403);
+
     await database.client.user.update({
       where: { id: userId },
       data: { emailVerifiedAt: new Date() },
@@ -345,6 +353,143 @@ describe('conversation handoff and manual reply', () => {
       await get(`${endpoint}?limit=101`).expect(400);
       await get(`${endpoint}?beforeId=${randomUUID()}`).expect(400);
       await get(`${endpoint}?clinicId=${otherClinicId}`).expect(400);
+      const resolvePath = `${endpoint}/${boundary.id}/resolve`;
+      const resolve = (
+        path: string,
+        messageId: string,
+        confirmsRequestAnswered = true,
+      ) =>
+        request(app.getHttpServer())
+          .post(path)
+          .set('Authorization', `Bearer ${accessToken}`)
+          .set('X-Clinic-Id', clinicId)
+          .send({ messageId, confirmsRequestAnswered });
+      await request(app.getHttpServer()).post(resolvePath).send({}).expect(401);
+      await resolve(resolvePath, boundary.sourceMessageId).expect(409);
+      const reply = await database.client.message.create({
+        data: {
+          clinicId,
+          conversationId,
+          direction: 'OUTBOUND',
+          senderType: 'USER',
+          sentByUserId: userId,
+          messageType: 'TEXT',
+          status: 'SENT',
+          textBody: 'Owner supplied answer fixture',
+          providerMessageId: `wamid.owner.${randomUUID()}`,
+        },
+      });
+      const foreignReply = await database.client.message.create({
+        data: {
+          clinicId: otherClinicId,
+          conversationId: otherConversationId,
+          direction: 'OUTBOUND',
+          senderType: 'USER',
+          sentByUserId: userId,
+          messageType: 'TEXT',
+          status: 'DELIVERED',
+          textBody: 'Other tenant reply fixture',
+        },
+      });
+      await resolve(resolvePath, foreignReply.id).expect(409);
+      await resolve(resolvePath, reply.id, false).expect(400);
+      await resolve(resolvePath, reply.id).expect(409);
+      await database.client.message.update({
+        where: { id: reply.id },
+        data: { status: 'DELIVERED' },
+      });
+      await resolve(
+        `/api/v1/conversations/${otherConversationId}/response-obligations/${boundary.id}/resolve`,
+        reply.id,
+      ).expect(404);
+      await database.client.message.update({
+        where: { id: reply.id },
+        data: { senderType: 'BOT' },
+      });
+      await resolve(resolvePath, reply.id).expect(409);
+      await database.client.message.update({
+        where: { id: reply.id },
+        data: {
+          senderType: 'USER',
+          createdAt: new Date('2000-01-01T00:00:00Z'),
+        },
+      });
+      await resolve(resolvePath, reply.id).expect(409);
+      await database.client.message.update({
+        where: { id: reply.id },
+        data: { createdAt: new Date() },
+      });
+      await database.client.message.update({
+        where: { id: reply.id },
+        data: { sentByUserId: null },
+      });
+      await resolve(resolvePath, reply.id).expect(409);
+      await database.client.message.update({
+        where: { id: reply.id },
+        data: { sentByUserId: userId },
+      });
+      await expect(
+        app.get(PortfolioObligationResolutionService).resolve(
+          {
+            clinicId,
+            role: 'OWNER',
+            readOnlySupport: true,
+            membershipId: randomUUID(),
+            permissions: ['CONVERSATION_WRITE'],
+            timezone: 'UTC',
+            currency: 'USD',
+          },
+          userId,
+          conversationId,
+          boundary.id,
+          { messageId: reply.id, confirmsRequestAnswered: true },
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      const queuedBefore = queue.jobs.size;
+      await Promise.all([
+        resolve(resolvePath, reply.id).expect(201),
+        resolve(resolvePath, reply.id).expect(201),
+      ]);
+      expect(
+        await database.client.auditLog.count({
+          where: {
+            clinicId,
+            entityId: boundary.id,
+            action: 'PORTFOLIO_REQUEST_RESOLVED',
+          },
+        }),
+      ).toBe(1);
+      expect(
+        await database.client.responseObligation.findUniqueOrThrow({
+          where: { id: boundary.id },
+        }),
+      ).toMatchObject({
+        state: 'RESOLVED',
+        resolutionEvidence: {
+          kind: 'OWNER_CONFIRMED_DELIVERED_REPLY',
+          messageId: reply.id,
+          actorUserId: userId,
+        },
+      });
+      expect(
+        await database.client.conversationTurn.findUniqueOrThrow({
+          where: { id: ledgerTurnId },
+        }),
+      ).toMatchObject({ status: 'DEFERRED' });
+      const remaining = secondPage[0];
+      if (!remaining) throw new Error('Expected second obligation');
+      await resolve(`${endpoint}/${remaining.id}/resolve`, reply.id).expect(
+        201,
+      );
+      expect(
+        await database.client.conversationTurn.findUniqueOrThrow({
+          where: { id: ledgerTurnId },
+        }),
+      ).toMatchObject({
+        status: 'COMPLETED',
+        terminalReason: 'OWNER_CONFIRMED_DELIVERED_REPLY',
+      });
+      expect(queue.jobs.size).toBe(queuedBefore);
     } finally {
       if (ledgerTurnId)
         await database.client.conversationTurn.deleteMany({

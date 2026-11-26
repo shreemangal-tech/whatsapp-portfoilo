@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type {
   BusinessPayment,
@@ -601,4 +602,145 @@ test('owner reviews failed request delivery and recovers ledger loading', async 
   await expect(
     panel.getByText('Reply failed; needs attention', { exact: true }),
   ).toHaveCount(0);
+});
+
+test('owner resolves a tracked request with explicit delivered-reply confirmation', async ({
+  page,
+}) => {
+  test.skip(process.env.NEXT_PUBLIC_WORKSPACE_MODE !== 'portfolio');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installDeterministicApi(page, { inboxManagement: true });
+  const obligationId = '12345678-1234-4234-8234-123456789abc';
+  const replyId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  let submissions = 0;
+  let resolved = false;
+  await page.route('**/conversations/*/messages?*', async (route) => {
+    const conversationId = new URL(route.request().url()).pathname
+      .split('/')
+      .at(-2);
+    await route.fulfill({
+      json: [
+        {
+          id: 'f3333333-3333-4333-8333-333333333333',
+          conversationId,
+          createdAt: '2026-09-24T04:00:00.000Z',
+          direction: 'INBOUND',
+          senderType: 'PATIENT',
+          messageType: 'TEXT',
+          status: 'RECEIVED',
+          textBody: 'Please clarify the next step.',
+          structuredPayload: null,
+          failureCode: null,
+          failureMessage: null,
+          providerMessageId: 'wamid.request-fixture',
+          sentByUser: null,
+        },
+        {
+          id: replyId,
+          conversationId,
+          createdAt: '2026-09-24T04:05:00.000Z',
+          direction: 'OUTBOUND',
+          senderType: 'USER',
+          messageType: 'TEXT',
+          status: 'DELIVERED',
+          textBody: 'The owner supplied the requested clarification.',
+          structuredPayload: null,
+          failureCode: null,
+          failureMessage: null,
+          providerMessageId: 'wamid.reply-fixture',
+          sentByUser: {
+            id: '55555555-5555-4555-8555-555555555555',
+            name: 'Owner',
+          },
+        },
+      ],
+    });
+  });
+  await page.route(
+    '**/conversations/*/response-obligations?*',
+    async (route) => {
+      await route.fulfill({
+        json: [
+          {
+            id: obligationId,
+            sourceTurnId: '23456789-1234-4234-8234-123456789abc',
+            sourceSpanId: 'fixture-span',
+            sourceMessageId: 'f3333333-3333-4333-8333-333333333333',
+            startUtf16: 0,
+            endUtf16: 29,
+            kind: 'CUSTOMER_REQUEST',
+            state: resolved ? 'RESOLVED' : 'OPEN',
+            createdAt: '2026-09-24T04:00:00.000Z',
+            updatedAt: '2026-09-24T04:05:00.000Z',
+          },
+        ],
+      });
+    },
+  );
+  await page.route(
+    '**/conversations/*/response-obligations/*/resolve',
+    async (route) => {
+      submissions++;
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().postDataJSON()).toEqual({
+        messageId: replyId,
+        confirmsRequestAnswered: true,
+      });
+      if (submissions === 1)
+        return route.fulfill({
+          status: 409,
+          json: { message: 'Reply evidence changed; review and retry.' },
+        });
+      resolved = true;
+      await route.fulfill({ json: { id: obligationId, state: 'RESOLVED' } });
+    },
+  );
+  await page.goto('/?view=Inbox');
+  await page
+    .getByLabel(/Email address|Email or login ID/)
+    .fill('owner@example.test');
+  await page.locator('input[type=password]').fill('synthetic-password');
+  await page.getByRole('button', { name: 'Sign in securely' }).click();
+  await page.getByRole('button', { name: /Asha Mehta/ }).click();
+  const panel = page.getByLabel('Customer request tracking');
+  await panel.locator('summary').click();
+  const submit = panel.getByRole('button', {
+    name: 'Confirm answered',
+    exact: true,
+  });
+  await expect(submit).toBeDisabled();
+  await panel
+    .getByLabel('Delivered reply', { exact: true })
+    .selectOption(replyId);
+  await expect(
+    panel.getByText('The owner supplied the requested clarification.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  expect(
+    await panel
+      .getByLabel('Delivered reply', { exact: true })
+      .evaluate((element) => element.getBoundingClientRect().height),
+  ).toBeGreaterThanOrEqual(40);
+  await expect(submit).toBeDisabled();
+  expect(submissions).toBe(0);
+  await panel
+    .getByRole('checkbox', { name: 'This reply fully answers the request' })
+    .check();
+  const accessibility = await new AxeBuilder({ page })
+    .include('.inbox-request-tracking')
+    .withTags(['wcag2a', 'wcag2aa'])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
+  await page.screenshot({
+    path: test.info().outputPath('owner-resolution-mobile.png'),
+  });
+  await submit.click();
+  await expect(panel.getByRole('alert')).toHaveText(
+    'Reply evidence changed; review and retry.',
+  );
+  await submit.click();
+  await expect(panel.getByText('Delivered', { exact: true })).toBeVisible();
+  await expect(submit).toHaveCount(0);
+  expect(submissions).toBe(2);
 });

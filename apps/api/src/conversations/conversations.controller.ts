@@ -1,3 +1,4 @@
+import { PortfolioObligationResolutionService } from '../portfolio/turns/portfolio-obligation-resolution.service.js';
 import { PortfolioObligationQueryService } from '../portfolio/turns/portfolio-obligation-query.service.js';
 import {
   Body,
@@ -49,6 +50,7 @@ export class ConversationsController {
   constructor(
     private readonly conversations: ConversationsService,
     private readonly obligations: PortfolioObligationQueryService,
+    private readonly obligationResolution: PortfolioObligationResolutionService,
     @Inject(CONVERSATION_LIVE_EVENT_BUS)
     private readonly liveEvents: ConversationLiveEventBus,
   ) {}
@@ -90,6 +92,24 @@ export class ConversationsController {
       clinic.clinicId,
       conversationId,
       clinic.portfolioWorkspace,
+    );
+  }
+
+  @Post(':id/response-obligations/:obligationId/resolve')
+  @RequireClinicPermissions('CONVERSATION_WRITE')
+  resolveObligation(
+    @CurrentClinic() clinic: ClinicContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) conversationId: string,
+    @Param('obligationId', new ParseUUIDPipe()) obligationId: string,
+    @Body() input: unknown,
+  ) {
+    return this.obligationResolution.resolve(
+      clinic,
+      user.id,
+      conversationId,
+      obligationId,
+      input,
     );
   }
 

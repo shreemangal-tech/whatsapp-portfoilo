@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { MaterialSelect } from '../ui/material-controls';
 import { MaterialButton } from '../ui/material-controls';
 import { formatClinicDateTime } from '../../lib/clinic-format';
 import {
   responseObligationSchema,
+  resolvedResponseObligationSchema,
   type ResponseObligation,
   type ConversationMessage,
 } from '@clinic/contracts';
@@ -25,6 +27,7 @@ const labels: Record<ResponseObligation['state'], string> = {
 };
 
 export function InboxObligations({
+  canResolve = false,
   clinicId,
   clinicTimezone,
   messages,
@@ -33,6 +36,7 @@ export function InboxObligations({
   revision,
   onUnauthorized,
 }: {
+  canResolve?: boolean;
   clinicId: string;
   clinicTimezone: string;
   messages: ConversationMessage[];
@@ -129,6 +133,44 @@ export function InboxObligations({
                   ? excerpt
                   : 'Load earlier messages to review the original request.'}
               </p>
+              {canResolve &&
+                !['RESOLVED', 'SUPERSEDED'].includes(row.state) && (
+                  <ResolveRequest
+                    rowId={row.id}
+                    replies={messages.filter(
+                      (message) =>
+                        message.direction === 'OUTBOUND' &&
+                        message.senderType === 'USER' &&
+                        ['DELIVERED', 'READ'].includes(message.status) &&
+                        message.createdAt >=
+                          (source?.createdAt ?? row.createdAt),
+                    )}
+                    clinicTimezone={clinicTimezone}
+                    onResolve={async (messageId) => {
+                      try {
+                        await apiRequest(
+                          `/conversations/${conversationId}/response-obligations/${row.id}/resolve`,
+                          resolvedResponseObligationSchema,
+                          {
+                            clinicId,
+                            token,
+                            method: 'POST',
+                            body: { messageId, confirmsRequestAnswered: true },
+                          },
+                        );
+                        setCursor('');
+                        setReload((value) => value + 1);
+                      } catch (failure) {
+                        if (
+                          failure instanceof ApiRequestError &&
+                          failure.status === 401
+                        )
+                          onUnauthorized();
+                        throw failure;
+                      }
+                    }}
+                  />
+                )}
             </li>
           );
         })}
@@ -157,5 +199,98 @@ export function InboxObligations({
         </MaterialButton>
       )}
     </details>
+  );
+}
+
+function ResolveRequest({
+  rowId,
+  replies,
+  clinicTimezone,
+  onResolve,
+}: {
+  rowId: string;
+  replies: ConversationMessage[];
+  clinicTimezone: string;
+  onResolve: (messageId: string) => Promise<void>;
+}) {
+  const [selected, setSelected] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  if (!replies.length)
+    return (
+      <p>
+        Send a manual reply and wait for delivery before confirming this request
+        is answered.
+      </p>
+    );
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (
+          pending ||
+          !confirmed ||
+          !replies.some((reply) => reply.id === selected)
+        )
+          return;
+        setPending(true);
+        setError('');
+        void onResolve(selected)
+          .catch((failure: unknown) => {
+            setError(errorMessage(failure));
+          })
+          .finally(() => {
+            setPending(false);
+          });
+      }}
+    >
+      <label htmlFor={`request-reply-${rowId}`}>Delivered reply</label>
+      <MaterialSelect
+        id={`request-reply-${rowId}`}
+        value={selected}
+        disabled={pending}
+        onChange={(event) => {
+          setSelected(event.target.value);
+          setConfirmed(false);
+        }}
+      >
+        <option value="">Choose a reply</option>
+        {replies.map((reply) => (
+          <option key={reply.id} value={reply.id}>
+            {formatClinicDateTime(reply.createdAt, clinicTimezone)} ·{' '}
+            {reply.textBody?.slice(0, 100) ?? 'WhatsApp reply'}
+          </option>
+        ))}
+      </MaterialSelect>
+      {selected && (
+        <p className="inbox-resolution-reply">
+          {replies.find((reply) => reply.id === selected)?.textBody ??
+            'Review the delivered message in the conversation.'}
+        </p>
+      )}
+      <label>
+        <input
+          type="checkbox"
+          checked={confirmed}
+          disabled={pending}
+          onChange={(event) => {
+            setConfirmed(event.target.checked);
+          }}
+        />
+        This reply fully answers the request
+      </label>
+      {error && <p role="alert">{error}</p>}
+      <MaterialButton
+        type="submit"
+        disabled={
+          pending ||
+          !confirmed ||
+          !replies.some((reply) => reply.id === selected)
+        }
+      >
+        {pending ? 'Confirming…' : 'Confirm answered'}
+      </MaterialButton>
+    </form>
   );
 }

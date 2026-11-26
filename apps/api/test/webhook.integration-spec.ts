@@ -1,3 +1,4 @@
+import { PortfolioObligationResolutionService } from '../src/portfolio/turns/portfolio-obligation-resolution.service.js';
 import { retractStagedContactMemory } from '../src/portfolio/turns/memory-store.js';
 import { PortfolioTurnModelService } from '../src/portfolio/turns/portfolio-turn-model.service.js';
 import { OutboundMessageProcessor } from '../src/whatsapp/outbound/outbound-message-processor.service.js';
@@ -1626,6 +1627,7 @@ describe('WhatsApp webhook verification and deduplication', () => {
     'TAKEOVER',
     'MEMORY_RETRACTED',
     'CARRIED_REQUEST',
+    'OWNER_RESOLVED',
   ] as const)(
     'commits and sends one frozen V2 reply with final gate: %s',
     async (scenario) => {
@@ -1639,6 +1641,7 @@ describe('WhatsApp webhook verification and deduplication', () => {
             'TAKEOVER',
             'MEMORY_RETRACTED',
             'CARRIED_REQUEST',
+            'OWNER_RESOLVED',
           ].indexOf(scenario),
         ).padStart(2, '0');
       const original = await database.client.clinic.findUniqueOrThrow({
@@ -1719,6 +1722,7 @@ describe('WhatsApp webhook verification and deduplication', () => {
           }),
         );
       let carriedTurnId: string | undefined;
+      let resolutionOwnerId: string | undefined;
       const expectedCalls = scenario === 'CARRIED_REQUEST' ? 2 : 1;
       try {
         if (scenario === 'CARRIED_REQUEST') {
@@ -1821,6 +1825,51 @@ describe('WhatsApp webhook verification and deduplication', () => {
             admission.contactId,
             'OWNER',
           );
+        if (scenario === 'OWNER_RESOLVED') {
+          const owner = await database.client.user.create({
+            data: {
+              email: `resolution-${randomUUID()}@example.test`,
+              name: 'Resolution fixture owner',
+              passwordHash: 'synthetic-unusable-password-hash',
+              emailVerifiedAt: new Date(),
+            },
+          });
+          resolutionOwnerId = owner.id;
+          const membership = await database.client.clinicUser.create({
+            data: { clinicId, userId: owner.id, role: 'OWNER' },
+          });
+          const reply = await database.client.message.create({
+            data: {
+              clinicId,
+              conversationId: inbound.conversationId,
+              direction: 'OUTBOUND',
+              senderType: 'USER',
+              sentByUserId: owner.id,
+              messageType: 'TEXT',
+              status: 'DELIVERED',
+              textBody: 'Owner answered the fixture request',
+              providerMessageId: `wamid.manual.${randomUUID()}`,
+            },
+          });
+          const obligation =
+            await database.client.responseObligation.findFirstOrThrow({
+              where: { clinicId, sourceTurnId: admission.turnId },
+            });
+          await app.get(PortfolioObligationResolutionService).resolve(
+            {
+              clinicId,
+              role: 'OWNER',
+              membershipId: membership.id,
+              permissions: ['CONVERSATION_WRITE'],
+              timezone: 'UTC',
+              currency: 'USD',
+            },
+            owner.id,
+            inbound.conversationId,
+            obligation.id,
+            { messageId: reply.id, confirmsRequestAnswered: true },
+          );
+        }
         const sends = sentProviderIds.length;
         await app.get(OutboundMessageProcessor).process(outboundJob);
         await app.get(OutboundMessageProcessor).process(outboundJob);
@@ -1836,7 +1885,21 @@ describe('WhatsApp webhook verification and deduplication', () => {
             await database.client.responseObligation.findFirstOrThrow({
               where: { clinicId, sourceTurnId: admission.turnId },
             }),
-          ).toMatchObject({ state: 'DELIVERY_FAILED_NEEDS_RECOVERY' });
+          ).toMatchObject({
+            state:
+              scenario === 'OWNER_RESOLVED'
+                ? 'RESOLVED'
+                : 'DELIVERY_FAILED_NEEDS_RECOVERY',
+          });
+          if (scenario === 'OWNER_RESOLVED')
+            expect(
+              await database.client.conversationTurn.findUniqueOrThrow({
+                where: { id: admission.turnId },
+              }),
+            ).toMatchObject({
+              status: 'COMPLETED',
+              terminalReason: 'OWNER_CONFIRMED_DELIVERED_REPLY',
+            });
           return;
         }
         expect(sentProviderIds).toHaveLength(sends + 1);
@@ -1918,6 +1981,10 @@ describe('WhatsApp webhook verification and deduplication', () => {
         expect(sentProviderIds).toHaveLength(sends + 1);
       } finally {
         model.mockRestore();
+        if (resolutionOwnerId)
+          await database.client.user.delete({
+            where: { id: resolutionOwnerId },
+          });
         await database.client.whatsAppConnection.update({
           where: { id: connectionId },
           data: originalConnection,

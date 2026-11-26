@@ -9,7 +9,7 @@ export async function reconcileTurnDelivery(
 ): Promise<void> {
   const envelope = await tx.portfolioTurnEnvelope.findUnique({
     where: { clinicId_messageId: { clinicId, messageId } },
-    include: { obligations: true },
+    include: { obligations: { orderBy: { obligationId: 'asc' } } },
   });
   if (!envelope) return;
   for (const link of envelope.obligations) {
@@ -79,14 +79,28 @@ export async function reconcileTurnDelivery(
     },
     select: { sourceTurnId: true },
   });
-  for (const turnId of new Set([
-    envelope.turnId,
-    ...sources.map((item) => item.sourceTurnId),
-  ])) {
+  await completeResolvedTurns(
+    tx,
+    clinicId,
+    envelope.conversationId,
+    [envelope.turnId, ...sources.map((item) => item.sourceTurnId)],
+    'DELIVERY_CONFIRMED',
+  );
+}
+
+/** Caller serializes obligation mutations; completion never authorizes a send. */
+export async function completeResolvedTurns(
+  tx: Prisma.TransactionClient,
+  clinicId: string,
+  conversationId: string,
+  turnIds: readonly string[],
+  terminalReason: 'DELIVERY_CONFIRMED' | 'OWNER_CONFIRMED_DELIVERED_REPLY',
+): Promise<void> {
+  for (const turnId of [...new Set(turnIds)].sort()) {
     const remaining = await tx.responseObligation.count({
       where: {
         clinicId,
-        conversationId: envelope.conversationId,
+        conversationId,
         sourceTurnId: turnId,
         state: { not: 'RESOLVED' },
       },
@@ -95,11 +109,11 @@ export async function reconcileTurnDelivery(
       await tx.conversationTurn.updateMany({
         where: {
           clinicId,
-          conversationId: envelope.conversationId,
+          conversationId,
           id: turnId,
           status: { in: ['COMMITTED', 'DEFERRED'] },
         },
-        data: { status: 'COMPLETED', terminalReason: 'DELIVERY_CONFIRMED' },
+        data: { status: 'COMPLETED', terminalReason },
       });
     }
   }
