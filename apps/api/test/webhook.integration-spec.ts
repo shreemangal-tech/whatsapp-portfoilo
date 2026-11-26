@@ -2141,6 +2141,227 @@ describe('WhatsApp webhook verification and deduplication', () => {
     },
   );
 
+  it.each([
+    'RECOVERY_VALID_OUTAGE',
+    'RECOVERY_DISABLED_BEFORE_SEND',
+    'RECOVERY_VERSION_CHANGED_BEFORE_SEND',
+    'RECOVERY_NOT_ENABLED',
+  ] as const)(
+    'enforces owner-approved recovery copy through V2 frozen dispatch without resolving open obligations: %s',
+    async (scenario) => {
+      const testPhone =
+        '1415555089' +
+        String(
+          [
+            'RECOVERY_VALID_OUTAGE',
+            'RECOVERY_DISABLED_BEFORE_SEND',
+            'RECOVERY_VERSION_CHANGED_BEFORE_SEND',
+            'RECOVERY_NOT_ENABLED',
+          ].indexOf(scenario),
+        );
+      const original = await database.client.clinic.findUniqueOrThrow({
+        where: { id: clinicId },
+        select: { businessWorkspace: true, portfolioActivatedAt: true },
+      });
+      await database.client.clinic.update({
+        where: { id: clinicId },
+        data: { businessWorkspace: true, portfolioActivatedAt: new Date() },
+      });
+      await database.client.portfolioAutomationRuntime.create({
+        data: { clinicId, engineVersion: 2, phase: 'ACTIVE' },
+      });
+      const originalConnection =
+        await database.client.whatsAppConnection.findUniqueOrThrow({
+          where: { id: connectionId },
+          select: { connectionStatus: true },
+        });
+      await database.client.whatsAppConnection.update({
+        where: { id: connectionId },
+        data: { connectionStatus: 'CONNECTED' },
+      });
+      const recoveryText =
+        'Our business owner received your question and will reply shortly.';
+      const enabled = scenario !== 'RECOVERY_NOT_ENABLED';
+      await database.client.portfolioAssistant.upsert({
+        where: { clinicId },
+        create: {
+          clinicId,
+          aiEnabled: true,
+          welcomeText: 'Fixture greeting',
+          fallbackText: 'Owner custom fallback wording.',
+          recoveryVersion: enabled ? 1 : 0,
+          recoveryEnabled: enabled,
+          recoveryText: enabled ? recoveryText : null,
+          recoveryApprovedAt: enabled ? new Date() : null,
+          itemsJson: [],
+        },
+        update: {
+          aiEnabled: true,
+          recoveryVersion: enabled ? 1 : 0,
+          recoveryEnabled: enabled,
+          recoveryText: enabled ? recoveryText : null,
+          recoveryApprovedAt: enabled ? new Date() : null,
+          itemsJson: [],
+        },
+      });
+      const model = vi
+        .spyOn(app.get(PortfolioTurnModelService), 'evaluate')
+        .mockResolvedValue(null);
+      try {
+        const eventId = `wamid.v2-recovery.${randomUUID()}`;
+        await signedPost(
+          inboundPayload(
+            phoneNumberId,
+            eventId,
+            'Do you accept custom timelines for enterprise work?',
+            testPhone,
+          ),
+        ).expect(200);
+        const event = await database.client.webhookEvent.findFirstOrThrow({
+          where: { clinicId, eventKey: eventId },
+        });
+        const job = queue.jobs.get(event.id);
+        if (!job) throw new Error('Expected V2 recovery ingress job');
+        await processor.process(job);
+        await database.client.webhookEvent.update({
+          where: { id: event.id },
+          data: { receivedAt: new Date(Date.now() - 5000) },
+        });
+        await app.get(PortfolioTurnGroupingService).reconcile();
+        const inbound = await database.client.message.findFirstOrThrow({
+          where: { clinicId, providerMessageId: eventId },
+        });
+        const admission =
+          await database.client.portfolioTurnAdmission.findUniqueOrThrow({
+            where: { clinicId_messageId: { clinicId, messageId: inbound.id } },
+          });
+        if (!admission.turnId) throw new Error('Expected assigned turn');
+        if (scenario === 'RECOVERY_NOT_ENABLED') {
+          expect(
+            await database.client.conversationTurn.findUniqueOrThrow({
+              where: { id: admission.turnId },
+            }),
+          ).toMatchObject({ status: 'DEFERRED' });
+          expect(
+            await database.client.portfolioTurnEnvelope.count({
+              where: { clinicId, turnId: admission.turnId },
+            }),
+          ).toBe(0);
+          expect(
+            await database.client.responseObligation.findFirstOrThrow({
+              where: { clinicId, sourceTurnId: admission.turnId },
+            }),
+          ).toMatchObject({ state: 'OPEN' });
+          return;
+        }
+        expect(
+          await database.client.conversationTurn.findUniqueOrThrow({
+            where: { id: admission.turnId },
+          }),
+        ).toMatchObject({ status: 'COMMITTED' });
+        const envelope =
+          await database.client.portfolioTurnEnvelope.findFirstOrThrow({
+            where: { clinicId, turnId: admission.turnId },
+          });
+        const outboundJob = outboundQueue.jobs.get(envelope.messageId);
+        if (!outboundJob) throw new Error('Expected committed recovery job');
+        if (scenario === 'RECOVERY_DISABLED_BEFORE_SEND') {
+          await database.client.portfolioAssistant.update({
+            where: { clinicId },
+            data: { recoveryEnabled: false, recoveryVersion: 2 },
+          });
+        }
+        if (scenario === 'RECOVERY_VERSION_CHANGED_BEFORE_SEND') {
+          await database.client.portfolioAssistant.update({
+            where: { clinicId },
+            data: {
+              recoveryVersion: 2,
+              recoveryText: 'Updated owner recovery wording.',
+              recoveryApprovedAt: new Date(),
+            },
+          });
+        }
+        const sends = sentProviderIds.length;
+        await app.get(OutboundMessageProcessor).process(outboundJob);
+        if (scenario !== 'RECOVERY_VALID_OUTAGE') {
+          expect(sentProviderIds).toHaveLength(sends);
+          expect(
+            await database.client.message.findUniqueOrThrow({
+              where: { id: envelope.messageId },
+            }),
+          ).toMatchObject({ status: 'FAILED' });
+          expect(
+            await database.client.responseObligation.findFirstOrThrow({
+              where: { clinicId, sourceTurnId: admission.turnId },
+            }),
+          ).toMatchObject({ state: 'OPEN' });
+          return;
+        }
+        expect(sentProviderIds).toHaveLength(sends + 1);
+        const sent = await database.client.message.findUniqueOrThrow({
+          where: { id: envelope.messageId },
+        });
+        expect(sent).toMatchObject({ status: 'SENT', textBody: recoveryText });
+        if (!sent.providerMessageId)
+          throw new Error('Expected provider message ID');
+        await signedPost(
+          statusPayload(
+            phoneNumberId,
+            sent.providerMessageId,
+            'delivered',
+            String(Math.floor(Date.now() / 1000)),
+            undefined,
+            envelope.messageId,
+            testPhone,
+          ),
+        ).expect(200);
+        const receipt = await database.client.webhookEvent.findFirstOrThrow({
+          where: {
+            clinicId,
+            eventKey: { startsWith: `${sent.providerMessageId}:` },
+            payloadJson: { path: ['status'], equals: 'DELIVERED' },
+          },
+        });
+        const receiptJob = queue.jobs.get(receipt.id);
+        if (!receiptJob) throw new Error('Expected delivery receipt job');
+        await processor.process(receiptJob);
+        // Approved recovery never marks the customer request answered or completes the turn.
+        expect(
+          await database.client.responseObligation.findFirstOrThrow({
+            where: { clinicId, sourceTurnId: admission.turnId },
+          }),
+        ).toMatchObject({ state: 'OPEN' });
+        expect(
+          await database.client.conversationTurn.findUniqueOrThrow({
+            where: { id: admission.turnId },
+          }),
+        ).toMatchObject({ status: 'COMMITTED' });
+      } finally {
+        model.mockRestore();
+        await database.client.portfolioAssistant.updateMany({
+          where: { clinicId },
+          data: {
+            recoveryVersion: 0,
+            recoveryEnabled: false,
+            recoveryText: null,
+            recoveryApprovedAt: null,
+          },
+        });
+        await database.client.whatsAppConnection.update({
+          where: { id: connectionId },
+          data: originalConnection,
+        });
+        await database.client.portfolioAutomationRuntime.delete({
+          where: { clinicId },
+        });
+        await database.client.clinic.update({
+          where: { id: clinicId },
+          data: original,
+        });
+      }
+    },
+  );
+
   it.each(['ACTIVE', 'PAUSED'] as const)(
     'persists V2 ownership without a V1 reply while %s',
     async (phase) => {

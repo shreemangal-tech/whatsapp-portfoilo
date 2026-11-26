@@ -97,6 +97,10 @@ export class ContextBuilder {
             businessInstructions: true,
             updatedAt: true,
             aiEnabled: true,
+            recoveryVersion: true,
+            recoveryEnabled: true,
+            recoveryText: true,
+            recoveryApprovedAt: true,
           },
         },
       },
@@ -342,6 +346,17 @@ export class ContextBuilder {
       turnId,
       inbound.map((item) => redactConversationContacts(item.text)).join('\n'),
     );
+    const approvedRecovery =
+      configuration.recoveryEnabled &&
+      configuration.recoveryVersion > 0 &&
+      configuration.recoveryText &&
+      configuration.recoveryApprovedAt
+        ? {
+            version: configuration.recoveryVersion,
+            text: configuration.recoveryText,
+            approvedAt: configuration.recoveryApprovedAt.toISOString(),
+          }
+        : null;
     const revisions = {
       automationRevision: lane.automationRevision,
       memoryEpoch: lane.patient.memoryEpoch,
@@ -365,6 +380,14 @@ export class ContextBuilder {
         ['runtime', hash(runtimePin)],
         ['history', hash(historicalEvidence)],
         ['pendingAdmissions', hash(pendingAdmissions)],
+        [
+          'approvedRecovery',
+          hash({
+            version: configuration.recoveryVersion,
+            enabled: configuration.recoveryEnabled,
+            text: configuration.recoveryText ?? null,
+          }),
+        ],
       ]),
       leaseFence: fence.toString(),
     };
@@ -384,6 +407,8 @@ export class ContextBuilder {
       },
       publishedFacts,
       behavioralRules: configuration.businessInstructions,
+      // Server-only operational authority; not included in the model prompt.
+      approvedRecovery,
       historicalEvidence,
       customerFacts,
       // Preserve competing evidence without presenting either as settled truth.

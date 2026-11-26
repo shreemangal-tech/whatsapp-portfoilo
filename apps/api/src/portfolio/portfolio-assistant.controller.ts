@@ -1,3 +1,4 @@
+import { PortfolioApprovedRecoveryService } from './portfolio-approved-recovery.service.js';
 import { Body, Controller, Get, Post, Put } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -17,7 +18,10 @@ import { PortfolioAssistantService } from './portfolio-assistant.service.js';
 @ApiTags('portfolio-assistant')
 @Controller({ path: 'business/current/assistant', version: '1' })
 export class PortfolioAssistantController {
-  constructor(private readonly assistant: PortfolioAssistantService) {}
+  constructor(
+    private readonly assistant: PortfolioAssistantService,
+    private readonly recovery: PortfolioApprovedRecoveryService,
+  ) {}
 
   @Get()
   @RequireClinicPermissions('CLINIC_READ')
@@ -28,6 +32,22 @@ export class PortfolioAssistantController {
     @CurrentClinic() clinic: ClinicContext,
   ): Promise<BusinessAssistantConfig> {
     return this.assistant.get(clinic.clinicId, clinic.role);
+  }
+
+  @Get('recovery-copy')
+  @RequireClinicPermissions('CLINIC_READ')
+  getRecovery(@CurrentClinic() clinic: ClinicContext) {
+    return this.recovery.get(clinic);
+  }
+
+  @Put('recovery-copy')
+  @RequireClinicPermissions('CLINIC_UPDATE')
+  approveRecovery(
+    @CurrentClinic() clinic: ClinicContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() input: unknown,
+  ) {
+    return this.recovery.approve(clinic, user.id, input);
   }
 
   @Post('preview')

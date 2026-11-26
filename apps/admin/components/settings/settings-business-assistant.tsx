@@ -9,11 +9,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  approvedRecoveryCopySchema,
   businessAssistantConfigSchema,
   businessAssistantItemLimit,
   defaultBusinessAssistantText,
   updateBusinessAssistantConfigSchema,
   businessAssistantPreviewResponseSchema,
+  type ApprovedRecoveryCopy,
   type BusinessAssistantPreviewResponse,
   type BusinessAssistantConfig,
   type BusinessAssistantItem,
@@ -872,6 +874,221 @@ export function SettingsBusinessAssistant({
           </div>
         </details>
       </SettingsForm>
+      <ApprovedRecoveryApproval
+        clinicId={clinicId}
+        token={token}
+        assistantRevision={saved.updatedAt}
+      />
     </section>
+  );
+}
+
+function ApprovedRecoveryApproval({
+  clinicId,
+  token,
+  assistantRevision,
+}: {
+  clinicId: string;
+  token: string;
+  assistantRevision: string;
+}) {
+  const [state, setState] = useState<
+    | { status: 'loading' }
+    | { status: 'error'; message: string }
+    | { status: 'ready'; saved: ApprovedRecoveryCopy }
+  >({ status: 'loading' });
+  const [text, setText] = useState('');
+  const [enabled, setEnabled] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setState({ status: 'loading' });
+    void apiRequest(
+      '/business/current/assistant/recovery-copy',
+      approvedRecoveryCopySchema,
+      { clinicId, token, signal: controller.signal },
+    )
+      .then((saved) => {
+        if (controller.signal.aborted) return;
+        setState({ status: 'ready', saved });
+        setText(saved.text ?? '');
+        setEnabled(saved.enabled);
+        setConfirmed(false);
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setState({ status: 'error', message: errorMessage(reason) });
+        }
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [clinicId, token, assistantRevision, reload]);
+
+  if (state.status === 'loading') {
+    return (
+      <SettingsCard title="Approved automated recovery wording">
+        <p role="status">Loading approved recovery wording…</p>
+      </SettingsCard>
+    );
+  }
+  if (state.status === 'error') {
+    return (
+      <SettingsCard title="Approved automated recovery wording">
+        <p role="alert">{state.message}</p>
+        <MaterialButton
+          type="button"
+          variant="outlined"
+          onClick={() => {
+            setReload((value) => value + 1);
+          }}
+        >
+          Retry
+        </MaterialButton>
+      </SettingsCard>
+    );
+  }
+  const { saved } = state;
+  if (!saved.configured) {
+    return (
+      <SettingsCard title="Approved automated recovery wording">
+        <p>
+          Publish your assistant settings before approving recovery wording.
+        </p>
+      </SettingsCard>
+    );
+  }
+  const trimmed = text.trim();
+  const isDefaultFallback =
+    trimmed.replace(/\s+/g, ' ') ===
+    defaultBusinessAssistantText.fallbackText.replace(/\s+/g, ' ');
+  return (
+    <SettingsCard
+      title="Approved automated recovery wording"
+      description="Explicitly approve exact wording for automated deferral when AI is unavailable or cannot verify an answer. Unresolved customer questions stay tracked in Inbox until answered."
+    >
+      <form
+        className={styles.fields}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (saving) return;
+          if (!trimmed) {
+            setError('Write recovery wording before approving it.');
+            setFeedback('');
+            return;
+          }
+          if (isDefaultFallback) {
+            setError('Write your own recovery wording before approving it.');
+            setFeedback('');
+            return;
+          }
+          if (!confirmed) {
+            setError('Confirm you approve this exact wording before saving.');
+            setFeedback('');
+            return;
+          }
+          setSaving(true);
+          setError('');
+          setFeedback('');
+          void apiRequest(
+            '/business/current/assistant/recovery-copy',
+            approvedRecoveryCopySchema,
+            {
+              clinicId,
+              token,
+              method: 'PUT',
+              body: {
+                expectedVersion: saved.version,
+                enabled,
+                text: trimmed,
+                approvesExactWording: true,
+              },
+            },
+          )
+            .then((updated) => {
+              setState({ status: 'ready', saved: updated });
+              setText(updated.text ?? '');
+              setEnabled(updated.enabled);
+              setConfirmed(false);
+              setFeedback(
+                updated.enabled
+                  ? `Approved recovery copy v${String(updated.version)} enabled.`
+                  : `Approved recovery copy v${String(updated.version)} saved (disabled).`,
+              );
+            })
+            .catch((reason: unknown) => {
+              setError(errorMessage(reason));
+            })
+            .finally(() => {
+              setSaving(false);
+            });
+        }}
+      >
+        <p>
+          Status:{' '}
+          <strong>
+            {saved.version === 0
+              ? 'Not yet approved'
+              : saved.enabled
+                ? `Approved v${String(saved.version)} (enabled)`
+                : `Approved v${String(saved.version)} (disabled)`}
+          </strong>
+        </p>
+        <label className="settings-v2-field">
+          <span>Approved recovery wording</span>
+          <textarea
+            rows={3}
+            maxLength={500}
+            disabled={saving}
+            value={text}
+            placeholder="Write the exact message sent when AI cannot answer automatically."
+            onChange={(event) => {
+              setText(event.target.value);
+              setConfirmed(false);
+              setFeedback('');
+              setError('');
+            }}
+          />
+        </label>
+        <div className={styles.questionActions}>
+          <label>
+            <input
+              type="checkbox"
+              disabled={saving}
+              checked={enabled}
+              onChange={(event) => {
+                setEnabled(event.target.checked);
+                setFeedback('');
+              }}
+            />{' '}
+            Enable approved recovery reply when AI cannot answer
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              disabled={saving}
+              checked={confirmed}
+              onChange={(event) => {
+                setConfirmed(event.target.checked);
+                setError('');
+              }}
+            />{' '}
+            I approve this exact wording for automatic recovery
+          </label>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {feedback && <p role="status">{feedback}</p>}
+        <div>
+          <MaterialButton type="submit" disabled={saving}>
+            {saving ? 'Approving…' : 'Approve recovery wording'}
+          </MaterialButton>
+        </div>
+      </form>
+    </SettingsCard>
   );
 }

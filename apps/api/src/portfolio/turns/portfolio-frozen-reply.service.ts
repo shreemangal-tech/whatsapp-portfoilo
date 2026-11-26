@@ -25,6 +25,7 @@ export const committedReplyPlanSchema = z.strictObject({
     leaseFence: z.string(),
   }),
   readResults: z.array(availabilityReadSchema).optional(),
+  approvedRecoveryVersion: z.number().int().positive().optional(),
   envelopes: z
     .array(
       z.strictObject({
@@ -139,6 +140,47 @@ export class PortfolioFrozenReplyService {
       ))
     )
       return false;
+    if (parsed.data.approvedRecoveryVersion !== undefined) {
+      const recovery = current.approvedRecovery;
+      if (
+        recovery?.version !== parsed.data.approvedRecoveryVersion ||
+        recovery.text !== text ||
+        parsed.data.envelopes.length !== 1 ||
+        reads.length
+      )
+        return false;
+      const [envelope] = envelopes;
+      if (
+        envelope.evidenceIds.length !== 1 ||
+        envelope.evidenceIds[0] !==
+          `approved-recovery:${clinicId}:${String(recovery.version)}`
+      )
+        return false;
+      const obligations = await tx.responseObligation.findMany({
+        where: {
+          clinicId,
+          conversationId: link.conversationId,
+          sourceTurnId: link.turnId,
+        },
+        select: { sourceSpanId: true, state: true },
+      });
+      if (
+        !current.inbound.every(
+          (span) =>
+            envelope.spanIds.includes(span.id) &&
+            obligations.some(
+              (item) => item.sourceSpanId === span.id && item.state === 'OPEN',
+            ),
+        )
+      )
+        return false;
+      // A recovery acknowledgement is never a delivered answer to an obligation.
+      return (
+        (await tx.portfolioObligationEnvelope.count({
+          where: { clinicId, messageId },
+        })) === 0
+      );
+    }
     const source = new Set([
       ...current.inbound.map((span) => span.id),
       ...current.obligations.map((item) => item.sourceSpanId),

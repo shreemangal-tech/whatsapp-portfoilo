@@ -78,10 +78,11 @@ export class PortfolioTurnProcessorService {
             },
           });
         }
-        if (fresh && proposal && proposal.candidates.length > 0) {
-          const answered = new Set(
-            proposal.candidates.flatMap((unit) => unit.spanIds),
-          );
+        const candidates = proposal?.candidates ?? [];
+        const recovery =
+          fresh && candidates.length === 0 ? current.approvedRecovery : null;
+        if (fresh && (candidates.length > 0 || recovery)) {
+          const answered = new Set(candidates.flatMap((unit) => unit.spanIds));
           await tx.responseObligation.createMany({
             data: context.inbound.map((span) => ({
               ...scope,
@@ -103,9 +104,17 @@ export class PortfolioTurnProcessorService {
             },
             data: { state: 'PLANNED' },
           });
-          const text = proposal.candidates
-            .map((unit) => unit.text)
-            .join('\n\n');
+          const text = recovery
+            ? recovery.text
+            : candidates.map((unit) => unit.text).join('\n\n');
+          const deliveredSpanIds = recovery
+            ? context.inbound.map((span) => span.id)
+            : [...answered];
+          const evidenceIds = recovery
+            ? [
+                `approved-recovery:${scope.clinicId}:${String(recovery.version)}`,
+              ]
+            : [...new Set(candidates.flatMap((unit) => unit.evidenceIds))];
           const staged = await this.outbound.stageAutomationMessage(tx, {
             clinicId: scope.clinicId,
             conversationId: scope.conversationId,
@@ -176,16 +185,13 @@ export class PortfolioTurnProcessorService {
             turnId: lease.turnId,
             revisions: after.revisions,
             readResults,
+            ...(recovery ? { approvedRecoveryVersion: recovery.version } : {}),
             envelopes: [
               {
                 messageId: message.id,
                 text,
-                spanIds: [...answered],
-                evidenceIds: [
-                  ...new Set(
-                    proposal.candidates.flatMap((unit) => unit.evidenceIds),
-                  ),
-                ],
+                spanIds: deliveredSpanIds,
+                evidenceIds,
               },
             ],
           });

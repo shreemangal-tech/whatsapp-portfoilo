@@ -387,3 +387,5 @@ export * from './business-assistant.js';
 export * from './portfolio-tasks.js';
 
 export * from './response-obligation.js';
+
+export * from './approved-recovery.js';

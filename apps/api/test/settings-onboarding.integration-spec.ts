@@ -7,8 +7,10 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  approvedRecoveryCopySchema,
   authResponseSchema,
   clinicMessageCapabilitiesSchema,
+  defaultBusinessAssistantText,
   teamMemberSchema,
   whatsappConnectionSchema,
   whatsappConnectionTestResultSchema,
@@ -209,7 +211,7 @@ describe('settings and onboarding', () => {
   }
 
   function api(
-    method: 'delete' | 'get' | 'patch' | 'post',
+    method: 'delete' | 'get' | 'patch' | 'post' | 'put',
     path: string,
     selectedClinic = clinicId,
     token = ownerToken,
@@ -678,5 +680,175 @@ describe('settings and onboarding', () => {
     expect(after.accessTokenCiphertext).not.toBe(before.accessTokenCiphertext);
     expect(after.verifyTokenCiphertext).not.toBe(before.verifyTokenCiphertext);
     expect(after.verifyTokenHash).toBeNull();
+  });
+
+  it('requires verified owner approval, version concurrency, and non-default recovery wording', async () => {
+    const business = await database.client.clinic.create({
+      data: {
+        currency: 'USD',
+        entitlementMode: 'LEGACY_FULL_ACCESS',
+        name: 'Recovery Copy Business',
+        slug: `recovery-copy-${suffix}`,
+        timezone: 'UTC',
+        businessWorkspace: true,
+        portfolioActivatedAt: new Date(),
+      },
+    });
+    const otherBusiness = await database.client.clinic.create({
+      data: {
+        currency: 'USD',
+        entitlementMode: 'LEGACY_FULL_ACCESS',
+        name: 'Other Recovery Business',
+        slug: `recovery-copy-other-${suffix}`,
+        timezone: 'UTC',
+        businessWorkspace: true,
+        portfolioActivatedAt: new Date(),
+      },
+    });
+    await database.client.clinicUser.create({
+      data: { clinicId: business.id, role: 'OWNER', userId: ownerId },
+    });
+    await database.client.clinicUser.create({
+      data: {
+        clinicId: business.id,
+        role: 'RECEPTIONIST',
+        userId: receptionistId,
+      },
+    });
+    try {
+      await api(
+        'get',
+        '/api/v1/business/current/assistant/recovery-copy',
+        business.id,
+        receptionistToken,
+      ).expect(403);
+      await api(
+        'get',
+        '/api/v1/business/current/assistant/recovery-copy',
+        otherBusiness.id,
+        ownerToken,
+      ).expect(403);
+      const unconfigured = approvedRecoveryCopySchema.parse(
+        (
+          await api(
+            'get',
+            '/api/v1/business/current/assistant/recovery-copy',
+            business.id,
+          ).expect(200)
+        ).body,
+      );
+      expect(unconfigured).toMatchObject({
+        configured: false,
+        version: 0,
+        enabled: false,
+        text: null,
+      });
+      await api(
+        'put',
+        '/api/v1/business/current/assistant/recovery-copy',
+        business.id,
+      )
+        .send({
+          expectedVersion: 0,
+          enabled: true,
+          text: 'Our owner will review your message shortly.',
+          approvesExactWording: true,
+        })
+        .expect(409);
+
+      await api('put', '/api/v1/business/current/assistant', business.id)
+        .send({
+          welcomeText: 'Welcome to Recovery Business.',
+          fallbackText: 'Owner custom fallback wording.',
+          items: [],
+        })
+        .expect(200);
+
+      await api(
+        'put',
+        '/api/v1/business/current/assistant/recovery-copy',
+        business.id,
+      )
+        .send({
+          expectedVersion: 0,
+          enabled: true,
+          text: defaultBusinessAssistantText.fallbackText,
+          approvesExactWording: true,
+        })
+        .expect(400);
+
+      const approved = approvedRecoveryCopySchema.parse(
+        (
+          await api(
+            'put',
+            '/api/v1/business/current/assistant/recovery-copy',
+            business.id,
+          )
+            .send({
+              expectedVersion: 0,
+              enabled: true,
+              text: 'Thanks for waiting — the owner will follow up with you personally.',
+              approvesExactWording: true,
+            })
+            .expect(200)
+        ).body,
+      );
+      expect(approved).toMatchObject({
+        configured: true,
+        version: 1,
+        enabled: true,
+        text: 'Thanks for waiting — the owner will follow up with you personally.',
+      });
+      expect(approved.approvedAt).not.toBeNull();
+      await api(
+        'put',
+        '/api/v1/business/current/assistant/recovery-copy',
+        business.id,
+      )
+        .send({
+          expectedVersion: 0,
+          enabled: false,
+          text: 'Stale overwrite attempt.',
+          approvesExactWording: true,
+        })
+        .expect(409);
+
+      const disabled = approvedRecoveryCopySchema.parse(
+        (
+          await api(
+            'put',
+            '/api/v1/business/current/assistant/recovery-copy',
+            business.id,
+          )
+            .send({
+              expectedVersion: 1,
+              enabled: false,
+              text: 'Thanks for waiting — the owner will follow up with you personally.',
+              approvesExactWording: true,
+            })
+            .expect(200)
+        ).body,
+      );
+      expect(disabled).toMatchObject({
+        configured: true,
+        version: 2,
+        enabled: false,
+      });
+      expect(
+        await database.client.auditLog.count({
+          where: {
+            clinicId: business.id,
+            action: 'PORTFOLIO_RECOVERY_COPY_APPROVED',
+          },
+        }),
+      ).toBe(2);
+    } finally {
+      await database.client.auditLog.deleteMany({
+        where: { clinicId: { in: [business.id, otherBusiness.id] } },
+      });
+      await database.client.clinic.deleteMany({
+        where: { id: { in: [business.id, otherBusiness.id] } },
+      });
+    }
   });
 });

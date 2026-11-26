@@ -195,6 +195,18 @@ export async function installDeterministicApi(
       if (path === '/clinics/current' && method === 'GET') {
         return json(route, 200, clinicProfile());
       }
+      if (
+        path === '/business/current/assistant/recovery-copy' &&
+        method === 'GET'
+      ) {
+        return json(route, 200, {
+          configured: true,
+          version: 0,
+          enabled: false,
+          text: null,
+          approvedAt: null,
+        });
+      }
       if (path === '/whatsapp/connection' && method === 'GET') {
         return json(route, 200, whatsappConnection());
       }

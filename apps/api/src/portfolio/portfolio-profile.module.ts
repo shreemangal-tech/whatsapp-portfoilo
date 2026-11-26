@@ -1,3 +1,4 @@
+import { PortfolioApprovedRecoveryService } from './portfolio-approved-recovery.service.js';
 import { Module } from '@nestjs/common';
 
 import { AuditModule } from '../audit/audit.module.js';
@@ -23,6 +24,7 @@ import { PortfolioMeetingsService } from './portfolio-meetings.service.js';
     PortfolioProfileService,
     PortfolioIntentIndexerService,
     PortfolioAssistantService,
+    PortfolioApprovedRecoveryService,
     PortfolioWorkspaceService,
     PortfolioMeetingsService,
   ],

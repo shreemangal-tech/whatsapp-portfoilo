@@ -545,6 +545,8 @@ model User {
 
   portfolioTasks PortfolioTask[]
 
+  approvedRecoveryCopies PortfolioAssistant[] @relation("PortfolioRecoveryApprover")
+
   @@map("users")
 }
 
@@ -1510,6 +1512,12 @@ model PortfolioMeeting {
 
 /** PostgreSQL profile for the single-owner business. */
 model PortfolioAssistant {
+  recoveryVersion Int @default(0) @map("recovery_version")
+  recoveryEnabled Boolean @default(false) @map("recovery_enabled")
+  recoveryText String? @map("recovery_text") @db.VarChar(500)
+  recoveryApprovedAt DateTime? @map("recovery_approved_at") @db.Timestamptz(3)
+  recoveryApprovedById String? @map("recovery_approved_by_id") @db.Uuid
+  recoveryApprovedBy User? @relation("PortfolioRecoveryApprover", fields: [recoveryApprovedById], references: [id], onDelete: SetNull, map: "portfolio_assistants_recovery_approver_fkey")
   aiEnabled    Boolean  @default(false) @map("ai_enabled")
   leadAnalysisEnabled Boolean @default(false) @map("lead_analysis_enabled")
   clinicId     String   @id @map("clinic_id") @db.Uuid
