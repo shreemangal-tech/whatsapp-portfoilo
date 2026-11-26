@@ -24,6 +24,24 @@ export const memoryProposalSchema = z.strictObject({
 });
 export type MemoryProposal = z.infer<typeof memoryProposalSchema>;
 
+export function assertSafeMemoryText(raw: string): string {
+  const value = raw.trim();
+  const containsUnsafeControl = Array.from(value).some((character) => {
+    const point = character.codePointAt(0) ?? 0;
+    return (
+      point <= 8 ||
+      point === 11 ||
+      point === 12 ||
+      (point >= 14 && point <= 31) ||
+      (point >= 127 && point <= 159) ||
+      (point >= 0x202a && point <= 0x202e) ||
+      (point >= 0x2066 && point <= 0x2069)
+    );
+  });
+  if (!value || containsUnsafeControl) throw new Error('MEMORY_VALUE_INVALID');
+  return value;
+}
+
 export function validateMemorySource(
   raw: unknown,
   messages: readonly { id: string; text: string; observedAt: Date }[],
@@ -44,20 +62,7 @@ export function validateMemorySource(
       proposal.quote
   )
     throw new Error('MEMORY_SOURCE_INVALID');
-  const value = proposal.quote.trim();
-  const containsUnsafeControl = Array.from(value).some((character) => {
-    const point = character.codePointAt(0) ?? 0;
-    return (
-      point <= 8 ||
-      point === 11 ||
-      point === 12 ||
-      (point >= 14 && point <= 31) ||
-      (point >= 127 && point <= 159) ||
-      (point >= 0x202a && point <= 0x202e) ||
-      (point >= 0x2066 && point <= 0x2069)
-    );
-  });
-  if (!value || containsUnsafeControl) throw new Error('MEMORY_VALUE_INVALID');
+  const value = assertSafeMemoryText(proposal.quote);
   // Exact customer text only; semantic evidence still requires independent
   // review. Monetary values are customer claims, never official prices.
   return {

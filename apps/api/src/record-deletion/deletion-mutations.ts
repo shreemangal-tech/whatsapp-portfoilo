@@ -29,6 +29,10 @@ export async function purgeRecord(
 ): Promise<void> {
   switch (resource) {
     case 'patients': {
+      const patient = await tx.patient.findFirst({
+        where: { clinicId, id },
+        select: { whatsappE164: true },
+      });
       const messages = await tx.message.findMany({
         where: {
           clinicId,
@@ -46,6 +50,79 @@ export async function purgeRecord(
           })),
           skipDuplicates: true,
         });
+      const inquiryScope: Prisma.PortfolioInquiryWhereInput = {
+        clinicId,
+        OR: [
+          { contactId: id },
+          ...(patient?.whatsappE164
+            ? [{ customerPhone: patient.whatsappE164 }]
+            : []),
+        ],
+      };
+      const inquiries = await tx.portfolioInquiry.findMany({
+        where: inquiryScope,
+        select: { id: true },
+      });
+      const inquiryIds = inquiries.map((item) => item.id);
+      const conversations = await tx.conversation.findMany({
+        where: { clinicId, patientId: id },
+        select: { id: true },
+      });
+      const conversationIds = conversations.map((item) => item.id);
+      await tx.portfolioObjectiveEvidence.deleteMany({
+        where: {
+          clinicId,
+          OR: [
+            { contactId: id },
+            ...(inquiryIds.length ? [{ inquiryId: { in: inquiryIds } }] : []),
+          ],
+        },
+      });
+      await tx.customerMemoryFact.deleteMany({
+        where: {
+          clinicId,
+          OR: [
+            { contactId: id },
+            ...(inquiryIds.length ? [{ inquiryId: { in: inquiryIds } }] : []),
+          ],
+        },
+      });
+      await tx.customerMemoryTombstone.deleteMany({
+        where: {
+          clinicId,
+          OR: [
+            { contactId: id },
+            ...(inquiryIds.length ? [{ inquiryId: { in: inquiryIds } }] : []),
+          ],
+        },
+      });
+      await tx.responseObligation.deleteMany({
+        where: {
+          clinicId,
+          OR: [
+            { contactId: id },
+            ...(inquiryIds.length ? [{ inquiryId: { in: inquiryIds } }] : []),
+          ],
+        },
+      });
+      if (inquiryIds.length) {
+        await tx.portfolioInquiry.deleteMany({
+          where: { clinicId, id: { in: inquiryIds } },
+        });
+      }
+      if (patient?.whatsappE164) {
+        await tx.portfolioMeeting.deleteMany({
+          where: { clinicId, customerPhone: patient.whatsappE164 },
+        });
+      }
+      if (conversationIds.length) {
+        await tx.portfolioTurnAdmission.deleteMany({
+          where: { clinicId, conversationId: { in: conversationIds } },
+        });
+        await tx.portfolioAiReplyAttempt.deleteMany({
+          where: { clinicId, conversationId: { in: conversationIds } },
+        });
+      }
       await tx.appointment.deleteMany({ where: { clinicId, patientId: id } });
       await tx.conversation.deleteMany({ where: { clinicId, patientId: id } });
       await tx.patient.deleteMany({ where: { clinicId, id } });
@@ -74,6 +151,17 @@ export async function purgeRecord(
       await tx.plan.delete({ where: { id } });
       break;
     case 'clinics':
+      await tx.portfolioObjectiveEvidence.deleteMany({
+        where: { clinicId: id },
+      });
+      await tx.customerMemoryFact.deleteMany({ where: { clinicId: id } });
+      await tx.customerMemoryTombstone.deleteMany({ where: { clinicId: id } });
+      await tx.responseObligation.deleteMany({ where: { clinicId: id } });
+      await tx.portfolioTurnAdmission.deleteMany({ where: { clinicId: id } });
+      await tx.portfolioAiReplyAttempt.deleteMany({ where: { clinicId: id } });
+      await tx.portfolioInquiry.deleteMany({ where: { clinicId: id } });
+      await tx.portfolioMeeting.deleteMany({ where: { clinicId: id } });
+      await tx.portfolioTask.deleteMany({ where: { clinicId: id } });
       await tx.webhookEvent.deleteMany({ where: { clinicId: id } });
       await tx.appointment.deleteMany({ where: { clinicId: id } });
       await tx.conversation.deleteMany({ where: { clinicId: id } });

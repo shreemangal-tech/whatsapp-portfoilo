@@ -1,0 +1,1310 @@
+import { createHmac, randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+import { AppModule } from '../src/app.module.js';
+import { configureApplication } from '../src/app.setup.js';
+import { PasswordHasher } from '../src/auth/password-hasher.service.js';
+import { DatabaseService } from '../src/database/database.service.js';
+import { ObjectiveHistorySearch } from '../src/portfolio/objectives/objective-history-search.js';
+import { PortfolioLeadIntelligenceService } from '../src/portfolio/portfolio-lead-intelligence.service.js';
+import { ContextBuilder } from '../src/portfolio/turns/context-builder.js';
+import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
+import {
+  eraseContactMemory,
+  persistVerifiedMemory,
+} from '../src/portfolio/turns/memory-store.js';
+import { PortfolioTurnGroupingService } from '../src/portfolio/turns/portfolio-turn-grouping.service.js';
+import { CredentialCipher } from '../src/whatsapp/credentials/credential-cipher.js';
+import { OutboundMessageProcessor } from '../src/whatsapp/outbound/outbound-message-processor.service.js';
+import { WebhookEventProcessor } from '../src/whatsapp/processing/webhook-event-processor.service.js';
+
+process.env.AUTH_SECRET ??= 'test-only-auth-secret-at-least-32-characters';
+process.env.TOKEN_ENCRYPTION_KEY ??= Buffer.alloc(32, 13).toString('base64url');
+process.env.TOKEN_ENCRYPTION_KEY_VERSION ??= '1';
+
+function signMeta(rawBody: string, secret: string): string {
+  return 'sha256=' + createHmac('sha256', secret).update(rawBody).digest('hex');
+}
+
+function openRouterJson(content: unknown): Response {
+  return new Response(
+    JSON.stringify({
+      choices: [
+        {
+          finish_reason: 'stop',
+          message: { content: JSON.stringify(content) },
+        },
+      ],
+      usage: { prompt_tokens: 40, completion_tokens: 20, cost: 0.0001 },
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+}
+
+interface ParsedTurnRequest {
+  schemaName?: string;
+  spans: { id: string; messageId: string }[];
+  memoryActionResults: {
+    evidenceId: string;
+    segmentId: string;
+    capability: string;
+  }[];
+}
+
+function parseUrlTarget(url: string | URL | Request): string {
+  if (typeof url === 'string') return url;
+  if (url instanceof URL) return url.toString();
+  return url.url;
+}
+
+function parseBodyText(init?: RequestInit): string {
+  return typeof init?.body === 'string' ? init.body : '';
+}
+
+function parseTurnRequest(bodyText: string): ParsedTurnRequest {
+  const body = JSON.parse(bodyText || '{}') as {
+    response_format?: { json_schema?: { name?: string } };
+    messages?: { content: string }[];
+  };
+  const userJson = JSON.parse(body.messages?.[1]?.content ?? '{}') as {
+    spans?: { id: string; messageId: string }[];
+    memoryActionResults?: {
+      evidenceId: string;
+      segmentId: string;
+      capability: string;
+    }[];
+  };
+  return {
+    ...(body.response_format?.json_schema?.name
+      ? { schemaName: body.response_format.json_schema.name }
+      : {}),
+    spans: userJson.spans ?? [],
+    memoryActionResults: userJson.memoryActionResults ?? [],
+  };
+}
+
+describe('P2 memory, objective, erasure & owner memory control integration', () => {
+  const prevEnv = {
+    ENABLE_WORKERS: process.env.ENABLE_WORKERS,
+    META_APP_SECRET: process.env.META_APP_SECRET,
+    OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+    PORTFOLIO_ANALYZER_MODEL: process.env.PORTFOLIO_ANALYZER_MODEL,
+    PORTFOLIO_VERIFIER_MODEL: process.env.PORTFOLIO_VERIFIER_MODEL,
+    PORTFOLIO_LEAD_AI_MODEL: process.env.PORTFOLIO_LEAD_AI_MODEL,
+    PORTFOLIO_LEAD_VERIFIER_MODEL: process.env.PORTFOLIO_LEAD_VERIFIER_MODEL,
+    PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE:
+      process.env.PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE,
+  };
+  const metaSecret = 'test-meta-secret-p2-memory';
+  const clinicIds: string[] = [];
+  const userIds: string[] = [];
+
+  let app: INestApplication;
+  let db: DatabaseService;
+  let cipher: CredentialCipher;
+  let passwords: PasswordHasher;
+  let webhookProcessor: WebhookEventProcessor;
+  let grouping: PortfolioTurnGroupingService;
+  let outboundProcessor: OutboundMessageProcessor;
+  let leadAi: PortfolioLeadIntelligenceService;
+
+  beforeAll(async () => {
+    process.env.ENABLE_WORKERS = 'false';
+    process.env.META_APP_SECRET = metaSecret;
+    process.env.OPENROUTER_API_KEY = 'sk-or-test-p2-memory';
+    process.env.PORTFOLIO_ANALYZER_MODEL = 'openai/gpt-4o-mini';
+    process.env.PORTFOLIO_VERIFIER_MODEL = 'openai/gpt-4o-mini';
+    process.env.PORTFOLIO_LEAD_AI_MODEL = 'openai/gpt-4o-mini';
+    process.env.PORTFOLIO_LEAD_VERIFIER_MODEL = 'openai/gpt-4o-mini';
+    process.env.PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE = '50';
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = moduleRef.createNestApplication({ rawBody: true });
+    configureApplication(app);
+    await app.init();
+
+    db = app.get(DatabaseService);
+    cipher = app.get(CredentialCipher);
+    passwords = app.get(PasswordHasher);
+    webhookProcessor = app.get(WebhookEventProcessor);
+    grouping = app.get(PortfolioTurnGroupingService);
+    outboundProcessor = app.get(OutboundMessageProcessor);
+    leadAi = app.get(PortfolioLeadIntelligenceService);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    if (clinicIds.length) {
+      await db.client.portfolioObjectiveEvidence.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.customerMemoryFact.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.customerMemoryTombstone.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.responseObligation.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.portfolioTurnAdmission.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.portfolioAiReplyAttempt.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.portfolioInquiry.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.portfolioMeeting.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.portfolioObligationEnvelope.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.portfolioTurnEnvelope.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.portfolioTask.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.conversationTurn.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.portfolioMeetingNotice.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.portfolioMeeting.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.portfolioAutomationRuntime.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.portfolioCalendar.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.webhookEvent.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.auditLog.deleteMany({
+        where: {
+          OR: [
+            { clinicId: { in: clinicIds } },
+            { actorUserId: { in: userIds } },
+          ],
+        },
+      });
+      await db.client.conversation.deleteMany({
+        where: { clinicId: { in: clinicIds } },
+      });
+      await db.client.clinic.deleteMany({ where: { id: { in: clinicIds } } });
+    }
+    if (userIds.length) {
+      await db.client.user.deleteMany({ where: { id: { in: userIds } } });
+    }
+    await app.close();
+    process.env.ENABLE_WORKERS = prevEnv.ENABLE_WORKERS;
+    process.env.META_APP_SECRET = prevEnv.META_APP_SECRET;
+    process.env.OPENROUTER_API_KEY = prevEnv.OPENROUTER_API_KEY;
+    process.env.PORTFOLIO_ANALYZER_MODEL = prevEnv.PORTFOLIO_ANALYZER_MODEL;
+    process.env.PORTFOLIO_VERIFIER_MODEL = prevEnv.PORTFOLIO_VERIFIER_MODEL;
+    process.env.PORTFOLIO_LEAD_AI_MODEL = prevEnv.PORTFOLIO_LEAD_AI_MODEL;
+    process.env.PORTFOLIO_LEAD_VERIFIER_MODEL =
+      prevEnv.PORTFOLIO_LEAD_VERIFIER_MODEL;
+    process.env.PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE =
+      prevEnv.PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE;
+  });
+
+  async function seedV2Tenant(options?: { withAssistantFaq?: boolean }) {
+    const uniq = randomUUID().replace(/-/g, '').slice(0, 10);
+    const digits =
+      `${String(Date.now())}${String(Math.floor(Math.random() * 900 + 100))}`.slice(
+        0,
+        15,
+      );
+    const phoneNumberId = `88${digits}`.slice(0, 15);
+    const clinic = await db.client.clinic.create({
+      data: {
+        name: `Portfolio Studio ${uniq}`,
+        slug: `portfolio-studio-${uniq}`,
+        timezone: 'Asia/Kolkata',
+        currency: 'INR',
+        status: 'ACTIVE',
+        entitlementMode: 'LEGACY_FULL_ACCESS',
+        portfolioActivatedAt: new Date(),
+        portfolioProfile: {
+          create: {
+            ownerName: 'Asha Mehta',
+            category: 'AGENCY',
+            description: 'Brand identity and web design studio.',
+          },
+        },
+        portfolioAssistant: {
+          create: {
+            aiEnabled: true,
+            leadAnalysisEnabled: true,
+            responseTargetMinutes: 30,
+            welcomeText: 'Hello from Portfolio Studio!',
+            fallbackText: 'The owner will reply shortly.',
+            businessInstructions: 'Answer concisely from published facts.',
+            itemsJson: options?.withAssistantFaq
+              ? [
+                  {
+                    id: '11111111-1111-4111-8111-111111111111',
+                    question: 'Services',
+                    answer: 'We design brand identities and websites.',
+                    keywords: ['website', 'brand'],
+                    enabled: true,
+                    showInMenu: true,
+                  },
+                ]
+              : [],
+          },
+        },
+        portfolioAutomationRuntime: {
+          create: {
+            engineVersion: 2,
+            phase: 'ACTIVE',
+            revision: 1,
+          },
+        },
+      },
+    });
+    clinicIds.push(clinic.id);
+
+    const password = 'OwnerPassword123!';
+    const passwordHash = await passwords.hash(password);
+    const ownerEmail = `owner-${uniq}@example.test`;
+    const ownerUser = await db.client.user.create({
+      data: {
+        email: ownerEmail,
+        name: 'Asha Mehta',
+        passwordHash,
+        emailVerifiedAt: new Date(),
+      },
+    });
+    userIds.push(ownerUser.id);
+    await db.client.clinicUser.create({
+      data: {
+        clinicId: clinic.id,
+        userId: ownerUser.id,
+        role: 'OWNER',
+        status: 'ACTIVE',
+      },
+    });
+
+    const encryptedAccess = cipher.encrypt('meta-token-test');
+    const encryptedVerify = cipher.encrypt(`verify_${uniq}`);
+    const connection = await db.client.whatsAppConnection.create({
+      data: {
+        clinicId: clinic.id,
+        provider: 'META',
+        wabaId: `waba_${uniq}`,
+        phoneNumberId,
+        displayPhoneNumber: `+9198${digits.slice(-8)}`,
+        accessTokenCiphertext: encryptedAccess.ciphertext,
+        tokenKeyVersion: encryptedAccess.keyVersion,
+        verifyTokenCiphertext: encryptedVerify.ciphertext,
+        verifyTokenHash: cipher.hashLookup(`verify_${uniq}`),
+        connectionStatus: 'CONNECTED',
+        credentialsStatus: 'VALIDATED',
+        assetsStatus: 'VALIDATED',
+      },
+    });
+
+    const loginRes = await request(app.getHttpServer() as Server)
+      .post('/api/v1/auth/login')
+      .send({ identifier: ownerEmail, password })
+      .expect(200);
+    const body = loginRes.body as { accessToken: string };
+    return {
+      clinic,
+      connection,
+      phoneNumberId,
+      ownerUser,
+      ownerToken: body.accessToken,
+      headers: {
+        Authorization: `Bearer ${body.accessToken}`,
+        'X-Clinic-Id': clinic.id,
+      },
+    };
+  }
+
+  async function ingestCustomerMessage(
+    clinicId: string,
+    whatsappConnectionId: string,
+    phoneNumberId: string,
+    customerPhone: string,
+    textBody: string,
+  ) {
+    const providerMessageId = `wamid.p2mem.${randomUUID()}`;
+    const payload = {
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: `waba-${randomUUID()}`,
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                messaging_product: 'whatsapp',
+                metadata: { phone_number_id: phoneNumberId },
+                contacts: [
+                  {
+                    wa_id: customerPhone.replace('+', ''),
+                    profile: { name: 'Lead' },
+                  },
+                ],
+                messages: [
+                  {
+                    from: customerPhone.replace('+', ''),
+                    id: providerMessageId,
+                    timestamp: String(Math.floor(Date.now() / 1000)),
+                    type: 'text',
+                    text: { body: textBody },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const rawBody = JSON.stringify(payload);
+    await request(app.getHttpServer() as Server)
+      .post('/webhooks/whatsapp')
+      .set('x-hub-signature-256', signMeta(rawBody, metaSecret))
+      .set('content-type', 'application/json')
+      .send(rawBody)
+      .expect(200);
+
+    const event = await db.client.webhookEvent.findFirstOrThrow({
+      where: { clinicId },
+      orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+    });
+    await webhookProcessor.process({
+      clinicId,
+      whatsappConnectionId,
+      webhookEventId: event.id,
+    });
+
+    const admission = await db.client.portfolioTurnAdmission.findFirstOrThrow({
+      where: {
+        clinicId,
+        message: { providerMessageId },
+      },
+      orderBy: [{ createdAt: 'desc' }],
+    });
+    const aged = new Date(Date.now() - 15_000);
+    await db.client.webhookEvent.update({
+      where: { id: event.id },
+      data: { receivedAt: aged },
+    });
+    await db.client.portfolioTurnAdmission.update({
+      where: {
+        clinicId_messageId: { clinicId, messageId: admission.messageId },
+      },
+      data: { createdAt: aged },
+    });
+    const message = await db.client.message.findUniqueOrThrow({
+      where: { id: admission.messageId },
+    });
+    const conversation = await db.client.conversation.findUniqueOrThrow({
+      where: { id: message.conversationId },
+    });
+    return { message, conversation };
+  }
+
+  async function deliverLatestOutbound(
+    clinicId: string,
+    whatsappConnectionId: string,
+    conversationId: string,
+  ): Promise<{ deliveredTexts: string[] }> {
+    const queued = await db.client.message.findMany({
+      where: {
+        clinicId,
+        conversationId,
+        direction: 'OUTBOUND',
+        status: 'QUEUED',
+      },
+      orderBy: [{ createdAt: 'asc' }],
+    });
+    const deliveredTexts: string[] = [];
+    for (const outbound of queued) {
+      await outboundProcessor.process({
+        clinicId,
+        whatsappConnectionId,
+        messageId: outbound.id,
+      });
+      const refreshed = await db.client.message.findUniqueOrThrow({
+        where: { id: outbound.id },
+      });
+      if (refreshed.status === 'SENT' && refreshed.textBody) {
+        deliveredTexts.push(refreshed.textBody);
+      }
+    }
+    return { deliveredTexts };
+  }
+
+  function mockTurnRouter(
+    sentPayloads: string[],
+    handlers: {
+      analyze: (req: ParsedTurnRequest) => unknown;
+      compose?: (req: ParsedTurnRequest) => unknown;
+      verify: (req: ParsedTurnRequest) => unknown;
+    },
+  ) {
+    return vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+      const target = parseUrlTarget(url);
+      const bodyText = parseBodyText(init);
+      if (target.includes('graph.facebook.com')) {
+        sentPayloads.push(bodyText);
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ messages: [{ id: `wamid.out.${randomUUID()}` }] }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+        );
+      }
+      const req = parseTurnRequest(bodyText);
+      if (req.schemaName === 'portfolio_turn_analysis') {
+        return Promise.resolve(openRouterJson(handlers.analyze(req)));
+      }
+      if (req.schemaName === 'portfolio_turn_composition' && handlers.compose) {
+        return Promise.resolve(openRouterJson(handlers.compose(req)));
+      }
+      return Promise.resolve(openRouterJson(handlers.verify(req)));
+    });
+  }
+
+  it('executes V2 CREATE_INQUIRY, RECORD_MEMORY (Indic/short names), CORRECT_MEMORY, ERASE_MEMORY (T050, T053, T054, T055), ERASE_CONTACT_MEMORY & REQUEST_OWNER E2E', async () => {
+    const { clinic, connection, phoneNumberId } = await seedV2Tenant({
+      withAssistantFaq: true,
+    });
+    const customerPhone = `+9198${String(Math.floor(10_000_000 + Math.random() * 89_000_000))}`;
+    const sentPayloads: string[] = [];
+
+    // Turn 1: CREATE_INQUIRY + RECORD_MEMORY (Indic name with combining marks T047 + company + budget linked via objectiveSegmentRef)
+    const msg1Text =
+      'My name is कविता\u200D\nMy company is Acme Studios\nMy budget is 45000 INR\nNeed website redesign';
+    const ingested1 = await ingestCustomerMessage(
+      clinic.id,
+      connection.id,
+      phoneNumberId,
+      customerPhone,
+      msg1Text,
+    );
+    const scope = {
+      clinicId: clinic.id,
+      conversationId: ingested1.conversation.id,
+      contactId: ingested1.conversation.patientId,
+    };
+
+    const nameQuote = 'कविता\u200D';
+    const companyQuote = 'Acme Studios';
+    const budgetQuote = '45000 INR';
+    mockTurnRouter(sentPayloads, {
+      analyze: (req) => {
+        const [s0, s1, s2, s3] = req.spans;
+        if (!s0 || !s1 || !s2 || !s3) throw new Error('Expected 4 spans');
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 'seg-inq',
+                spanIds: [s3.id],
+                topic: 'Website redesign inquiry',
+                kind: 'ACTION',
+                evidenceRefs: [],
+                action: {
+                  capability: 'CREATE_INQUIRY',
+                  input: {
+                    sourceSpanId: s3.id,
+                    subject: 'Website redesign project',
+                  },
+                },
+              },
+              {
+                id: 'seg-name',
+                spanIds: [s0.id],
+                topic: 'Customer name',
+                kind: 'ACTION',
+                evidenceRefs: [],
+                action: {
+                  capability: 'RECORD_MEMORY',
+                  input: {
+                    field: 'customerName',
+                    sourceSpanId: s0.id,
+                    messageId: s0.messageId,
+                    startUtf16: msg1Text.indexOf(nameQuote),
+                    endUtf16: msg1Text.indexOf(nameQuote) + nameQuote.length,
+                    quote: nameQuote,
+                  },
+                },
+              },
+              {
+                id: 'seg-company',
+                spanIds: [s1.id],
+                topic: 'Company name',
+                kind: 'ACTION',
+                evidenceRefs: [],
+                action: {
+                  capability: 'RECORD_MEMORY',
+                  input: {
+                    field: 'businessName',
+                    sourceSpanId: s1.id,
+                    messageId: s1.messageId,
+                    startUtf16: msg1Text.indexOf(companyQuote),
+                    endUtf16:
+                      msg1Text.indexOf(companyQuote) + companyQuote.length,
+                    quote: companyQuote,
+                  },
+                },
+              },
+              {
+                id: 'seg-budget',
+                spanIds: [s2.id],
+                topic: 'Budget',
+                kind: 'ACTION',
+                evidenceRefs: [],
+                action: {
+                  capability: 'RECORD_MEMORY',
+                  input: {
+                    field: 'budget',
+                    objectiveSegmentRef: 'seg-inq',
+                    sourceSpanId: s2.id,
+                    messageId: s2.messageId,
+                    startUtf16: msg1Text.indexOf(budgetQuote),
+                    endUtf16:
+                      msg1Text.indexOf(budgetQuote) + budgetQuote.length,
+                    quote: budgetQuote,
+                  },
+                },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u-draft',
+              spanIds: req.spans.map((s) => s.id),
+              evidenceIds: ['business-profile'],
+              text: 'Noted.',
+            },
+          ],
+        };
+      },
+      compose: (req) => ({
+        units: [
+          {
+            id: 'u1',
+            spanIds: req.spans.map((s) => s.id),
+            evidenceIds: req.memoryActionResults.map((m) => m.evidenceId),
+            text: `Thanks ${nameQuote}, noted ${companyQuote} with budget ${budgetQuote} for website redesign.`,
+          },
+        ],
+      }),
+      verify: () => ({
+        replyAccepted: true,
+        units: [{ id: 'u1', accepted: true }],
+      }),
+    });
+
+    await grouping.reconcile();
+    const delivery1 = await deliverLatestOutbound(
+      clinic.id,
+      connection.id,
+      ingested1.conversation.id,
+    );
+    expect(delivery1.deliveredTexts[0]).toContain(companyQuote);
+
+    const patientAfter1 = await db.client.patient.findUniqueOrThrow({
+      where: { clinicId_id: { clinicId: clinic.id, id: scope.contactId } },
+    });
+    expect(patientAfter1.name).toBe(nameQuote);
+    const inquiriesAfter1 = await db.client.portfolioInquiry.findMany({
+      where: { clinicId: clinic.id, contactId: scope.contactId },
+    });
+    expect(inquiriesAfter1).toHaveLength(1);
+    const createdInquiry = inquiriesAfter1[0];
+    if (!createdInquiry) throw new Error('Expected created inquiry');
+    expect(createdInquiry.subject).toBe('Website redesign project');
+
+    const companyFact = await db.client.customerMemoryFact.findFirstOrThrow({
+      where: {
+        clinicId: clinic.id,
+        contactId: scope.contactId,
+        field: 'businessName',
+        status: 'ACTIVE',
+      },
+    });
+    const budgetFact = await db.client.customerMemoryFact.findFirstOrThrow({
+      where: {
+        clinicId: clinic.id,
+        contactId: scope.contactId,
+        field: 'budget',
+        inquiryId: createdInquiry.id,
+        status: 'ACTIVE',
+      },
+    });
+
+    // Turn 2 (T050): Erase businessName via ERASE_MEMORY
+    const msg2Text = 'Forget my company name';
+    const ingested2 = await ingestCustomerMessage(
+      clinic.id,
+      connection.id,
+      phoneNumberId,
+      customerPhone,
+      msg2Text,
+    );
+    mockTurnRouter(sentPayloads, {
+      analyze: (req) => {
+        const [s0] = req.spans;
+        if (!s0) throw new Error('Expected 1 span');
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 'seg-erase',
+                spanIds: [s0.id],
+                topic: 'Erase company name',
+                kind: 'ACTION',
+                evidenceRefs: [],
+                action: {
+                  capability: 'ERASE_MEMORY',
+                  input: {
+                    factRef: companyFact.id,
+                    confirmationSpanId: s0.id,
+                  },
+                },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u-draft',
+              spanIds: [s0.id],
+              evidenceIds: ['business-profile'],
+              text: 'Working on it.',
+            },
+          ],
+        };
+      },
+      compose: (req) => ({
+        units: [
+          {
+            id: 'u-erased',
+            spanIds: req.spans.map((s) => s.id),
+            evidenceIds: req.memoryActionResults.map((m) => m.evidenceId),
+            text: 'Your company detail has been erased.',
+          },
+        ],
+      }),
+      verify: () => ({
+        replyAccepted: true,
+        units: [{ id: 'u-erased', accepted: true }],
+      }),
+    });
+    await grouping.reconcile();
+    const delivery2 = await deliverLatestOutbound(
+      clinic.id,
+      connection.id,
+      ingested2.conversation.id,
+    );
+    expect(delivery2.deliveredTexts[0]).toContain('erased');
+
+    const patientAfter2 = await db.client.patient.findUniqueOrThrow({
+      where: { clinicId_id: { clinicId: clinic.id, id: scope.contactId } },
+    });
+    expect(patientAfter2.memoryEpoch).toBe(1);
+    expect(patientAfter2.name).toBe(nameQuote);
+
+    const retractedCompany =
+      await db.client.customerMemoryFact.findUniqueOrThrow({
+        where: { id: companyFact.id },
+      });
+    expect(retractedCompany.status).toBe('RETRACTED');
+    expect(retractedCompany.value).toBeNull();
+    const survivingBudget =
+      await db.client.customerMemoryFact.findUniqueOrThrow({
+        where: { id: budgetFact.id },
+      });
+    expect(survivingBudget.status).toBe('ACTIVE');
+    expect(survivingBudget.memoryEpoch).toBe(1);
+
+    // T053: Pre-watermark quote cannot be re-recorded for erased field
+    await expect(
+      db.client.$transaction((tx) =>
+        persistVerifiedMemory(
+          tx,
+          scope,
+          {
+            turnId: randomUUID(),
+            workerId: 'w',
+            fence: 1n,
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+          {
+            memoryEpoch: patientAfter2.memoryEpoch,
+            memoryRevision: patientAfter2.memoryRevision,
+          },
+          {
+            field: 'businessName',
+            inquiryId: null,
+            messageId: ingested1.message.id,
+            startUtf16: msg1Text.indexOf(companyQuote),
+            endUtf16: msg1Text.indexOf(companyQuote) + companyQuote.length,
+            quote: companyQuote,
+          },
+        ),
+      ),
+    ).rejects.toThrow();
+
+    // T054 + T055: Pre-watermark recentDialogue & historical search are excluded; NEW post-watermark message IS accepted!
+    const msg3Text = 'My new company is Beta Labs';
+    const ingested3 = await ingestCustomerMessage(
+      clinic.id,
+      connection.id,
+      phoneNumberId,
+      customerPhone,
+      msg3Text,
+    );
+    await new DurableTurnStore(db.client).stageAdmittedGroupInTransaction(
+      db.client,
+      scope,
+      { quietMs: 1000, maxWaitMs: 3000, maxMessages: 15 },
+    );
+    const lease3 = await db.client.conversationTurn.findFirstOrThrow({
+      where: { ...scope, status: 'PENDING' },
+      orderBy: [{ createdAt: 'desc' }],
+    });
+    const expires3 = new Date(Date.now() + 60_000);
+    const claim3 = await db.client.conversationTurn.update({
+      where: { id: lease3.id },
+      data: {
+        status: 'CLAIMED',
+        leaseOwner: 'test-inspect',
+        leaseClaimedAt: new Date(),
+        leaseExpiresAt: expires3,
+        leaseFence: { increment: 1 },
+      },
+    });
+    const inspectLease3 = {
+      turnId: claim3.id,
+      workerId: 'test-inspect',
+      fence: claim3.leaseFence,
+      expiresAt: expires3,
+    };
+    const built3 = await new ContextBuilder(db.client).build(
+      scope,
+      inspectLease3,
+    );
+    expect(built3.status).toBe('READY');
+    if (built3.status === 'READY') {
+      expect(built3.customerFacts.some((f) => f.field === 'businessName')).toBe(
+        false,
+      );
+      expect(
+        built3.recentDialogue.some((m) => m.text.includes(companyQuote)),
+      ).toBe(false);
+    }
+    const hist3 = await new ObjectiveHistorySearch(db.client).search(
+      scope,
+      inspectLease3,
+      companyQuote,
+    );
+    expect(hist3.status).toBe('READY');
+    if (hist3.status === 'READY') {
+      expect(hist3.matches.some((r) => r.text.includes(companyQuote))).toBe(
+        false,
+      );
+    }
+    await db.client.conversationTurn.update({
+      where: { id: claim3.id },
+      data: {
+        status: 'PENDING',
+        leaseOwner: null,
+        leaseClaimedAt: null,
+        leaseExpiresAt: null,
+      },
+    });
+
+    // T055 + T048 + CORRECT_MEMORY
+    const newCompany = 'Beta Labs';
+    const shortName = 'अ';
+    mockTurnRouter(sentPayloads, {
+      analyze: (req) => {
+        const [s0] = req.spans;
+        if (!s0) throw new Error('Expected 1 span');
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 'seg-newco',
+                spanIds: [s0.id],
+                topic: 'New company name',
+                kind: 'ACTION',
+                evidenceRefs: [],
+                action: {
+                  capability: 'RECORD_MEMORY',
+                  input: {
+                    field: 'businessName',
+                    sourceSpanId: s0.id,
+                    messageId: s0.messageId,
+                    startUtf16: msg3Text.indexOf(newCompany),
+                    endUtf16: msg3Text.indexOf(newCompany) + newCompany.length,
+                    quote: newCompany,
+                  },
+                },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u-draft',
+              spanIds: [s0.id],
+              evidenceIds: ['business-profile'],
+              text: 'Noted.',
+            },
+          ],
+        };
+      },
+      compose: (req) => ({
+        units: [
+          {
+            id: 'u-newco',
+            spanIds: req.spans.map((s) => s.id),
+            evidenceIds: req.memoryActionResults.map((m) => m.evidenceId),
+            text: `Saved ${newCompany}.`,
+          },
+        ],
+      }),
+      verify: () => ({
+        replyAccepted: true,
+        units: [{ id: 'u-newco', accepted: true }],
+      }),
+    });
+    await grouping.reconcile();
+    const delivery3 = await deliverLatestOutbound(
+      clinic.id,
+      connection.id,
+      ingested3.conversation.id,
+    );
+    expect(delivery3.deliveredTexts[0]).toContain(newCompany);
+
+    // Turn 4: CORRECT_MEMORY customerName to single-char Indic 'अ' (T048) + REQUEST_OWNER
+    const msg4Text = `Call me ${shortName}\nHave the owner call me`;
+    const ingested4 = await ingestCustomerMessage(
+      clinic.id,
+      connection.id,
+      phoneNumberId,
+      customerPhone,
+      msg4Text,
+    );
+    const activeNameFact = await db.client.customerMemoryFact.findFirstOrThrow({
+      where: {
+        clinicId: clinic.id,
+        contactId: scope.contactId,
+        field: 'customerName',
+        status: 'ACTIVE',
+      },
+    });
+    mockTurnRouter(sentPayloads, {
+      analyze: (req) => {
+        const [s0, s1] = req.spans;
+        if (!s0 || !s1) throw new Error('Expected 2 spans');
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 'seg-cor-name',
+                spanIds: [s0.id],
+                topic: 'Correct name',
+                kind: 'CORRECTION',
+                evidenceRefs: [],
+                action: {
+                  capability: 'CORRECT_MEMORY',
+                  input: {
+                    factRef: activeNameFact.id,
+                    sourceSpanId: s0.id,
+                    messageId: s0.messageId,
+                    startUtf16: msg4Text.indexOf(shortName),
+                    endUtf16: msg4Text.indexOf(shortName) + shortName.length,
+                    quote: shortName,
+                  },
+                },
+              },
+              {
+                id: 'seg-owner',
+                spanIds: [s1.id],
+                topic: 'Owner callback requested',
+                kind: 'ACTION',
+                evidenceRefs: [],
+                action: { capability: 'REQUEST_OWNER', input: {} },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u-draft',
+              spanIds: req.spans.map((s) => s.id),
+              evidenceIds: ['business-profile'],
+              text: 'Okay.',
+            },
+          ],
+        };
+      },
+      compose: (req) => ({
+        units: [
+          {
+            id: 'u-hand',
+            spanIds: req.spans.map((s) => s.id),
+            evidenceIds: req.memoryActionResults.map((m) => m.evidenceId),
+            text: `Updated your name to ${shortName} and notified the owner to call you.`,
+          },
+        ],
+      }),
+      verify: () => ({
+        replyAccepted: true,
+        units: [{ id: 'u-hand', accepted: true }],
+      }),
+    });
+
+    await grouping.reconcile();
+    const delivery4 = await deliverLatestOutbound(
+      clinic.id,
+      connection.id,
+      ingested4.conversation.id,
+    );
+    expect(delivery4.deliveredTexts[0]).toContain('notified the owner');
+
+    const patientAfter4 = await db.client.patient.findUniqueOrThrow({
+      where: { clinicId_id: { clinicId: clinic.id, id: scope.contactId } },
+    });
+    expect(patientAfter4.name).toBe(shortName);
+
+    const convAfter4 = await db.client.conversation.findUniqueOrThrow({
+      where: { id: ingested4.conversation.id },
+    });
+    expect(convAfter4.mode).toBe('HUMAN');
+    expect(convAfter4.handoffReason).toBe('OWNER_REQUESTED');
+    expect(convAfter4.takenOverAt).toBeNull();
+    expect(
+      await db.client.portfolioTask.count({
+        where: { clinicId: clinic.id },
+      }),
+    ).toBeGreaterThanOrEqual(1);
+
+    // Subsequent inbound message while HUMAN_PENDING does NOT invoke AI turn
+    const aiBeforeCount = await db.client.portfolioAiReplyAttempt.count({
+      where: { clinicId: clinic.id },
+    });
+    await ingestCustomerMessage(
+      clinic.id,
+      connection.id,
+      phoneNumberId,
+      customerPhone,
+      'Are you there?',
+    );
+    await grouping.reconcile();
+    const aiAfterCount = await db.client.portfolioAiReplyAttempt.count({
+      where: { clinicId: clinic.id },
+    });
+    expect(aiAfterCount).toBe(aiBeforeCount);
+  });
+
+  it('prevents T051 lead analysis resurrection and T052 stale outbound delivery across concurrent erasure', async () => {
+    const { clinic, connection, phoneNumberId } = await seedV2Tenant();
+    const customerPhone = `+9198${String(Math.floor(10_000_000 + Math.random() * 89_000_000))}`;
+    const ingested = await ingestCustomerMessage(
+      clinic.id,
+      connection.id,
+      phoneNumberId,
+      customerPhone,
+      'Hi, my name is Priya at Zenith Corp and I need an audit.',
+    );
+    const contactId = ingested.conversation.patientId;
+    await db.client.portfolioTurnAdmission.update({
+      where: {
+        clinicId_messageId: {
+          clinicId: clinic.id,
+          messageId: ingested.message.id,
+        },
+      },
+      data: { state: 'BLOCKED', reason: 'TEST_SETUP' },
+    });
+
+    // T051: Erase contact memory mid-lead-analysis before persist runs
+    let erasedDuringLead = false;
+    let leadFetchCount = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      leadFetchCount += 1;
+      if (!erasedDuringLead) {
+        erasedDuringLead = true;
+        await eraseContactMemory(db.client, clinic.id, contactId, 'CUSTOMER');
+      }
+      if (leadFetchCount === 1) {
+        return openRouterJson({
+          customerName: 'Priya',
+          purpose: 'Security audit at Zenith Corp',
+          summary: 'Priya requested a security audit.',
+          urgency: 'HIGH',
+          nextAction: 'Schedule call',
+          confidence: 0.9,
+          evidenceMessageIds: [ingested.message.id],
+        });
+      }
+      return openRouterJson({ supported: true });
+    });
+
+    await leadAi.reconcile(new Date(Date.now() + 60_000));
+    const inquiriesAfterRace = await db.client.portfolioInquiry.findMany({
+      where: { clinicId: clinic.id, contactId },
+    });
+    expect(inquiriesAfterRace).toHaveLength(0);
+
+    // T052: Stage & commit a frozen reply before erasing contact memory, then attempt delivery
+    const msg2Text = 'What timezone are you in?';
+    const ingested2 = await ingestCustomerMessage(
+      clinic.id,
+      connection.id,
+      phoneNumberId,
+      customerPhone,
+      msg2Text,
+    );
+    mockTurnRouter([], {
+      analyze: (req) => {
+        const [s0] = req.spans;
+        if (!s0) throw new Error('Expected 1 span');
+        return {
+          analysis: {
+            segments: [
+              {
+                id: 'seg-tz',
+                spanIds: [s0.id],
+                topic: 'Business timezone question',
+                kind: 'QUESTION',
+                evidenceRefs: ['business-profile'],
+                action: { capability: 'NO_ACTION', input: {} },
+              },
+            ],
+          },
+          units: [
+            {
+              id: 'u-tz',
+              spanIds: [s0.id],
+              evidenceIds: ['business-profile'],
+              text: 'We operate in Asia/Kolkata timezone.',
+            },
+          ],
+        };
+      },
+      verify: () => ({
+        replyAccepted: true,
+        units: [{ id: 'u-tz', accepted: true }],
+      }),
+    });
+
+    await grouping.reconcile();
+    const queuedMsg = await db.client.message.findFirstOrThrow({
+      where: {
+        clinicId: clinic.id,
+        conversationId: ingested2.conversation.id,
+        direction: 'OUTBOUND',
+        status: 'QUEUED',
+      },
+      orderBy: [{ createdAt: 'desc' }],
+    });
+
+    await eraseContactMemory(db.client, clinic.id, contactId, 'OWNER');
+
+    await outboundProcessor.process({
+      clinicId: clinic.id,
+      whatsappConnectionId: connection.id,
+      messageId: queuedMsg.id,
+    });
+
+    const blockedOutbound = await db.client.message.findUniqueOrThrow({
+      where: { id: queuedMsg.id },
+    });
+    expect(blockedOutbound.status).toBe('FAILED');
+  });
+
+  it('enforces Owner Contact Memory HTTP auth, corrections, conflicts, and contact erasure', async () => {
+    const tenantA = await seedV2Tenant();
+    const tenantB = await seedV2Tenant();
+
+    const staffPassword = 'StaffPassword123!';
+    const staffEmail = `staff-${randomUUID().slice(0, 8)}@example.test`;
+    const staffUser = await db.client.user.create({
+      data: {
+        email: staffEmail,
+        name: 'Staff Viewer',
+        passwordHash: await passwords.hash(staffPassword),
+        emailVerifiedAt: new Date(),
+      },
+    });
+    userIds.push(staffUser.id);
+    await db.client.clinicUser.create({
+      data: {
+        clinicId: tenantA.clinic.id,
+        userId: staffUser.id,
+        role: 'RECEPTIONIST',
+        status: 'ACTIVE',
+      },
+    });
+    const staffLogin = await request(app.getHttpServer() as Server)
+      .post('/api/v1/auth/login')
+      .send({ identifier: staffEmail, password: staffPassword })
+      .expect(200);
+    const staffHeaders = {
+      Authorization: `Bearer ${(staffLogin.body as { accessToken: string }).accessToken}`,
+      'X-Clinic-Id': tenantA.clinic.id,
+    };
+
+    const patient = await db.client.patient.create({
+      data: {
+        clinicId: tenantA.clinic.id,
+        name: 'Rohan Old',
+        whatsappE164: `+9197${String(Math.floor(10_000_000 + Math.random() * 89_000_000))}`,
+        memoryEpoch: 0,
+        memoryRevision: 1,
+      },
+    });
+    const conversation = await db.client.conversation.create({
+      data: {
+        clinicId: tenantA.clinic.id,
+        patientId: patient.id,
+        whatsappPhoneNumberId: tenantA.phoneNumberId,
+        mode: 'BOT',
+        botState: 'START',
+      },
+    });
+    const turn = await db.client.conversationTurn.create({
+      data: {
+        clinicId: tenantA.clinic.id,
+        conversationId: conversation.id,
+        contactId: patient.id,
+        status: 'COMPLETED',
+      },
+    });
+    const inquiry = await db.client.portfolioInquiry.create({
+      data: {
+        clinicId: tenantA.clinic.id,
+        contactId: patient.id,
+        conversationId: conversation.id,
+        customerPhone: patient.whatsappE164,
+        customerName: 'Rohan Old',
+        subject: 'Brand launch',
+        aiSummary: 'Customer Rohan Old asked about brand launch.',
+      },
+    });
+    const nameFact = await db.client.customerMemoryFact.create({
+      data: {
+        clinicId: tenantA.clinic.id,
+        contactId: patient.id,
+        inquiryId: null,
+        conversationId: conversation.id,
+        sourceTurnId: turn.id,
+        field: 'customerName',
+        value: { kind: 'CUSTOMER_STATED_TEXT', text: 'Rohan Old' },
+        provenance: 'CUSTOMER_STATED',
+        sourceSpans: [],
+        observedAt: new Date(),
+        revision: 1,
+        memoryEpoch: 0,
+        idempotencyKey: `owner-mem-${randomUUID()}`,
+      },
+    });
+
+    await request(app.getHttpServer() as Server)
+      .get(`/api/v1/business/current/contacts/${patient.id}/memory`)
+      .set(staffHeaders)
+      .expect(403);
+    await request(app.getHttpServer() as Server)
+      .get(`/api/v1/business/current/contacts/${patient.id}/memory`)
+      .set(tenantB.headers)
+      .expect(404);
+
+    const listRes = await request(app.getHttpServer() as Server)
+      .get(`/api/v1/business/current/contacts/${patient.id}/memory`)
+      .set(tenantA.headers)
+      .expect(200);
+    expect((listRes.body as { facts: unknown[] }).facts).toHaveLength(1);
+
+    await request(app.getHttpServer() as Server)
+      .patch(
+        `/api/v1/business/current/contacts/${patient.id}/memory/${nameFact.id}`,
+      )
+      .set(tenantA.headers)
+      .send({ valueText: 'Rohan New', expectedRevision: 99 })
+      .expect(409);
+
+    const patchRes = await request(app.getHttpServer() as Server)
+      .patch(
+        `/api/v1/business/current/contacts/${patient.id}/memory/${nameFact.id}`,
+      )
+      .set(tenantA.headers)
+      .send({ valueText: 'Rohan New', expectedRevision: 1 })
+      .expect(200);
+    expect((patchRes.body as { memoryRevision: number }).memoryRevision).toBe(
+      2,
+    );
+
+    const updatedPatient = await db.client.patient.findUniqueOrThrow({
+      where: { id: patient.id },
+    });
+    expect(updatedPatient.name).toBe('Rohan New');
+    const updatedInquiry = await db.client.portfolioInquiry.findUniqueOrThrow({
+      where: { id: inquiry.id },
+    });
+    expect(updatedInquiry.customerName).toBe('Rohan New');
+
+    const delRes = await request(app.getHttpServer() as Server)
+      .delete(`/api/v1/business/current/contacts/${patient.id}/memory`)
+      .set(tenantA.headers)
+      .send({ expectedEpoch: 0 })
+      .expect(200);
+    expect((delRes.body as { epoch: number }).epoch).toBe(1);
+
+    const erasedPatient = await db.client.patient.findUniqueOrThrow({
+      where: { id: patient.id },
+    });
+    expect(erasedPatient.name).toBeNull();
+    expect(erasedPatient.memoryEpoch).toBe(1);
+
+    const erasedInquiry = await db.client.portfolioInquiry.findUniqueOrThrow({
+      where: { id: inquiry.id },
+    });
+    expect(erasedInquiry.customerName).toBeNull();
+    expect(erasedInquiry.aiSummary).toBeNull();
+
+    const auditCount = await db.client.auditLog.count({
+      where: {
+        clinicId: tenantA.clinic.id,
+        action: {
+          in: [
+            'CUSTOMER_MEMORY_OWNER_CORRECTED',
+            'CUSTOMER_MEMORY_OWNER_ERASED',
+          ],
+        },
+      },
+    });
+    expect(auditCount).toBe(2);
+  });
+});

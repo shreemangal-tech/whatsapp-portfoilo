@@ -95,15 +95,18 @@ export async function deletionPreview(
   clinicId: string,
 ): Promise<DeletionPreview> {
   let record: DeletionRecord | null = null;
+  let patientPhone: string | undefined;
   switch (resource) {
     case 'patients': {
       const p = await tx.patient.findFirst({ where: { clinicId, id } });
-      if (p)
+      if (p) {
+        patientPhone = p.whatsappE164;
         record = {
           id,
           name: p.name ?? p.whatsappE164,
           archived: p.deletedAt !== null,
         };
+      }
       break;
     }
     case 'doctors': {
@@ -173,6 +176,28 @@ export async function deletionPreview(
         ],
       },
     });
+    if (resource === 'patients' || resource === 'clinics') {
+      const meetingWhere: Prisma.PortfolioMeetingWhereInput = {
+        clinicId: resource === 'clinics' ? id : clinicId,
+        ...(resource === 'patients' && patientPhone
+          ? { customerPhone: patientPhone }
+          : {}),
+      };
+      const portfolioMeetings = await tx.portfolioMeeting.count({
+        where: meetingWhere,
+      });
+      const activePortfolioMeetings = await tx.portfolioMeeting.count({
+        where: {
+          ...meetingWhere,
+          status: { in: ['PENDING', 'CONFIRMED'] },
+          endsAt: { gte: new Date() },
+        },
+      });
+      relatedRecords.portfolioMeetings = portfolioMeetings;
+      relatedRecords.activePortfolioMeetings = activePortfolioMeetings;
+      relatedRecords.appointments += portfolioMeetings;
+      relatedRecords.activeAppointments += activePortfolioMeetings;
+    }
     if (relatedRecords.activeAppointments > 0)
       blockers.push('Cancel or complete active appointments first.');
     if (

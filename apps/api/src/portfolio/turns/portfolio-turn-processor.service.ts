@@ -5,6 +5,11 @@ import {
   validateBookingActionResults,
   type BookingActionResult,
 } from './turn-booking-actions.js';
+import {
+  memoryActionResultSchema,
+  validateMemoryActionResults,
+  type MemoryActionResult,
+} from './turn-memory-objective-actions.js';
 import { validateAvailabilityReads } from './turn-availability.js';
 import { OutboundMessageService } from '../../whatsapp/outbound/outbound-message.service.js';
 import { committedReplyPlanSchema } from './portfolio-frozen-reply.service.js';
@@ -80,6 +85,56 @@ export class PortfolioTurnProcessorService {
     }
   }
 
+  private async resolvePersistedMemoryActions(
+    tx: Prisma.TransactionClient,
+    turnId: string,
+    existing: readonly MemoryActionResult[],
+  ): Promise<readonly MemoryActionResult[]> {
+    if (existing.length) return existing;
+    const persistedTurn = await tx.conversationTurn.findUnique({
+      where: { id: turnId },
+      select: { segments: true },
+    });
+    const raw =
+      persistedTurn &&
+      typeof persistedTurn.segments === 'object' &&
+      persistedTurn.segments !== null &&
+      !Array.isArray(persistedTurn.segments) &&
+      'memoryActionResults' in persistedTurn.segments &&
+      Array.isArray(persistedTurn.segments.memoryActionResults)
+        ? persistedTurn.segments.memoryActionResults
+        : [];
+    return raw
+      .map((entry) => memoryActionResultSchema.safeParse(entry))
+      .filter((parsed) => parsed.success)
+      .map((parsed) => parsed.data);
+  }
+
+  private async markOwnerRequestedHandoff(
+    tx: Prisma.TransactionClient,
+    clinicId: string,
+    conversationId: string,
+    observedAt: Date,
+    handoffDueAt?: string,
+  ): Promise<void> {
+    await tx.conversation.updateMany({
+      where: {
+        clinicId,
+        id: conversationId,
+        mode: 'BOT',
+      },
+      data: {
+        mode: 'HUMAN',
+        botState: 'HANDOFF',
+        handoffRequestedAt: observedAt,
+        handoffDueAt: handoffDueAt ? new Date(handoffDueAt) : null,
+        handoffReason: 'OWNER_REQUESTED',
+        takenOverAt: null,
+        automationRevision: { increment: 1 },
+      },
+    });
+  }
+
   async processNext(scope: TurnScope): Promise<void> {
     const lease = await new DurableTurnStore(this.database.client).claim(
       scope,
@@ -110,6 +165,13 @@ export class PortfolioTurnProcessorService {
         unit.evidenceIds.includes(action.evidenceId),
       ),
     );
+    const allMemoryActionResults: MemoryActionResult[] =
+      proposal?.memoryActionResults ?? [];
+    const citedMemoryActionResults = allMemoryActionResults.filter((action) =>
+      proposal?.candidates.some((unit) =>
+        unit.evidenceIds.includes(action.evidenceId),
+      ),
+    );
     const expectedRevisions =
       context.status === 'READY'
         ? (proposal?.postActionRevisions ?? context.revisions)
@@ -123,6 +185,16 @@ export class PortfolioTurnProcessorService {
         const current = await new ContextBuilder(
           this.database.client,
         ).buildInTransaction(tx, scope, lease);
+        const committedMemoryActions = await this.resolvePersistedMemoryActions(
+          tx,
+          lease.turnId,
+          allMemoryActionResults,
+        );
+        const ownerRequest = committedMemoryActions.find(
+          (action) =>
+            action.capability === 'REQUEST_OWNER' &&
+            action.status === 'OWNER_NOTIFIED',
+        );
         const fresh =
           context.status === 'READY' &&
           expectedRevisions !== null &&
@@ -145,6 +217,12 @@ export class PortfolioTurnProcessorService {
             scope.clinicId,
             lease.turnId,
             citedActionResults,
+          )) &&
+          (await validateMemoryActionResults(
+            tx,
+            scope.clinicId,
+            lease.turnId,
+            citedMemoryActionResults,
           ));
         if (fresh) {
           await tx.conversationTurn.update({
@@ -159,6 +237,11 @@ export class PortfolioTurnProcessorService {
                       JSON.stringify({
                         analysis: proposal.analysis,
                         readResults: proposal.readResults,
+                        ...(proposal.memoryActionResults
+                          ? {
+                              memoryActionResults: proposal.memoryActionResults,
+                            }
+                          : {}),
                         ...(proposal.actionResults
                           ? { actionResults: proposal.actionResults }
                           : {}),
@@ -173,7 +256,9 @@ export class PortfolioTurnProcessorService {
         }
         const candidates = proposal?.candidates ?? [];
         const recovery =
-          fresh && candidates.length === 0 ? current.approvedRecovery : null;
+          fresh && candidates.length === 0 && !ownerRequest
+            ? current.approvedRecovery
+            : null;
         if (fresh && (candidates.length > 0 || recovery)) {
           const answered = new Set(candidates.flatMap((unit) => unit.spanIds));
           await tx.responseObligation.createMany({
@@ -274,6 +359,15 @@ export class PortfolioTurnProcessorService {
               data: { state: 'DELIVERY_FAILED_NEEDS_RECOVERY' },
             });
             await deferTurnWithObligations(tx, scope, lease, 'CONTEXT_BLOCKED');
+            if (ownerRequest) {
+              await this.markOwnerRequestedHandoff(
+                tx,
+                scope.clinicId,
+                scope.conversationId,
+                current.observedAt,
+                ownerRequest.handoffDueAt,
+              );
+            }
             return null;
           }
           await this.ensureUnnotifiedActionFallbacks(
@@ -283,9 +377,20 @@ export class PortfolioTurnProcessorService {
             allActionResults,
             stagedActionSet,
           );
+          if (ownerRequest) {
+            await this.markOwnerRequestedHandoff(
+              tx,
+              scope.clinicId,
+              scope.conversationId,
+              current.observedAt,
+              ownerRequest.handoffDueAt,
+            );
+          }
           const after = await new ContextBuilder(
             this.database.client,
-          ).buildInTransaction(tx, scope, lease);
+          ).buildInTransaction(tx, scope, lease, {
+            allowPendingHandoff: Boolean(ownerRequest),
+          });
           if (after.status !== 'READY')
             throw new Error('TURN_COMMIT_CONTEXT_BLOCKED');
           const plan = committedReplyPlanSchema.parse({
@@ -297,6 +402,9 @@ export class PortfolioTurnProcessorService {
             readResults,
             ...(citedActionResults.length
               ? { actionResults: citedActionResults }
+              : {}),
+            ...(citedMemoryActionResults.length
+              ? { memoryActionResults: citedMemoryActionResults }
               : {}),
             ...(recovery ? { approvedRecoveryVersion: recovery.version } : {}),
             envelopes: [
@@ -340,6 +448,18 @@ export class PortfolioTurnProcessorService {
               ? 'VERIFICATION_FAILED'
               : 'MODEL_UNAVAILABLE',
         );
+        if (ownerRequest) {
+          const [{ now }] = await tx.$queryRaw<[{ now: Date }]>`
+            SELECT clock_timestamp() AS now
+          `;
+          await this.markOwnerRequestedHandoff(
+            tx,
+            scope.clinicId,
+            scope.conversationId,
+            now,
+            ownerRequest.handoffDueAt,
+          );
+        }
       },
     );
     if (job) {

@@ -3,6 +3,10 @@ import {
   validateBookingActionResults,
 } from './turn-booking-actions.js';
 import {
+  memoryActionResultSchema,
+  validateMemoryActionResults,
+} from './turn-memory-objective-actions.js';
+import {
   availabilityReadSchema,
   validateAvailabilityReads,
 } from './turn-availability.js';
@@ -30,6 +34,7 @@ export const committedReplyPlanSchema = z.strictObject({
   }),
   readResults: z.array(availabilityReadSchema).optional(),
   actionResults: z.array(bookingActionResultSchema).optional(),
+  memoryActionResults: z.array(memoryActionResultSchema).optional(),
   approvedRecoveryVersion: z.number().int().positive().optional(),
   envelopes: z
     .array(
@@ -89,12 +94,32 @@ export class PortfolioFrozenReplyService {
       message?.textBody !== text
     )
       return false;
+    const reads = parsed.data.readResults ?? [];
+    const actions = parsed.data.actionResults ?? [];
+    const memoryActions = parsed.data.memoryActionResults ?? [];
+    const allowPendingHandoff = memoryActions.some(
+      (action) =>
+        action.capability === 'REQUEST_OWNER' &&
+        action.status === 'OWNER_NOTIFIED',
+    );
     const lane = await tx.conversation.findFirst({
       where: {
         clinicId,
         id: link.conversationId,
         patientId: link.turn.contactId,
-        mode: 'BOT',
+        ...(allowPendingHandoff
+          ? {
+              OR: [
+                { mode: 'BOT' },
+                {
+                  mode: 'HUMAN',
+                  takenOverAt: null,
+                  handoffRequestedAt: { not: null },
+                  handoffReason: 'OWNER_REQUESTED',
+                },
+              ],
+            }
+          : { mode: 'BOT' }),
         patient: { deletedAt: null },
         clinic: { status: 'ACTIVE', deletedAt: null },
       },
@@ -111,6 +136,7 @@ export class PortfolioFrozenReplyService {
         contactId: link.turn.contactId,
       },
       link.turnId,
+      { allowPendingHandoff },
     );
     if (
       current.status !== 'READY' ||
@@ -120,12 +146,11 @@ export class PortfolioFrozenReplyService {
       return false;
     if (!areTurnRevisionsEqual(parsed.data.revisions, current.revisions))
       return false;
-    const reads = parsed.data.readResults ?? [];
-    const actions = parsed.data.actionResults ?? [];
     const stored = z
       .object({
         readResults: z.array(availabilityReadSchema).optional(),
         actionResults: z.array(bookingActionResultSchema).optional(),
+        memoryActionResults: z.array(memoryActionResultSchema).optional(),
       })
       .safeParse(link.turn.segments);
     if (
@@ -153,6 +178,18 @@ export class PortfolioFrozenReplyService {
     )
       return false;
     if (
+      memoryActions.length &&
+      (!stored.success ||
+        !stored.data.memoryActionResults ||
+        memoryActions.some(
+          (action) =>
+            !stored.data.memoryActionResults?.some(
+              (item) => JSON.stringify(item) === JSON.stringify(action),
+            ),
+        ))
+    )
+      return false;
+    if (
       !(await validateAvailabilityReads(
         this.database,
         tx,
@@ -166,6 +203,15 @@ export class PortfolioFrozenReplyService {
       !(await validateBookingActionResults(tx, clinicId, link.turnId, actions))
     )
       return false;
+    if (
+      !(await validateMemoryActionResults(
+        tx,
+        clinicId,
+        link.turnId,
+        memoryActions,
+      ))
+    )
+      return false;
     if (parsed.data.approvedRecoveryVersion !== undefined) {
       const recovery = current.approvedRecovery;
       if (
@@ -173,7 +219,8 @@ export class PortfolioFrozenReplyService {
         recovery.text !== text ||
         parsed.data.envelopes.length !== 1 ||
         reads.length ||
-        actions.length
+        actions.length ||
+        memoryActions.length
       )
         return false;
       const [envelope] = envelopes;
@@ -217,6 +264,7 @@ export class PortfolioFrozenReplyService {
       'business-profile',
       ...reads.map((read) => read.evidenceId),
       ...actions.map((action) => action.evidenceId),
+      ...memoryActions.map((action) => action.evidenceId),
     ]);
     return envelopes.every(
       (item) =>

@@ -7,7 +7,11 @@ import {
   assertCurrentLease,
   type TurnLease,
 } from '../turns/durable-turn-store.js';
-import { lockTurnLane, type TurnScope } from '../turns/turn-scope.js';
+import {
+  lockTurnLane,
+  type TurnLaneOptions,
+  type TurnScope,
+} from '../turns/turn-scope.js';
 import { normalizeHistoryTerms } from './history-terms.js';
 
 interface HistoryRow {
@@ -52,20 +56,29 @@ export class ObjectiveHistorySearch {
     turnId: string,
     query: string,
     limit = 10,
+    options?: TurnLaneOptions,
   ) {
     const size = z.number().int().min(1).max(50).parse(limit);
     const terms = normalizeHistoryTerms(query);
-    const { scope, lane } = await lockTurnLane(tx, raw);
-    if (
-      await tx.customerMemoryTombstone.findFirst({
-        where: { clinicId: scope.clinicId, contactId: scope.contactId },
-        select: { id: true },
-      })
-    )
+    const { scope, lane } = await lockTurnLane(tx, raw, options);
+    const tombstones = await tx.customerMemoryTombstone.findMany({
+      where: { clinicId: scope.clinicId, contactId: scope.contactId },
+      select: { field: true, sourceWatermark: true },
+    });
+    if (tombstones.some((row) => row.field === null)) {
       return {
         status: 'BLOCKED' as const,
         reason: 'MEMORY_REDACTION_REQUIRED',
       };
+    }
+    const maxWatermark =
+      tombstones.reduce<Date | null>(
+        (latest, row) =>
+          !latest || row.sourceWatermark > latest
+            ? row.sourceWatermark
+            : latest,
+        null,
+      ) ?? null;
     if (!terms.length)
       return {
         status: 'READY' as const,
@@ -100,6 +113,7 @@ export class ObjectiveHistorySearch {
           AND m.conversation_id = ${scope.conversationId}::uuid
           AND c.patient_id = ${scope.contactId}::uuid
           AND m.created_at < ${cutoff}
+          AND (${maxWatermark}::timestamptz IS NULL OR m.created_at > ${maxWatermark}::timestamptz)
           AND m.message_type = 'TEXT' AND m.text_body IS NOT NULL
           AND (
             (m.direction = 'INBOUND' AND m.status = 'RECEIVED')

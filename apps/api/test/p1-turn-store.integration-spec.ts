@@ -1056,7 +1056,8 @@ describe('P1 durable turn and context staging integration', () => {
             where: { clinicId: scope.clinicId },
           }),
         ).toBe(0);
-        expect(fetch).toHaveBeenCalledTimes(2);
+        const expectedCalls = capability === 'REQUEST_OWNER' ? 1 : 2;
+        expect(fetch).toHaveBeenCalledTimes(expectedCalls);
         const body = fetch.mock.calls[0]?.[1]?.body;
         if (typeof body !== 'string')
           throw new Error('Expected provider request body');
@@ -1071,14 +1072,16 @@ describe('P1 durable turn and context staging integration', () => {
           },
         });
         expect(attempt).toMatchObject({
-          providerCalls: 2,
-          meteredCalls: 2,
-          promptTokens: 40,
-          completionTokens: 20,
-          costReportedCalls: 2,
+          providerCalls: expectedCalls,
+          meteredCalls: expectedCalls,
+          promptTokens: expectedCalls * 20,
+          completionTokens: expectedCalls * 10,
+          costReportedCalls: expectedCalls,
         });
         expect(attempt.finishedAt).not.toBeNull();
-        expect(Number(attempt.providerCostCredits)).toBe(0.0002);
+        expect(Number(attempt.providerCostCredits)).toBe(
+          expectedCalls * 0.0001,
+        );
       } finally {
         fetch.mockRestore();
       }

@@ -12,7 +12,11 @@ import { businessAssistantItemSchema } from '@clinic/contracts';
 import { z } from 'zod';
 import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { buildTurnSpans } from './turn-foundation.js';
-import { lockTurnLane, type TurnScope } from './turn-scope.js';
+import {
+  lockTurnLane,
+  type TurnLaneOptions,
+  type TurnScope,
+} from './turn-scope.js';
 
 function hash(value: unknown): string {
   const serialized: unknown = JSON.stringify(value);
@@ -86,10 +90,11 @@ export class ContextBuilder {
     tx: Prisma.TransactionClient,
     raw: TurnScope,
     lease: TurnLease,
+    options?: TurnLaneOptions,
   ) {
-    await lockTurnLane(tx, raw);
+    await lockTurnLane(tx, raw, options);
     await assertCurrentLease(tx, raw, lease);
-    return this.readSnapshot(tx, raw, lease.turnId, lease.fence);
+    return this.readSnapshot(tx, raw, lease.turnId, lease.fence, options);
   }
 
   /** Read-only dispatch snapshot; committed state never grants send permission itself. */
@@ -97,13 +102,14 @@ export class ContextBuilder {
     tx: Prisma.TransactionClient,
     raw: TurnScope,
     turnId: string,
+    options?: TurnLaneOptions,
   ) {
-    await lockTurnLane(tx, raw);
+    await lockTurnLane(tx, raw, options);
     const turn = await tx.conversationTurn.findFirstOrThrow({
       where: { ...raw, id: turnId, status: 'COMMITTED' },
       select: { leaseFence: true },
     });
-    return this.readSnapshot(tx, raw, turnId, turn.leaseFence);
+    return this.readSnapshot(tx, raw, turnId, turn.leaseFence, options);
   }
 
   private async readSnapshot(
@@ -111,22 +117,28 @@ export class ContextBuilder {
     raw: TurnScope,
     turnId: string,
     fence: bigint,
+    options?: TurnLaneOptions,
   ) {
-    const { scope, lane } = await lockTurnLane(tx, raw);
+    const { scope, lane } = await lockTurnLane(tx, raw, options);
     const runtimePin = await tx.portfolioAutomationRuntime.findUnique({
       where: { clinicId: scope.clinicId },
       select: { engineVersion: true, phase: true, revision: true },
     });
-    const tombstone = await tx.customerMemoryTombstone.findFirst({
+    const tombstones = await tx.customerMemoryTombstone.findMany({
       where: { clinicId: scope.clinicId, contactId: scope.contactId },
-      select: { id: true },
+      select: { field: true, sourceWatermark: true },
     });
-    if (tombstone) {
+    if (tombstones.some((row) => row.field === null)) {
       return {
         status: 'BLOCKED' as const,
         reason: 'MEMORY_REDACTION_REQUIRED',
       };
     }
+    const tombstoneWatermark = tombstones.reduce<Date | null>(
+      (latest, row) =>
+        !latest || row.sourceWatermark > latest ? row.sourceWatermark : latest,
+      null,
+    );
     const business = await tx.clinic.findFirstOrThrow({
       where: { id: scope.clinicId, deletedAt: null },
       select: {
@@ -432,7 +444,12 @@ export class ContextBuilder {
         conversationId: scope.conversationId,
         id: { notIn: inbound.map(({ id }) => id) },
         createdAt: {
-          ...(prior.length ? { gte: earliest } : {}),
+          ...(tombstoneWatermark &&
+          (!prior.length || tombstoneWatermark >= earliest)
+            ? { gt: tombstoneWatermark }
+            : prior.length
+              ? { gte: earliest }
+              : {}),
           lt: firstCurrent,
         },
         messageType: 'TEXT',
@@ -480,6 +497,8 @@ export class ContextBuilder {
       scope,
       turnId,
       inbound.map((item) => redactConversationContacts(item.text)).join('\n'),
+      10,
+      options,
     );
     const approvedRecovery =
       configuration.recoveryEnabled &&
@@ -526,6 +545,7 @@ export class ContextBuilder {
         ['customerMeetings', hash(customerMeetings)],
         ['offeredSlots', hash(offeredSlots)],
         ['customerName', hash(lane.patient.name ?? null)],
+        ['memoryEpoch', String(lane.patient.memoryEpoch)],
       ]),
       leaseFence: fence.toString(),
     };
@@ -535,6 +555,8 @@ export class ContextBuilder {
       observedAt: now,
       runtimePin,
       revisions,
+      patientMemoryEpoch: lane.patient.memoryEpoch,
+      tombstoneWatermark,
       businessIdentity,
       // Published configuration describes capabilities, never live availability
       // or a committed appointment. Tools must still read and authorize those.

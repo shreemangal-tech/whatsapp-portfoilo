@@ -140,7 +140,15 @@ describe('Background lead processing safety', () => {
     const clinicId = first;
     const raw = vi
       .fn()
-      .mockResolvedValueOnce([{ clinicId, conversationId, lastInboundAt }])
+      .mockResolvedValueOnce([
+        {
+          clinicId,
+          conversationId,
+          contactId: first,
+          memoryEpoch: 0,
+          lastInboundAt,
+        },
+      ])
       .mockResolvedValueOnce([{ conversationId }]);
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const client = {
@@ -148,7 +156,12 @@ describe('Background lead processing safety', () => {
       conversation: {
         findFirst: vi.fn().mockResolvedValue({
           lastInboundAt,
-          patient: { whatsappE164: '+919000000000', name: null },
+          patient: {
+            id: first,
+            whatsappE164: '+919000000000',
+            name: null,
+            memoryEpoch: 0,
+          },
         }),
       },
       portfolioAssistant: {
@@ -156,6 +169,9 @@ describe('Background lead processing safety', () => {
           aiEnabled: true,
           leadAnalysisEnabled: true,
         }),
+      },
+      customerMemoryTombstone: {
+        findMany: vi.fn().mockResolvedValue([]),
       },
       message: {
         findMany: vi.fn().mockResolvedValue([{ id: first, textBody: 'Hi' }]),

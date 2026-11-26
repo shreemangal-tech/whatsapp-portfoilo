@@ -102,7 +102,7 @@ function isBookingCollisionError(error: unknown): boolean {
   );
 }
 
-async function runWithSavepoint<T>(
+export async function runWithSavepoint<T>(
   tx: Prisma.TransactionClient,
   name: string,
   operation: () => Promise<T>,
@@ -564,10 +564,20 @@ export async function executeTurnBookingActions(
       lease,
     );
     if (after.status !== 'READY') return null;
+    const existingTurn = await tx.conversationTurn.findUnique({
+      where: { id: lease.turnId },
+      select: { segments: true },
+    });
+    const prevSegments =
+      existingTurn?.segments &&
+      typeof existingTurn.segments === 'object' &&
+      !Array.isArray(existingTurn.segments)
+        ? existingTurn.segments
+        : {};
     await tx.conversationTurn.update({
       where: { id: lease.turnId },
       data: {
-        segments: { actionResults: results },
+        segments: { ...prevSegments, actionResults: results },
       },
     });
     return { actionResults: results, postActionRevisions: after.revisions };

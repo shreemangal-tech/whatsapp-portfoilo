@@ -35,6 +35,8 @@ interface LeadMessage {
 interface Candidate {
   clinicId: string;
   conversationId: string;
+  contactId: string;
+  memoryEpoch: number;
   lastInboundAt: Date;
 }
 
@@ -229,6 +231,8 @@ export class PortfolioLeadIntelligenceService
       const candidates = await this.database.client.$queryRaw<Candidate[]>`
         SELECT c.clinic_id AS "clinicId",
                c.id AS "conversationId",
+               p.id AS "contactId",
+               p.memory_epoch AS "memoryEpoch",
                c.last_inbound_at AS "lastInboundAt"
         FROM conversations c
         JOIN clinics business ON business.id = c.clinic_id
@@ -242,6 +246,13 @@ export class PortfolioLeadIntelligenceService
           AND p.deleted_at IS NULL
           AND assistant.ai_enabled = true
           AND assistant.lead_analysis_enabled = true
+          AND NOT EXISTS (
+            SELECT 1 FROM customer_memory_tombstones t
+            WHERE t.clinic_id = c.clinic_id
+              AND t.contact_id = p.id
+              AND (t.field IS NULL OR t.field = '*')
+              AND t.source_watermark >= c.last_inbound_at
+          )
           -- Do not unexpectedly backfill old conversations when a business
           -- owner enables AI lead summaries. Only new inbound activity
           -- following the latest published assistant configuration is scanned.
@@ -316,7 +327,14 @@ export class PortfolioLeadIntelligenceService
       },
       select: {
         lastInboundAt: true,
-        patient: { select: { whatsappE164: true, name: true } },
+        patient: {
+          select: {
+            id: true,
+            whatsappE164: true,
+            name: true,
+            memoryEpoch: true,
+          },
+        },
       },
     });
     const assistant = await this.database.client.portfolioAssistant.findUnique({
@@ -327,9 +345,30 @@ export class PortfolioLeadIntelligenceService
       !conversation ||
       !assistant?.aiEnabled ||
       !assistant.leadAnalysisEnabled ||
-      !conversation.lastInboundAt
+      !conversation.lastInboundAt ||
+      conversation.patient.memoryEpoch !== candidate.memoryEpoch
     )
       return;
+    const tombstones =
+      await this.database.client.customerMemoryTombstone.findMany({
+        where: { clinicId, contactId: conversation.patient.id },
+        select: { field: true, sourceWatermark: true },
+      });
+    if (
+      tombstones.some(
+        (row) =>
+          row.field === null ||
+          (row.field === '*' && row.sourceWatermark >= lastInboundAt),
+      )
+    ) {
+      await this.markComplete(clinicId, conversationId, lastInboundAt, now);
+      return;
+    }
+    const maxWatermark = tombstones.reduce<Date | null>(
+      (latest, row) =>
+        !latest || row.sourceWatermark > latest ? row.sourceWatermark : latest,
+      null,
+    );
     const inbound = await this.database.client.message.findMany({
       where: {
         clinicId,
@@ -339,7 +378,12 @@ export class PortfolioLeadIntelligenceService
         textBody: { not: null },
         // Opt-in applies only to messages received after this business's
         // latest assistant publication; no older contact data is extracted.
-        createdAt: { gte: assistant.updatedAt },
+        createdAt: {
+          gte: assistant.updatedAt,
+          ...(maxWatermark && maxWatermark >= assistant.updatedAt
+            ? { gt: maxWatermark }
+            : {}),
+        },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 12,
@@ -473,10 +517,12 @@ export class PortfolioLeadIntelligenceService
     now: Date,
     assistantUpdatedAt: Date,
   ): Promise<void> {
-    const { clinicId, conversationId, lastInboundAt } = candidate;
+    const { clinicId, conversationId, contactId, memoryEpoch, lastInboundAt } =
+      candidate;
     await this.database.client.$transaction(async (tx) => {
       // Serialize case selection with guided-inquiry writes and owner status changes.
       await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM patients WHERE clinic_id = ${clinicId}::uuid AND id = ${contactId}::uuid FOR UPDATE`;
       const lease = await tx.$queryRaw<{ conversationId: string }[]>`
         SELECT conversation_id AS "conversationId" FROM portfolio_lead_analysis_cursors
         WHERE clinic_id = ${clinicId}::uuid AND conversation_id = ${conversationId}::uuid
@@ -501,9 +547,31 @@ export class PortfolioLeadIntelligenceService
           patient: { deletedAt: null },
           clinic: { status: 'ACTIVE', deletedAt: null },
         },
-        select: { lastInboundAt: true },
+        select: {
+          lastInboundAt: true,
+          patient: { select: { memoryEpoch: true } },
+        },
       });
       if (!current?.lastInboundAt) return;
+      // Fence against concurrent erasure/retraction while LLM was in flight.
+      const erased = await tx.customerMemoryTombstone.findFirst({
+        where: {
+          clinicId,
+          contactId,
+          OR: [
+            { field: null },
+            { field: '*', sourceWatermark: { gte: lastInboundAt } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (current.patient.memoryEpoch !== memoryEpoch || erased) {
+        await tx.portfolioLeadAnalysisCursor.updateMany({
+          where: { clinicId, conversationId, claimedAt: now },
+          data: { analyzedThrough: lastInboundAt, claimedAt: null },
+        });
+        return;
+      }
       // A newer inbound must not be overwritten by a stale AI summary.
       if (current.lastInboundAt > lastInboundAt) {
         await tx.portfolioLeadAnalysisCursor.updateMany({
@@ -540,6 +608,7 @@ export class PortfolioLeadIntelligenceService
               ...(openCase.sourceKind === 'AI'
                 ? { subject: lead.purpose }
                 : {}),
+              ...(openCase.contactId ? {} : { contactId }),
               conversationId,
               aiPurpose: lead.purpose,
               aiSummary: lead.summary,
@@ -560,6 +629,7 @@ export class PortfolioLeadIntelligenceService
           const created = await tx.portfolioInquiry.create({
             data: {
               clinicId,
+              contactId,
               conversationId,
               sourceKind: 'AI',
               customerPhone: patient.whatsappE164,

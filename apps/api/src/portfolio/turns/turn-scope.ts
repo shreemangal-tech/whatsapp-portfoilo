@@ -8,10 +8,15 @@ export const turnScopeSchema = z.strictObject({
 });
 export type TurnScope = z.infer<typeof turnScopeSchema>;
 
+export interface TurnLaneOptions {
+  allowPendingHandoff?: boolean;
+}
+
 /** Trusted internal callers only; never take tenant scope from a model. */
 export async function lockTurnLane(
   tx: Prisma.TransactionClient,
   raw: TurnScope,
+  options?: TurnLaneOptions,
 ) {
   const scope = turnScopeSchema.parse(raw);
   await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${scope.clinicId}::uuid FOR UPDATE`;
@@ -28,7 +33,19 @@ export async function lockTurnLane(
       clinicId: scope.clinicId,
       id: scope.conversationId,
       patientId: scope.contactId,
-      mode: 'BOT',
+      ...(options?.allowPendingHandoff
+        ? {
+            OR: [
+              { mode: 'BOT' as const },
+              {
+                mode: 'HUMAN' as const,
+                takenOverAt: null,
+                handoffRequestedAt: { not: null },
+                handoffReason: 'OWNER_REQUESTED',
+              },
+            ],
+          }
+        : { mode: 'BOT' as const }),
       patient: { deletedAt: null },
       clinic: {
         status: 'ACTIVE',

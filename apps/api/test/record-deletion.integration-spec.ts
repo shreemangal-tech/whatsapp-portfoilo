@@ -270,9 +270,14 @@ describe('record deletion, password verification and tenant boundaries', () => {
         content: { type: 'TEXT', text: 'blocked' },
       }),
     ).rejects.toThrow('PATIENT_DELETED');
-    await api('post', platformPath('patients', p.id, 'permanent'), ownerToken)
-      .send(confirm)
-      .expect(201);
+    const purged = await deletion.permanent(
+      'patients',
+      p.id,
+      clinicId,
+      owner,
+      confirm,
+    );
+    expect(purged.operation).toBe('permanent');
     expect(
       await db.client.patient.findUnique({ where: { id: p.id } }),
     ).toBeNull();
@@ -840,5 +845,223 @@ describe('record deletion, password verification and tenant boundaries', () => {
         startAt: date.startOf('day').set({ hour: 15 }).toUTC().toISO(),
       })
       .expect(404);
+  });
+
+  it('blocks active Portfolio meetings and permanently purges Portfolio PII without FK orphans (SEC-003)', async () => {
+    const meetingTypeId = randomUUID();
+    const calendar = await db.client.portfolioCalendar.create({
+      data: {
+        clinicId,
+        timezone: 'Asia/Kolkata',
+        policyJson: {
+          mode: 'OWNER_APPROVAL',
+          meetingTypes: [
+            {
+              id: meetingTypeId,
+              name: 'Discovery Call',
+              durationMinutes: 30,
+              enabled: true,
+            },
+          ],
+        },
+      },
+    });
+    const p = await patient();
+    await deletion.change('patients', p.id, clinicId, owner, false);
+
+    const futureStart = DateTime.now().plus({ days: 2 }).toUTC().toJSDate();
+    const futureEnd = DateTime.now()
+      .plus({ days: 2, minutes: 30 })
+      .toUTC()
+      .toJSDate();
+    const activeMeeting = await db.client.portfolioMeeting.create({
+      data: {
+        clinicId,
+        calendarId: calendar.id,
+        meetingTypeId,
+        customerName: p.name ?? 'Portfolio Lead',
+        customerPhone: p.whatsappE164,
+        startsAt: futureStart,
+        endsAt: futureEnd,
+        reservedStartsAt: futureStart,
+        reservedEndsAt: futureEnd,
+        status: 'CONFIRMED',
+        idempotencyKey: `sec003-active-${randomUUID()}`,
+      },
+    });
+    const blocked = await deletion.preview('patients', p.id, clinicId);
+    expect(blocked.permanentAllowed).toBe(false);
+    expect(blocked.relatedRecords.activePortfolioMeetings).toBe(1);
+    await expect(
+      deletion.permanent('patients', p.id, clinicId, owner, confirm),
+    ).rejects.toThrow();
+
+    await db.client.portfolioMeeting.update({
+      where: { id: activeMeeting.id },
+      data: { status: 'CANCELLED' },
+    });
+
+    const conversation = await db.client.conversation.create({
+      data: {
+        clinicId,
+        patientId: p.id,
+        whatsappPhoneNumberId: '880011223344',
+        mode: 'BOT',
+        botState: 'START',
+      },
+    });
+    const inbound = await db.client.message.create({
+      data: {
+        clinicId,
+        conversationId: conversation.id,
+        direction: 'INBOUND',
+        senderType: 'PATIENT',
+        messageType: 'TEXT',
+        status: 'DELIVERED',
+        textBody: 'Hi, my budget is 5000 USD',
+        providerMessageId: `wamid.sec003.${randomUUID()}`,
+      },
+    });
+    const turn = await db.client.conversationTurn.create({
+      data: {
+        clinicId,
+        conversationId: conversation.id,
+        contactId: p.id,
+        status: 'COMPLETED',
+      },
+    });
+    await db.client.conversationTurnInput.create({
+      data: {
+        clinicId,
+        conversationId: conversation.id,
+        turnId: turn.id,
+        messageId: inbound.id,
+        position: 0,
+      },
+    });
+    await db.client.portfolioTurnAdmission.create({
+      data: {
+        clinicId,
+        conversationId: conversation.id,
+        contactId: p.id,
+        messageId: inbound.id,
+        engineVersion: 2,
+        runtimeRevision: 1,
+        state: 'ASSIGNED',
+        turnId: turn.id,
+      },
+    });
+    const inquiry = await db.client.portfolioInquiry.create({
+      data: {
+        clinicId,
+        contactId: p.id,
+        conversationId: conversation.id,
+        customerPhone: p.whatsappE164,
+        customerName: 'Portfolio Lead',
+        subject: 'Website redesign',
+        events: {
+          create: {
+            sourceMessageId: `evt-sec003-${randomUUID()}`,
+            content: 'Website redesign',
+            receivedAt: new Date(),
+          },
+        },
+      },
+    });
+    await db.client.customerMemoryFact.create({
+      data: {
+        clinicId,
+        contactId: p.id,
+        inquiryId: inquiry.id,
+        conversationId: conversation.id,
+        sourceTurnId: turn.id,
+        field: 'budget',
+        value: { kind: 'CUSTOMER_STATED_TEXT', text: '5000 USD' },
+        provenance: 'CUSTOMER_STATED',
+        sourceSpans: [],
+        observedAt: new Date(),
+        revision: 1,
+        memoryEpoch: 0,
+        idempotencyKey: `sec003-fact-${randomUUID()}`,
+      },
+    });
+    await db.client.customerMemoryTombstone.create({
+      data: {
+        clinicId,
+        contactId: p.id,
+        inquiryId: inquiry.id,
+        field: 'customerName',
+        sourceWatermark: new Date(),
+        memoryEpoch: 1,
+        actorKind: 'CUSTOMER',
+      },
+    });
+    await db.client.portfolioObjectiveEvidence.create({
+      data: {
+        clinicId,
+        contactId: p.id,
+        conversationId: conversation.id,
+        sourceTurnId: turn.id,
+        sourceMessageId: inbound.id,
+        sourceSpanId: 'span-sec003',
+        inquiryId: inquiry.id,
+        startUtf16: 0,
+        endUtf16: 10,
+        observedAt: new Date(),
+      },
+    });
+    await db.client.responseObligation.create({
+      data: {
+        clinicId,
+        contactId: p.id,
+        conversationId: conversation.id,
+        sourceTurnId: turn.id,
+        inquiryId: inquiry.id,
+        sourceSpanId: 'span-sec003',
+        sourceMessageId: inbound.id,
+        startUtf16: 0,
+        endUtf16: 10,
+        kind: 'CUSTOMER_REQUEST',
+        state: 'OPEN',
+      },
+    });
+
+    const purged = await deletion.permanent(
+      'patients',
+      p.id,
+      clinicId,
+      owner,
+      confirm,
+    );
+    expect(purged.operation).toBe('permanent');
+
+    expect(
+      await db.client.patient.findUnique({ where: { id: p.id } }),
+    ).toBeNull();
+    expect(
+      await db.client.portfolioInquiry.count({
+        where: { clinicId, OR: [{ contactId: p.id }, { id: inquiry.id }] },
+      }),
+    ).toBe(0);
+    expect(
+      await db.client.customerMemoryFact.count({
+        where: { clinicId, contactId: p.id },
+      }),
+    ).toBe(0);
+    expect(
+      await db.client.customerMemoryTombstone.count({
+        where: { clinicId, contactId: p.id },
+      }),
+    ).toBe(0);
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId, customerPhone: p.whatsappE164 },
+      }),
+    ).toBe(0);
+    expect(
+      await db.client.portfolioTurnAdmission.count({
+        where: { clinicId, contactId: p.id },
+      }),
+    ).toBe(0);
   });
 });

@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from '@clinic/database';
 
+import { createConversationContext } from '../../automation/conversation-state.js';
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { validateMemorySource } from './memory-policy.js';
@@ -36,15 +37,13 @@ export async function persistVerifiedMemory(
     lane.patient.memoryRevision !== observed.memoryRevision
   )
     throw new Error('MEMORY_REVISION_CHANGED');
-  // Conservative deny-all after a tombstone until scoped redaction and
-  // explicit post-watermark re-disclosure have been integrated.
-  if (
-    await tx.customerMemoryTombstone.findFirst({
-      where: { clinicId: scope.clinicId, contactId: scope.contactId },
-      select: { id: true },
-    })
-  )
+  const tombstones = await tx.customerMemoryTombstone.findMany({
+    where: { clinicId: scope.clinicId, contactId: scope.contactId },
+    select: { field: true, sourceWatermark: true },
+  });
+  if (tombstones.some((row) => row.field === null)) {
     throw new Error('MEMORY_REDISCLOSURE_POLICY_REQUIRED');
+  }
   const turn = await tx.conversationTurn.findFirstOrThrow({
     where: { ...scope, id: lease.turnId },
     select: {
@@ -74,6 +73,17 @@ export async function persistVerifiedMemory(
       : [],
   );
   const proposal = validateMemorySource(verifiedProposal, messages);
+  const proposalSource = messages.find(({ id }) => id === proposal.messageId);
+  if (
+    proposalSource &&
+    tombstones.some(
+      (row) =>
+        (row.field === '*' || row.field === proposal.field) &&
+        proposalSource.observedAt <= row.sourceWatermark,
+    )
+  ) {
+    throw new Error('MEMORY_REDISCLOSURE_POLICY_REQUIRED');
+  }
   if (
     proposal.inquiryId &&
     !(await tx.portfolioInquiry.findFirst({
@@ -184,7 +194,12 @@ export async function persistVerifiedMemory(
       memoryEpoch: observed.memoryEpoch,
       memoryRevision: observed.memoryRevision,
     },
-    data: { memoryRevision: { increment: 1 } },
+    data: {
+      memoryRevision: { increment: 1 },
+      ...(proposal.field === 'customerName'
+        ? { name: proposal.value.text }
+        : {}),
+    },
   });
   if (updated.count !== 1) throw new Error('MEMORY_REVISION_CHANGED');
   // A lease that expires during storage cannot commit stale work.
@@ -192,54 +207,172 @@ export async function persistVerifiedMemory(
   return result;
 }
 
-/**
- * Pilot-only contact-wide retraction, not a complete legal erasure workflow.
- * The authenticated owner/subject authorization must occur before calling.
- * No live handler calls this. Existing chat, V1 context, caches, provider
- * records and committed sends require separate migration/erasure handling.
- */
-export async function retractStagedContactMemory(
-  db: PrismaClient,
+export interface EraseMemoryOptions {
+  factId?: string;
+  field?: string;
+  inquiryId?: string | null;
+  legacyFullRetraction?: boolean;
+}
+
+export async function eraseContactMemoryInTransaction(
+  tx: Prisma.TransactionClient,
   clinicId: string,
   contactId: string,
   actorKind: 'OWNER' | 'CUSTOMER',
+  options: EraseMemoryOptions = {},
 ) {
   if (!['OWNER', 'CUSTOMER'].includes(actorKind))
     throw new Error('MEMORY_ACTOR_INVALID');
-  return withTenantTransaction(db, clinicId, async (tx) => {
-    await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
-    await tx.$queryRaw`SELECT id FROM patients WHERE clinic_id = ${clinicId}::uuid AND id = ${contactId}::uuid FOR UPDATE`;
-    const contact = await tx.patient.findFirstOrThrow({
-      where: { clinicId, id: contactId, deletedAt: null },
-      select: { memoryEpoch: true, memoryRevision: true },
-    });
-    const [clock] = await tx.$queryRaw<
-      { now: Date }[]
-    >`SELECT clock_timestamp() AS now`;
-    if (!clock) throw new Error('MEMORY_CLOCK_UNAVAILABLE');
-    const epoch = contact.memoryEpoch + 1;
-    await tx.patient.update({
-      where: { clinicId_id: { clinicId, id: contactId } },
-      data: { memoryEpoch: epoch, memoryRevision: { increment: 1 } },
-    });
-    await tx.customerMemoryTombstone.create({
-      data: {
+  await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM patients WHERE clinic_id = ${clinicId}::uuid AND id = ${contactId}::uuid FOR UPDATE`;
+  const contact = await tx.patient.findFirstOrThrow({
+    where: { clinicId, id: contactId, deletedAt: null },
+    select: {
+      memoryEpoch: true,
+      memoryRevision: true,
+      whatsappE164: true,
+    },
+  });
+  const [clock] = await tx.$queryRaw<
+    { now: Date }[]
+  >`SELECT clock_timestamp() AS now`;
+  if (!clock) throw new Error('MEMORY_CLOCK_UNAVAILABLE');
+  const epoch = contact.memoryEpoch + 1;
+
+  let targetFact: {
+    id: string;
+    field: string;
+    inquiryId: string | null;
+  } | null = null;
+  if (options.factId) {
+    targetFact = await tx.customerMemoryFact.findFirst({
+      where: {
         clinicId,
         contactId,
-        sourceWatermark: clock.now,
-        memoryEpoch: epoch,
-        actorKind,
+        id: options.factId,
+        status: { in: ['ACTIVE', 'CONFLICT'] },
       },
+      select: { id: true, field: true, inquiryId: true },
     });
+  }
+
+  const effectiveField = options.legacyFullRetraction
+    ? null
+    : (targetFact?.field ?? options.field ?? '*');
+  const effectiveInquiryId = options.legacyFullRetraction
+    ? null
+    : (targetFact?.inquiryId ?? options.inquiryId ?? null);
+  const fullContactErase = effectiveField === null || effectiveField === '*';
+  const clearsCustomerName =
+    fullContactErase || effectiveField === 'customerName';
+
+  await tx.patient.update({
+    where: { clinicId_id: { clinicId, id: contactId } },
+    data: {
+      memoryEpoch: epoch,
+      memoryRevision: { increment: 1 },
+      ...(clearsCustomerName ? { name: null } : {}),
+    },
+  });
+
+  await tx.customerMemoryTombstone.create({
+    data: {
+      clinicId,
+      contactId,
+      field: effectiveField,
+      inquiryId: effectiveInquiryId,
+      sourceWatermark: clock.now,
+      memoryEpoch: epoch,
+      actorKind,
+    },
+  });
+
+  const factFilter: Prisma.CustomerMemoryFactWhereInput = options.factId
+    ? { clinicId, contactId, id: options.factId }
+    : effectiveField && effectiveField !== '*'
+      ? {
+          clinicId,
+          contactId,
+          field: effectiveField,
+          ...(effectiveInquiryId ? { inquiryId: effectiveInquiryId } : {}),
+        }
+      : { clinicId, contactId };
+
+  await tx.customerMemoryFact.updateMany({
+    where: factFilter,
+    data: {
+      status: 'RETRACTED',
+      value: Prisma.DbNull,
+      sourceSpans: [],
+      supersededById: null,
+    },
+  });
+
+  if (!fullContactErase) {
+    // Advance surviving unaffected facts so the bumped memoryEpoch fences
+    // stale async writers without deleting unrelated remembered facts.
     await tx.customerMemoryFact.updateMany({
-      where: { clinicId, contactId },
+      where: {
+        clinicId,
+        contactId,
+        status: { in: ['ACTIVE', 'CONFLICT'] },
+      },
+      data: { memoryEpoch: epoch },
+    });
+  }
+
+  if (
+    fullContactErase ||
+    effectiveField === 'customerName' ||
+    effectiveField === 'businessName' ||
+    effectiveField === 'requirement' ||
+    effectiveField === 'serviceInterest'
+  ) {
+    await tx.conversation.updateMany({
+      where: { clinicId, patientId: contactId },
       data: {
-        status: 'RETRACTED',
-        value: Prisma.DbNull,
-        sourceSpans: [],
-        supersededById: null,
+        botContextJson: createConversationContext(clock.now),
+        automationRevision: { increment: 1 },
       },
     });
+  }
+
+  const inquiryMatch: Prisma.PortfolioInquiryWhereInput = {
+    clinicId,
+    OR: [
+      { contactId },
+      ...(contact.whatsappE164
+        ? [{ customerPhone: contact.whatsappE164 }]
+        : []),
+    ],
+    ...(effectiveInquiryId ? { id: effectiveInquiryId } : {}),
+  };
+  if (fullContactErase) {
+    await tx.portfolioInquiry.updateMany({
+      where: inquiryMatch,
+      data: {
+        customerName: null,
+        aiPurpose: null,
+        aiSummary: null,
+        aiNextAction: null,
+        aiUrgency: null,
+        aiConfidence: null,
+        aiEvidenceMessageIds: Prisma.DbNull,
+        aiAnalyzedAt: null,
+        revision: { increment: 1 },
+      },
+    });
+  } else if (clearsCustomerName) {
+    await tx.portfolioInquiry.updateMany({
+      where: inquiryMatch,
+      data: {
+        customerName: null,
+        revision: { increment: 1 },
+      },
+    });
+  }
+
+  if (options.legacyFullRetraction) {
     await tx.responseObligation.updateMany({
       where: {
         clinicId,
@@ -266,10 +399,50 @@ export async function retractStagedContactMemory(
         leaseExpiresAt: null,
       },
     });
-    return {
-      epoch,
-      sourceWatermark: clock.now,
-      scope: 'P1_STAGED_MEMORY_ONLY' as const,
-    };
+  }
+
+  return {
+    epoch,
+    sourceWatermark: clock.now,
+    field: effectiveField,
+    clearedCustomerName: clearsCustomerName,
+    scope: options.legacyFullRetraction
+      ? ('P1_STAGED_MEMORY_ONLY' as const)
+      : effectiveField === '*'
+        ? ('CONTACT_ERASURE' as const)
+        : ('FIELD_ERASURE' as const),
+  };
+}
+
+export async function eraseContactMemory(
+  db: PrismaClient,
+  clinicId: string,
+  contactId: string,
+  actorKind: 'OWNER' | 'CUSTOMER',
+  options: EraseMemoryOptions = {},
+) {
+  return withTenantTransaction(db, clinicId, (tx) =>
+    eraseContactMemoryInTransaction(
+      tx,
+      clinicId,
+      contactId,
+      actorKind,
+      options,
+    ),
+  );
+}
+
+/**
+ * Pilot-only contact-wide retraction, preserving existing P1/P2 retraction
+ * fence behavior alongside scoped erasure.
+ */
+export async function retractStagedContactMemory(
+  db: PrismaClient,
+  clinicId: string,
+  contactId: string,
+  actorKind: 'OWNER' | 'CUSTOMER',
+) {
+  return eraseContactMemory(db, clinicId, contactId, actorKind, {
+    legacyFullRetraction: true,
   });
 }
