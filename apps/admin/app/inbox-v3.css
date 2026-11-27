@@ -1,30 +1,35 @@
 @layer components {
   .inbox-v3-page {
     gap: 0;
+    padding: 0.75rem clamp(0.85rem, 2.2vw, 1.5rem) 0.9rem;
   }
   .inbox-v3-topbar {
     display: grid;
     flex: 0 0 auto;
     grid-template-columns: auto minmax(15rem, 1fr) auto auto;
     align-items: center;
-    gap: 0.55rem;
-    margin-bottom: 0.65rem;
+    gap: 0.6rem;
+    margin-bottom: 0.55rem;
   }
   .inbox-v3-title {
-    display: grid;
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
     min-width: 5.6rem;
-    gap: 0.05rem;
   }
   .inbox-v3-title h1 {
     margin: 0;
     color: var(--ink);
-    font-size: clamp(1.5rem, 2vw, 1.875rem);
+    font-size: clamp(1.35rem, 1.8vw, 1.65rem);
     line-height: 1.1;
   }
   .inbox-v3-title span {
-    color: var(--muted);
-    font-size: var(--font-size-xs);
-    font-weight: 700;
+    padding: 0.16rem 0.5rem;
+    border-radius: 999px;
+    background: #eaf4ef;
+    color: #165946;
+    font-size: 0.72rem;
+    font-weight: 750;
   }
   .inbox-v3-topbar .inbox-v2-search {
     width: 100%;
@@ -146,30 +151,51 @@
   }
   .inbox-v3-page .inbox-v2-thread-header {
     position: relative;
-    min-height: 3.55rem;
+    min-height: 3.35rem;
     gap: 0.6rem;
-    padding: 0.55rem 0.75rem;
+    padding: 0.5rem 0.85rem;
   }
   .inbox-v3-page .inbox-v2-thread-person {
-    gap: 0.55rem;
+    gap: 0.6rem;
+    min-width: 0;
+    flex: 1 1 auto;
   }
-  .inbox-v3-page .inbox-v2-thread-person > div {
-    grid-template-columns: minmax(0, auto) auto;
+  .inbox-v3-thread-summary {
+    display: grid;
+    min-width: 0;
+    gap: 0.22rem;
+  }
+  .inbox-v3-thread-identity {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    column-gap: 0.45rem;
+    gap: 0.25rem 0.5rem;
+    min-width: 0;
   }
-  .inbox-v3-page .inbox-v2-thread-person strong {
-    grid-column: 1;
-    font-size: 0.85rem;
+  .inbox-v3-thread-identity strong {
+    font-size: 0.92rem;
   }
-  .inbox-v3-page .inbox-v2-thread-person small {
-    grid-column: 1;
+  .inbox-v3-thread-identity small {
+    color: var(--muted);
     font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
   }
-  .inbox-v3-page .inbox-v2-thread-state-pill {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    align-self: center;
+  .inbox-v3-thread-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.55rem;
+    min-width: 0;
+  }
+  .inbox-v3-thread-meta small {
+    color: var(--muted);
+    font-size: 0.74rem;
+    line-height: 1.3;
+  }
+  .inbox-v3-thread-meta small + small::before {
+    content: '·';
+    margin-right: 0.5rem;
+    color: #9bb1a8;
   }
   .inbox-v3-thread-menu {
     position: relative;
@@ -251,27 +277,57 @@
     white-space: nowrap;
   }
   .inbox-v3-page .inbox-v2-message-thread {
-    gap: 0.45rem;
-    padding: 0.75rem;
+    gap: 0.55rem;
+    padding: 0.85rem 1rem;
   }
   .inbox-v3-page .inbox-v2-message-bubble {
     max-width: min(76%, 36rem);
-    padding: 0.55rem 0.65rem;
+    padding: 0.6rem 0.78rem;
+  }
+  .inbox-v3-page .inbox-v2-message-bubble p {
+    font-size: 0.875rem;
+    line-height: 1.5;
   }
   .inbox-v3-page .inbox-v2-next-action {
     gap: 0.75rem;
-    padding: 0.5rem 0.7rem;
+    padding: 0.5rem 0.75rem;
   }
   .inbox-v3-page .inbox-v2-reply-status,
   .inbox-v3-page .inbox-v2-starting-message-heading {
-    padding: 0.4rem 0.7rem;
+    padding: 0.35rem 0.75rem;
+  }
+  .inbox-v3-page .inbox-v2-reply-status > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0.5rem;
   }
   .inbox-v3-page .inbox-v2-reply-composer {
-    padding: 0.5rem 0.7rem 0.55rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 0.28rem 0.55rem;
+    padding: 0.45rem 0.75rem 0.5rem;
   }
   .inbox-v3-page .inbox-v2-reply-composer textarea {
-    min-height: 3.6rem;
-    max-height: 8rem;
+    min-height: 2.75rem;
+    max-height: 7.5rem;
+    padding: 0.52rem 0.7rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+  .inbox-v3-page .inbox-v2-composer-footer {
+    display: contents;
+  }
+  .inbox-v3-page .inbox-v2-composer-footer small {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: 0.72rem;
+  }
+  .inbox-v3-page .inbox-v2-composer-footer button {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
   }
   .inbox-v3-page .inbox-v2-template-controls {
     padding: 0.5rem 0.7rem 0.6rem;
@@ -317,8 +373,13 @@
     }
   }
   @media (max-width: 760px) {
+    .inbox-v3-page {
+      padding: 0.45rem 0.6rem 0.55rem;
+    }
+
     .inbox-v3-page.mobile-thread-open {
       height: auto;
+      padding: 0.3rem 0.4rem 0.4rem;
     }
 
     .inbox-v3-page.mobile-thread-open .inbox-v3-topbar,
@@ -363,14 +424,14 @@
       width: min(15rem, calc(100vw - 2rem));
     }
 
-    .inbox-v3-page .inbox-v2-thread-person > div {
-      grid-template-columns: minmax(0, 1fr);
+    .inbox-v3-page .inbox-v3-thread-identity {
+      gap: 0.25rem 0.5rem;
     }
 
-    .inbox-v3-page .inbox-v2-thread-state-pill {
-      grid-column: 1;
-      grid-row: auto;
-      margin-top: 0.1rem;
+    .inbox-v3-page .inbox-v3-thread-meta {
+      flex-wrap: wrap;
+      white-space: normal;
+      overflow: visible;
     }
 
     .inbox-v3-page .inbox-v2-appointment-card > div {

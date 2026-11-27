@@ -7,6 +7,18 @@
     box-shadow: 0 8px 22px rgb(17 40 35 / 5%);
   }
 
+  .portfolio-shell .portfolio-inquiry-notification-bar.is-error {
+    border-color: #efbcb7;
+    border-left: 4px solid #c53030;
+    background: linear-gradient(105deg, #ffffff 0%, #fff4f3 100%);
+    color: #8b251c;
+  }
+
+  .portfolio-shell .portfolio-inquiry-notification-bar.is-error button {
+    border-color: #df9f99;
+    color: #8b251c;
+  }
+
   .portfolio-dashboard {
     --dash-ink: #112823;
     --dash-muted: #455e57;

@@ -296,3 +296,98 @@
 .testSection {
   scroll-margin-block-start: 6rem;
 }
+
+.toggleList {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.toggleCard {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 2.75rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid #d4e4dc;
+  border-radius: 0.78rem;
+  background: #f8fbf9;
+  color: #13352b;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.toggleCard:hover {
+  border-color: #9fceb7;
+  background: #f1f9f4;
+}
+
+.toggleCard:has(input:disabled) {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+.toggleCard input[type='checkbox'] {
+  flex: 0 0 auto;
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: #146b53;
+}
+
+.hintStack {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #e4efe8;
+}
+
+.hintStack small {
+  color: #4b655b;
+  font-size: 0.8rem;
+  line-height: 1.48;
+}
+
+.inlineAlert {
+  margin-top: 0.55rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid #ecc692;
+  border-radius: 0.78rem;
+  background: #fff9ec;
+  color: #6b450d;
+  font-size: 0.84rem;
+  line-height: 1.48;
+}
+
+.inlineError {
+  margin: 0.5rem 0 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid #efbcb7;
+  border-radius: 0.75rem;
+  background: #fff4f3;
+  color: #8b251c;
+  font-size: 0.85rem;
+}
+
+.inlineSuccess {
+  margin: 0.5rem 0 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid #bce2cf;
+  border-radius: 0.75rem;
+  background: #edf8f2;
+  color: #12513e;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+@media (max-width: 767px) {
+  .fields textarea,
+  .questionFields textarea,
+  .testField input,
+  .testField textarea {
+    font-size: 1rem;
+  }
+}

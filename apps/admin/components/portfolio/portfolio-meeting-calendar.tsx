@@ -1,10 +1,11 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { CalendarDays } from 'lucide-react';
+import { CalendarDays, Check, Clock3, Copy, Mail } from 'lucide-react';
 import { formatBusinessMeetingNotice } from '@clinic/contracts';
 import { errorMessage } from '../../lib/api-client';
 import { SettingsConfirmDialog } from '../settings/settings-ui';
+import styles from './portfolio-calendar.module.css';
 
 export interface PortfolioMeeting {
   id: string;
@@ -52,6 +53,7 @@ export function PortfolioMeetingCalendar({
 }: PortfolioMeetingCalendarProps) {
   const [selectedDay, setSelectedDay] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     meeting: PortfolioMeeting;
     status: 'REJECTED' | 'CANCELLED';
@@ -104,21 +106,21 @@ export function PortfolioMeetingCalendar({
   }
 
   return (
-    <section aria-label="Meeting agenda" className="portfolio-agenda">
-      <div className="portfolio-agenda-header">
+    <section aria-label="Meeting agenda" className={styles.agendaCard}>
+      <div className={styles.agendaHeader}>
         <div>
           <h2>Meeting agenda</h2>
-          <p className="text-sm text-slate-600">Times shown in {timezone}</p>
+          <p>Times shown in {timezone}</p>
         </div>
         {days.length > 1 && (
-          <label className="flex items-center gap-2 text-sm text-slate-700">
+          <label className={styles.dayFilter}>
             Day
             <select
               value={activeDay}
               onChange={(event) => {
                 setSelectedDay(event.target.value);
               }}
-              className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              className={styles.daySelect}
             >
               <option value="">All days</option>
               {days.map((day) => (
@@ -131,25 +133,22 @@ export function PortfolioMeetingCalendar({
         )}
       </div>
       {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 p-3 text-sm text-red-700"
-        >
-          {error}{' '}
+        <div role="alert" className={styles.agendaError}>
+          <span>{error}</span>
           {onRetry && (
-            <button type="button" className="underline" onClick={onRetry}>
+            <button type="button" onClick={onRetry}>
               Retry
             </button>
           )}
         </div>
       )}
       {actionError && (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className={styles.agendaError}>
           {actionError}
         </p>
       )}
       {loading ? (
-        <p role="status" className="py-8 text-center text-slate-600">
+        <p role="status" className={styles.agendaLoading}>
           Loading meetings…
         </p>
       ) : error ? null : visible.length === 0 ? (
@@ -159,37 +158,41 @@ export function PortfolioMeetingCalendar({
           <p>Meeting requests and confirmed bookings will appear here.</p>
         </div>
       ) : (
-        <ul className="grid gap-3">
+        <ul className={styles.meetingList}>
           {visible.map((meeting) => (
             <li
               key={meeting.id}
-              className="rounded-xl border border-slate-200 bg-white p-4"
+              data-status={meeting.status}
+              className={styles.meetingCard}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <p className="font-medium text-slate-900">
-                    {meeting.customerName}
-                  </p>
+              <div className={styles.meetingTop}>
+                <div className={styles.meetingInfo}>
+                  <p className={styles.meetingName}>{meeting.customerName}</p>
                   {meeting.purpose && (
-                    <p className="break-words text-sm text-slate-700">
-                      {meeting.purpose}
-                    </p>
+                    <p className={styles.meetingPurpose}>{meeting.purpose}</p>
                   )}
                   {meeting.customerEmail && (
                     <a
-                      className="break-all text-sm underline"
+                      className={styles.meetingEmail}
                       href={`mailto:${encodeURIComponent(meeting.customerEmail).replace('%40', '@')}`}
                     >
+                      <Mail size={13} aria-hidden="true" />
                       {meeting.customerEmail}
                     </a>
                   )}
-                  <p className="text-sm text-slate-600">
-                    {formatter.format(new Date(meeting.startsAt))} ·{' '}
-                    {timeFormatter.format(new Date(meeting.startsAt))}–
-                    {timeFormatter.format(new Date(meeting.endsAt))}
+                  <p className={styles.meetingTime}>
+                    <Clock3 size={14} aria-hidden="true" />
+                    <span>
+                      {formatter.format(new Date(meeting.startsAt))} ·{' '}
+                      {timeFormatter.format(new Date(meeting.startsAt))}–
+                      {timeFormatter.format(new Date(meeting.endsAt))}
+                    </span>
                   </p>
                 </div>
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
+                <span
+                  className={styles.statusPill}
+                  data-status={meeting.status}
+                >
                   {meeting.status === 'PENDING'
                     ? 'Awaiting approval'
                     : meeting.status.charAt(0) +
@@ -198,68 +201,97 @@ export function PortfolioMeetingCalendar({
               </div>
               {meeting.notices && meeting.notices.length > 0 && (
                 <div
-                  className="mt-3 flex flex-wrap gap-2"
+                  className={styles.noticesRow}
                   aria-label="WhatsApp delivery updates"
                 >
-                  {meeting.notices.map((notice) => (
-                    <span
-                      key={notice.kind}
-                      className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-700"
-                      title={notice.lastError ?? undefined}
-                    >
-                      {notice.kind === 'DAY_BEFORE'
-                        ? '24-hour reminder'
-                        : notice.kind === 'HOUR_BEFORE'
-                          ? '1-hour reminder'
-                          : 'Customer update'}
-                      :{' '}
-                      {notice.status === 'SENT'
-                        ? 'Sent'
-                        : notice.status === 'MANUAL_REQUIRED'
-                          ? 'Manual follow-up needed'
-                          : notice.status === 'QUEUED'
-                            ? notice.lastError === 'OUTBOUND_DELIVERY_UNCERTAIN'
-                              ? 'Awaiting provider status'
-                              : 'Queued'
-                            : notice.status === 'PENDING'
-                              ? 'Scheduled'
-                              : notice.status === 'FAILED'
-                                ? 'Needs attention'
-                                : notice.status === 'CANCELLED'
-                                  ? 'Cancelled'
-                                  : notice.status}
-                    </span>
-                  ))}
+                  {meeting.notices.map((notice) => {
+                    const deliveryTone =
+                      notice.status === 'SENT'
+                        ? 'SENT'
+                        : notice.status === 'MANUAL_REQUIRED' ||
+                            notice.status === 'FAILED'
+                          ? 'ATTENTION'
+                          : 'DEFAULT';
+                    return (
+                      <span
+                        key={notice.kind}
+                        className={styles.noticeChip}
+                        data-delivery={deliveryTone}
+                        title={notice.lastError ?? undefined}
+                      >
+                        {notice.kind === 'DAY_BEFORE'
+                          ? '24-hour reminder'
+                          : notice.kind === 'HOUR_BEFORE'
+                            ? '1-hour reminder'
+                            : 'Customer update'}
+                        :{' '}
+                        {notice.status === 'SENT'
+                          ? 'Sent'
+                          : notice.status === 'MANUAL_REQUIRED'
+                            ? 'Manual follow-up needed'
+                            : notice.status === 'QUEUED'
+                              ? notice.lastError ===
+                                'OUTBOUND_DELIVERY_UNCERTAIN'
+                                ? 'Awaiting provider status'
+                                : 'Queued'
+                              : notice.status === 'PENDING'
+                                ? 'Scheduled'
+                                : notice.status === 'FAILED'
+                                  ? 'Needs attention'
+                                  : notice.status === 'CANCELLED'
+                                    ? 'Cancelled'
+                                    : notice.status}
+                      </span>
+                    );
+                  })}
                 </div>
               )}
-              <div className="mt-3 rounded-lg bg-slate-50 p-3">
-                <p className="text-sm text-slate-700">
+              <div className={styles.noticeCopyBox}>
+                <span className={styles.noticeCopyLabel}>
+                  WhatsApp customer message
+                </span>
+                <p className={styles.noticeCopyText}>
                   {formatBusinessMeetingNotice(meeting, timezone)}
                 </p>
-                <button
-                  type="button"
-                  className="mt-2 min-h-11 rounded-lg border border-slate-300 px-3 text-sm"
-                  onClick={() => {
-                    if (!('clipboard' in navigator)) {
-                      setActionError(
-                        'Clipboard is unavailable. Please select and copy the text above.',
-                      );
-                      return;
-                    }
-                    void navigator.clipboard
-                      .writeText(formatBusinessMeetingNotice(meeting, timezone))
-                      .catch(() => {
-                        setActionError('Could not copy the customer message.');
-                      });
-                  }}
-                >
-                  Copy customer message
-                </button>
+                <div className={styles.noticeCopyFooter}>
+                  <button
+                    type="button"
+                    className={styles.secondaryButton}
+                    onClick={() => {
+                      if (!('clipboard' in navigator)) {
+                        setActionError(
+                          'Clipboard is unavailable. Please select and copy the text above.',
+                        );
+                        return;
+                      }
+                      void navigator.clipboard
+                        .writeText(
+                          formatBusinessMeetingNotice(meeting, timezone),
+                        )
+                        .then(() => {
+                          setCopiedId(meeting.id);
+                        })
+                        .catch(() => {
+                          setActionError(
+                            'Could not copy the customer message.',
+                          );
+                        });
+                    }}
+                  >
+                    <Copy size={14} aria-hidden="true" />
+                    Copy customer message
+                  </button>
+                  {copiedId === meeting.id && (
+                    <span role="status" className={styles.copiedStatus}>
+                      <Check size={14} aria-hidden="true" /> Copied
+                    </span>
+                  )}
+                </div>
               </div>
               {onDecision &&
                 (meeting.status === 'PENDING' ||
                   meeting.status === 'CONFIRMED') && (
-                  <div className="mt-4 flex flex-wrap gap-2">
+                  <div className={styles.meetingActions}>
                     {meeting.status === 'PENDING' && (
                       <>
                         <button
@@ -268,7 +300,7 @@ export function PortfolioMeetingCalendar({
                           onClick={() => {
                             void decide(meeting.id, 'CONFIRMED');
                           }}
-                          className="min-h-11 rounded-lg bg-slate-900 px-4 text-sm font-medium text-white disabled:opacity-50"
+                          className={styles.primaryButton}
                         >
                           Approve
                         </button>
@@ -281,7 +313,7 @@ export function PortfolioMeetingCalendar({
                               status: 'REJECTED',
                             });
                           }}
-                          className="min-h-11 rounded-lg border px-4 text-sm font-medium text-red-700 disabled:opacity-50"
+                          className={styles.dangerButton}
                         >
                           Reject
                         </button>
@@ -301,7 +333,12 @@ export function PortfolioMeetingCalendar({
                                 });
                               }
                             }}
-                            className="min-h-11 rounded-lg border px-4 text-sm font-medium disabled:opacity-50"
+                            className={[
+                              styles.secondaryButton,
+                              styles.actionButton,
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
                           >
                             Reschedule
                           </button>
@@ -315,7 +352,7 @@ export function PortfolioMeetingCalendar({
                               status: 'CANCELLED',
                             });
                           }}
-                          className="min-h-11 rounded-lg border px-4 text-sm font-medium text-red-700 disabled:opacity-50"
+                          className={styles.dangerButton}
                         >
                           Cancel
                         </button>

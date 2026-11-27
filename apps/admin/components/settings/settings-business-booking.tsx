@@ -216,12 +216,12 @@ export function SettingsBusinessBooking({
             <p className={styles.modeHint}>
               {BOOKING_MODE_COPY[draft.mode].explanation}
             </p>
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#cfe2d8] bg-[#f5faf7] p-3.5">
               <div>
-                <strong className="block text-sm font-semibold text-slate-900">
+                <strong className="block text-sm font-semibold text-[#102a23]">
                   Your timezone: {draft.timezone}
                 </strong>
-                <span className="text-xs text-slate-600">
+                <span className="text-xs text-[#4b655b]">
                   Meeting times and open hours on WhatsApp use this timezone.
                 </span>
               </div>
@@ -243,7 +243,7 @@ export function SettingsBusinessBooking({
                   Book up to {String(draft.maximumAdvanceDays)} days ahead
                 </span>
               </summary>
-              <p className="mt-2 text-sm text-slate-600">
+              <p className={styles.helperCopy}>
                 Set how early customers must book, or add quiet gaps before and
                 after meetings.
               </p>
@@ -333,7 +333,7 @@ export function SettingsBusinessBooking({
           >
             <div className="grid min-w-0 gap-3">
               {draft.meetingTypes.length === 0 && (
-                <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-sm text-slate-600">
+                <p className={styles.emptyBox}>
                   No meeting types yet. Add one below (for example, Consultation
                   or Discovery Call) so customers know what to book.
                 </p>
@@ -374,7 +374,7 @@ export function SettingsBusinessBooking({
                     </div>
                   </div>
                   <div className={styles.meetingFooter}>
-                    <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                    <label className={styles.checkLabel}>
                       <input
                         type="checkbox"
                         checked={type.active}
@@ -469,17 +469,12 @@ export function SettingsBusinessBooking({
               </MaterialButton>
             </div>
             {draft.closedDates.length === 0 ? (
-              <p className="mt-2 text-sm text-slate-600">
-                No days off blocked yet.
-              </p>
+              <p className={styles.helperCopy}>No days off blocked yet.</p>
             ) : (
-              <ul className="mt-3 grid gap-2">
+              <ul className={styles.blockedList}>
                 {draft.closedDates.map((date) => (
-                  <li
-                    className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2"
-                    key={date}
-                  >
-                    <span className="text-sm font-medium text-slate-800">
+                  <li className={styles.blockedItem} key={date}>
+                    <span className={styles.blockedDate}>
                       {formatIsoDateFriendly(date)}
                     </span>
                     <MaterialButton

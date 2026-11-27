@@ -546,44 +546,48 @@ export function SettingsBusinessAssistant({
               : 'AI is unavailable. Only greetings and exact published answers can reply automatically. Other questions require the business owner to respond from Inbox.'
           }
         >
-          <label>
-            <input
-              type="checkbox"
-              checked={draft.aiEnabled}
-              disabled={!saved.aiAvailable && !draft.aiEnabled}
-              onChange={(event) => {
-                updateDraft({
-                  aiEnabled: event.target.checked,
-                  ...(!event.target.checked
-                    ? { leadAnalysisEnabled: false }
-                    : {}),
-                });
-              }}
-            />
-            Enable AI replies
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={draft.leadAnalysisEnabled ?? false}
-              disabled={!draft.aiEnabled || !saved.aiAvailable}
-              onChange={(event) => {
-                updateDraft({ leadAnalysisEnabled: event.target.checked });
-              }}
-            />
-            Automatically detect and summarize leads
-          </label>
-          <small>
-            Separate opt-in: adds bounded background AI calls for meaningful
-            WhatsApp conversations. Skips greetings, stores evidence, and never
-            sends WhatsApp messages or overwrites private owner notes. Turn this
-            off any time.
-          </small>
-          <small>
-            Booking updates and reminders require business-configured,
-            Meta-approved utility message templates. Without an approved
-            template, the owner must follow up manually.
-          </small>
+          <div className={styles.toggleList}>
+            <label className={styles.toggleCard}>
+              <input
+                type="checkbox"
+                checked={draft.aiEnabled}
+                disabled={!saved.aiAvailable && !draft.aiEnabled}
+                onChange={(event) => {
+                  updateDraft({
+                    aiEnabled: event.target.checked,
+                    ...(!event.target.checked
+                      ? { leadAnalysisEnabled: false }
+                      : {}),
+                  });
+                }}
+              />
+              Enable AI replies
+            </label>
+            <label className={styles.toggleCard}>
+              <input
+                type="checkbox"
+                checked={draft.leadAnalysisEnabled ?? false}
+                disabled={!draft.aiEnabled || !saved.aiAvailable}
+                onChange={(event) => {
+                  updateDraft({ leadAnalysisEnabled: event.target.checked });
+                }}
+              />
+              Automatically detect and summarize leads
+            </label>
+          </div>
+          <div className={styles.hintStack}>
+            <small>
+              Separate opt-in: adds bounded background AI calls for meaningful
+              WhatsApp conversations. Skips greetings, stores evidence, and
+              never sends WhatsApp messages or overwrites private owner notes.
+              Turn this off any time.
+            </small>
+            <small>
+              Booking updates and reminders require business-configured,
+              Meta-approved utility message templates. Without an approved
+              template, the owner must follow up manually.
+            </small>
+          </div>
         </SettingsCard>
         <div
           id="business-reply-test"
@@ -798,7 +802,7 @@ export function SettingsBusinessAssistant({
                   </small>
                   {draft.fallbackText ===
                     defaultBusinessAssistantText.fallbackText && (
-                    <div role="alert">
+                    <div role="alert" className={styles.inlineAlert}>
                       <strong>Recovery setup required.</strong> Publish your own
                       recovery message before enabling AI replies. If AI cannot
                       answer, the built-in example will not be sent; review the
@@ -1055,8 +1059,8 @@ function ApprovedRecoveryApproval({
             }}
           />
         </label>
-        <div className={styles.questionActions}>
-          <label>
+        <div className={styles.toggleList}>
+          <label className={styles.toggleCard}>
             <input
               type="checkbox"
               disabled={saving}
@@ -1068,7 +1072,7 @@ function ApprovedRecoveryApproval({
             />{' '}
             Enable approved recovery reply when AI cannot answer
           </label>
-          <label>
+          <label className={styles.toggleCard}>
             <input
               type="checkbox"
               disabled={saving}
@@ -1081,10 +1085,23 @@ function ApprovedRecoveryApproval({
             I approve this exact wording for automatic recovery
           </label>
         </div>
-        {error && <p role="alert">{error}</p>}
-        {feedback && <p role="status">{feedback}</p>}
+        {error && (
+          <p role="alert" className={styles.inlineError}>
+            {error}
+          </p>
+        )}
+        {feedback && (
+          <p role="status" className={styles.inlineSuccess}>
+            {feedback}
+          </p>
+        )}
         <div>
-          <MaterialButton type="submit" disabled={saving}>
+          <MaterialButton
+            type="submit"
+            variant="contained"
+            color="primary"
+            disabled={saving}
+          >
             {saving ? 'Approving…' : 'Approve recovery wording'}
           </MaterialButton>
         </div>

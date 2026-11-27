@@ -7,10 +7,15 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
+  FileText,
+  History,
   MessageCircle,
   RefreshCw,
   Search,
-  UserRound,
+  SlidersHorizontal,
+  Sparkles,
+  Target,
   UsersRound,
 } from 'lucide-react';
 import { z } from 'zod';
@@ -135,6 +140,21 @@ function localInputDate(value: string | null): string {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
     .toISOString()
     .slice(0, 16);
+}
+
+function leadInitials(name: string | null, phone: string): string {
+  const cleaned = (name ?? '').trim();
+  if (cleaned) {
+    const parts = cleaned.split(/\s+/).filter(Boolean);
+    const first = parts[0]?.[0];
+    const second = parts[1]?.[0];
+    if (first && second) {
+      return `${first}${second}`.toUpperCase();
+    }
+    return cleaned.slice(0, 2).toUpperCase();
+  }
+  const digits = phone.replace(/\D/g, '');
+  return digits.slice(-2) || 'WA';
 }
 
 export function PortfolioLeadsWorkspace({
@@ -343,22 +363,77 @@ export function PortfolioLeadsWorkspace({
         </button>
       </header>
       <div className={styles.metrics} aria-label="Lead summary">
-        <div>
-          <small>Active leads</small>
+        <button
+          type="button"
+          className={styles.metricCard}
+          aria-pressed={filter === 'OPEN'}
+          onClick={() => {
+            setFilter('OPEN');
+            setSelectedId(null);
+          }}
+        >
+          <span className={styles.metricHead}>
+            <small>Active leads</small>
+            <span className={styles.metricIcon} aria-hidden="true">
+              <UsersRound size={15} />
+            </span>
+          </span>
           <strong>{stats?.active ?? '—'}</strong>
-        </div>
-        <div>
-          <small>New leads</small>
+        </button>
+        <button
+          type="button"
+          className={styles.metricCard}
+          data-tone="info"
+          aria-pressed={filter === 'NEW'}
+          onClick={() => {
+            setFilter('NEW');
+            setSelectedId(null);
+          }}
+        >
+          <span className={styles.metricHead}>
+            <small>New leads</small>
+            <span className={styles.metricIcon} aria-hidden="true">
+              <Sparkles size={15} />
+            </span>
+          </span>
           <strong>{stats?.new ?? '—'}</strong>
-        </div>
-        <div>
-          <small>Follow-ups</small>
+        </button>
+        <button
+          type="button"
+          className={styles.metricCard}
+          data-tone="amber"
+          aria-pressed={filter === 'FOLLOW_UP'}
+          onClick={() => {
+            setFilter('FOLLOW_UP');
+            setSelectedId(null);
+          }}
+        >
+          <span className={styles.metricHead}>
+            <small>Follow-ups</small>
+            <span className={styles.metricIcon} aria-hidden="true">
+              <CalendarClock size={15} />
+            </span>
+          </span>
           <strong>{stats?.followUp ?? '—'}</strong>
-        </div>
-        <div>
-          <small>Due now</small>
+        </button>
+        <button
+          type="button"
+          className={styles.metricCard}
+          data-tone="rose"
+          aria-pressed={filter === 'DUE'}
+          onClick={() => {
+            setFilter('DUE');
+            setSelectedId(null);
+          }}
+        >
+          <span className={styles.metricHead}>
+            <small>Due now</small>
+            <span className={styles.metricIcon} aria-hidden="true">
+              <Clock size={15} />
+            </span>
+          </span>
           <strong>{stats?.due ?? '—'}</strong>
-        </div>
+        </button>
       </div>
       <div className={styles.controls}>
         <label className={styles.search}>
@@ -407,7 +482,9 @@ export function PortfolioLeadsWorkspace({
           )}
           {!loading && !error && visible.length === 0 && (
             <div className={styles.empty} role="status">
-              <UsersRound size={28} />
+              <span className={styles.emptyIcon} aria-hidden="true">
+                <UsersRound size={24} />
+              </span>
               <strong>No leads found</strong>
               <p>Recorded customer requirements will appear here.</p>
             </div>
@@ -442,8 +519,11 @@ export function PortfolioLeadsWorkspace({
                               setFeedback(null);
                             }}
                           >
-                            <span className={styles.avatar}>
-                              <UserRound size={16} />
+                            <span className={styles.avatar} aria-hidden="true">
+                              {leadInitials(
+                                lead.customerName,
+                                lead.customerPhone,
+                              )}
                             </span>
                             <span>
                               <strong>
@@ -538,7 +618,9 @@ export function PortfolioLeadsWorkspace({
         <aside className={styles.detail} aria-label="Lead details">
           {!selectedId && (
             <div className={styles.empty}>
-              <UsersRound size={28} />
+              <span className={styles.emptyIcon} aria-hidden="true">
+                <UsersRound size={24} />
+              </span>
               <strong>Select a lead</strong>
               <p>
                 See the conversation summary, next action and private notes.
@@ -576,29 +658,36 @@ export function PortfolioLeadsWorkspace({
                 )}
               </div>
               <div className={styles.section}>
-                <h3>Customer requirement</h3>
-                <strong>
-                  {firstLabel(
-                    selected.aiPurpose,
-                    selected.subject,
-                    'Not verified',
-                  )}
-                </strong>
-                <p>
-                  {firstLabel(
-                    selected.aiSummary,
-                    'No verified AI summary is available yet.',
-                  )}
-                </p>
+                <h3 className={styles.sectionHeading}>
+                  <FileText size={14} aria-hidden="true" /> Customer requirement
+                </h3>
+                <div className={styles.summaryBox}>
+                  <strong>
+                    {firstLabel(
+                      selected.aiPurpose,
+                      selected.subject,
+                      'Not verified',
+                    )}
+                  </strong>
+                  <p>
+                    {firstLabel(
+                      selected.aiSummary,
+                      'No verified AI summary is available yet.',
+                    )}
+                  </p>
+                </div>
                 {selected.aiConfidence !== null && (
-                  <small>
+                  <small className={styles.confidencePill}>
+                    <Sparkles size={12} aria-hidden="true" />
                     AI confidence: {Math.round(selected.aiConfidence * 100)}%.
                     Verify against chat before acting.
                   </small>
                 )}
               </div>
               <div className={styles.section}>
-                <h3>Suggested next action</h3>
+                <h3 className={styles.sectionHeading}>
+                  <Target size={14} aria-hidden="true" /> Suggested next action
+                </h3>
                 <p>
                   {firstLabel(
                     selected.aiNextAction,
@@ -607,18 +696,21 @@ export function PortfolioLeadsWorkspace({
                 </p>
                 <div className={styles.meta}>
                   <span>
-                    <CalendarClock size={14} /> Follow-up:{' '}
+                    <CalendarClock size={14} aria-hidden="true" /> Follow-up:{' '}
                     {displayDate(selected.followUpAt, timezone)}
                   </span>
                   <span>
-                    Last activity:{' '}
+                    <Clock size={14} aria-hidden="true" /> Last activity:{' '}
                     {displayDate(selected.lastMessageAt, timezone)}
                   </span>
                 </div>
               </div>
               {!readOnly && activeDetail && (
                 <div className={styles.section}>
-                  <h3>Manage lead</h3>
+                  <h3 className={styles.sectionHeading}>
+                    <SlidersHorizontal size={14} aria-hidden="true" /> Manage
+                    lead
+                  </h3>
                   <label className={styles.field}>
                     Status
                     <select
@@ -689,7 +781,10 @@ export function PortfolioLeadsWorkspace({
               )}
               {!readOnly && activeDetail?.memoryPreview && (
                 <div className={styles.section}>
-                  <h3>Customer memory (preview)</h3>
+                  <h3 className={styles.sectionHeading}>
+                    <Sparkles size={14} aria-hidden="true" /> Customer memory
+                    (preview)
+                  </h3>
                   {activeDetail.memoryPreview.status === 'UNLINKED' && (
                     <p>
                       This inquiry does not have a verified customer identity
@@ -770,7 +865,10 @@ export function PortfolioLeadsWorkspace({
               )}
               {activeDetail?.evidence.length ? (
                 <div className={styles.section}>
-                  <h3>Customer evidence used</h3>
+                  <h3 className={styles.sectionHeading}>
+                    <FileText size={14} aria-hidden="true" /> Customer evidence
+                    used
+                  </h3>
                   <p>
                     These source messages support the AI summary. The model does
                     not decide booking status or customer priority.
@@ -788,7 +886,9 @@ export function PortfolioLeadsWorkspace({
                 </div>
               ) : null}
               <div className={styles.section}>
-                <h3>Inquiry history</h3>
+                <h3 className={styles.sectionHeading}>
+                  <History size={14} aria-hidden="true" /> Inquiry history
+                </h3>
                 {activeDetail?.events.length ? (
                   <ol className={styles.events}>
                     {activeDetail.events.map((event) => (

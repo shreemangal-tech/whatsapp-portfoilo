@@ -1,68 +1,151 @@
 @layer components {
   .desktop-workspace-shell.portfolio-shell,
-  .login-shell.portfolio-login,
-  .portfolio-shell .inbox-v3-page .inbox-v2-message-thread {
-    background-image: none;
-    background-color: #f4f7f6;
+  .login-shell.portfolio-login {
+    background-image: radial-gradient(
+      ellipse 80% 45% at 15% 0%,
+      rgb(23 122 92 / 6%),
+      transparent 60%
+    );
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+    background-color: #f3f7f5;
   }
 
   .portfolio-shell .desktop-sidebar {
-    background: #102e2b;
+    background: linear-gradient(180deg, #071e1b 0%, #0d2b26 55%, #09221e 100%);
+    border-right: 1px solid rgb(186 241 216 / 10%);
   }
 
   .portfolio-shell .brand-mark > span,
   .portfolio-login .login-brand {
     display: grid;
     place-items: center;
-    background: #baf1d8;
-    color: #133f35;
+    background: linear-gradient(135deg, #c9f6e1 0%, #99e5c1 100%);
+    color: #0e3b2f;
+    box-shadow: 0 2px 10px rgb(6 28 23 / 24%);
   }
 
-  .portfolio-shell .nav-item.active,
-  .portfolio-shell .mobile-nav-item.active {
-    background: #e0f3e9;
-    color: #124d3d;
+  .portfolio-shell .desktop-sidebar .nav-group-label {
+    color: rgb(186 241 216 / 54%);
+    letter-spacing: 0.08em;
+  }
+
+  .portfolio-shell .desktop-sidebar .nav-item {
+    border: 1px solid transparent;
+    border-radius: 0.72rem;
+    color: #cbe0d8;
+    transition:
+      background-color 0.16s ease,
+      color 0.16s ease,
+      border-color 0.16s ease,
+      box-shadow 0.16s ease;
+  }
+
+  .portfolio-shell .desktop-sidebar button.nav-item:hover,
+  .portfolio-shell .desktop-sidebar button.nav-item:focus-visible {
+    border-color: rgb(186 241 216 / 14%);
+    background: rgb(186 241 216 / 10%);
+    color: #f4fbf8;
+  }
+
+  .portfolio-shell .desktop-sidebar .nav-item.active {
+    border-color: rgb(186 241 216 / 30%);
+    background: linear-gradient(
+      135deg,
+      rgb(186 241 216 / 22%) 0%,
+      rgb(110 231 183 / 12%) 100%
+    );
+    color: #ffffff;
+    box-shadow: 0 6px 18px rgb(4 18 15 / 26%);
+  }
+
+  .portfolio-shell .desktop-sidebar .nav-item.active::before {
+    top: 0.55rem;
+    bottom: 0.55rem;
+    left: 0.32rem;
+    width: 0.2rem;
+    background: #6ee7b7;
   }
 
   .portfolio-shell .desktop-topbar {
     position: sticky;
     top: 0;
     z-index: 30;
-    background: #ffffff;
-    border-bottom: 1px solid var(--line);
-    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
+    min-height: 4.1rem;
+    padding: 0.55rem clamp(1rem, 2.5vw, 2rem);
+    background: rgb(255 255 255 / 98%);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid #d9e6df;
+    box-shadow: 0 2px 10px rgb(16 46 43 / 4%);
+  }
+
+  .portfolio-shell .desktop-clinic-picker select {
+    min-height: 1.85rem;
+    padding: 0.12rem 0;
+    line-height: 1.35;
+  }
+
+  .portfolio-shell .desktop-user-menu .user-avatar {
+    border: 1px solid #a9dec4;
+    background: linear-gradient(135deg, #dcf5e8 0%, #c1ebd6 100%);
+    color: #114c3c;
+    font-weight: 750;
   }
 
   .portfolio-inquiry-notification-bar {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
-    margin: 0.85rem clamp(1rem, 2.5vw, 2rem) 0;
-    padding: 0.85rem 1.25rem;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.85rem;
+    margin: 0.65rem clamp(1rem, 2.5vw, 2rem) 0;
+    padding: 0.56rem 0.9rem;
     border-radius: 0.85rem;
-    border: 1px solid rgba(23, 122, 98, 0.22);
+    border: 1px solid rgb(23 122 98 / 22%);
     background: #f1f9f5;
     color: #164d3d;
+    box-shadow: 0 2px 10px rgb(16 46 43 / 4%);
+  }
+
+  .portfolio-inquiry-notification-bar button {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .portfolio-inquiry-notification-bar.is-error {
+    border-color: #efbcb7;
+    background: #fff4f3;
+    color: #8b251c;
   }
 
   .portfolio-inquiry-notification-text {
     display: flex;
     align-items: center;
-    gap: 0.65rem;
-    font-size: 0.9rem;
+    gap: 0.55rem;
+    min-width: 0;
+    font-size: 0.875rem;
+    line-height: 1.4;
   }
 
   .portfolio-inquiry-notification-text strong {
     font-weight: 700;
   }
 
+  .portfolio-shell .workspace-main-inbox .portfolio-inquiry-notification-bar {
+    margin: 0.45rem clamp(0.85rem, 2.2vw, 1.5rem) 0;
+    padding: 0.48rem 0.85rem;
+  }
+
   .portfolio-shell .shell-page-context > small {
     font-size: var(--font-size-xs);
+    letter-spacing: 0.01em;
   }
 
   .portfolio-shell .shell-current-view {
-    font-size: 1.125rem;
+    font-size: 1.15rem;
+    letter-spacing: -0.02em;
   }
 
   .portfolio-support-banner {
@@ -437,6 +520,470 @@
     font-size: 0.85rem;
   }
 
+  /* Portfolio Sign-in & Auth Shell */
+  .login-shell.portfolio-sign-in .login-story {
+    background:
+      radial-gradient(
+        ellipse 90% 60% at 88% 12%,
+        rgb(41 114 91 / 52%),
+        transparent 60%
+      ),
+      linear-gradient(155deg, #071f1c 0%, #103b31 55%, #164b3c 100%);
+  }
+
+  .portfolio-sign-in .login-card {
+    border-color: #d3e5dc;
+    box-shadow: 0 24px 60px rgb(12 43 36 / 10%);
+  }
+
+  /* Portfolio Side & Shell Responsive Refinements */
+  @media (min-width: 768px) and (max-width: 1100px) {
+    .portfolio-shell .desktop-sidebar .grouped-main-nav,
+    .portfolio-shell .desktop-sidebar .nav-group {
+      justify-items: center;
+    }
+
+    .portfolio-shell .desktop-sidebar .nav-item {
+      width: 3.15rem;
+      min-height: 3.15rem;
+      border-radius: 0.85rem;
+    }
+
+    .portfolio-shell .desktop-sidebar .nav-item.active::before {
+      display: none;
+    }
+  }
+
+  @media (min-width: 1101px) {
+    .portfolio-shell.navigation-collapsed .desktop-sidebar .grouped-main-nav,
+    .portfolio-shell.navigation-collapsed .desktop-sidebar .nav-group {
+      justify-items: center;
+    }
+
+    .portfolio-shell.navigation-collapsed .desktop-sidebar .nav-item,
+    .portfolio-shell.navigation-collapsed
+      .desktop-sidebar
+      .navigation-size-toggle {
+      width: 3.15rem;
+      min-height: 3.15rem;
+      border-radius: 0.85rem;
+    }
+
+    .portfolio-shell.navigation-collapsed
+      .desktop-sidebar
+      .nav-item.active::before {
+      display: none;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .portfolio-shell .workspace-content {
+      padding: 0.9rem 0.75rem 6rem;
+    }
+
+    .portfolio-shell .portfolio-inquiry-notification-bar {
+      margin: 0.42rem 0.75rem 0;
+      padding: 0.46rem 0.7rem;
+      gap: 0.4rem 0.65rem;
+    }
+
+    .portfolio-shell .portfolio-inquiry-notification-text {
+      font-size: 0.8125rem;
+      gap: 0.42rem;
+    }
+
+    .portfolio-shell .portfolio-inquiry-notification-bar button {
+      min-height: 2.1rem;
+      padding-inline: 0.72rem;
+      font-size: 0.8rem;
+    }
+
+    .portfolio-shell .settings-v2-form {
+      padding-bottom: 0.5rem;
+    }
+
+    .portfolio-shell .settings-v2-page-heading {
+      margin-bottom: 0.65rem;
+    }
+
+    .portfolio-shell .settings-v2-layout {
+      gap: 0.75rem;
+    }
+
+    .portfolio-shell .settings-v2-card-heading {
+      padding-bottom: 0.5rem;
+    }
+
+    .portfolio-shell .settings-v2-savebar {
+      bottom: calc(5rem + env(safe-area-inset-bottom));
+    }
+
+    .portfolio-shell .desktop-topbar {
+      min-height: 3.45rem;
+      padding: 0.42rem 0.75rem;
+    }
+
+    .portfolio-shell .mobile-navigation {
+      background: rgb(255 255 255 / 96%);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid #d5e5dc;
+      box-shadow: 0 -8px 28px rgb(16 46 43 / 8%);
+    }
+
+    .portfolio-shell .mobile-nav-item {
+      color: #4f665d;
+      transition: color 0.16s ease;
+    }
+
+    .portfolio-shell .mobile-nav-item.active {
+      background: radial-gradient(
+        ellipse 70% 72% at 50% 42%,
+        rgb(220 245 232 / 92%) 0%,
+        rgb(220 245 232 / 0%) 74%
+      );
+      color: #0e4b3b;
+    }
+
+    .portfolio-shell .mobile-nav-item.active::before {
+      top: 0.18rem;
+      right: 30%;
+      left: 30%;
+      height: 0.18rem;
+      border-radius: 999px;
+      background: #146b53;
+    }
+
+    .portfolio-shell .mobile-more-panel {
+      border-color: #d3e4db;
+      box-shadow: 0 1rem 3rem rgb(11 40 33 / 18%);
+    }
+
+    .portfolio-shell .mobile-more-item.active {
+      border-color: #8fd2b6;
+      background: #e9f7f0;
+      color: #0f4c3b;
+    }
+  }
+
+  @media (max-width: 374px) {
+    .portfolio-shell .mobile-nav-item {
+      padding-inline: 0.06rem;
+    }
+
+    .portfolio-shell .mobile-nav-item span {
+      font-size: 0.6875rem;
+      letter-spacing: -0.015em;
+    }
+  }
+
+  /* Portfolio Inbox Aesthetic & Spatial Upgrade */
+  .portfolio-shell .workspace-main-inbox > .desktop-topbar {
+    min-height: 3.55rem;
+    padding-block: 0.38rem;
+  }
+
+  .portfolio-shell .inbox-v3-page {
+    background: transparent;
+    padding: 0.45rem clamp(0.85rem, 2vw, 1.35rem) 0.55rem;
+  }
+
+  .portfolio-shell .inbox-v3-topbar {
+    margin-bottom: 0.4rem;
+  }
+
+  .portfolio-shell .inbox-v3-title {
+    align-items: center;
+  }
+
+  .portfolio-shell .inbox-v3-title span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.58rem;
+    border: 1px solid #c5e2d3;
+    border-radius: 999px;
+    background: #ebf7f1;
+    color: #0f5642;
+    font-size: 0.72rem;
+    font-weight: 740;
+  }
+
+  .portfolio-shell .inbox-v3-title span::before {
+    content: '';
+    width: 0.42rem;
+    height: 0.42rem;
+    border-radius: 999px;
+    background: #14855f;
+  }
+
+  .portfolio-shell .inbox-v2-live-warning {
+    margin-bottom: 0.4rem;
+    padding: 0.32rem 0.7rem;
+    font-size: 0.78rem;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-list,
+  .portfolio-shell .inbox-v3-page .inbox-v2-thread {
+    border-color: #d4e3db;
+    box-shadow: 0 10px 30px rgb(16 46 43 / 5%);
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-list {
+    background: linear-gradient(180deg, #ffffff 0%, #f7fbf9 100%);
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-list-header {
+    border-bottom-color: #e2ede7;
+    background: #ffffff;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-list-header span {
+    background: #eaf5ef;
+    color: #145945;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-conversation-list {
+    padding: 0.38rem;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-conversation-row {
+    margin-bottom: 0.28rem;
+    border: 1px solid transparent;
+    border-radius: 0.78rem;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      box-shadow 0.15s ease;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-conversation-row:hover {
+    border-color: #dbe9e1;
+    background: #ffffff;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-conversation-row.selected {
+    border-color: #b7dfd0;
+    background: linear-gradient(90deg, #e7f6ee 0%, #f4fbf7 100%);
+    box-shadow:
+      inset 3px 0 0 #146b53,
+      0 4px 12px rgb(16 46 43 / 6%);
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-thread {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-patient-avatar {
+    border: 1px solid #aedfc7;
+    background: linear-gradient(135deg, #dcf5e8 0%, #b9ebd3 100%);
+    color: #10493a;
+    font-weight: 750;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-unread-count {
+    background: #146c53;
+    color: #ffffff;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-thread-header {
+    min-height: 2.9rem;
+    padding: 0.38rem 0.85rem;
+    border-bottom-color: #dfebe4;
+    background: rgb(255 255 255 / 98%);
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-request-tracking {
+    max-height: min(17.5rem, 34dvh);
+    padding: 0.4rem 0.85rem 0.55rem;
+    border-bottom-color: #d5e4dc;
+    background: #f8fcfa;
+    box-shadow: inset 0 -10px 14px -12px rgb(16 46 43 / 12%);
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-obligations-body {
+    gap: 0.35rem;
+    padding: 0.35rem 0 0.15rem;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-obligation-card {
+    gap: 0.25rem;
+    padding: 0.48rem 0.62rem;
+  }
+
+  @media (max-height: 620px) {
+    .portfolio-shell .inbox-v3-page .inbox-request-tracking {
+      max-height: min(8.2rem, 23dvh);
+    }
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-message-thread {
+    background:
+      radial-gradient(circle at 86% 12%, rgb(23 122 92 / 6%), transparent 46%),
+      #f2f7f4;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-message-bubble {
+    border-color: #d8e5de;
+    box-shadow: 0 2px 8px rgb(16 46 43 / 5%);
+  }
+
+  .portfolio-shell
+    .inbox-v3-page
+    .inbox-v2-message-bubble.outbound.human-reply {
+    border-color: #b7e1cc;
+    background: #dff4ea;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-message-bubble.outbound.bot-reply {
+    border-color: #cfe0d8;
+    background: #edf4f1;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-reply-composer {
+    padding: 0.36rem 0.75rem 0.42rem;
+    gap: 0.2rem 0.5rem;
+    border-top-color: #dfebe4;
+    background: #ffffff;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-starting-message {
+    border-top-color: #d5e4dc;
+    background: #f9fcfa;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-starting-message-heading {
+    flex-wrap: wrap;
+    gap: 0.35rem 0.65rem;
+    padding: 0.4rem 0.8rem;
+    background: #eef6f2;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-template-preview {
+    min-height: 0;
+    padding: 0.42rem 0.58rem;
+    border-color: #cfe0d7;
+    background: #ffffff;
+  }
+
+  .portfolio-shell .inbox-v3-page .inbox-v2-consent-check {
+    padding: 0.42rem 0.62rem;
+    border: 1px solid #d5e4dc;
+    border-radius: 0.65rem;
+    background: #ffffff;
+  }
+
+  @media (max-width: 640px) {
+    .portfolio-shell .inbox-v3-page .inbox-v2-template-controls {
+      gap: 0.45rem;
+      padding: 0.45rem 0.68rem 0.55rem;
+    }
+  }
+
+  .portfolio-shell
+    .inbox-v3-page
+    :is(.inbox-v2-reply-composer, .inbox-v2-starting-message)
+    button[disabled],
+  .portfolio-shell .MuiButton-contained.Mui-disabled {
+    border: 1px solid #c3d7cd;
+    background: #dce8e2;
+    color: #3a574d;
+    opacity: 1;
+    box-shadow: none;
+  }
+
+  /* Portfolio Settings & Platform Surface Harmony */
+  .portfolio-shell .settings-v2-nav,
+  .portfolio-shell .settings-v2-card {
+    border-color: #d5e4dc;
+    box-shadow: 0 8px 24px rgb(16 46 43 / 4%);
+  }
+
+  .portfolio-shell .settings-v2-field select {
+    padding-right: 2rem;
+    text-overflow: ellipsis;
+  }
+
+  .portfolio-shell .settings-v2-savebar {
+    border-color: #cde0d6;
+    background: #ffffff;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: 0 12px 30px rgb(16 46 43 / 12%);
+  }
+
+  .portfolio-shell .settings-v2-nav > button.active {
+    background: #e9f6ef;
+    color: #115341;
+    box-shadow: inset 3px 0 0 #146b53;
+  }
+
+  .portfolio-shell .clinic-directory {
+    border-color: #d5e4dc;
+    background: #f7fbf9;
+  }
+
+  .portfolio-shell .clinic-directory-list button.active {
+    border-color: rgb(20 107 83 / 28%);
+    background: #ffffff;
+    box-shadow: 0 8px 20px rgb(16 46 43 / 7%);
+  }
+
+  .portfolio-shell .clinic-avatar {
+    background: linear-gradient(135deg, #dcf5e8 0%, #bcebd4 100%);
+    color: #10493a;
+  }
+
+  @media (min-width: 768px) and (max-width: 900px) {
+    .portfolio-shell .settings-v2-nav {
+      gap: 0.45rem;
+      padding: 0.55rem;
+    }
+
+    .portfolio-shell .settings-v2-nav > button {
+      border: 1px solid #dfe9e4;
+      border-radius: 0.72rem;
+    }
+
+    .portfolio-shell .settings-v2-nav > button.active {
+      border-color: #97ceb7;
+      box-shadow: none;
+    }
+  }
+
+  @media (max-width: 460px) {
+    .portfolio-shell .settings-v2-savebar {
+      flex-wrap: nowrap;
+      min-height: 2.85rem;
+      padding: 0.4rem 0.62rem;
+      gap: 0.35rem 0.5rem;
+    }
+
+    .portfolio-shell .settings-v2-form[data-dirty='true'] .settings-v2-savebar {
+      flex-wrap: wrap;
+      padding: 0.42rem 0.62rem;
+    }
+
+    .portfolio-shell .settings-v2-savebar > span {
+      min-width: 0;
+      font-size: 0.72rem;
+      line-height: 1.25;
+    }
+
+    .portfolio-shell .settings-v2-savebar > div {
+      flex-shrink: 0;
+      gap: 0.35rem;
+      margin-left: auto;
+    }
+
+    .portfolio-shell .settings-v2-savebar button {
+      white-space: nowrap;
+      min-height: 2.15rem;
+      padding-inline: 0.68rem;
+      font-size: 0.8125rem;
+    }
+  }
+
   @media (max-width: 900px) {
     .login-shell.portfolio-sign-in {
       grid-template-columns: minmax(0, 1fr);
@@ -482,8 +1029,97 @@
   }
 
   @media (max-width: 760px) {
+    .portfolio-shell .workspace-main-inbox .portfolio-inquiry-notification-bar {
+      flex-wrap: nowrap;
+      margin: 0.28rem 0.4rem 0;
+      padding: 0.34rem 0.52rem;
+      gap: 0.4rem;
+    }
+
+    .portfolio-shell
+      .workspace-main-inbox
+      .portfolio-inquiry-notification-text {
+      min-width: 0;
+      font-size: 0.76rem;
+      gap: 0.35rem;
+    }
+
+    .portfolio-shell
+      .workspace-main-inbox
+      .portfolio-inquiry-notification-bar
+      button {
+      flex-shrink: 0;
+      min-height: 2rem;
+      padding-inline: 0.6rem;
+      font-size: 0.75rem;
+      white-space: nowrap;
+    }
+
     .portfolio-shell .inbox-v3-page .inbox-v2-layout {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .portfolio-shell .inbox-v3-page.mobile-thread-open {
+      flex: 1 1 0;
+      min-height: 0;
+      height: auto;
+      padding: 0.3rem 0.4rem 0.4rem;
+    }
+
+    .portfolio-shell .inbox-v3-page.mobile-thread-open .inbox-v2-message-area {
+      min-height: min(14.5rem, 33dvh);
+    }
+
+    .portfolio-shell .inbox-v3-page .inbox-request-tracking {
+      padding: 0.32rem 0.68rem 0.42rem;
+    }
+
+    @media (min-height: 621px) {
+      .portfolio-shell .inbox-v3-page .inbox-request-tracking {
+        max-height: min(15.5rem, 31dvh);
+      }
+    }
+
+    .portfolio-shell .inbox-v3-page .inbox-obligations-note {
+      font-size: 0.74rem;
+      line-height: 1.32;
+    }
+
+    .portfolio-shell .inbox-v3-page .inbox-v2-starting-message {
+      max-height: min(17.75rem, 42dvh);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .portfolio-shell .inbox-v3-page .inbox-v2-starting-message-heading {
+      gap: 0.3rem 0.5rem;
+      padding: 0.34rem 0.65rem;
+    }
+
+    .portfolio-shell
+      .inbox-v3-page
+      .inbox-v2-starting-message-heading
+      .inbox-v2-return-bot {
+      min-height: 2rem;
+      padding: 0.25rem 0.58rem;
+      font-size: 0.76rem;
+    }
+
+    .portfolio-shell .inbox-v3-page .inbox-v2-template-controls {
+      gap: 0.34rem;
+      padding: 0.38rem 0.65rem 0.46rem;
+    }
+
+    .portfolio-shell .inbox-v3-page .inbox-v2-template-preview {
+      gap: 0.12rem;
+      padding: 0.32rem 0.5rem;
+    }
+
+    .portfolio-shell .inbox-v3-page .inbox-v2-consent-check {
+      gap: 0.45rem;
+      padding: 0.34rem 0.52rem;
+      font-size: 0.78rem;
+      line-height: 1.35;
     }
   }
 }

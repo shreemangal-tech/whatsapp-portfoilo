@@ -7,6 +7,7 @@ import {
   CalendarCheck2,
   CalendarDays,
   CheckCircle2,
+  CircleAlert,
   Clock3,
   Inbox,
   MessageCircleMore,
@@ -215,9 +216,20 @@ export function PortfolioInquiryAlert({
   return (
     <div aria-live="polite">
       {state.status === 'error' && (
-        <div role="alert">
-          <span>Couldn’t check new inquiries. </span>
-          <MaterialButton type="button" variant="outlined" onClick={reload}>
+        <div
+          role="alert"
+          className="portfolio-inquiry-notification-bar is-error"
+        >
+          <div className="portfolio-inquiry-notification-text">
+            <CircleAlert size={18} aria-hidden="true" />
+            <span>Couldn’t check new inquiries.</span>
+          </div>
+          <MaterialButton
+            type="button"
+            variant="outlined"
+            size="small"
+            onClick={reload}
+          >
             Retry
           </MaterialButton>
         </div>
@@ -237,6 +249,7 @@ export function PortfolioInquiryAlert({
             type="button"
             variant="contained"
             color="primary"
+            size="small"
             onClick={onReview}
           >
             {readOnly ? 'View inquiries' : 'Review inquiries'}
@@ -263,9 +276,20 @@ export function PortfolioHandoffAlert({
   return (
     <div aria-live="polite">
       {state.status === 'error' && (
-        <div role="alert">
-          <span>Couldn’t check for conversations that need a reply. </span>
-          <MaterialButton type="button" variant="outlined" onClick={reload}>
+        <div
+          role="alert"
+          className="portfolio-inquiry-notification-bar is-error"
+        >
+          <div className="portfolio-inquiry-notification-text">
+            <CircleAlert size={18} aria-hidden="true" />
+            <span>Couldn’t check for conversations that need a reply.</span>
+          </div>
+          <MaterialButton
+            type="button"
+            variant="outlined"
+            size="small"
+            onClick={reload}
+          >
             Retry Inbox check
           </MaterialButton>
         </div>
@@ -276,7 +300,12 @@ export function PortfolioHandoffAlert({
             <Inbox size={18} aria-hidden="true" />
             <strong>Customers are waiting for your reply</strong>
           </div>
-          <MaterialButton type="button" variant="contained" onClick={onReview}>
+          <MaterialButton
+            type="button"
+            variant="contained"
+            size="small"
+            onClick={onReview}
+          >
             Review handoffs
           </MaterialButton>
         </div>

@@ -5,6 +5,7 @@ import { messageTemplateSchema, type MessageTemplate } from '@clinic/contracts';
 
 import { apiRequest, errorMessage } from '../../lib/api-client';
 import { MaterialButton } from '../ui/material-controls';
+import styles from './settings-business-templates.module.css';
 import { SettingsCard } from './settings-ui';
 
 const path = '/whatsapp/templates/business';
@@ -137,37 +138,54 @@ export function SettingsBusinessTemplates({
       title="WhatsApp message templates"
       description="Use approved Meta utility templates when the 24-hour reply window is closed."
     >
-      <p>
+      <p className={styles.intro}>
         Create the templates in WhatsApp Manager and request Meta approval.
         Refresh status here once they are approved.
       </p>
-      <MaterialButton
-        type="button"
-        variant="outlined"
-        disabled={busy}
-        onClick={() => void sync()}
-      >
-        Refresh from Meta
-      </MaterialButton>
+      <div className={styles.actions}>
+        <MaterialButton
+          type="button"
+          variant="outlined"
+          disabled={busy}
+          onClick={() => void sync()}
+        >
+          Refresh from Meta
+        </MaterialButton>
+      </div>
       {message && (
-        <p role={message.error ? 'alert' : 'status'}>{message.text}</p>
+        <p
+          role={message.error ? 'alert' : 'status'}
+          className={[
+            'settings-v2-notice',
+            message.error ? 'attention' : '',
+            styles.notice ?? '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
+          {message.text}
+        </p>
       )}
       {templates === null ? (
-        <p role="status">Loading templates…</p>
+        <p role="status" className={styles.stateNote}>
+          Loading templates…
+        </p>
       ) : approved.length === 0 ? (
-        <p>No approved business utility templates are available.</p>
+        <p className={styles.emptyState}>
+          No approved business utility templates are available.
+        </p>
       ) : (
         <form
-          className="grid gap-3"
+          className={styles.form}
           onSubmit={(event) => {
             event.preventDefault();
             void save();
           }}
         >
-          <label>
-            Approved template
+          <label className="settings-v2-field">
+            <span>Approved template</span>
             <select
-              className="block min-h-11 w-full rounded border px-2"
+              className="settings-v2-input"
               required
               disabled={busy}
               value={selection}
@@ -185,13 +203,11 @@ export function SettingsBusinessTemplates({
               ))}
             </select>
           </label>
-          {body && (
-            <p className="whitespace-pre-wrap break-words">{body.text}</p>
-          )}
-          <label>
-            Purpose and placeholder order
+          {body && <p className={styles.preview}>{body.text}</p>}
+          <label className="settings-v2-field">
+            <span>Purpose and placeholder order</span>
             <select
-              className="block min-h-11 w-full rounded border px-2"
+              className="settings-v2-input"
               required
               disabled={busy || !selected}
               value={assignment}
@@ -212,12 +228,16 @@ export function SettingsBusinessTemplates({
               </option>
             </select>
           </label>
-          <MaterialButton
-            type="submit"
-            disabled={busy || !selected || !assignment}
-          >
-            Save template assignment
-          </MaterialButton>
+          <div className={styles.submitRow}>
+            <MaterialButton
+              type="submit"
+              variant="contained"
+              color="primary"
+              disabled={busy || !selected || !assignment}
+            >
+              Save template assignment
+            </MaterialButton>
+          </div>
         </form>
       )}
     </SettingsCard>

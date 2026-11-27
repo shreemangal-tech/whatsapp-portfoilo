@@ -424,3 +424,62 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.helperCopy {
+  margin: 0.5rem 0 0;
+  color: #456258;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.emptyBox {
+  margin: 0;
+  padding: 0.85rem 0.95rem;
+  border: 1px dashed #bed6ca;
+  border-radius: 0.85rem;
+  background: #f5faf7;
+  color: #415e54;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.checkLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: #17362e;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.checkLabel input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: #146c53;
+}
+
+.blockedList {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0.85rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.blockedItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid #d5e4dc;
+  border-radius: 0.75rem;
+  background: #f9fcfa;
+}
+
+.blockedDate {
+  color: #122d25;
+  font-size: 0.875rem;
+  font-weight: 650;
+}

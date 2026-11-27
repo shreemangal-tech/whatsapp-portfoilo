@@ -5,8 +5,11 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarDays,
+  CheckCircle2,
+  CircleAlert,
   Clock3,
   Inbox,
+  RefreshCw,
 } from 'lucide-react';
 import { z, type ZodType } from 'zod';
 import { businessBookingPolicySchema } from '@clinic/contracts';
@@ -18,6 +21,7 @@ import {
 } from '../../lib/portfolio-readiness';
 import { MaterialButton } from '../ui/material-controls';
 import { PortfolioMeetingCalendar } from './portfolio-meeting-calendar';
+import styles from './portfolio-calendar.module.css';
 
 const summarySchema = z.object({
   todayMeetings: z.number().int().nonnegative(),
@@ -328,20 +332,78 @@ export function PortfolioCalendar({
 
   return (
     <div className="workspace-content portfolio-page">
-      <header className="portfolio-section-heading portfolio-calendar-heading">
-        <p className="portfolio-eyebrow">Scheduling</p>
-        <h1>Calendar</h1>
-        <p>See confirmed meetings and review new requests.</p>
-      </header>
+      <div className={styles.headerBar}>
+        <header className="portfolio-section-heading portfolio-calendar-heading">
+          <p className="portfolio-eyebrow">Scheduling</p>
+          <h1>Calendar</h1>
+          <p>See confirmed meetings and review new requests.</p>
+        </header>
+        <div className={styles.headerControls}>
+          <div
+            className={styles.segmentedTabs}
+            role="group"
+            aria-label="Calendar range"
+          >
+            <button
+              type="button"
+              className={[
+                styles.tabButton,
+                !showPast ? styles.tabButtonActive : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              aria-pressed={!showPast}
+              onClick={() => {
+                if (showPast) {
+                  setState({ status: 'loading' });
+                  setShowPast(false);
+                }
+              }}
+            >
+              Upcoming
+            </button>
+            <button
+              type="button"
+              className={[
+                styles.tabButton,
+                showPast ? styles.tabButtonActive : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              aria-pressed={showPast}
+              onClick={() => {
+                if (!showPast) {
+                  setState({ status: 'loading' });
+                  setReschedule(null);
+                  setShowPast(true);
+                }
+              }}
+            >
+              History
+            </button>
+          </div>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={reload}
+          >
+            <RefreshCw size={15} aria-hidden="true" /> Refresh status
+          </button>
+        </div>
+      </div>
       {!showPast &&
         policyResource.state.status === 'ready' &&
         !bookingStatus.ready && (
-          <section
-            className="rounded-xl border border-amber-300 bg-amber-50 p-4"
-            role="status"
-          >
-            <strong>Meeting bookings are not ready</strong>
-            <p>{bookingStatus.detail}</p>
+          <section className={styles.setupNotice} role="status">
+            <div className={styles.setupNoticeBody}>
+              <span className={styles.setupNoticeIcon} aria-hidden="true">
+                <CircleAlert size={18} />
+              </span>
+              <div className={styles.setupNoticeText}>
+                <strong>Meeting bookings are not ready</strong>
+                <p>{bookingStatus.detail}</p>
+              </div>
+            </div>
             {onOpenSettings && (
               <MaterialButton
                 type="button"
@@ -356,46 +418,10 @@ export function PortfolioCalendar({
             )}
           </section>
         )}
-      <div className="flex flex-wrap gap-3">
-        <MaterialButton
-          type="button"
-          variant={!showPast ? 'contained' : 'outlined'}
-          color={!showPast ? 'primary' : 'inherit'}
-          aria-pressed={!showPast}
-          onClick={() => {
-            if (showPast) {
-              setState({ status: 'loading' });
-              setShowPast(false);
-            }
-          }}
-        >
-          Upcoming
-        </MaterialButton>
-        <MaterialButton
-          type="button"
-          variant={showPast ? 'contained' : 'outlined'}
-          color={showPast ? 'primary' : 'inherit'}
-          aria-pressed={showPast}
-          onClick={() => {
-            if (!showPast) {
-              setState({ status: 'loading' });
-              setReschedule(null);
-              setShowPast(true);
-            }
-          }}
-        >
-          History
-        </MaterialButton>
-        <MaterialButton type="button" variant="outlined" onClick={reload}>
-          Refresh status
-        </MaterialButton>
-      </div>
       {customerNotice && (
-        <p
-          role="status"
-          className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
-        >
-          {customerNotice}
+        <p role="status" className={styles.customerNotice}>
+          <CheckCircle2 size={16} aria-hidden="true" />
+          <span>{customerNotice}</span>
         </p>
       )}
       {reschedule && (
@@ -483,7 +509,7 @@ function RescheduleMeeting({
 
   return (
     <section
-      className="rounded-xl border border-slate-200 bg-white p-4"
+      className={styles.rescheduleCard}
       aria-labelledby="reschedule-title"
     >
       <h2 id="reschedule-title">Reschedule meeting</h2>
@@ -492,7 +518,7 @@ function RescheduleMeeting({
         {timezone}.
       </p>
       <form
-        className="grid gap-3"
+        className={styles.rescheduleForm}
         onSubmit={(event) => {
           event.preventDefault();
           if (!selection) return;
@@ -504,53 +530,62 @@ function RescheduleMeeting({
           );
         }}
       >
-        <label>
-          New meeting date
-          <input
-            className="block min-h-11 rounded border px-2"
-            type="date"
-            required
-            disabled={busy}
-            value={date}
-            onChange={(event) => {
-              setDate(event.target.value);
-              setSelection(null);
-              setSlots(null);
-              setError('');
-            }}
-          />
-        </label>
+        <div className={styles.rescheduleFields}>
+          <label className={styles.rescheduleField}>
+            New meeting date
+            <input
+              type="date"
+              required
+              disabled={busy}
+              value={date}
+              onChange={(event) => {
+                setDate(event.target.value);
+                setSelection(null);
+                setSlots(null);
+                setError('');
+              }}
+            />
+          </label>
+          {slots && slots.length > 0 && (
+            <label className={styles.rescheduleField}>
+              New meeting time
+              <select
+                required
+                disabled={busy}
+                value={selection?.startsAt ?? ''}
+                onChange={(event) => {
+                  const startsAt = event.target.value;
+                  setSelection(
+                    startsAt ? { startsAt, key: crypto.randomUUID() } : null,
+                  );
+                }}
+              >
+                <option value="">Choose a time</option>
+                {slots.map((slot) => (
+                  <option key={slot} value={slot}>
+                    {time.format(new Date(slot))}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
         {date && slots === null && !error && (
           <p role="status">Loading available times…</p>
         )}
         {slots?.length === 0 && <p>No times are available on this date.</p>}
-        {slots && slots.length > 0 && (
-          <label>
-            New meeting time
-            <select
-              className="block min-h-11 rounded border px-2"
-              required
-              disabled={busy}
-              value={selection?.startsAt ?? ''}
-              onChange={(event) => {
-                const startsAt = event.target.value;
-                setSelection(
-                  startsAt ? { startsAt, key: crypto.randomUUID() } : null,
-                );
-              }}
-            >
-              <option value="">Choose a time</option>
-              {slots.map((slot) => (
-                <option key={slot} value={slot}>
-                  {time.format(new Date(slot))}
-                </option>
-              ))}
-            </select>
-          </label>
+        {error && (
+          <p role="alert" className={styles.agendaError}>
+            {error}
+          </p>
         )}
-        {error && <p role="alert">{error}</p>}
-        <div className="flex flex-wrap gap-2">
-          <MaterialButton type="submit" disabled={busy || !selection}>
+        <div className={styles.rescheduleActions}>
+          <MaterialButton
+            type="submit"
+            variant="contained"
+            color="primary"
+            disabled={busy || !selection}
+          >
             {busy ? 'Rescheduling…' : 'Confirm new time'}
           </MaterialButton>
           <MaterialButton

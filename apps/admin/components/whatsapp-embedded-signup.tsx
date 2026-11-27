@@ -311,7 +311,7 @@ export function WhatsAppEmbeddedSignup({
           </div>
         )}
         {configurationBlocked && (
-          <p role="status">
+          <p className="settings-v2-notice attention" role="status">
             {businessOwner
               ? 'Ask your platform provider to resolve this before retrying. You can return to this page later.'
               : 'Admin action: verify Meta App ID, Embedded Signup Config ID, callback URL and webhook configuration. Reload after fixing the platform configuration.'}

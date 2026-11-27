@@ -1,0 +1,59 @@
+.intro {
+  margin: 0 0 0.85rem;
+  color: #456258;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.notice {
+  margin-top: 0.85rem;
+}
+
+.stateNote {
+  margin: 0.85rem 0 0;
+  color: #456258;
+  font-size: 0.875rem;
+}
+
+.emptyState {
+  margin: 0.85rem 0 0;
+  padding: 0.85rem 0.95rem;
+  border: 1px dashed #bed6ca;
+  border-radius: 0.85rem;
+  background: #f5faf7;
+  color: #39554b;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.form {
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 0.95rem;
+}
+
+.preview {
+  margin: 0;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid #d5e4dc;
+  border-radius: 0.8rem;
+  background: #f7fbf9;
+  color: #15372d;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.submitRow {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 0.15rem;
+}

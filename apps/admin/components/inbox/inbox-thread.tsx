@@ -176,46 +176,54 @@ export function InboxConversationThread({
         </MaterialButton>
         <div className="inbox-v2-thread-person">
           <span className="inbox-v2-patient-avatar large" aria-hidden="true">
-            {patientName.slice(0, 1).toUpperCase()}
+            {contactInitials(patientName)}
           </span>
-          <div>
-            <strong>{patientName}</strong>
-            {(!portfolio || patientName !== detail.patient.whatsappE164) && (
-              <small>{detail.patient.whatsappE164}</small>
-            )}
-            <span
-              className={`inbox-v2-thread-state-pill ${
-                detail.mode === 'BOT'
-                  ? 'bot-active'
+          <div className="inbox-v3-thread-summary">
+            <div className="inbox-v3-thread-identity">
+              <strong>{patientName}</strong>
+              {(!portfolio || patientName !== detail.patient.whatsappE164) && (
+                <small>{detail.patient.whatsappE164}</small>
+              )}
+              <span
+                className={`inbox-v2-thread-state-pill ${
+                  detail.mode === 'BOT'
+                    ? 'bot-active'
+                    : needsStaff
+                      ? 'needs-staff'
+                      : 'staff-handling'
+                }`}
+              >
+                {detail.mode === 'BOT'
+                  ? portfolio
+                    ? 'Automatic mode'
+                    : 'Bot active'
                   : needsStaff
-                    ? 'needs-staff'
-                    : 'staff-handling'
-              }`}
-            >
-              {detail.mode === 'BOT'
-                ? portfolio
-                  ? 'Automatic mode'
-                  : 'Bot active'
-                : needsStaff
-                  ? 'Needs reply'
-                  : portfolio
-                    ? 'Owner replies'
-                    : 'Staff handling'}
-              {!portfolio &&
-              detail.mode === 'HUMAN' &&
-              detail.takenOverBy !== null
-                ? ` · ${detail.takenOverBy.name}`
-                : ''}
-            </span>
-            {waiting && <small>{waiting}</small>}
-            {portfolio && needsStaff && detail.handoffDueAt && (
-              <small>
-                {isHandoffOverdue(detail, nowMs)
-                  ? 'Response target passed'
-                  : `Response target ${formatClinicDateTime(detail.handoffDueAt, clinicTimezone)}`}
-              </small>
+                    ? 'Needs reply'
+                    : portfolio
+                      ? 'Owner replies'
+                      : 'Staff handling'}
+                {!portfolio &&
+                detail.mode === 'HUMAN' &&
+                detail.takenOverBy !== null
+                  ? ` · ${detail.takenOverBy.name}`
+                  : ''}
+              </span>
+            </div>
+            {(Boolean(waiting) ||
+              (portfolio && needsStaff && Boolean(detail.handoffDueAt)) ||
+              Boolean(handoffReason)) && (
+              <div className="inbox-v3-thread-meta">
+                {waiting && <small>{waiting}</small>}
+                {portfolio && needsStaff && detail.handoffDueAt && (
+                  <small>
+                    {isHandoffOverdue(detail, nowMs)
+                      ? 'Response target passed'
+                      : `Response target ${formatClinicDateTime(detail.handoffDueAt, clinicTimezone)}`}
+                  </small>
+                )}
+                {handoffReason && <small>{handoffReason}</small>}
+              </div>
             )}
-            {handoffReason && <small>{handoffReason}</small>}
           </div>
         </div>
 
@@ -392,6 +400,7 @@ export function InboxConversationThread({
               id={`reply-${detail.id}`}
               disabled={busy}
               maxLength={4096}
+              rows={2}
               onChange={(event) => {
                 setReply(event.target.value);
               }}
@@ -547,7 +556,7 @@ function StartingMessageComposer({
             </div>
           )}
           {portfolio && (
-            <label>
+            <label className="inbox-v2-consent-check">
               <input
                 type="checkbox"
                 checked={consent}
@@ -556,7 +565,10 @@ function StartingMessageComposer({
                   setConsent(event.target.checked);
                 }}
               />
-              I have the customer’s permission to follow up about this inquiry.
+              <span>
+                I have the customer’s permission to follow up about this
+                inquiry.
+              </span>
             </label>
           )}
           <MaterialButton
@@ -595,6 +607,17 @@ function handleReplyShortcut(event: KeyboardEvent<HTMLTextAreaElement>): void {
     event.preventDefault();
     event.currentTarget.form?.requestSubmit();
   }
+}
+
+function contactInitials(name: string): string {
+  const cleaned = name.trim();
+  if (!cleaned) return '?';
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  const first = words.at(0);
+  if (!first) return '?';
+  if (words.length === 1) return first.slice(0, 2).toUpperCase();
+  const last = words.at(-1) ?? '';
+  return `${first.charAt(0)}${last.charAt(0)}`.toUpperCase();
 }
 
 function appointmentStatusLabel(status: string): string {

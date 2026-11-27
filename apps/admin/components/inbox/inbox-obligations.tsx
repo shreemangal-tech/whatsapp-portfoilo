@@ -100,104 +100,140 @@ export function InboxObligations({
     setCursor('');
   }, [revision]);
   const last = rows.at(-1);
+  const openCount = rows.filter(
+    (row) => !['RESOLVED', 'SUPERSEDED'].includes(row.state),
+  ).length;
   return (
     <details
       className="inbox-request-tracking"
       aria-label="Customer request tracking"
     >
-      <summary>Request tracking</summary>
-      <p>
-        Delivery confirms that a reply arrived. Review the conversation before
-        following up.
-      </p>
-      {loading && <p role="status">Loading requests…</p>}
-      {error && <p role="alert">{error}</p>}
-      {!loading && !error && rows.length === 0 && (
-        <p>No tracked requests in this conversation.</p>
-      )}
-      <ul>
-        {rows.map((row) => {
-          const source = messages.find(
-            (message) => message.id === row.sourceMessageId,
-          );
-          const excerpt = source?.textBody?.slice(row.startUtf16, row.endUtf16);
-          return (
-            <li key={row.id}>
-              <strong>{labels[row.state]}</strong>
-              {' · '}
-              <time dateTime={row.createdAt}>
-                {formatClinicDateTime(row.createdAt, clinicTimezone)}
-              </time>
-              <p>
-                {excerpt?.trim()
-                  ? excerpt
-                  : 'Load earlier messages to review the original request.'}
-              </p>
-              {canResolve &&
-                !['RESOLVED', 'SUPERSEDED'].includes(row.state) && (
-                  <ResolveRequest
-                    rowId={row.id}
-                    replies={messages.filter(
-                      (message) =>
-                        message.direction === 'OUTBOUND' &&
-                        message.senderType === 'USER' &&
-                        ['DELIVERED', 'READ'].includes(message.status) &&
-                        message.createdAt >=
-                          (source?.createdAt ?? row.createdAt),
+      <summary className="inbox-obligations-summary">
+        <span>Request tracking</span>
+        {!loading && !error && openCount > 0 && (
+          <span className="inbox-obligations-badge">{openCount} open</span>
+        )}
+      </summary>
+      <div className="inbox-obligations-body">
+        <p className="inbox-obligations-note">
+          Delivery confirms that a reply arrived. Review the conversation before
+          following up.
+        </p>
+        {loading && (
+          <p className="inbox-obligations-state" role="status">
+            Loading requests…
+          </p>
+        )}
+        {error && (
+          <p className="inbox-obligations-error" role="alert">
+            {error}
+          </p>
+        )}
+        {!loading && !error && rows.length === 0 && (
+          <p className="inbox-obligations-state">
+            No tracked requests in this conversation.
+          </p>
+        )}
+        {rows.length > 0 && (
+          <ul className="inbox-obligations-list">
+            {rows.map((row) => {
+              const source = messages.find(
+                (message) => message.id === row.sourceMessageId,
+              );
+              const excerpt = source?.textBody?.slice(
+                row.startUtf16,
+                row.endUtf16,
+              );
+              return (
+                <li className="inbox-obligation-card" key={row.id}>
+                  <div className="inbox-obligation-head">
+                    <strong>{labels[row.state]}</strong>
+                    <span aria-hidden="true"> · </span>
+                    <time dateTime={row.createdAt}>
+                      {formatClinicDateTime(row.createdAt, clinicTimezone)}
+                    </time>
+                  </div>
+                  <p className="inbox-obligation-excerpt">
+                    {excerpt?.trim()
+                      ? excerpt
+                      : 'Load earlier messages to review the original request.'}
+                  </p>
+                  {canResolve &&
+                    !['RESOLVED', 'SUPERSEDED'].includes(row.state) && (
+                      <ResolveRequest
+                        rowId={row.id}
+                        replies={messages.filter(
+                          (message) =>
+                            message.direction === 'OUTBOUND' &&
+                            message.senderType === 'USER' &&
+                            ['DELIVERED', 'READ'].includes(message.status) &&
+                            message.createdAt >=
+                              (source?.createdAt ?? row.createdAt),
+                        )}
+                        clinicTimezone={clinicTimezone}
+                        onResolve={async (messageId) => {
+                          try {
+                            await apiRequest(
+                              `/conversations/${conversationId}/response-obligations/${row.id}/resolve`,
+                              resolvedResponseObligationSchema,
+                              {
+                                clinicId,
+                                token,
+                                method: 'POST',
+                                body: {
+                                  messageId,
+                                  confirmsRequestAnswered: true,
+                                },
+                              },
+                            );
+                            setCursor('');
+                            setReload((value) => value + 1);
+                          } catch (failure) {
+                            if (
+                              failure instanceof ApiRequestError &&
+                              failure.status === 401
+                            )
+                              onUnauthorized();
+                            throw failure;
+                          }
+                        }}
+                      />
                     )}
-                    clinicTimezone={clinicTimezone}
-                    onResolve={async (messageId) => {
-                      try {
-                        await apiRequest(
-                          `/conversations/${conversationId}/response-obligations/${row.id}/resolve`,
-                          resolvedResponseObligationSchema,
-                          {
-                            clinicId,
-                            token,
-                            method: 'POST',
-                            body: { messageId, confirmsRequestAnswered: true },
-                          },
-                        );
-                        setCursor('');
-                        setReload((value) => value + 1);
-                      } catch (failure) {
-                        if (
-                          failure instanceof ApiRequestError &&
-                          failure.status === 401
-                        )
-                          onUnauthorized();
-                        throw failure;
-                      }
-                    }}
-                  />
-                )}
-            </li>
-          );
-        })}
-      </ul>
-      <MaterialButton
-        type="button"
-        disabled={loading}
-        onClick={() => {
-          setCursor('');
-          setReload((value) => value + 1);
-        }}
-      >
-        Refresh requests
-      </MaterialButton>
-      {hasMore && last && (
-        <MaterialButton
-          type="button"
-          disabled={loading}
-          onClick={() => {
-            setCursor(
-              `&before=${encodeURIComponent(last.createdAt)}&beforeId=${last.id}`,
-            );
-          }}
-        >
-          Load earlier requests
-        </MaterialButton>
-      )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className="inbox-obligations-actions">
+          <MaterialButton
+            type="button"
+            variant="outlined"
+            size="small"
+            disabled={loading}
+            onClick={() => {
+              setCursor('');
+              setReload((value) => value + 1);
+            }}
+          >
+            Refresh requests
+          </MaterialButton>
+          {hasMore && last && (
+            <MaterialButton
+              type="button"
+              variant="outlined"
+              size="small"
+              disabled={loading}
+              onClick={() => {
+                setCursor(
+                  `&before=${encodeURIComponent(last.createdAt)}&beforeId=${last.id}`,
+                );
+              }}
+            >
+              Load earlier requests
+            </MaterialButton>
+          )}
+        </div>
+      </div>
     </details>
   );
 }
@@ -280,9 +316,16 @@ function ResolveRequest({
         />
         This reply fully answers the request
       </label>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="inbox-obligations-error" role="alert">
+          {error}
+        </p>
+      )}
       <MaterialButton
         type="submit"
+        variant="contained"
+        color="primary"
+        size="small"
         disabled={
           pending ||
           !confirmed ||

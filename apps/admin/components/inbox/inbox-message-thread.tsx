@@ -156,7 +156,7 @@ function MessageBubble({
 
   return (
     <MaterialCard
-      className={`inbox-v2-message-bubble ${outbound ? 'outbound' : 'inbound'}`}
+      className={`inbox-v2-message-bubble ${outbound ? `outbound ${message.senderType === 'BOT' ? 'bot-reply' : 'human-reply'}` : 'inbound'}`}
     >
       {message.messageType === 'AUDIO' ? (
         <div className="inbox-v2-audio-message">

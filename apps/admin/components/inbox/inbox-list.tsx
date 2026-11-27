@@ -224,7 +224,7 @@ function ConversationRow({
       type="button"
     >
       <span className="inbox-v2-patient-avatar" aria-hidden="true">
-        {patientName.slice(0, 1).toUpperCase()}
+        {contactInitials(patientName)}
       </span>
       <span className="inbox-v2-conversation-copy">
         <span className="inbox-v2-conversation-name-row">
@@ -279,6 +279,17 @@ function ConversationRow({
       )}
     </MaterialButton>
   );
+}
+
+function contactInitials(name: string): string {
+  const cleaned = name.trim();
+  if (!cleaned) return '?';
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  const first = words.at(0);
+  if (!first) return '?';
+  if (words.length === 1) return first.slice(0, 2).toUpperCase();
+  const last = words.at(-1) ?? '';
+  return `${first.charAt(0)}${last.charAt(0)}`.toUpperCase();
 }
 
 function messagePreview(

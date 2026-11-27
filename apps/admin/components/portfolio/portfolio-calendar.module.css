@@ -1,0 +1,570 @@
+.headerBar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem 1.5rem;
+}
+
+.headerControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.segmentedTabs {
+  display: inline-flex;
+  padding: 0.25rem;
+  border: 1px solid #d4e3db;
+  border-radius: 0.85rem;
+  background: #eaf3ee;
+  gap: 0.2rem;
+}
+
+.tabButton {
+  min-height: 2.35rem;
+  padding: 0.35rem 0.95rem;
+  border: 1px solid transparent;
+  border-radius: 0.65rem;
+  background: transparent;
+  color: #425f55;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.tabButton:hover:not(.tabButtonActive) {
+  background: rgb(255 255 255 / 60%);
+  color: #133b2f;
+}
+
+.tabButtonActive {
+  border-color: #cde0d6;
+  background: #ffffff;
+  color: #115543;
+  box-shadow: 0 2px 6px rgb(16 46 43 / 8%);
+}
+
+.secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid #cce0d6;
+  border-radius: 0.75rem;
+  background: #ffffff;
+  color: #16493a;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.secondaryButton:hover:not(:disabled) {
+  border-color: #96cbb3;
+  background: #f2faf6;
+  box-shadow: 0 2px 8px rgb(16 46 43 / 6%);
+}
+
+.secondaryButton:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.setupNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem 1.25rem;
+  padding: 1rem 1.2rem;
+  border: 1px solid #edd293;
+  border-radius: 0.95rem;
+  background: linear-gradient(135deg, #fffaf0 0%, #fff6e2 100%);
+  color: #6b450d;
+  box-shadow: 0 4px 14px rgb(180 83 9 / 7%);
+}
+
+.setupNoticeBody {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.setupNoticeIcon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.7rem;
+  background: #fce7bc;
+  color: #96570c;
+  flex-shrink: 0;
+}
+
+.setupNoticeText {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.setupNoticeText strong {
+  font-size: 0.95rem;
+  color: #5b3a08;
+}
+
+.setupNoticeText p {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: #775013;
+}
+
+.customerNotice {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.8rem 1rem;
+  border: 1px solid #bce2cf;
+  border-radius: 0.85rem;
+  background: #edf8f2;
+  color: #124f3c;
+  font-size: 0.875rem;
+  font-weight: 560;
+}
+
+.rescheduleCard {
+  position: relative;
+  overflow: hidden;
+  padding: clamp(1rem, 2.5vw, 1.4rem);
+  border: 1px solid #cde0d6;
+  border-radius: 1rem;
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgb(16 46 43 / 6%);
+}
+
+.rescheduleCard::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, #146b53 0%, #34a07d 100%);
+}
+
+.rescheduleCard h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  color: #102a23;
+}
+
+.rescheduleCard > p {
+  margin: 0.35rem 0 0;
+  font-size: 0.875rem;
+  color: #4d675d;
+  line-height: 1.5;
+}
+
+.rescheduleForm {
+  display: grid;
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+
+.rescheduleFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.85rem;
+}
+
+.rescheduleField {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 680;
+  color: #21483c;
+}
+
+.rescheduleField input,
+.rescheduleField select,
+.daySelect {
+  min-height: 2.75rem;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid #c6dcd1;
+  border-radius: 0.68rem;
+  background: #ffffff;
+  color: #102a23;
+  font: inherit;
+  font-weight: 450;
+}
+
+.rescheduleField :is(input, select):focus,
+.daySelect:focus {
+  outline: none;
+  border-color: #177a5c;
+  box-shadow: 0 0 0 3px rgb(23 122 92 / 15%);
+}
+
+.rescheduleActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.agendaCard {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  padding: clamp(1rem, 2.5vw, 1.45rem);
+  border: 1px solid #d5e4dc;
+  border-radius: 1.05rem;
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgb(16 46 43 / 5%);
+}
+
+.agendaHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid #e6efe9;
+}
+
+.agendaHeader h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  color: #102a23;
+}
+
+.agendaHeader p {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: #516b61;
+}
+
+.dayFilter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: #23473c;
+}
+
+.agendaError {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding: 0.75rem 0.95rem;
+  border: 1px solid #efbcb7;
+  border-radius: 0.75rem;
+  background: #fff4f3;
+  color: #8b251c;
+  font-size: 0.875rem;
+}
+
+.agendaError button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.agendaLoading {
+  padding: 2.25rem 1rem;
+  margin: 0;
+  text-align: center;
+  color: #4f695f;
+  font-size: 0.9rem;
+}
+
+.meetingList {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meetingCard {
+  position: relative;
+  display: grid;
+  gap: 0.85rem;
+  padding: clamp(0.95rem, 2.2vw, 1.25rem);
+  border: 1px solid #d9e7df;
+  border-left-width: 4px;
+  border-left-color: #177a5c;
+  border-radius: 0.95rem;
+  background: #ffffff;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.meetingCard:hover {
+  border-color: #b7d6c7;
+  box-shadow: 0 8px 22px rgb(16 46 43 / 6%);
+}
+
+.meetingCard[data-status='PENDING'] {
+  border-left-color: #d97706;
+}
+
+.meetingCard[data-status='REJECTED'],
+.meetingCard[data-status='CANCELLED'] {
+  border-left-color: #94a3b8;
+  background: #fbfdfc;
+}
+
+.meetingTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+}
+
+.meetingInfo {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.meetingName {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 740;
+  color: #102a23;
+}
+
+.meetingPurpose {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #365248;
+  overflow-wrap: anywhere;
+}
+
+.meetingEmail {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: fit-content;
+  color: #15624c;
+  font-size: 0.83rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  word-break: break-all;
+}
+
+.meetingTime {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+  margin: 0.15rem 0 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #214e41;
+  font-variant-numeric: tabular-nums;
+}
+
+.statusPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.28rem 0.7rem;
+  border: 1px solid #d5e2dc;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 740;
+  white-space: nowrap;
+}
+
+.statusPill[data-status='PENDING'] {
+  border-color: #f3d7a3;
+  background: #fff5e3;
+  color: #8b5511;
+}
+
+.statusPill[data-status='CONFIRMED'] {
+  border-color: #b1e0c8;
+  background: #e6f7ee;
+  color: #155c3c;
+}
+
+.statusPill[data-status='REJECTED'],
+.statusPill[data-status='CANCELLED'] {
+  border-color: #d7dfdc;
+  background: #f1f4f3;
+  color: #54625d;
+}
+
+.noticesRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.noticeChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.24rem 0.65rem;
+  border: 1px solid #d6e4dc;
+  border-radius: 999px;
+  background: #f8fbf9;
+  color: #39554b;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.noticeChip[data-delivery='SENT'] {
+  border-color: #b7e2cb;
+  background: #eaf8f0;
+  color: #155c3c;
+}
+
+.noticeChip[data-delivery='ATTENTION'] {
+  border-color: #f2c7b7;
+  background: #fff4ef;
+  color: #8f3519;
+}
+
+.noticeCopyBox {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid #dbe9e1;
+  border-radius: 0.75rem;
+  background: #f5faf7;
+}
+
+.noticeCopyLabel {
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #2f5b4e;
+}
+
+.noticeCopyText {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: #234238;
+}
+
+.noticeCopyFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.copiedStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #155c3c;
+}
+
+.meetingActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.primaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.05rem;
+  border: 0;
+  border-radius: 0.72rem;
+  background: linear-gradient(135deg, #13684f 0%, #0e523f 100%);
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgb(14 82 63 / 20%);
+  transition:
+    filter 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.primaryButton:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 6px 16px rgb(14 82 63 / 26%);
+}
+
+.primaryButton:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.dangerButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid #ecc0bc;
+  border-radius: 0.72rem;
+  background: #fff8f7;
+  color: #9e271d;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 680;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.dangerButton:hover:not(:disabled) {
+  border-color: #df9b94;
+  background: #fdeceb;
+}
+
+.dangerButton:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.actionButton {
+  min-height: 2.75rem;
+}
+
+@media (max-width: 767px) {
+  .rescheduleField input,
+  .rescheduleField select,
+  .daySelect {
+    font-size: 1rem;
+  }
+}
