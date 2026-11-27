@@ -1,3 +1,5 @@
+import { hasCompoundCustomerRequest } from './portfolio-request-coverage.js';
+import { looksLikeQuestion } from './portfolio-inquiry-flow.js';
 import type { CustomerMemory } from './portfolio-turn-planner.service.js';
 import { isNaturalBookingRequest } from './portfolio-booking-preference.js';
 
@@ -112,6 +114,37 @@ export function extractExplicitCustomerFacts(
       requirement.length <= 160 &&
       !requirement.includes('@') &&
       !/https?:\/\/|\d{6,}/iu.test(requirement)
+    ) {
+      result.requirement = { value: requirement, source: sourceMessageId };
+    }
+  }
+  // A first-person reference describes the customer's desired result, even
+  // before they give a company name. Keep the original words as evidence.
+  if (
+    !result.requirement &&
+    !hasCompoundCustomerRequest(message) &&
+    !looksLikeQuestion(message)
+  ) {
+    const statement = message
+      .trim()
+      .replace(/[.!]+$/u, '')
+      .trim();
+    const requirement =
+      /^(?:i|we)\s+(?:want|need|(?:am|are)\s+looking\s+for)\s+(.+)$/iu.exec(
+        statement,
+      )?.[1] ??
+      /^(?:mujhe|humein|hume|humko|mujhko)\s+(.+?)\s+(?:banwan[ai]|banan[ai]|chahiye)(?:\s+(?:h|hai))?$/iu.exec(
+        statement,
+      )?.[1];
+    if (
+      requirement &&
+      requirement.length <= 160 &&
+      /\S\s+(?:like|similar to|styled after|type(?: of)?|style|jais[aei])\s+\S/iu.test(
+        requirement,
+      ) &&
+      !/^(?:to\s|information\b|details\b)|\b(?:price|pricing|quote|cost|estimate|discount|kitn[aei]|how|whether|not|nahi|nahin)\b|[@?:;]|\d{6,}/iu.test(
+        requirement,
+      )
     ) {
       result.requirement = { value: requirement, source: sourceMessageId };
     }

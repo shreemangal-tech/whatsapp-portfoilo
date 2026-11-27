@@ -3194,128 +3194,165 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     },
   );
 
-  it('continues a website clarification into a verified owner-review reply despite a false advisory flag', async () => {
-    await setupContactJourney();
-    // Other journeys deliberately create future/tied provider timestamps in
-    // this shared conversation. Start this context test outside that history
-    // window so those fixtures cannot displace its own delivered first reply.
-    const historyBefore = new Date(Date.now() - 48 * 60 * 60_000);
-    await database.client.message.updateMany({
-      where: { clinicId, conversationId },
-      data: { createdAt: historyBefore },
-    });
-    await database.client.conversation.update({
-      where: { id: conversationId },
-      data: { lastInboundAt: historyBefore },
-    });
-    await database.client.portfolioAssistant.update({
-      where: { clinicId },
-      data: { aiEnabled: true },
-    });
-    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'false');
-    vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
-    vi.stubEnv('OPENROUTER_MODEL', 'test/model');
-    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
-    const followUp = 'I want website like amazon';
-    const clarification = 'What kind of website do you need?';
-    const ownerReply = 'The owner needs to confirm the scope for that website.';
-    const model = vi.fn((_url: unknown, init?: RequestInit) => {
-      const body = init?.body;
-      if (typeof body !== 'string') throw new Error('Expected JSON body');
-      const request = JSON.parse(body) as {
-        response_format: { json_schema: { name: string } };
-        messages: { content: string }[];
-      };
-      const content = request.messages[1]?.content;
-      if (!content) throw new Error('Expected model input');
-      const input = JSON.parse(content) as {
-        question: string;
-        priorConversation?: { role: string; text: string }[];
-        ownerFollowUpRequired?: boolean;
-      };
-      const verification =
-        request.response_format.json_schema.name ===
-        'business_reply_verification';
-      const isFollowUp = input.question === followUp;
-      if (isFollowUp) {
-        expect(input.priorConversation).toEqual(
-          expect.arrayContaining([{ role: 'business', text: clarification }]),
-        );
-        if (verification) expect(input.ownerFollowUpRequired).toBe(true);
-      }
-      return Promise.resolve(
-        Response.json({
-          usage: { prompt_tokens: 10, completion_tokens: 10, cost: 0.001 },
-          choices: [
-            {
-              finish_reason: 'stop',
-              message: {
-                content: JSON.stringify(
-                  verification
-                    ? { supported: true }
-                    : {
-                        factIds: [],
-                        reply: isFollowUp ? ownerReply : clarification,
-                        complete: false,
-                        missingTopics: isFollowUp ? [followUp] : [],
-                        ownerFollowUpRequired: false,
-                        requestCoverage: [
-                          {
-                            excerpt: input.question,
-                            disposition: isFollowUp
-                              ? 'OWNER_REQUIRED'
-                              : 'NEEDS_CLARIFICATION',
-                            factIds: [],
-                          },
-                        ],
-                      },
-                ),
-              },
-            },
-          ],
-        }),
-      );
-    });
-    vi.stubGlobal('fetch', model);
-    try {
-      const before = http.requests.length;
-      const first = await receiveContactText('I am looking for website');
-      if (!first.job) throw new Error('Expected first reply');
-      await processor.process(first.job);
-      const second = await receiveContactText(followUp);
-      if (!second.job) throw new Error('Expected follow-up reply');
-      await processor.process(second.job);
-      await processor.process(second.job);
-      expect(model).toHaveBeenCalledTimes(4);
-      expect(http.requests).toHaveLength(before + 2);
-      await expect(
-        database.client.message.findUniqueOrThrow({
-          where: { id: second.job.messageId },
-        }),
-      ).resolves.toMatchObject({ status: 'SENT', textBody: ownerReply });
-      expect(
-        await database.client.portfolioInquiryEvent.count({
-          where: { clinicId, sourceMessageId: second.source },
-        }),
-      ).toBe(1);
-      expect(
-        await database.client.portfolioMeeting.count({ where: { clinicId } }),
-      ).toBe(0);
-      await expect(
-        database.client.conversation.findUniqueOrThrow({
-          where: { id: conversationId },
-        }),
-      ).resolves.toMatchObject({
-        mode: 'BOT',
-        botContextJson: {
-          pendingOwnerTopics: [{ excerpt: followUp, source: second.source }],
-        },
+  it.each([
+    ['Can the owner confirm a quote for a website like amazon?', null],
+    ['Mujhe flipkart jaisi website banwana h', 'flipkart jaisi website'],
+    ['I want flipkart type website', 'flipkart type website'],
+  ] as const)(
+    'continues a website clarification for %s',
+    async (followUp, reference) => {
+      await setupContactJourney();
+      // Other journeys deliberately create future/tied provider timestamps in
+      // this shared conversation. Start this context test outside that history
+      // window so those fixtures cannot displace its own delivered first reply.
+      const historyBefore = new Date(Date.now() - 48 * 60 * 60_000);
+      await database.client.message.updateMany({
+        where: { clinicId, conversationId },
+        data: { createdAt: historyBefore },
       });
-    } finally {
-      vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
-    }
-  });
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: { lastInboundAt: historyBefore },
+      });
+      await database.client.portfolioAssistant.update({
+        where: { clinicId },
+        data: { aiEnabled: true },
+      });
+      vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'false');
+      vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
+      vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+      vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
+      const clarification = 'What kind of website do you need?';
+      const ownerReply =
+        'The owner needs to confirm the scope for that website.';
+      const expectedReply = reference
+        ? `Which features of ${reference} would you like? You can also request a meeting.`
+        : ownerReply;
+      const model = vi.fn((_url: unknown, init?: RequestInit) => {
+        const body = init?.body;
+        if (typeof body !== 'string') throw new Error('Expected JSON body');
+        const request = JSON.parse(body) as {
+          response_format: { json_schema: { name: string } };
+          messages: { content: string }[];
+        };
+        const content = request.messages[1]?.content;
+        if (!content) throw new Error('Expected model input');
+        const input = JSON.parse(content) as {
+          question: string;
+          priorConversation?: { role: string; text: string }[];
+          ownerFollowUpRequired?: boolean;
+          facts?: { id: number; answer: string }[];
+        };
+        const verification =
+          request.response_format.json_schema.name ===
+          'business_reply_verification';
+        const isFollowUp = input.question === followUp;
+        if (isFollowUp) {
+          if (reference) {
+            expect(input.facts).toEqual(
+              expect.arrayContaining([
+                expect.objectContaining({
+                  id: 1,
+                  answer: expect.stringContaining(reference) as unknown,
+                }),
+              ]),
+            );
+          }
+          expect(input.priorConversation).toEqual(
+            expect.arrayContaining([{ role: 'business', text: clarification }]),
+          );
+          if (verification && !reference)
+            expect(input.ownerFollowUpRequired).toBe(true);
+        }
+        return Promise.resolve(
+          Response.json({
+            usage: { prompt_tokens: 10, completion_tokens: 10, cost: 0.001 },
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: {
+                  content: JSON.stringify(
+                    verification
+                      ? { supported: true }
+                      : {
+                          factIds: isFollowUp && reference ? [1] : [],
+                          customerFactQuotes:
+                            isFollowUp && reference ? [reference] : [],
+                          reply: isFollowUp ? expectedReply : clarification,
+                          complete: Boolean(isFollowUp && reference),
+                          missingTopics:
+                            isFollowUp && !reference ? [followUp] : [],
+                          ownerFollowUpRequired: false,
+                          requestCoverage: [
+                            {
+                              excerpt: input.question,
+                              disposition: isFollowUp
+                                ? reference
+                                  ? 'CUSTOMER_FACT'
+                                  : 'OWNER_REQUIRED'
+                                : 'NEEDS_CLARIFICATION',
+                              factIds: [],
+                            },
+                          ],
+                        },
+                  ),
+                },
+              },
+            ],
+          }),
+        );
+      });
+      vi.stubGlobal('fetch', model);
+      try {
+        const before = http.requests.length;
+        const first = await receiveContactText('Mujhe website banwana h');
+        if (!first.job) throw new Error('Expected first reply');
+        await processor.process(first.job);
+        const second = await receiveContactText(followUp);
+        if (!second.job) throw new Error('Expected follow-up reply');
+        await processor.process(second.job);
+        await processor.process(second.job);
+        expect(model).toHaveBeenCalledTimes(4);
+        expect(http.requests).toHaveLength(before + 2);
+        await expect(
+          database.client.message.findUniqueOrThrow({
+            where: { id: second.job.messageId },
+          }),
+        ).resolves.toMatchObject({ status: 'SENT', textBody: expectedReply });
+        expect(
+          await database.client.portfolioInquiryEvent.count({
+            where: { clinicId, sourceMessageId: second.source },
+          }),
+        ).toBe(1);
+        expect(
+          await database.client.portfolioMeeting.count({ where: { clinicId } }),
+        ).toBe(0);
+        await expect(
+          database.client.conversation.findUniqueOrThrow({
+            where: { id: conversationId },
+          }),
+        ).resolves.toMatchObject({
+          mode: 'BOT',
+          botContextJson: {
+            ...(reference
+              ? {
+                  customerMemory: {
+                    requirement: { value: reference, source: second.source },
+                  },
+                }
+              : {
+                  pendingOwnerTopics: [
+                    { excerpt: followUp, source: second.source },
+                  ],
+                }),
+          },
+        });
+      } finally {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it.each(['publish', 'owner-edit'] as const)(
     'claims intent compilation once across workers and handles %s safely',
@@ -4310,15 +4347,17 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       });
 
       for (const message of [
-        'Mujhe appointment chahiye',
+        'Yes I want a meeting',
+        'Yes please request a meeting',
         'Website discussion',
         'Meeting',
-        'tomorrow',
+        'Tommorow at 3 PM',
+        'Please schedule meeting Tommorow at 3 pm',
       ]) {
         const turn = await receiveContactText(message);
         if (!turn.job) throw new Error('Expected a booking workflow reply.');
         await processor.process(turn.job);
-        const isDate = message === 'tomorrow';
+        const isDate = message.includes('Tommorow');
         await expect(
           database.client.message.findUniqueOrThrow({
             where: { id: turn.job.messageId },
@@ -4326,7 +4365,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         ).resolves.toMatchObject({
           status: 'SENT',
           textBody: expect.stringContaining(
-            isDate ? 'Reply with a number to pick a time.' : 'day',
+            isDate ? '1. 3:00 PM' : 'day',
           ) as unknown,
         });
         await expect(
@@ -4346,7 +4385,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         data: { botState: 'PORTFOLIO_MENU', botContextJson: {} },
       });
       const direct = await receiveContactText(
-        'Mujhe appointment chahiye tomorrow at 3 pm',
+        'Please schedule meeting Tommorow at 3 pm',
       );
       if (!direct.job)
         throw new Error('Expected an immediate availability reply.');
@@ -4465,6 +4504,72 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         name: 'Customer A',
         businessName: null,
       });
+      for (const question of ['Do you know my name', 'Do you know me ?']) {
+        const message = await receiveContactText(question);
+        if (!message.job) throw new Error('Expected a saved-name response.');
+        await processor.process(message.job);
+        await expect(
+          database.client.message.findUniqueOrThrow({
+            where: { id: message.job.messageId },
+          }),
+        ).resolves.toMatchObject({
+          status: 'SENT',
+          textBody: 'Your saved name is Customer A.',
+        });
+        expect(
+          await database.client.portfolioInquiryEvent.count({
+            where: { clinicId, sourceMessageId: message.source },
+          }),
+        ).toBe(0);
+      }
+      const namePrompt = seenPayloads.find(
+        (entry) =>
+          entry.schema === 'grounded_business_reply' &&
+          entry.question === 'Do you know my name',
+      );
+      expect(namePrompt?.facts).toEqual([
+        expect.objectContaining({
+          id: 1,
+          answer: 'Your saved name is Customer A.',
+        }),
+      ]);
+      expect(namePrompt).not.toHaveProperty('providerBusiness');
+      expect(namePrompt).not.toHaveProperty('priorConversation');
+      const { patientId } =
+        await database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+          select: { patientId: true },
+        });
+      await database.client.patient.update({
+        where: { id: patientId },
+        data: { name: null },
+      });
+      try {
+        const unknown = await receiveContactText('Do you know me?');
+        if (!unknown.job)
+          throw new Error('Expected an honest missing-name response.');
+        await processor.process(unknown.job);
+        await expect(
+          database.client.message.findUniqueOrThrow({
+            where: { id: unknown.job.messageId },
+          }),
+        ).resolves.toMatchObject({
+          status: 'SENT',
+          textBody: expect.stringContaining(
+            'I don’t have your name saved yet',
+          ) as unknown,
+        });
+        expect(
+          await database.client.portfolioInquiryEvent.count({
+            where: { clinicId, sourceMessageId: unknown.source },
+          }),
+        ).toBe(0);
+      } finally {
+        await database.client.patient.update({
+          where: { id: patientId },
+          data: { name: 'Customer A' },
+        });
+      }
     } finally {
       vi.unstubAllEnvs();
       vi.unstubAllGlobals();

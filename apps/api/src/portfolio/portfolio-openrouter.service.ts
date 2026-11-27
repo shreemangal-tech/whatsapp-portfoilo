@@ -1,3 +1,7 @@
+import {
+  isCustomerIdentityQuestion,
+  savedCustomerIdentityOutcome,
+} from './portfolio-contact-introduction.js';
 import { createHash } from 'node:crypto';
 import { reportAiRejection } from './portfolio-ai-diagnostics.js';
 import {
@@ -130,6 +134,20 @@ const incompleteReplySchema = z.strictObject({
   matchedIntentIds: z.array(z.string()).optional(),
   ownerFollowUpRequired: z.boolean().optional(),
 });
+
+const savedNameContextSchema = z.object({
+  customerMemory: z
+    .object({
+      customerName: z.object({ value: z.string() }).optional(),
+    })
+    .optional(),
+});
+function currentSavedNameOutcome(context: unknown, patientName: string | null) {
+  const parsed = savedNameContextSchema.safeParse(context);
+  return savedCustomerIdentityOutcome(
+    parsed.data?.customerMemory?.customerName?.value ?? patientName,
+  );
+}
 
 const sourceSchema = z.object({
   portfolioAiSource: z.string().min(1).max(1000),
@@ -1147,7 +1165,7 @@ export function prepareBusinessQuestion(
  * Compose workflow messages from the server-validated outcome, never from a
  * customer-authored command. The existing deterministic booking transaction
  * remains the sole authority for real dates, statuses and available choices.
- * The canonical outcome is also the safe recovery message if AI wording fails.
+ * The canonical outcome is evidence for reply generation and verification.
  */
 function prepareWorkflowReply(
   question: string,
@@ -1231,11 +1249,14 @@ const WORKFLOW_GENERATION_INSTRUCTIONS = [
   'Always cite fact 1. It is the server-validated workflow result and must remain',
   'the PRIMARY content of the reply, retaining every required next action.',
   'Prior customer messages and priorConversation turns are context only to understand references and shared customer details; never reuse an old workflow prompt instead of fact 1.',
+  'When fact 1 gives available slots, the requested date/time has already been interpreted by the calendar, even if the customer abbreviated or misspelled it. Show the offered numbered choices and ask the customer to pick one. Do not ask for the date again, mark the booking request unresolved, or claim an appointment has been booked.',
+  'For first-person identity questions, answer using only the saved-name result in fact 1. If it says no name is saved, do not invent a name or infer one from business data. Do not offer an owner handoff.',
   'When fact 1 starts or continues an intake, ask only its next required customer detail. Do not append unrelated project questions, restart earlier questions, or redirect the customer to contact the owner instead of that validated step.',
   'Other facts, if supplied, are owner-published knowledge, not booking authorization.',
   'When the customer also asks independent business questions, answer those that are',
   'supported by the other cited facts. Match intentCatalog labels as routing hints only.',
   'Use disposition CUSTOMER_FACT (with empty requestCoverage.factIds, []) for customer-supplied names, companies, budgets, or project details acknowledged by fact 1; quote repeated customer values in customerFactQuotes.',
+  'A customer project reference in fact 1 describes what the customer wants. Acknowledge it and ask the next question in fact 1. Do not infer features, a quote, or provider capabilities from a reference name.',
   'Use disposition NEEDS_CLARIFICATION when asking the customer for additional project details rather than owner knowledge, and cite fact 1 in top-level factIds.',
   'If fact 1 plus any cited facts fully address the message (including when fact 1 confirms saved customer details and invites a meeting or optional additions), set complete=true and missingTopics=[].',
   'When asking the customer to clarify project requirements with complete=false and missingTopics=[], include at least one NEEDS_CLARIFICATION entry in requestCoverage and still cite fact 1.',
@@ -2074,16 +2095,24 @@ export class PortfolioOpenRouterService {
       assistant?.intentCatalogJson,
       facts,
     );
+    const ownIdentityLookup =
+      input.workflow === true && isCustomerIdentityQuestion(customerQuestion);
+    const identityOutcome = ownIdentityLookup
+      ? currentSavedNameOutcome(
+          conversation.botContextJson,
+          conversation.patient.name,
+        )
+      : null;
     const prepared = assistant?.aiEnabled
       ? input.workflow
         ? prepareWorkflowReply(
             customerQuestion,
-            input.fallback.text,
-            facts,
-            compiledCatalog?.intents ?? [],
-            previousCustomerMessages,
-            recentTurns,
-            identityContext,
+            identityOutcome ?? input.fallback.text,
+            ownIdentityLookup ? [] : facts,
+            ownIdentityLookup ? [] : (compiledCatalog?.intents ?? []),
+            ownIdentityLookup ? [] : previousCustomerMessages,
+            ownIdentityLookup ? [] : recentTurns,
+            ownIdentityLookup ? undefined : identityContext,
           )
         : prepareBusinessQuestion(
             customerQuestion,
@@ -2234,9 +2263,21 @@ export class PortfolioOpenRouterService {
               portfolioActivatedAt: { not: null },
             },
           },
-          select: { id: true, botContextJson: true },
+          select: {
+            id: true,
+            botContextJson: true,
+            patient: { select: { name: true } },
+          },
         });
         if (!current) return null;
+        if (
+          ownIdentityLookup &&
+          currentSavedNameOutcome(
+            current.botContextJson,
+            current.patient.name,
+          ) !== identityOutcome
+        )
+          return null;
         if (
           (await this.latestInboundSource(tx, input, inbound.createdAt)) !==
           source

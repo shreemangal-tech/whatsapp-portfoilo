@@ -2159,6 +2159,38 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
   });
+  it('looks up a saved name without changing the active booking', async () => {
+    const { service, tx, meetings, inquiries } = setup();
+    const result = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'DATE',
+          meetingTypeId: typeId,
+          updatedAt: now.toISOString(),
+          customerMemory: {
+            customerName: { value: 'Radhika Sharma', source: 'wamid.name' },
+          },
+        },
+      },
+      { type: 'TEXT', text: 'Do you know me ?' },
+      now,
+      'wamid.my-name',
+    );
+    expect(result).toMatchObject({
+      response: { type: 'TEXT', text: 'Your saved name is Radhika Sharma.' },
+      portfolioAiWorkflow: true,
+    });
+    expect(tx.conversation.updateMany.mock.lastCall?.[0]).toMatchObject({
+      data: { botContextJson: { stage: 'DATE', meetingTypeId: typeId } },
+    });
+    expect(tx.patient.updateMany).not.toHaveBeenCalled();
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+    expect(inquiries.recordInboundInTransaction).not.toHaveBeenCalled();
+  });
+
   it('preserves the booking date step when a customer asks a saved side question', async () => {
     const { service, tx } = setup();
     tx.portfolioAssistant.findUnique.mockResolvedValue({

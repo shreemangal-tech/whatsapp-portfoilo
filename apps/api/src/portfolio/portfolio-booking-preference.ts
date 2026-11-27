@@ -152,7 +152,7 @@ export function isNaturalBookingRequest(text: string): boolean {
     .replace(/\s+/gu, ' ')
     .replace(/[.!?,]+$/gu, '');
   const request = input.replace(
-    /^(?:yes|yeah|sure|okay|ok)[, ]+(?=(?:please )?(?:request|book|schedule|arrange|reserve)\b)/u,
+    /^(?:yes|yeah|sure|okay|ok)[, ]+(?=(?:please )?(?:(?:i|we) (?:really )?(?:want|need|would like)\b|request\b|book\b|schedule\b|arrange\b|reserve\b))/u,
     '',
   );
   if (
@@ -201,6 +201,9 @@ export function parseBookingPreference(
     .normalize('NFKC')
     .toLowerCase()
     .trim()
+    // Repair common spellings only for date parsing. Keep the customer's
+    // original text for source attribution and AI request coverage.
+    .replace(/\b(?:tommorow|tommorrow|tomorow|tomorroww)\b/gu, 'tomorrow')
     .replace(/[०-९]/gu, (digit) => String(digit.charCodeAt(0) - 0x966));
   const today = DateTime.fromJSDate(now, { zone: timezone }).startOf('day');
   if (!today.isValid) return null;

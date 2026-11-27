@@ -57,6 +57,27 @@ describe('Portfolio booking preferences', () => {
     ).toEqual({ date: '2026-11-18', from: 1020, until: 1440 });
   });
 
+  it.each(['Tommorow at 3 PM', 'Tommorrow at 3 PM', 'tomorow at 3 PM'])(
+    'resolves %s in the business timezone',
+    (message) => {
+      expect(parseBookingPreference(message, now, 'Asia/Kolkata')).toEqual({
+        date: '2026-11-19',
+        from: 900,
+        until: 901,
+      });
+    },
+  );
+
+  it('accepts explicit bookings with an affirmative lead-in', () => {
+    expect(isNaturalBookingRequest('Yes I want a meeting')).toBe(true);
+    expect(isNaturalBookingRequest('Yes please request a meeting')).toBe(true);
+    expect(isNaturalBookingRequest('Sure I would like a meeting')).toBe(true);
+    expect(isNaturalBookingRequest('Yes I want to cancel my meeting')).toBe(
+      false,
+    );
+    expect(isNaturalBookingRequest('Yes')).toBe(false);
+  });
+
   it('asks for clarification when kal or the meridiem is ambiguous', () => {
     expect(
       parseBookingPreference('kal 3 baje meeting chahiye', now, 'Asia/Kolkata'),

@@ -41,3 +41,27 @@ export function parseContactName(input: string): {
     ...(rest.length ? { request: rest.join(' and ').trim() } : {}),
   };
 }
+
+/** A first-person name lookup is separate from assistant or owner identity. */
+export function isCustomerIdentityQuestion(input: string): boolean {
+  const question = input
+    .normalize('NFKC')
+    .trim()
+    .replace(/[?.!]+$/u, '')
+    .trim();
+  return /^(?:do you (?:know|remember) (?:me|my name)|what(?:'s| is) my name|can you (?:tell me|remember) my name|(?:kya )?aap(?:ko)? (?:mera naam (?:pata|yaad) hai|mujhe jaante hain)|(?:क्या )?आपको मेरा नाम (?:पता|याद) है)$/iu.test(
+    question,
+  );
+}
+
+export function savedCustomerIdentityOutcome(
+  name: string | null | undefined,
+): string {
+  const saved = name?.trim();
+  // Display names are data. Keep this response scoped to a usable name.
+  return saved &&
+    saved.length <= 120 &&
+    /^[\p{L}\p{M}]+(?:[ .’'-][\p{L}\p{M}]+)*$/u.test(saved)
+    ? `Your saved name is ${saved}.`
+    : 'I don’t have your name saved yet. You can reply with ‘My name is …’ if you’d like.';
+}

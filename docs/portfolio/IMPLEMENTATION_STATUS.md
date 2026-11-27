@@ -769,3 +769,13 @@ Verification passed for 314 focused unit checks, 119 PostgreSQL webhook/outbound
 A follow-up removes the extra availability confirmation when a natural booking request already includes a date. The live flow and owner preview use the same availability lookup on entry and after a meeting type is selected. Changes to the requested date start on the first page of results. Conflicting date references require clarification, and repeated local clock times show their UTC offsets. Selecting an offered slot still requires an explicit customer reply.
 
 The follow-up passed 902 API unit tests, 119 PostgreSQL integration tests, six API E2E checks and two Chromium owner-preview journeys at desktop and mobile widths. The PostgreSQL replay shows the offered 3 PM slot in the first reply, checks that availability creates no appointment, then verifies a single pending request after intake.
+
+A follow-up for the live screenshot repairs common misspellings of “tomorrow” only in date parsing and keeps the exact inbound text for verification. The booking instructions now explicitly tell the model to use the calendar’s offered options for a date it has already resolved. The outbound regression replays the screenshot wording through the booking flow with fixture providers. The cause of the earlier live fallback on the correctly formed meeting request is not established by local tests.
+
+## First-person contact name lookup — 28 November 2026
+
+“Do you know my name?” and “Do you know me?” now use a scoped name result for the current contact. The verifier receives the saved name or a missing-name statement without prior chat or provider identity. The send authorization rechecks that the result is current. A lookup does not fill a booking field or reset the booking step. The local outbound replay covers saved and missing names and checks that neither successful lookup creates an owner case.
+
+## Project reference follow-ups — 28 November 2026
+
+The customer can give a named reference in an English or Hinglish project request before sharing a company name. The intake records the original requirement with its inbound message ID and asks which aspect matters most. Pricing questions still use the business-answer flow. Local webhook-to-outbound tests replay each screenshot follow-up after a clarification with the contextual planner disabled and fixture providers. They check the sent reply, saved requirement, one inquiry event on worker retry, and zero meetings. Production delivery and the original production fallback reason remain unverified.

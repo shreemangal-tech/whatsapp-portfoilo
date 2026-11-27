@@ -36,6 +36,26 @@ describe('Real WhatsApp screenshot regression: DMT, booking time and courtesy', 
     ).toBeUndefined();
   });
 
+  it.each([
+    'I want a quote for an app like Acme',
+    'I want an app like Acme and how much will it cost',
+    'Can you build a website like Acme?',
+    'Mujhe website banwana h',
+  ])('preserves the service question route for %s', (message) => {
+    expect(
+      extractExplicitCustomerFacts(message, 'source').requirement,
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ['I want a catalogue like Arbor', 'a catalogue like Arbor'],
+    ['Mujhe Arbor jaisa catalogue chahiye', 'Arbor jaisa catalogue'],
+  ])('records the customer reference in %s', (message, value) => {
+    expect(extractExplicitCustomerFacts(message, 'source').requirement).toEqual(
+      { value, source: 'source' },
+    );
+  });
+
   it('captures explicit customer name without interpreting website requirements as a name', () => {
     expect(
       extractExplicitCustomerFacts(

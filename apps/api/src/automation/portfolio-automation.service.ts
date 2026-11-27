@@ -3,6 +3,8 @@ import {
   assistantIntroduction,
   assistantWelcome,
   parseContactName,
+  isCustomerIdentityQuestion,
+  savedCustomerIdentityOutcome,
 } from '../portfolio/portfolio-contact-introduction.js';
 import {
   BadRequestException,
@@ -349,7 +351,10 @@ export class PortfolioAutomationService {
       previous.data.stage === 'CONTACT_NAME' &&
       occurredAt.getTime() >= Date.parse(previous.data.updatedAt) &&
       occurredAt.getTime() - Date.parse(previous.data.updatedAt) < SESSION_MS;
+    const asksOwnIdentity =
+      content.type === 'TEXT' && isCustomerIdentityQuestion(incoming);
     const contact =
+      !asksOwnIdentity &&
       patient.name === null &&
       !isSimpleCourtesyClose(incoming) &&
       (awaitingName ||
@@ -480,6 +485,7 @@ export class PortfolioAutomationService {
           ? 'INQUIRY'
           : turnPlan?.intent;
     const proposedIntent =
+      !asksOwnIdentity &&
       sourceMessageId &&
       assistantRow?.aiEnabled === true &&
       turnPlan?.clinicId === conversation.clinicId &&
@@ -535,6 +541,7 @@ export class PortfolioAutomationService {
     // A booking request alone is not the customer's project requirement.
     if (intent === 'BOOK') delete explicitFacts.requirement;
     const suppliedFacts =
+      !asksOwnIdentity &&
       assistantRow?.aiEnabled === true &&
       turnPlan?.clinicId === conversation.clinicId &&
       turnPlan.sourceMessageId === sourceMessageId
@@ -543,7 +550,7 @@ export class PortfolioAutomationService {
     const customerDetailsTurn =
       isMenu &&
       intent === 'UNKNOWN' &&
-      (Boolean(explicitFacts.businessName) ||
+      (Boolean(explicitFacts.businessName ?? explicitFacts.requirement) ||
         (turnPlan?.intent === 'PROVIDE_DETAILS' &&
           Object.keys(suppliedFacts ?? {}).length > 0));
     const courtesyClose =
@@ -641,6 +648,16 @@ export class PortfolioAutomationService {
       next = activeState ?? initial;
       reply = assistantIntroduction(publicProfile.name);
       introductionOnly = true;
+    } else if (asksOwnIdentity && sourceMessageId) {
+      // Only this contact's previously saved identity can answer the question.
+      // The turn must neither fill a form field nor restart a booking.
+      reply = savedCustomerIdentityOutcome(
+        previous.success
+          ? (previous.data.customerMemory?.customerName?.value ?? patient.name)
+          : patient.name,
+      );
+      portfolioAiSource = sourceMessageId;
+      portfolioAiWorkflow = true;
     } else if (isAssistantIdentityQuestion(incoming)) {
       reply = assistantWelcome(publicProfile.name);
       introductionOnly = true;
@@ -730,7 +747,9 @@ export class PortfolioAutomationService {
       reply = remembered.businessName
         ? `I've saved the details you shared for ${remembered.businessName.value}${projectContext}. ` +
           'Would you like to request a meeting or add anything else?'
-        : 'I have noted your requirements. Would you like to discuss them here or request a meeting?';
+        : remembered.requirement
+          ? `I've saved your project reference (${remembered.requirement.value}). Which part of that reference matters most to you? You can also request a meeting.`
+          : 'I have noted your requirements. Would you like to discuss them here or request a meeting?';
       portfolioAiSource = sourceMessageId;
       portfolioAiWorkflow = true;
     } else if (intent === 'TALK_TO_OWNER' && sourceMessageId) {

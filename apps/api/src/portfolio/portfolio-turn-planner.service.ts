@@ -14,6 +14,7 @@ import {
 import { classifyPortfolioMenuInput } from './portfolio-whatsapp-menu.js';
 import { redactConversationContacts } from './portfolio-context-privacy.js';
 import { latestPortfolioInbound } from '../whatsapp/outbound/portfolio-latest-inbound.js';
+import { isCustomerIdentityQuestion } from './portfolio-contact-introduction.js';
 import { cleanProjectRequirement } from './portfolio-turn-repair.js';
 
 const factSchema = z
@@ -315,6 +316,7 @@ export class PortfolioTurnPlannerService {
       process.env.PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED !== 'true' ||
       !isOpenRouterConfigured() ||
       !message.trim() ||
+      isCustomerIdentityQuestion(message) ||
       // WhatsApp text messages can contain several independent requests.
       message.length > 4096 ||
       ['WELCOME', 'MY_BOOKINGS'].includes(exactIntent) ||
