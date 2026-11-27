@@ -69,6 +69,15 @@ describe('Portfolio booking preferences', () => {
     ).toEqual({ date: '2026-11-18', from: 180, until: 181 });
   });
 
+  it.each([
+    'today tomorrow',
+    'Monday Tuesday',
+    '2026-11-20 tomorrow',
+    'Nov 20 Monday',
+  ])('asks for one day when the customer sends %s', (text) => {
+    expect(parseBookingPreference(text, now, 'UTC')).toBe('AMBIGUOUS');
+  });
+
   it('preserves both verified slots in a repeated DST hour', () => {
     const timezone = 'America/New_York';
     const date = new Date('2026-10-31T23:00:00.000Z');
@@ -90,6 +99,14 @@ describe('Portfolio booking preferences', () => {
         preference,
       ),
     ).toEqual(['2026-11-01T05:30:00.000Z', '2026-11-01T06:30:00.000Z']);
+    const listing = portfolioSlotList(
+      ['2026-11-01T05:30:00.000Z', '2026-11-01T06:30:00.000Z'],
+      timezone,
+      0,
+      '2026-11-01',
+    );
+    expect(listing.text).toContain('1. 1:30 AM GMT-4');
+    expect(listing.text).toContain('2. 1:30 AM GMT-5');
     expect(parseBookingPreference('2026-10-30', date, timezone)).toBeNull();
   });
 
@@ -105,6 +122,9 @@ describe('Portfolio booking preferences', () => {
   });
 
   it('understands everyday month dates without forcing YYYY-MM-DD', () => {
+    expect(parseBookingPreference('Friday Nov 20', now, 'UTC')).toEqual({
+      date: '2026-11-20',
+    });
     expect(parseBookingPreference('28 Nov', now, 'Asia/Kolkata')).toEqual({
       date: '2026-11-28',
     });

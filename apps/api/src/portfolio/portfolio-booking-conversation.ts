@@ -5,6 +5,10 @@ import type {
 } from '@clinic/contracts';
 import { z } from 'zod';
 import {
+  closestPreferredSlots,
+  filterPreferredSlots,
+} from './portfolio-booking-preference.js';
+import {
   isWorkflowHelpQuestion,
   looksLikeQuestion,
 } from './portfolio-inquiry-flow.js';
@@ -203,6 +207,91 @@ export function matchBookingTypeChoice<T extends { id: string; name: string }>(
   return partial.length === 1 ? partial[0] : undefined;
 }
 
+export async function bookingEntry(
+  types: readonly { id: string; name: string }[],
+  naturalBooking: boolean,
+  menuText: string,
+  timezone: string,
+  preference: BookingPreference | 'AMBIGUOUS' | null,
+  slots: (meetingTypeId: string, date: string) => Promise<string[]>,
+) {
+  const preferred =
+    naturalBooking && preference !== 'AMBIGUOUS' ? preference : null;
+  const preferences = preferred ? { preference: preferred } : {};
+  const onlyType = types.length === 1 ? types[0] : undefined;
+  if (naturalBooking && onlyType) {
+    return bookingTypeSelected(onlyType, timezone, preference, slots);
+  }
+  return {
+    state: {
+      stage: 'TYPE' as const,
+      typeChoices: types.slice(0, 20).map(({ id }) => id),
+      ...preferences,
+    },
+    reply: menuText,
+  };
+}
+
+export async function bookingTypeSelected(
+  type: { id: string; name: string },
+  timezone: string,
+  preference: BookingPreference | 'AMBIGUOUS' | null,
+  slots: (meetingTypeId: string, date: string) => Promise<string[]>,
+) {
+  if (preference && preference !== 'AMBIGUOUS') {
+    const entry = bookingDateOptions(
+      type.id,
+      await slots(type.id, preference.date),
+      timezone,
+      preference,
+    );
+    return { ...entry, reply: `${type.name}\n${entry.reply}` };
+  }
+  return {
+    state: { stage: 'DATE' as const, meetingTypeId: type.id },
+    reply:
+      preference === 'AMBIGUOUS'
+        ? ambiguousBookingDatePrompt
+        : selectedMeetingTypePrompt(type.name, timezone),
+  };
+}
+
+export function bookingDateOptions(
+  meetingTypeId: string,
+  slots: string[],
+  timezone: string,
+  preference: BookingPreference,
+) {
+  const matching = filterPreferredSlots(slots, timezone, preference);
+  const useClosest =
+    matching.length === 0 && slots.length > 0 && preference.from !== undefined;
+  const listing = portfolioSlotList(
+    useClosest ? closestPreferredSlots(slots, timezone, preference) : matching,
+    timezone,
+    0,
+    preference.date,
+  );
+  if (listing.choices.length === 0) {
+    return {
+      state: { stage: 'DATE' as const, meetingTypeId },
+      reply: noMatchingBookingSlotsReply(preference.date),
+    };
+  }
+  return {
+    state: {
+      stage: 'SLOT' as const,
+      meetingTypeId,
+      preference,
+      date: preference.date,
+      slotChoices: listing.choices,
+      page: listing.page,
+    },
+    reply: useClosest
+      ? closestBookingSlotsReply(preference.date, listing.text)
+      : listing.text,
+  };
+}
+
 export function selectedMeetingTypePrompt(
   name: string,
   _timezone: string,
@@ -256,10 +345,17 @@ export function portfolioSlotList(
       text: 'No open times available on that day. Send another date (like "tomorrow" or "Dec 5").',
     };
   }
-  const lines = choices.map(
-    (slot, index) =>
-      `${String(index + 1)}. ${meetingClockOnly(slot, timezone)}`,
+  const times = slots.map((slot) => meetingClockOnly(slot, timezone));
+  const repeatedTimes = new Set(
+    times.filter((time, index) => times.indexOf(time) !== index),
   );
+  const lines = choices.map((slot, index) => {
+    const time = meetingClockOnly(slot, timezone);
+    const label = repeatedTimes.has(time)
+      ? meetingLocalTime(slot, timezone)
+      : time;
+    return `${String(index + 1)}. ${label}`;
+  });
   const header = isoDate
     ? `Available times for ${formatFriendlyIsoDate(isoDate)} (${timezone} time):`
     : `Available times (${timezone} time):`;

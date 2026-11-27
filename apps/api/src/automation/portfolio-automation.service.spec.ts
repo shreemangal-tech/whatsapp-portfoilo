@@ -331,7 +331,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(tx.conversation.updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          botContextJson: expect.objectContaining({ stage: 'TYPE' }) as unknown,
+          botContextJson: expect.objectContaining({
+            stage: 'DATE',
+            meetingTypeId: typeId,
+          }) as unknown,
         }) as unknown,
       }),
     );
@@ -635,6 +638,17 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         date,
       });
       expect(client.$transaction).not.toHaveBeenCalled();
+      expect(meetings.requestInTransaction).toHaveBeenCalledTimes(1);
+      const withDate = await bookingPreview.preview(clinicId, 'OWNER', {
+        question: `Book a meeting on ${date}`,
+        draft,
+      });
+      expect(withDate).toMatchObject({
+        reply: expect.stringContaining(
+          'Reply with a number to pick a time.',
+        ) as unknown,
+        booking: { stage: 'SLOT', meetingTypeId: typeId, slotChoices: [slot] },
+      });
       expect(meetings.requestInTransaction).toHaveBeenCalledTimes(1);
       readOnly.slots.mockResolvedValueOnce([]);
       const changed = await bookingPreview.preview(clinicId, 'OWNER', {
@@ -2217,7 +2231,16 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       now,
       'wamid.open-ended',
     );
-    expect(result?.portfolioAiSource).toBe('wamid.open-ended');
+    expect(result).toMatchObject({
+      portfolioAiSource: 'wamid.open-ended',
+      portfolioAiWorkflow: true,
+      response: {
+        type: 'TEXT',
+        text: expect.stringContaining(
+          'What date works best for you?',
+        ) as unknown,
+      },
+    });
     expect(meetings.requestInTransaction).not.toHaveBeenCalled();
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2304,6 +2327,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     'I need a booking with shreemangal',
     'I need a booking with another business name',
     'Can I make a booking with the owner?',
+    'Mujhe appointment chahiye',
   ])('keeps %s in the verified calendar flow', async (text) => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
     vi.stubEnv('OPENROUTER_MODEL', 'test-only-model');
@@ -2327,10 +2351,110 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          botContextJson: expect.objectContaining({ stage: 'TYPE' }) as unknown,
+          botContextJson: expect.objectContaining({
+            stage: 'DATE',
+            meetingTypeId: typeId,
+          }) as unknown,
         }) as unknown,
       }) as unknown,
     );
+  });
+
+  it('shows slots immediately for a booking request with a date and never reserves one', async () => {
+    const { service, tx, meetings } = setup();
+    const slot = '2026-11-11T09:30:00.000Z';
+    meetings.slots.mockResolvedValue([slot]);
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'Mujhe appointment chahiye tomorrow at 3 pm' },
+      now,
+      'wamid.booking-with-date',
+    );
+    expect(result?.response).toMatchObject({
+      text: expect.stringContaining(
+        'Reply with a number to pick a time.',
+      ) as unknown,
+    });
+    expect(meetings.slots).toHaveBeenCalledWith(
+      clinicId,
+      { meetingTypeId: typeId, date: '2026-11-11' },
+      tx,
+    );
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+    const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: object };
+    };
+    expect(saved.data.botContextJson).toMatchObject({
+      stage: 'SLOT',
+      slotChoices: [slot],
+    });
+  });
+
+  it('asks the customer to choose when two meeting types can be booked', async () => {
+    const { service, tx, meetings } = setup();
+    tx.portfolioCalendar.findUnique.mockResolvedValue({
+      policyJson: {
+        ...policy,
+        meetingTypes: [
+          ...policy.meetingTypes,
+          { id: bookingId, name: 'Review', durationMinutes: 30, active: true },
+        ],
+      },
+    });
+    const result = await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'Mujhe appointment chahiye' },
+      now,
+      'wamid.two-types',
+    );
+    expect(result?.response).toMatchObject({
+      text: expect.stringMatching(
+        /Consultation[\s\S]*Review[\s\S]*Choose a meeting type/,
+      ) as unknown,
+    });
+    expect(meetings.slots).not.toHaveBeenCalled();
+  });
+
+  it('asks for a new date after finding no slots and does not reuse the old date on yes', async () => {
+    const { service, tx, meetings } = setup();
+    meetings.slots.mockResolvedValue([]);
+    const active = {
+      ...conversation,
+      botContextJson: {
+        flow: 'BUSINESS_WHATSAPP_V1',
+        stage: 'DATE',
+        meetingTypeId: typeId,
+        preference: { date: '2026-11-11' },
+        updatedAt: now.toISOString(),
+      },
+    };
+    const unavailable = await service.process(
+      tx as never,
+      active,
+      { type: 'TEXT', text: 'yes' },
+      now,
+      'wamid.no-slots',
+    );
+    expect(unavailable?.response).toMatchObject({
+      text: expect.stringContaining('No open times') as unknown,
+    });
+    const saved = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: object };
+    };
+    expect(saved.data.botContextJson).not.toHaveProperty('preference');
+    await service.process(
+      tx as never,
+      {
+        ...active,
+        botContextJson: saved.data.botContextJson,
+      },
+      { type: 'TEXT', text: 'yes' },
+      new Date(now.getTime() + 1000),
+      'wamid.no-stale-date',
+    );
+    expect(meetings.slots).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -2384,8 +2508,8 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
   );
 
   it.each([
-    ['book a meeting', 'TYPE'],
-    ['I need appointment', 'TYPE'],
+    ['book a meeting', 'DATE'],
+    ['I need appointment', 'DATE'],
     ['inquiry', 'INQUIRY_NAME'],
     ['my bookings', 'BOOKINGS'],
   ] as const)(
@@ -2536,7 +2660,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(tx.conversation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          botContextJson: expect.objectContaining({ stage: 'TYPE' }) as unknown,
+          botContextJson: expect.objectContaining({
+            stage: 'DATE',
+            meetingTypeId: typeId,
+          }) as unknown,
         }) as unknown,
       }) as unknown,
     );
@@ -2906,7 +3033,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(first?.response).toHaveProperty(
       'text',
-      expect.stringContaining('Choose a meeting type'),
+      expect.stringContaining('Which day would you like to meet?'),
     );
     expect(first?.response).toHaveProperty(
       'text',

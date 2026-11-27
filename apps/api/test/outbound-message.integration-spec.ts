@@ -2385,7 +2385,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           }),
         ).resolves.toMatchObject({
           mode: 'BOT',
-          botContextJson: { stage: 'TYPE', typeChoices: [typeId] },
+          botContextJson: { stage: 'DATE', meetingTypeId: typeId },
         });
         await expect(
           database.client.message.findUniqueOrThrow({
@@ -2414,7 +2414,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           }),
         ).resolves.toMatchObject({
           mode: 'BOT',
-          botContextJson: { stage: 'TYPE' },
+          botContextJson: { stage: 'DATE', meetingTypeId: typeId },
         });
         // A verified workflow still starts, but its draft prompt must not
         // become customer-visible text when generation is rejected or down.
@@ -2440,7 +2440,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
             ? {
                 status: 'SENT',
                 textBody: expect.stringContaining(
-                  'Published consultation',
+                  'Which day would you like to meet?',
                 ) as unknown,
               }
             : noOwnerFallback
@@ -4101,6 +4101,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     };
     const openCalendarPolicy = {
       ...emptyCalendarPolicy,
+      mode: 'OWNER_APPROVAL',
       weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
         weekday,
         windows: [{ startMinute: 540, endMinute: 1020 }],
@@ -4304,9 +4305,91 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       ).resolves.toMatchObject({
         status: 'SENT',
         textBody: expect.stringMatching(
-          /Available meeting types at Studio Vertex[\s\S]*Consultation[\s\S]*Choose a meeting type[\s\S]*Kiran Patel/,
+          /Consultation[\s\S]*Which day would you like to meet\?[\s\S]*Kiran Patel/,
         ) as unknown,
       });
+
+      for (const message of [
+        'Mujhe appointment chahiye',
+        'Website discussion',
+        'Meeting',
+        'tomorrow',
+      ]) {
+        const turn = await receiveContactText(message);
+        if (!turn.job) throw new Error('Expected a booking workflow reply.');
+        await processor.process(turn.job);
+        const isDate = message === 'tomorrow';
+        await expect(
+          database.client.message.findUniqueOrThrow({
+            where: { id: turn.job.messageId },
+          }),
+        ).resolves.toMatchObject({
+          status: 'SENT',
+          textBody: expect.stringContaining(
+            isDate ? 'Reply with a number to pick a time.' : 'day',
+          ) as unknown,
+        });
+        await expect(
+          database.client.conversation.findUniqueOrThrow({
+            where: { id: conversationId },
+          }),
+        ).resolves.toMatchObject({
+          botContextJson: {
+            stage: isDate ? 'SLOT' : 'DATE',
+            meetingTypeId: typeId,
+          },
+        });
+      }
+
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: { botState: 'PORTFOLIO_MENU', botContextJson: {} },
+      });
+      const direct = await receiveContactText(
+        'Mujhe appointment chahiye tomorrow at 3 pm',
+      );
+      if (!direct.job)
+        throw new Error('Expected an immediate availability reply.');
+      await processor.process(direct.job);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: direct.job.messageId },
+        }),
+      ).resolves.toMatchObject({
+        status: 'SENT',
+        textBody: expect.stringContaining('1. 3:00 PM') as unknown,
+      });
+      expect(
+        await database.client.portfolioMeeting.count({
+          where: { clinicId, meetingTypeId: typeId },
+        }),
+      ).toBe(0);
+      for (const [message, nextPrompt] of [
+        ['1', 'What is your name?'],
+        ['Customer A', 'What email address'],
+        ['customer@example.com', 'What would you like to discuss?'],
+        ['Website discussion', 'until the business owner approves it'],
+      ] as const) {
+        const turn = await receiveContactText(message);
+        if (!turn.job) throw new Error('Expected a booking intake reply.');
+        await processor.process(turn.job);
+        await expect(
+          database.client.message.findUniqueOrThrow({
+            where: { id: turn.job.messageId },
+          }),
+        ).resolves.toMatchObject({
+          status: 'SENT',
+          textBody: expect.stringContaining(nextPrompt) as unknown,
+        });
+      }
+      await expect(
+        database.client.portfolioMeeting.findMany({
+          where: { clinicId, meetingTypeId: typeId },
+          select: { status: true, purpose: true },
+        }),
+      ).resolves.toEqual([
+        { status: 'PENDING', purpose: 'Website discussion' },
+      ]);
 
       await database.client.conversation.update({
         where: { id: conversationId },
@@ -4385,6 +4468,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     } finally {
       vi.unstubAllEnvs();
       vi.unstubAllGlobals();
+      await database.client.portfolioMeeting.deleteMany({
+        where: { clinicId, meetingTypeId: typeId },
+      });
       await database.client.portfolioCalendar.deleteMany({
         where: { clinicId },
       });

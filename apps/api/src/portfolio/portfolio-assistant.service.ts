@@ -27,6 +27,8 @@ import {
 } from './portfolio-openrouter.service.js';
 import { parseBookingPreference } from './portfolio-booking-preference.js';
 import {
+  bookingDatePrompt,
+  bookingEntry,
   bookingIntakeInterruption,
   bookingIntakeReminder,
   isBookingIntakeStage,
@@ -392,23 +394,24 @@ export class PortfolioAssistantService {
       question.toLowerCase(),
     );
     if (intent === 'BOOK' && (inMenu || explicitBook)) {
+      const entry = bookable
+        ? await bookingEntry(
+            meetingTypes,
+            route.naturalBooking,
+            route.text,
+            timezone,
+            preference,
+            (meetingTypeId, date) =>
+              this.meetings.slots(businessId, { meetingTypeId, date }),
+          )
+        : null;
       return {
         source: 'BUILT_IN',
-        reply: route.text,
+        reply: entry?.reply ?? route.text,
         intent,
         handoff,
-        ...(bookable
-          ? {
-              booking: {
-                stage: 'TYPE',
-                typeChoices: meetingTypes.slice(0, 20).map(({ id }) => id),
-                ...(route.naturalBooking &&
-                preference &&
-                preference !== 'AMBIGUOUS'
-                  ? { preference }
-                  : {}),
-              },
-            }
+        ...(entry
+          ? { booking: entry.state }
           : { inquiryStage: 'INQUIRY_NAME' as const }),
       };
     }
@@ -491,16 +494,21 @@ export class PortfolioAssistantService {
         (booking.stage === 'TYPE' || preference === null) &&
         looksLikeQuestion(question)
       ) {
-        const answer = await this.previewBusinessAnswer(
-          businessId,
-          question,
-          buildBusinessFacts(
-            draft.items,
-            profile,
-            meetingTypes,
-            draft.businessInstructions ?? '',
-          ),
+        const facts = buildBusinessFacts(
+          draft.items,
+          profile,
+          meetingTypes,
+          draft.businessInstructions ?? '',
         );
+        const answer =
+          booking.stage === 'DATE'
+            ? await this.previewWorkflowAnswer(
+                businessId,
+                question,
+                bookingDatePrompt,
+                facts,
+              )
+            : await this.previewBusinessAnswer(businessId, question, facts);
         return answer
           ? {
               source: 'AI_MATCH',

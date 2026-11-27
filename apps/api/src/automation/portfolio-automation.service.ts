@@ -45,7 +45,9 @@ import { PortfolioMeetingsService } from '../portfolio/portfolio-meetings.servic
 import {
   ambiguousBookingDatePrompt,
   ambiguousBookingSlotPrompt,
+  bookingDateOptions,
   bookingDatePrompt,
+  bookingEntry,
   bookingActionPrompt,
   bookingChangeDatePrompt,
   bookingChangeHelp,
@@ -67,7 +69,6 @@ import {
   meetingEmailSchema,
   meetingNameSchema,
   meetingPurposeSchema,
-  noMatchingBookingSlotsReply,
   onlineBookingUnavailable,
   portfolioSlotList,
   portfolioBookingsList,
@@ -77,7 +78,7 @@ import {
   requestMeetingEmail,
   requestMeetingPurpose,
   selectedMeetingSlotPrompt,
-  selectedMeetingTypePrompt,
+  bookingTypeSelected,
 } from '../portfolio/portfolio-booking-conversation.js';
 import {
   buildPortfolioMenuReply,
@@ -380,12 +381,6 @@ export class PortfolioAutomationService {
         incoming = pendingQuestion ?? 'menu';
       }
     }
-    const preference =
-      content.type === 'TEXT'
-        ? parseBookingPreference(incoming, occurredAt, timezone)
-        : null;
-    const normalized = incoming.toLowerCase();
-    const numberReply = /^(\d+)[.)]?$/.exec(incoming)?.[1];
     const activeState =
       previous.success &&
       occurredAt.getTime() - Date.parse(previous.data.updatedAt) < SESSION_MS &&
@@ -400,6 +395,12 @@ export class PortfolioAutomationService {
     const skipName =
       awaitingName && /^(?:skip|no thanks|prefer not to say)$/iu.test(incoming);
     if (skipName) incoming = previous.data.pendingQuestion ?? 'menu';
+    const preference =
+      content.type === 'TEXT'
+        ? parseBookingPreference(incoming, occurredAt, timezone)
+        : null;
+    const normalized = incoming.toLowerCase();
+    const numberReply = /^(\d+)[.)]?$/.exec(incoming)?.[1];
     let next = contact || skipName ? initial : (activeState ?? initial);
     const deferredQuestion =
       (contact || skipName) && incoming !== 'menu' && sourceMessageId
@@ -595,6 +596,8 @@ export class PortfolioAutomationService {
     const intakeInterruption = bookingIntakeStage
       ? bookingIntakeInterruption(bookingIntakeStage, incoming, intent)
       : undefined;
+    const findBookingSlots = (meetingTypeId: string, date: string) =>
+      this.meetings.slots(conversation.clinicId, { meetingTypeId, date }, tx);
     const customerPhone = async () =>
       (
         await tx.patient.findFirstOrThrow({
@@ -817,21 +820,21 @@ export class PortfolioAutomationService {
           incoming,
         );
       }
-      next = onlineBooking
-        ? {
-            ...initial,
-            stage: 'TYPE',
-            typeChoices: types.slice(0, 20).map((type) => type.id),
-            ...(naturalBooking &&
-            preference !== null &&
-            preference !== 'AMBIGUOUS'
-              ? { preference }
-              : {}),
-          }
+      const entry = onlineBooking
+        ? await bookingEntry(
+            types,
+            naturalBooking,
+            menu.text,
+            timezone,
+            preference,
+            findBookingSlots,
+          )
+        : null;
+      next = entry
+        ? { ...initial, ...entry.state }
         : {
             ...initial,
-            // Inquiry-only or unscheduled businesses can still capture a meeting request;
-            // they must never advertise fake availability or create a booking.
+            // Inquiry-only or unscheduled businesses can still capture a meeting request.
             stage: !knownName
               ? 'INQUIRY_NAME'
               : !knownCompany
@@ -853,7 +856,7 @@ export class PortfolioAutomationService {
           : hasPreferredTime
             ? meetingRequestDetailsPrompt
             : meetingRequestDatePrompt;
-      reply = onlineBooking ? menu.text : `${connectNotice}\n\n${stepPrompt}`;
+      reply = entry?.reply ?? `${connectNotice}\n\n${stepPrompt}`;
     } else if (intent === 'MY_BOOKINGS') {
       const bookings = await this.meetings.customerBookings(
         tx,
@@ -1281,9 +1284,17 @@ export class PortfolioAutomationService {
       // The existing outbound worker composes the reply after commit.
       portfolioAiSource = sourceMessageId;
       portfolioAiSideQuestion = !isMenu;
+      // The date prompt is the current workflow state. Ground the answer in
+      // it so a side question does not become the last instruction in the chat.
+      portfolioAiWorkflow = next.stage === 'DATE';
       reply = isMenu
         ? portfolioAiFallback(assistant)
-        : bookingSideQuestionFallback;
+        : portfolioAiWorkflow
+          ? bookingDatePrompt
+          : bookingSideQuestionFallback;
+    } else if (next.stage === 'TYPE' && !bookable) {
+      next = initial;
+      reply = onlineBookingUnavailable;
     } else if (next.stage === 'TYPE') {
       const selected = matchBookingTypeChoice(
         incoming,
@@ -1303,17 +1314,14 @@ export class PortfolioAutomationService {
           assistant,
         ).text;
       } else {
-        next = {
-          ...initial,
-          stage: 'DATE',
-          meetingTypeId: selected.id,
-          ...(next.preference ? { preference: next.preference } : {}),
-        };
-        reply = selectedMeetingTypePrompt(
-          selected.name,
+        const entry = await bookingTypeSelected(
+          selected,
           timezone,
-          next.preference,
+          preference ?? next.preference ?? null,
+          findBookingSlots,
         );
+        next = { ...initial, ...entry.state };
+        reply = entry.reply;
       }
     } else if (next.stage === 'DATE') {
       const type = types.find((item) => item.id === next.meetingTypeId);
@@ -1329,48 +1337,15 @@ export class PortfolioAutomationService {
       } else if (!requested) {
         reply = bookingDatePrompt;
       } else {
-        const slots = await this.meetings.slots(
-          conversation.clinicId,
-          {
-            meetingTypeId: type.id,
-            date: requested.date,
-          },
-          tx,
-        );
-        const matching = filterPreferredSlots(
-          slots,
+        const entry = bookingDateOptions(
+          type.id,
+          await findBookingSlots(type.id, requested.date),
           policy.timezone,
           requested,
         );
-        const usedClosest =
-          matching.length === 0 &&
-          slots.length > 0 &&
-          requested.from !== undefined;
-        const candidateSlots = usedClosest
-          ? closestPreferredSlots(slots, policy.timezone, requested)
-          : matching;
-        if (candidateSlots.length === 0) {
-          reply = noMatchingBookingSlotsReply(requested.date);
-        } else {
-          const listing = portfolioSlotList(
-            candidateSlots,
-            policy.timezone,
-            0,
-            requested.date,
-          );
-          next = {
-            ...next,
-            stage: 'SLOT',
-            meetingTypeId: type.id,
-            date: requested.date,
-            preference: requested,
-            page: listing.page,
-            slotChoices: listing.choices,
-          };
-          reply = usedClosest
-            ? closestBookingSlotsReply(requested.date, listing.text)
-            : listing.text;
-        }
+        delete next.preference;
+        next = { ...next, ...entry.state };
+        reply = entry.reply;
       }
     } else if (next.stage === 'SLOT') {
       const type = types.find((item) => item.id === next.meetingTypeId);
@@ -1438,7 +1413,9 @@ export class PortfolioAutomationService {
           const listing = portfolioSlotList(
             candidateSlots,
             policy.timezone,
-            usedClosest ? 0 : (next.page ?? 0) + direction,
+            usedClosest || date !== next.date
+              ? 0
+              : (next.page ?? 0) + direction,
             date,
           );
           next = listing.choices.length
@@ -1455,6 +1432,7 @@ export class PortfolioAutomationService {
                 meetingTypeId: type.id,
                 slotChoices: [],
               };
+          if (!listing.choices.length) delete next.preference;
           reply = usedClosest
             ? closestBookingSlotsReply(date, listing.text)
             : listing.text;

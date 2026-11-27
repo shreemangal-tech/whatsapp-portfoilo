@@ -35,7 +35,7 @@ import {
   requestMeetingEmail,
   requestMeetingPurpose,
   selectedMeetingSlotPrompt,
-  selectedMeetingTypePrompt,
+  bookingTypeSelected,
 } from './portfolio-booking-conversation.js';
 import {
   closestPreferredSlots,
@@ -96,18 +96,13 @@ export async function previewBookingTurn({
           : {}),
       };
     }
-    return {
-      reply: selectedMeetingTypePrompt(
-        selected.name,
-        timezone,
-        booking.preference,
-      ),
-      booking: {
-        stage: 'DATE',
-        meetingTypeId: selected.id,
-        ...(booking.preference ? { preference: booking.preference } : {}),
-      },
-    };
+    const entry = await bookingTypeSelected(
+      selected,
+      timezone,
+      preference ?? booking.preference ?? null,
+      slots,
+    );
+    return { reply: entry.reply, booking: entry.state };
   }
   if (!('meetingTypeId' in booking)) {
     const { sampleMeeting } = booking;
@@ -290,13 +285,15 @@ export async function previewBookingTurn({
       slotRequest && (slotRequest.from !== undefined || preference !== null)
         ? slotRequest
         : booking.preference;
-    page =
-      booking.page +
-      (['more', 'next'].includes(normalized)
-        ? 1
-        : ['previous', 'back'].includes(normalized)
-          ? -1
-          : 0);
+    if (requested.date === booking.preference.date) {
+      page =
+        booking.page +
+        (['more', 'next'].includes(normalized)
+          ? 1
+          : ['previous', 'back'].includes(normalized)
+            ? -1
+            : 0);
+    }
   }
   const daySlots = await slots(booking.meetingTypeId, requested.date);
   const matching = filterPreferredSlots(daySlots, timezone, requested);
@@ -310,7 +307,13 @@ export async function previewBookingTurn({
   if (candidateSlots.length === 0 && booking.stage === 'DATE') {
     return {
       reply: noMatchingBookingSlotsReply(requested.date),
-      booking,
+      booking: {
+        stage: 'DATE',
+        meetingTypeId: booking.meetingTypeId,
+        ...(booking.sampleMeeting
+          ? { sampleMeeting: booking.sampleMeeting }
+          : {}),
+      },
     };
   }
   const listing = portfolioSlotList(
@@ -337,7 +340,6 @@ export async function previewBookingTurn({
       : {
           stage: 'DATE',
           meetingTypeId: booking.meetingTypeId,
-          preference: booking.preference,
           ...(booking.sampleMeeting
             ? { sampleMeeting: booking.sampleMeeting }
             : {}),

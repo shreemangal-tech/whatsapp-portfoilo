@@ -250,21 +250,40 @@ export function parseBookingPreference(
     if (parsed) slashDashDates.push(parsed);
   }
   if (hasAmbiguousNumericDate) return 'AMBIGUOUS';
+  const weekdaysMentioned = Array.from(
+    input.matchAll(
+      /\b(next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gu,
+    ),
+  );
+  const relativeDaysMentioned = Array.from(
+    input.matchAll(
+      /(?:^|\s)(?:day\s+after\s+tomorrow|tomorrow|today|aaj|आज|kal|कल|parso|parson|परसों)(?=\s|[,.!?]|$)/gu,
+    ),
+  );
+  const isoDate = explicitDates[0]?.[1];
+  const calendarDay = isoDate
+    ? DateTime.fromISO(isoDate, { zone: timezone })
+    : (namedMonthDates[0] ?? slashDashDates[0]);
+  const weekday = weekdaysMentioned[0];
+  // A matching weekday beside a calendar date describes the same day.
+  const redundantWeekday =
+    weekdaysMentioned.length === 1 &&
+    !weekday?.[1] &&
+    weekdays[Number(calendarDay?.weekday) - 1] === weekday?.[2] &&
+    calendarDay?.isValid === true;
   if (
-    explicitDates.length + namedMonthDates.length + slashDashDates.length > 1 ||
+    explicitDates.length +
+      namedMonthDates.length +
+      slashDashDates.length +
+      (redundantWeekday ? 0 : weekdaysMentioned.length) +
+      relativeDaysMentioned.length >
+      1 ||
     /\b(?:or|ya)\b|(?:^|\s)या(?=\s|$)/u.test(input)
   ) {
     return 'AMBIGUOUS';
   }
-  const isoDate = explicitDates[0]?.[1];
-  const weekday =
-    /\b(next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/u.exec(
-      input,
-    );
   let day: DateTime = today;
-  if (isoDate) day = DateTime.fromISO(isoDate, { zone: timezone });
-  else if (namedMonthDates[0]) day = namedMonthDates[0];
-  else if (slashDashDates[0]) day = slashDashDates[0];
+  if (calendarDay) day = calendarDay;
   else if (/\bday\s+after\s+tomorrow\b/u.test(input))
     day = today.plus({ days: 2 });
   else if (/\btomorrow\b/u.test(input)) day = today.plus({ days: 1 });
