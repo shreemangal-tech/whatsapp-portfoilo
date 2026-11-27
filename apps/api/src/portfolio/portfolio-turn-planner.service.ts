@@ -33,6 +33,7 @@ const modelPlanSchema = z.strictObject({
     'ACKNOWLEDGE',
   ]),
   asksBusinessLocation: z.boolean().optional(),
+  asksOwnerName: z.boolean().optional(),
   actions: z
     .array(z.enum(['BOOK', 'OWNER', 'INQUIRY']))
     .max(3)
@@ -64,6 +65,7 @@ export interface ContextualTurnPlan {
   observedAutomationRevision: number | null;
   intent: ModelPlan['intent'];
   asksBusinessLocation?: boolean;
+  asksOwnerName?: boolean;
   actions?: ('BOOK' | 'OWNER' | 'INQUIRY')[];
   facts: CustomerMemory;
 }
@@ -119,6 +121,7 @@ const structuredFormat = {
           ],
         },
         asksBusinessLocation: { type: 'boolean' },
+        asksOwnerName: { type: 'boolean' },
         actions: {
           type: 'array',
           items: { type: 'string', enum: ['BOOK', 'OWNER', 'INQUIRY'] },
@@ -152,6 +155,7 @@ const structuredFormat = {
       required: [
         'intent',
         'asksBusinessLocation',
+        'asksOwnerName',
         'actions',
         'businessName',
         'customerName',
@@ -178,10 +182,13 @@ const instructions = [
   'PROVIDE_DETAILS means a customer supplies details or answers a prior question.',
   'KNOWLEDGE means the user asks a business/service/pricing question.',
   'ACKNOWLEDGE means a short courtesy close such as thanks or okay thanks, with no new task.',
-  'Interpret Hindi, Hinglish, and transliterated customer messages equally (e.g., meeting karwa dijiye / fix karni hai = BOOK; sirf owner se baat karni hai = OWNER).',
+  'Interpret Hindi, Hinglish, and transliterated customer messages equally (e.g., meeting karwa dijiye / fix karni hai / appointment milne ka book kar do = BOOK; sirf owner se baat karni hai = OWNER).',
   'The primary intent must be BOOK if the user wants an appointment even when',
-  'the same message also asks for the business location. Then set asksBusinessLocation true.',
+  'the same message also asks for the business location or owner name. Set asksBusinessLocation=true or asksOwnerName=true accordingly.',
   'Set asksBusinessLocation only when the customer explicitly asks where the business is.',
+  'Set asksOwnerName=true only when the customer explicitly asks for the business owner name or who owns the business.',
+  'providerBusinessName is the service-provider business the customer is messaging, NEVER the customer business.',
+  'NEVER extract providerBusinessName into customer businessName, and never extract businessName from a question, negation, or booking request.',
   'PROVIDE_DETAILS covers customer-provided company names, project specifications and answers',
   'to the assistant previous question; do not treat self-descriptions or stated requirements as KNOWLEDGE questions unless the customer also asks about prices, policies, or services.',
   'CLARIFY means the message is unclear. Existing user workflow has precedence:',
@@ -212,8 +219,12 @@ export function verifiedTurnFacts(
   message: string,
   sourceMessageId: string,
   plan: ModelPlan,
+  providerBusinessName?: string,
 ): CustomerMemory {
   const facts: CustomerMemory = {};
+  const providerNormalized = providerBusinessName
+    ? canonicalText(providerBusinessName)
+    : undefined;
   for (const field of [
     'businessName',
     'customerName',
@@ -238,6 +249,16 @@ export function verifiedTurnFacts(
       continue;
     if (/https?:\/\/|[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu.test(candidate.value))
       continue;
+    if (
+      field === 'businessName' &&
+      (/[?？]/u.test(quote) ||
+        /\b(?:what|why|how|who|which|kya|kaise|kyu|kyon|not|never|nahi|nahin|nhi)\b|क्या|कैसे|क्यों|नहीं|मत/iu.test(
+          quote,
+        ) ||
+        (Boolean(providerNormalized) && value === providerNormalized))
+    ) {
+      continue;
+    }
     // This is an observed customer assertion, not a verified business fact.
     facts[field] = { value: safeValue, source: sourceMessageId };
   }
@@ -309,7 +330,12 @@ export class PortfolioTurnPlannerService {
     const [business, assistant, patient] = await Promise.all([
       this.database.client.clinic.findUnique({
         where: { id: clinicId },
-        select: { portfolioActivatedAt: true, status: true, deletedAt: true },
+        select: {
+          name: true,
+          portfolioActivatedAt: true,
+          status: true,
+          deletedAt: true,
+        },
       }),
       this.database.client.portfolioAssistant.findUnique({
         where: { clinicId },
@@ -428,6 +454,7 @@ export class PortfolioTurnPlannerService {
         structuredFormat,
         instructions,
         {
+          ...(business.name ? { providerBusinessName: business.name } : {}),
           currentMessage: redactContactDetails(message),
           activeStage: currentState.success ? currentState.data.stage : 'MENU',
           pendingOffer:
@@ -486,7 +513,15 @@ export class PortfolioTurnPlannerService {
         ...(parsed.data.asksBusinessLocation === undefined
           ? {}
           : { asksBusinessLocation: parsed.data.asksBusinessLocation }),
-        facts: verifiedTurnFacts(message, sourceMessageId, parsed.data),
+        ...(parsed.data.asksOwnerName === undefined
+          ? {}
+          : { asksOwnerName: parsed.data.asksOwnerName }),
+        facts: verifiedTurnFacts(
+          message,
+          sourceMessageId,
+          parsed.data,
+          business.name,
+        ),
       };
     } catch (error) {
       logger.warn({

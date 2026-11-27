@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '@clinic/database';
-import { businessBookingPolicySchema } from '@clinic/contracts';
+import {
+  businessBookingPolicySchema,
+  hasBookableTimings,
+} from '@clinic/contracts';
 import type { DatabaseService } from '../../database/database.service.js';
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import { PortfolioMeetingsService } from '../portfolio-meetings.service.js';
@@ -58,7 +61,7 @@ export async function readTurnAvailability(
       context.runtimePin.phase !== 'ACTIVE' ||
       !areTurnRevisionsEqual(expected, context.revisions) ||
       !context.bookingConfiguration.policy ||
-      context.bookingConfiguration.policy.mode === 'REQUEST_ONLY'
+      !hasBookableTimings(context.bookingConfiguration.policy)
     )
       return [];
     const clock = await tx.$queryRaw<
@@ -112,7 +115,7 @@ export async function validateAvailabilityReads(
     where: { clinicId },
   });
   const policy = businessBookingPolicySchema.safeParse(calendar?.policyJson);
-  if (!policy.success || policy.data.mode === 'REQUEST_ONLY') return false;
+  if (!policy.success || !hasBookableTimings(policy.data)) return false;
   const clock = await tx.$queryRaw<
     { now: Date }[]
   >`SELECT clock_timestamp() AS now`;

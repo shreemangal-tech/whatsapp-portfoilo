@@ -18,12 +18,15 @@ import {
   bookingSlotUnavailable,
   bookingManageUnavailable,
   bookingNumberPrompt,
+  closestBookingSlotsReply,
   invalidMeetingEmail,
   invalidMeetingName,
   invalidMeetingPurpose,
+  matchBookingTypeChoice,
   meetingEmailSchema,
   meetingNameSchema,
   meetingPurposeSchema,
+  noMatchingBookingSlotsReply,
   onlineBookingUnavailable,
   portfolioSlotList,
   portfolioCancelBookingPrompt,
@@ -35,9 +38,12 @@ import {
   selectedMeetingTypePrompt,
 } from './portfolio-booking-conversation.js';
 import {
+  closestPreferredSlots,
   filterPreferredSlots,
+  isAffirmativeBookingReply,
   parseBookingPreference,
 } from './portfolio-booking-preference.js';
+import { conflictingMeridiemPrompt } from './portfolio-turn-repair.js';
 import type { PortfolioMenuMeetingType } from './portfolio-whatsapp-menu.js';
 
 export async function previewBookingTurn({
@@ -47,6 +53,7 @@ export async function previewBookingTurn({
   timezone,
   meetingTypes,
   bookingMode,
+  bookable: bookableOverride,
   preference,
   bookingMenu,
   slots,
@@ -57,6 +64,7 @@ export async function previewBookingTurn({
   timezone: string;
   meetingTypes: readonly PortfolioMenuMeetingType[];
   bookingMode: BusinessBookingPolicy['mode'] | undefined;
+  bookable?: boolean;
   preference: BookingPreference | 'AMBIGUOUS' | null;
   bookingMenu: string;
   slots: (meetingTypeId: string, date: string) => Promise<string[]>;
@@ -69,12 +77,11 @@ export async function previewBookingTurn({
   const choice = /^([0-9]+)[.)]?$/.exec(question)?.[1];
   const normalized = question.toLowerCase();
   const bookable =
-    bookingMode === 'INSTANT' || bookingMode === 'OWNER_APPROVAL';
+    bookableOverride ??
+    (bookingMode === 'INSTANT' || bookingMode === 'OWNER_APPROVAL');
   if (booking.stage === 'TYPE') {
     const selected = bookable
-      ? meetingTypes.find(
-          (type) => type.id === booking.typeChoices[Number(choice) - 1],
-        )
+      ? matchBookingTypeChoice(question, meetingTypes, booking.typeChoices)
       : undefined;
     if (!selected) {
       return {
@@ -222,9 +229,15 @@ export async function previewBookingTurn({
   let requested: BookingPreference;
   let page = 0;
   if (booking.stage === 'DATE') {
-    const date = normalized === 'yes' ? booking.preference : preference;
+    const date = isAffirmativeBookingReply(question)
+      ? booking.preference
+      : preference;
     if (date === 'AMBIGUOUS')
-      return { reply: ambiguousBookingDatePrompt, booking };
+      return {
+        reply:
+          conflictingMeridiemPrompt(question) ?? ambiguousBookingDatePrompt,
+        booking,
+      };
     if (!date) return { reply: bookingDatePrompt, booking };
     requested = date;
   } else {
@@ -251,6 +264,13 @@ export async function previewBookingTurn({
         },
       };
     }
+    if (preference === 'AMBIGUOUS') {
+      return {
+        reply:
+          conflictingMeridiemPrompt(question) ?? ambiguousBookingDatePrompt,
+        booking,
+      };
+    }
     const slotRequest =
       preference ??
       (choice === undefined
@@ -261,7 +281,11 @@ export async function previewBookingTurn({
           )
         : null);
     if (slotRequest === 'AMBIGUOUS')
-      return { reply: ambiguousBookingSlotPrompt, booking };
+      return {
+        reply:
+          conflictingMeridiemPrompt(question) ?? ambiguousBookingSlotPrompt,
+        booking,
+      };
     requested =
       slotRequest && (slotRequest.from !== undefined || preference !== null)
         ? slotRequest
@@ -274,20 +298,31 @@ export async function previewBookingTurn({
           ? -1
           : 0);
   }
-  const matching = filterPreferredSlots(
-    await slots(booking.meetingTypeId, requested.date),
-    timezone,
-    requested,
-  );
-  if (booking.stage === 'DATE' && matching.length === 0) {
+  const daySlots = await slots(booking.meetingTypeId, requested.date);
+  const matching = filterPreferredSlots(daySlots, timezone, requested);
+  const usedClosest =
+    matching.length === 0 &&
+    daySlots.length > 0 &&
+    requested.from !== undefined;
+  const candidateSlots = usedClosest
+    ? closestPreferredSlots(daySlots, timezone, requested)
+    : matching;
+  if (candidateSlots.length === 0 && booking.stage === 'DATE') {
     return {
-      reply: `No available times match ${requested.date} in ${timezone}. Send another date or time.`,
+      reply: noMatchingBookingSlotsReply(requested.date),
       booking,
     };
   }
-  const listing = portfolioSlotList(matching, timezone, page);
+  const listing = portfolioSlotList(
+    candidateSlots,
+    timezone,
+    usedClosest ? 0 : page,
+    requested.date,
+  );
   return {
-    reply: `${requested.date} · ${timezone}\n${listing.text}`,
+    reply: usedClosest
+      ? closestBookingSlotsReply(requested.date, listing.text)
+      : listing.text,
     booking: listing.choices.length
       ? {
           stage: 'SLOT',

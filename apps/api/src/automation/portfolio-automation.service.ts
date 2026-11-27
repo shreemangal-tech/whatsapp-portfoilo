@@ -23,7 +23,9 @@ import { isOpenRouterConfigured } from '../portfolio/portfolio-openrouter.servic
 import { currentRequestId } from '../common/request-context.js';
 import {
   bookingPreferenceSchema,
+  closestPreferredSlots,
   filterPreferredSlots,
+  isAffirmativeBookingReply,
   parseBookingPreference,
   formatBookingPreference,
   isFutureBookingPreference,
@@ -54,15 +56,18 @@ import {
   bookingIntakeUnavailable,
   bookingSideQuestionFallback,
   bookingSlotUnavailable,
+  closestBookingSlotsReply,
   invalidMeetingEmail,
   invalidMeetingName,
   invalidMeetingPurpose,
   isBookingIntakeStage,
   bookingManageUnavailable,
   bookingNumberPrompt,
+  matchBookingTypeChoice,
   meetingEmailSchema,
   meetingNameSchema,
   meetingPurposeSchema,
+  noMatchingBookingSlotsReply,
   onlineBookingUnavailable,
   portfolioSlotList,
   portfolioBookingsList,
@@ -76,6 +81,7 @@ import {
 } from '../portfolio/portfolio-booking-conversation.js';
 import {
   buildPortfolioMenuReply,
+  classifyPortfolioMenuInput,
   inquiryStartPrompt,
   isAssistantIdentityQuestion,
   isPortfolioContactDetailsRequest,
@@ -243,6 +249,7 @@ export class PortfolioAutomationService {
       profile: publicProfile,
       meetingTypes: types,
       policy,
+      bookable,
       timezone,
     } = publicBusinessView({
       ...clinic,
@@ -352,10 +359,26 @@ export class PortfolioAutomationService {
         : null;
     if (contact && patient.name === null) {
       await this.saveCustomerName(tx, conversation, contact.name);
-      incoming =
-        contact.request ??
-        (previous.success ? previous.data.pendingQuestion : undefined) ??
-        'menu';
+      const pendingQuestion = previous.success
+        ? previous.data.pendingQuestion
+        : undefined;
+      if (contact.request) {
+        const requestFacts = extractExplicitCustomerFacts(
+          contact.request,
+          sourceMessageId ?? 'contact-request',
+          publicProfile.name,
+        );
+        const onlyCustomerFacts =
+          Object.keys(requestFacts).length > 0 &&
+          classifyPortfolioMenuInput(contact.request) === 'UNKNOWN' &&
+          !looksLikeQuestion(contact.request);
+        incoming =
+          onlyCustomerFacts && pendingQuestion
+            ? pendingQuestion
+            : contact.request;
+      } else {
+        incoming = pendingQuestion ?? 'menu';
+      }
     }
     const preference =
       content.type === 'TEXT'
@@ -506,6 +529,7 @@ export class PortfolioAutomationService {
     const explicitFacts = extractExplicitCustomerFacts(
       inputText(content),
       sourceMessageId ?? '',
+      publicProfile.name,
     );
     // A booking request alone is not the customer's project requirement.
     if (intent === 'BOOK') delete explicitFacts.requirement;
@@ -551,6 +575,20 @@ export class PortfolioAutomationService {
       ),
       assistantRow?.aiEnabled === true ? suppliedFacts : undefined,
     );
+    const normalizedProviderName = publicProfile.name
+      .normalize('NFKC')
+      .toLocaleLowerCase('en')
+      .replace(/\s+/gu, ' ')
+      .trim();
+    if (
+      remembered.businessName?.value
+        .normalize('NFKC')
+        .toLocaleLowerCase('en')
+        .replace(/\s+/gu, ' ')
+        .trim() === normalizedProviderName
+    ) {
+      delete remembered.businessName;
+    }
     const knownCustomerName =
       contact?.name ?? remembered.customerName?.value ?? patient.name ?? null;
     const knownCompany = remembered.businessName?.value ?? null;
@@ -742,8 +780,7 @@ export class PortfolioAutomationService {
         proposedIntent === 'BOOK' ||
         ['book', 'portfolio:book'].includes(normalized))
     ) {
-      const onlineBooking =
-        !!policy && policy.mode !== 'REQUEST_ONLY' && types.length > 0;
+      const onlineBooking = bookable;
       const knownName = knownCustomerName;
       const hasPreferredTime =
         preference !== null &&
@@ -751,6 +788,35 @@ export class PortfolioAutomationService {
         preference.from !== undefined &&
         preference.until !== undefined &&
         isFutureBookingPreference(preference, occurredAt, timezone);
+      const hasAdditionalOwnerOrInquiryAction =
+        isMenu &&
+        Boolean(sourceMessageId) &&
+        assistantRow?.aiEnabled === true &&
+        turnPlan?.clinicId === conversation.clinicId &&
+        turnPlan.sourceMessageId === sourceMessageId &&
+        (turnPlan.actions?.some(
+          (action) => action === 'OWNER' || action === 'INQUIRY',
+        ) ??
+          false);
+      if (
+        !onlineBooking &&
+        sourceMessageId &&
+        offerDecision !== 'ACCEPT' &&
+        !hasAdditionalOwnerOrInquiryAction
+      ) {
+        await this.inquiries.recordInboundInTransaction(
+          tx,
+          conversation.clinicId,
+          {
+            sourceMessageId,
+            customerPhone: await customerPhone(),
+            ...(knownName ? { customerName: knownName } : {}),
+            subject: 'Meeting request (booking timings not configured)',
+            receivedAt: occurredAt.toISOString(),
+          },
+          incoming,
+        );
+      }
       next = onlineBooking
         ? {
             ...initial,
@@ -764,7 +830,7 @@ export class PortfolioAutomationService {
           }
         : {
             ...initial,
-            // Inquiry-only businesses can still capture a meeting request;
+            // Inquiry-only or unscheduled businesses can still capture a meeting request;
             // they must never advertise fake availability or create a booking.
             stage: !knownName
               ? 'INQUIRY_NAME'
@@ -779,15 +845,15 @@ export class PortfolioAutomationService {
             ...(knownCompany ? { inquiryCompany: knownCompany } : {}),
             ...(hasPreferredTime ? { inquiryPreference: preference } : {}),
           };
-      reply = onlineBooking
-        ? menu.text
-        : !knownName
-          ? inquiryStartPrompt
-          : !knownCompany
-            ? meetingRequestCompanyPrompt
-            : hasPreferredTime
-              ? meetingRequestDetailsPrompt
-              : meetingRequestDatePrompt;
+      const connectNotice = `Online booking timings are not configured yet, so ${publicProfile.name} will connect with you shortly.`;
+      const stepPrompt = !knownName
+        ? inquiryStartPrompt
+        : !knownCompany
+          ? meetingRequestCompanyPrompt
+          : hasPreferredTime
+            ? meetingRequestDetailsPrompt
+            : meetingRequestDatePrompt;
+      reply = onlineBooking ? menu.text : `${connectNotice}\n\n${stepPrompt}`;
     } else if (intent === 'MY_BOOKINGS') {
       const bookings = await this.meetings.customerBookings(
         tx,
@@ -824,7 +890,7 @@ export class PortfolioAutomationService {
         inquiryStage === 'INQUIRY_DETAILS' &&
         (validNewTime === true ||
           preference === 'AMBIGUOUS' ||
-          /\d{4}-\d{2}-\d{2}|\d{1,2}\s*(?:am|pm)\b|\b(?:tomorrow|today|yesterday|kal)\b/iu.test(
+          /(?:\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))|\d{1,2}\s*(?:am|pm)\b|\b(?:tomorrow|today|yesterday|kal)\b/iu.test(
             incoming,
           )) &&
         /^(?:actually|instead|change|make it|not|no[, ]|tomorrow|today|next|\d{4}-)/iu.test(
@@ -843,6 +909,7 @@ export class PortfolioAutomationService {
           content.type === 'TEXT',
           menu,
           meetingRequest,
+          publicProfile.name,
         );
         reply = turn.reply;
         if (turn.stage === 'INQUIRY_TOPIC' && inquiryStage === 'INQUIRY_NAME') {
@@ -1122,7 +1189,7 @@ export class PortfolioAutomationService {
       const email = meetingEmailSchema.safeParse(incoming);
       const purpose = meetingPurposeSchema.safeParse(incoming);
       const type = types.find((item) => item.id === next.meetingTypeId);
-      if (!policy || policy.mode === 'REQUEST_ONLY' || !type || !next.slot) {
+      if (!bookable || !policy || !type || !next.slot) {
         next = initial;
         reply = bookingIntakeUnavailable;
       } else if (next.stage === 'NAME') {
@@ -1218,8 +1285,11 @@ export class PortfolioAutomationService {
         ? portfolioAiFallback(assistant)
         : bookingSideQuestionFallback;
     } else if (next.stage === 'TYPE') {
-      const choice = next.typeChoices?.[Number(numberReply) - 1];
-      const selected = types.find((type) => type.id === choice);
+      const selected = matchBookingTypeChoice(
+        incoming,
+        types,
+        next.typeChoices,
+      );
       if (!selected) {
         next = {
           ...next,
@@ -1247,12 +1317,15 @@ export class PortfolioAutomationService {
       }
     } else if (next.stage === 'DATE') {
       const type = types.find((item) => item.id === next.meetingTypeId);
-      const requested = normalized === 'yes' ? next.preference : preference;
-      if (!type || !policy || policy.mode === 'REQUEST_ONLY') {
+      const requested = isAffirmativeBookingReply(incoming)
+        ? next.preference
+        : preference;
+      if (!type || !policy || !bookable) {
         next = initial;
         reply = onlineBookingUnavailable;
       } else if (requested === 'AMBIGUOUS') {
-        reply = ambiguousBookingDatePrompt;
+        reply =
+          conflictingMeridiemPrompt(incoming) ?? ambiguousBookingDatePrompt;
       } else if (!requested) {
         reply = bookingDatePrompt;
       } else {
@@ -1269,10 +1342,22 @@ export class PortfolioAutomationService {
           policy.timezone,
           requested,
         );
-        if (matching.length === 0) {
-          reply = `No available times match ${requested.date} in ${policy.timezone}. Send another date or time.`;
+        const usedClosest =
+          matching.length === 0 &&
+          slots.length > 0 &&
+          requested.from !== undefined;
+        const candidateSlots = usedClosest
+          ? closestPreferredSlots(slots, policy.timezone, requested)
+          : matching;
+        if (candidateSlots.length === 0) {
+          reply = noMatchingBookingSlotsReply(requested.date);
         } else {
-          const listing = portfolioSlotList(matching, policy.timezone, 0);
+          const listing = portfolioSlotList(
+            candidateSlots,
+            policy.timezone,
+            0,
+            requested.date,
+          );
           next = {
             ...next,
             stage: 'SLOT',
@@ -1282,12 +1367,14 @@ export class PortfolioAutomationService {
             page: listing.page,
             slotChoices: listing.choices,
           };
-          reply = `${requested.date} · ${policy.timezone}\n${listing.text}`;
+          reply = usedClosest
+            ? closestBookingSlotsReply(requested.date, listing.text)
+            : listing.text;
         }
       }
     } else if (next.stage === 'SLOT') {
       const type = types.find((item) => item.id === next.meetingTypeId);
-      if (!type || !next.date || !policy || policy.mode === 'REQUEST_ONLY') {
+      if (!type || !next.date || !policy || !bookable) {
         next = initial;
         reply = 'Availability changed. Reply 1 to start a new meeting request.';
       } else {
@@ -1309,8 +1396,12 @@ export class PortfolioAutomationService {
             next = { ...next, stage: 'NAME', slot: selected };
             reply = selectedMeetingSlotPrompt(selected, policy.timezone);
           }
+        } else if (preference === 'AMBIGUOUS') {
+          reply =
+            conflictingMeridiemPrompt(incoming) ?? ambiguousBookingDatePrompt;
         } else if (slotRequest === 'AMBIGUOUS') {
-          reply = ambiguousBookingSlotPrompt;
+          reply =
+            conflictingMeridiemPrompt(incoming) ?? ambiguousBookingSlotPrompt;
         } else {
           const requested =
             slotRequest &&
@@ -1331,10 +1422,24 @@ export class PortfolioAutomationService {
             : ['previous', 'back'].includes(normalized)
               ? -1
               : 0;
-          const listing = portfolioSlotList(
-            filterPreferredSlots(slots, policy.timezone, requested),
+          const matching = filterPreferredSlots(
+            slots,
             policy.timezone,
-            (next.page ?? 0) + direction,
+            requested,
+          );
+          const usedClosest =
+            direction === 0 &&
+            matching.length === 0 &&
+            slots.length > 0 &&
+            requested?.from !== undefined;
+          const candidateSlots = usedClosest
+            ? closestPreferredSlots(slots, policy.timezone, requested)
+            : matching;
+          const listing = portfolioSlotList(
+            candidateSlots,
+            policy.timezone,
+            usedClosest ? 0 : (next.page ?? 0) + direction,
+            date,
           );
           next = listing.choices.length
             ? {
@@ -1350,7 +1455,9 @@ export class PortfolioAutomationService {
                 meetingTypeId: type.id,
                 slotChoices: [],
               };
-          reply = `${date} · ${policy.timezone}\n${listing.text}`;
+          reply = usedClosest
+            ? closestBookingSlotsReply(date, listing.text)
+            : listing.text;
         }
       }
     } else {
@@ -1409,6 +1516,23 @@ export class PortfolioAutomationService {
       reply += address
         ? `\n\nPublished business address: ${address}`
         : '\n\nThe business has not published a physical address. You can continue your meeting request here.';
+    }
+
+    const asksOwnerName =
+      intent === 'BOOK' &&
+      ((assistantRow?.aiEnabled === true &&
+        turnPlan?.clinicId === conversation.clinicId &&
+        turnPlan.sourceMessageId === sourceMessageId &&
+        turnPlan.asksOwnerName === true) ||
+        /(?:\bowner(?:'s|s)?\b.*\b(?:na(?:me|am)|kaun|who|kon)\b|\b(?:na(?:me|am)|kaun|who|kon)\b.*\bowner\b|\bwho\s+owns\b|मालिक\s+का\s+नाम)/iu.test(
+          incoming,
+        ));
+    if (asksOwnerName) {
+      introductionOnly = false;
+      const ownerName = publicProfile.ownerName?.trim().slice(0, 120);
+      reply += ownerName
+        ? `\n\nPublished business owner: ${ownerName}.`
+        : `\n\nThe business has not published the owner's name yet.`;
     }
 
     // Prefer AI wording of the deterministic workflow outcome. The worker can
@@ -1490,6 +1614,7 @@ export class PortfolioAutomationService {
       updatedAt: occurredAt.toISOString(),
     };
     if (!savedOffer) delete savedState.pendingOffer;
+    if (!Object.keys(remembered).length) delete savedState.customerMemory;
     const updated = await tx.conversation.updateMany({
       where: { clinicId: conversation.clinicId, id: conversation.id },
       data: {

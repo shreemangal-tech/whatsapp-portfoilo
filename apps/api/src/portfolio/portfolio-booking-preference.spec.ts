@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  closestPreferredSlots,
   filterPreferredSlots,
   parseBookingPreference,
   formatBookingPreference,
+  isAffirmativeBookingReply,
   isFutureBookingPreference,
   isNaturalBookingRequest,
 } from './portfolio-booking-preference.js';
+import {
+  bookingDatePrompt,
+  formatFriendlyIsoDate,
+  portfolioSlotList,
+  selectedMeetingTypePrompt,
+} from './portfolio-booking-conversation.js';
 
 describe('Portfolio booking preferences', () => {
   const now = new Date('2026-11-17T20:00:00.000Z');
@@ -94,5 +102,117 @@ describe('Portfolio booking preferences', () => {
     expect(isNaturalBookingRequest('मीटिंग करवा दीजिए')).toBe(true);
     expect(isNaturalBookingRequest('Meeting cancel karwa dijiye')).toBe(false);
     expect(isNaturalBookingRequest('Meeting karwa do nahi')).toBe(false);
+  });
+
+  it('understands everyday month dates without forcing YYYY-MM-DD', () => {
+    expect(parseBookingPreference('28 Nov', now, 'Asia/Kolkata')).toEqual({
+      date: '2026-11-28',
+    });
+    expect(
+      parseBookingPreference('5th December at 3 PM', now, 'Asia/Kolkata'),
+    ).toEqual({ date: '2026-12-05', from: 900, until: 901 });
+    expect(
+      parseBookingPreference('Dec 5 afternoon', now, 'Asia/Kolkata'),
+    ).toEqual({ date: '2026-12-05', from: 720, until: 1020 });
+    expect(parseBookingPreference('Nov 17', now, 'Asia/Kolkata')).toBeNull();
+    expect(parseBookingPreference('Feb 30', now, 'Asia/Kolkata')).toBeNull();
+    expect(parseBookingPreference('Nov 28 or Dec 1', now, 'Asia/Kolkata')).toBe(
+      'AMBIGUOUS',
+    );
+
+    const lateDec = new Date('2026-12-20T10:00:00.000Z');
+    expect(parseBookingPreference('Jan 5', lateDec, 'Asia/Kolkata')).toEqual({
+      date: '2027-01-05',
+    });
+  });
+
+  it('uses simple everyday English prompts and uncluttered slot lists', () => {
+    expect(bookingDatePrompt).not.toContain('YYYY-MM-DD');
+    expect(bookingDatePrompt).toContain('Dec 5');
+    expect(formatFriendlyIsoDate('2026-12-01')).toBe('Tue, Dec 1');
+    expect(
+      selectedMeetingTypePrompt('Consultation', 'Asia/Kolkata', {
+        date: '2026-12-01',
+      }),
+    ).toContain('Tue, Dec 1');
+
+    const listed = portfolioSlotList(
+      ['2026-12-01T03:30:00.000Z', '2026-12-01T04:00:00.000Z'],
+      'Asia/Kolkata',
+      0,
+      '2026-12-01',
+    );
+    expect(listed.text).toContain('Tue, Dec 1');
+    expect(listed.text).toContain('1. 9:00 AM');
+    expect(listed.text).not.toContain('1. 9:00 AM GMT');
+  });
+
+  it('handles Hinglish booking clauses, trailing punctuation, dopahar/parso, DD/MM, closest slots, and affirmative replies', () => {
+    expect(
+      isNaturalBookingRequest(
+        'Apke owner ka name kya hai mujhe appointment milne ka book kar do',
+      ),
+    ).toBe(true);
+    expect(isNaturalBookingRequest('Mera appointment book kar do please')).toBe(
+      true,
+    );
+    expect(
+      isNaturalBookingRequest('Appointment milne ka book nahi karna'),
+    ).toBe(false);
+
+    expect(parseBookingPreference('2026-12-01?', now, 'Asia/Kolkata')).toEqual({
+      date: '2026-12-01',
+    });
+    expect(parseBookingPreference('kal?', now, 'Asia/Kolkata')).toBe(
+      'AMBIGUOUS',
+    );
+    expect(parseBookingPreference('tomorrow?', now, 'Asia/Kolkata')).toEqual({
+      date: '2026-11-19',
+    });
+    expect(parseBookingPreference('aaj dopahar?', now, 'Asia/Kolkata')).toEqual(
+      {
+        date: '2026-11-18',
+        from: 720,
+        until: 1020,
+      },
+    );
+    expect(
+      parseBookingPreference('day after tomorrow?', now, 'Asia/Kolkata'),
+    ).toEqual({
+      date: '2026-11-20',
+    });
+    expect(parseBookingPreference('parso subah', now, 'Asia/Kolkata')).toBe(
+      'AMBIGUOUS',
+    );
+    expect(parseBookingPreference('25/11/2026', now, 'Asia/Kolkata')).toEqual({
+      date: '2026-11-25',
+    });
+    expect(parseBookingPreference('05/06/2027', now, 'Asia/Kolkata')).toBe(
+      'AMBIGUOUS',
+    );
+
+    const daySlots = [
+      '2026-11-19T04:30:00.000Z',
+      '2026-11-19T09:00:00.000Z',
+      '2026-11-19T11:30:00.000Z',
+    ];
+    const requested = parseBookingPreference(
+      'tomorrow shaam 6 pm',
+      now,
+      'Asia/Kolkata',
+    );
+    if (!requested || requested === 'AMBIGUOUS') {
+      throw new Error('Expected valid preference');
+    }
+    expect(filterPreferredSlots(daySlots, 'Asia/Kolkata', requested)).toEqual(
+      [],
+    );
+    expect(
+      closestPreferredSlots(daySlots, 'Asia/Kolkata', requested, 2),
+    ).toEqual(['2026-11-19T09:00:00.000Z', '2026-11-19T11:30:00.000Z']);
+
+    expect(isAffirmativeBookingReply('haan')).toBe(true);
+    expect(isAffirmativeBookingReply('Yes please')).toBe(true);
+    expect(isAffirmativeBookingReply('no')).toBe(false);
   });
 });

@@ -4072,4 +4072,329 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('enforces bookable timing checks, Hinglish owner+booking flow, and provider-vs-customer business isolation in PostgreSQL', async () => {
+    await setupContactJourney();
+    const originalClinic = await database.client.clinic.findUniqueOrThrow({
+      where: { id: clinicId },
+      select: { name: true },
+    });
+    const typeId = randomUUID();
+    const emptyCalendarPolicy = {
+      businessId: clinicId,
+      mode: 'INSTANT',
+      timezone: 'UTC',
+      bufferBeforeMinutes: 0,
+      bufferAfterMinutes: 0,
+      minimumNoticeMinutes: 60,
+      maximumAdvanceDays: 30,
+      meetingTypes: [
+        { id: typeId, name: 'Consultation', durationMinutes: 30, active: true },
+      ],
+      weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+        weekday,
+        windows: [],
+        breaks: [],
+      })),
+      closedDates: [],
+      updatedAt: new Date().toISOString(),
+    };
+    const openCalendarPolicy = {
+      ...emptyCalendarPolicy,
+      weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+        weekday,
+        windows: [{ startMinute: 540, endMinute: 1020 }],
+        breaks: [],
+      })),
+    };
+    await database.client.clinic.update({
+      where: { id: clinicId },
+      data: { name: 'Studio Vertex' },
+    });
+    await database.client.portfolioProfile.upsert({
+      where: { clinicId },
+      create: {
+        clinicId,
+        ownerName: 'Kiran Patel',
+        category: 'OTHER',
+        description: 'Custom software engineering',
+      },
+      update: {
+        ownerName: 'Kiran Patel',
+        description: 'Custom software engineering',
+      },
+    });
+    await database.client.portfolioAssistant.update({
+      where: { clinicId },
+      data: {
+        aiEnabled: true,
+        fallbackText: 'The owner can assist you here.',
+      },
+    });
+    await database.client.portfolioCalendar.create({
+      data: {
+        clinicId,
+        timezone: 'UTC',
+        policyJson: emptyCalendarPolicy,
+      },
+    });
+    const conv = await database.client.conversation.findUniqueOrThrow({
+      where: { id: conversationId },
+      select: { patientId: true },
+    });
+    await database.client.patient.update({
+      where: { id: conv.patientId },
+      data: { name: 'Customer A' },
+    });
+    await database.client.conversation.update({
+      where: { id: conversationId },
+      data: {
+        mode: 'BOT',
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'MENU',
+          customerMemory: {
+            businessName: {
+              value: 'Studio Vertex',
+              source: 'wamid.stale.poison',
+            },
+          },
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    });
+
+    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'false');
+    vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
+    vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
+
+    let nextMisattribute = false;
+    const seenPayloads: Record<string, unknown>[] = [];
+    const model = vi.fn((_url: unknown, init?: RequestInit) => {
+      const payload = JSON.parse(init?.body as string) as {
+        response_format: { json_schema: { name: string } };
+        messages: { content: string }[];
+      };
+      const supplied = JSON.parse(
+        payload.messages[1]?.content ?? '{}',
+      ) as Record<string, unknown> & {
+        facts?: { id: number; answer: string }[];
+        requiredRequestSegments?: string[];
+        question?: string;
+      };
+      seenPayloads.push({
+        schema: payload.response_format.json_schema.name,
+        ...supplied,
+      });
+
+      let result: object;
+      if (
+        payload.response_format.json_schema.name ===
+        'business_reply_verification'
+      ) {
+        result = { supported: true, reason: 'supported' };
+      } else if (nextMisattribute) {
+        result = {
+          factIds: [1],
+          reply: 'Aapka business Studio Vertex hai.',
+          complete: true,
+          requestCoverage: [
+            {
+              excerpt: supplied.question ?? '',
+              disposition: 'ANSWERED',
+              factIds: [1],
+            },
+          ],
+        };
+      } else {
+        const workflowAnswer = supplied.facts?.[0]?.answer ?? '';
+        const isFaqQuestion = (supplied.question ?? '').includes('kaise hai');
+        result = {
+          factIds: [1],
+          reply: isFaqQuestion
+            ? 'Studio Vertex hamare business ka naam hai; aapke business ka naam abhi save nahi hai.'
+            : workflowAnswer,
+          complete: !workflowAnswer.includes('Choose a meeting type'),
+          missingTopics: [],
+          ownerFollowUpRequired: false,
+          requestCoverage: (
+            supplied.requiredRequestSegments ?? [supplied.question ?? '']
+          ).map((excerpt) => ({
+            excerpt,
+            disposition: 'ANSWERED',
+            factIds: [1],
+          })),
+        };
+      }
+      return Promise.resolve(
+        Response.json({
+          usage: { prompt_tokens: 25, completion_tokens: 15, cost: 0.001 },
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: JSON.stringify(result) },
+            },
+          ],
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', model);
+
+    try {
+      const unconfigured = await receiveContactText(
+        'Apke owner ka name kya hai mujhe appointment milne ka book kar do',
+      );
+      if (!unconfigured.job) {
+        throw new Error('Expected outbound job for unconfigured timing turn.');
+      }
+      await processor.process(unconfigured.job);
+
+      await expect(
+        database.client.portfolioInquiryEvent.findUniqueOrThrow({
+          where: {
+            clinicId_sourceMessageId: {
+              clinicId,
+              sourceMessageId: unconfigured.source,
+            },
+          },
+          include: { inquiry: true },
+        }),
+      ).resolves.toMatchObject({
+        content:
+          'Apke owner ka name kya hai mujhe appointment milne ka book kar do',
+        inquiry: {
+          subject: 'Meeting request (booking timings not configured)',
+        },
+      });
+
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: unconfigured.job.messageId },
+        }),
+      ).resolves.toMatchObject({
+        status: 'SENT',
+        textBody: expect.stringMatching(
+          /Studio Vertex will connect with you shortly[\s\S]*Kiran Patel/,
+        ) as unknown,
+      });
+
+      await database.client.portfolioCalendar.update({
+        where: { clinicId },
+        data: { policyJson: openCalendarPolicy },
+      });
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: { mode: 'BOT', botState: 'PORTFOLIO_MENU', botContextJson: {} },
+      });
+
+      const configured = await receiveContactText(
+        'Apke owner ka name kya hai mujhe appointment milne ka book kar do',
+      );
+      if (!configured.job) {
+        throw new Error('Expected outbound job for configured timing turn.');
+      }
+      await processor.process(configured.job);
+
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: configured.job.messageId },
+        }),
+      ).resolves.toMatchObject({
+        status: 'SENT',
+        textBody: expect.stringMatching(
+          /Available meeting types at Studio Vertex[\s\S]*Consultation[\s\S]*Choose a meeting type[\s\S]*Kiran Patel/,
+        ) as unknown,
+      });
+
+      await database.client.conversation.update({
+        where: { id: conversationId },
+        data: {
+          mode: 'BOT',
+          botState: 'PORTFOLIO_MENU',
+          botContextJson: {
+            flow: 'BUSINESS_WHATSAPP_V1',
+            stage: 'MENU',
+            customerMemory: {
+              businessName: { value: 'Studio Vertex', source: 'wamid.stale.2' },
+            },
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      });
+      nextMisattribute = true;
+      const blocked = await receiveContactText(
+        'To mere business ka name Studio Vertex kaise hai ?',
+      );
+      if (!blocked.job) {
+        throw new Error('Expected outbound job for misattribution check.');
+      }
+      await processor.process(blocked.job);
+      const afterBlockedConv =
+        await database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+          select: { botContextJson: true },
+        });
+      expect(JSON.stringify(afterBlockedConv.botContextJson)).not.toContain(
+        'Studio Vertex',
+      );
+
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: blocked.job.messageId },
+        }),
+      ).resolves.toMatchObject({
+        status: 'SENT',
+        textBody: 'The owner can assist you here.',
+      });
+
+      nextMisattribute = false;
+      const clarified = await receiveContactText(
+        'To mere business ka name Studio Vertex kaise hai ?',
+      );
+      if (!clarified.job) {
+        throw new Error('Expected outbound job for clarification check.');
+      }
+      await processor.process(clarified.job);
+
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: clarified.job.messageId },
+        }),
+      ).resolves.toMatchObject({
+        status: 'SENT',
+        textBody:
+          'Studio Vertex hamare business ka naam hai; aapke business ka naam abhi save nahi hai.',
+      });
+
+      const clarifyGen = seenPayloads.find(
+        (entry) =>
+          entry.schema === 'grounded_business_reply' &&
+          typeof entry.question === 'string' &&
+          entry.question.includes('kaise hai'),
+      );
+      expect(clarifyGen?.providerBusiness).toMatchObject({
+        name: 'Studio Vertex',
+        ownerName: 'Kiran Patel',
+      });
+      expect(clarifyGen?.customerContext).toMatchObject({
+        name: 'Customer A',
+        businessName: null,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      await database.client.portfolioCalendar.deleteMany({
+        where: { clinicId },
+      });
+      await database.client.portfolioInquiry.deleteMany({
+        where: { clinicId },
+      });
+      await database.client.clinic.update({
+        where: { id: clinicId },
+        data: { name: originalClinic.name },
+      });
+    }
+  });
 });

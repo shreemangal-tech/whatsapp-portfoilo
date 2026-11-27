@@ -1,0 +1,426 @@
+.bookingRoot {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.bookingRoot :global(.settings-v2-card),
+.bookingRoot :global(.settings-v2-form),
+.bookingRoot :global(.settings-v2-field),
+.bookingRoot :global(.settings-v2-input) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.bookingRoot :global(.settings-v2-card) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.statusBanner {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.95rem 1rem;
+  border: 1px solid var(--line, #dbe5e2);
+  border-radius: 0.9rem;
+  background: #f6faf8;
+}
+
+.statusBanner.ready {
+  border-color: rgba(23, 122, 98, 0.25);
+  background: #eff8f4;
+}
+
+.statusBanner.attention {
+  border-color: #e6c687;
+  background: #fff9eb;
+}
+
+.statusBanner.off {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.statusTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.statusCopy {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+
+.statusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: fit-content;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.statusPill.ready {
+  background: #d8f1e7;
+  color: #0d5c48;
+}
+
+.statusPill.attention {
+  background: #fef0cd;
+  color: #7c4d08;
+}
+
+.statusPill.off {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.statusHeading {
+  margin: 0.15rem 0 0;
+  color: var(--ink, #17352f);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.statusText {
+  margin: 0;
+  color: #35504a;
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.previewBox {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.7rem 0.85rem;
+  border: 1px dashed rgba(23, 122, 98, 0.28);
+  border-radius: 0.75rem;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.previewLabel {
+  color: #0d5c48;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.previewList {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink, #17352f);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.modeHint {
+  margin: 0.45rem 0 0;
+  padding: 0.55rem 0.75rem;
+  border-left: 3px solid var(--accent, #177a62);
+  border-radius: 0 0.55rem 0.55rem 0;
+  background: #f5faf8;
+  color: #2f4b45;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+}
+
+.presetChip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid #cbd9d4;
+  border-radius: 999px;
+  background: #fff;
+  color: #23423b;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.presetChip:hover {
+  border-color: #177a62;
+  background: #f2faf6;
+}
+
+.presetChip.selected {
+  border-color: #12614d;
+  background: #12614d;
+  color: #fff;
+}
+
+.presetChip:focus-visible {
+  outline: 3px solid var(--accent, #177a62);
+  outline-offset: 2px;
+}
+
+.ruleSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  list-style: none;
+}
+
+.ruleSummaryMeta {
+  color: #48635d;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.meetingCard {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.9rem;
+  border: 1px solid var(--line, #dbe5e2);
+  border-radius: 0.85rem;
+  background: #fcfefd;
+}
+
+.meetingTopRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.meetingFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid #e9f0ed;
+}
+
+.presetToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid #e1ebe7;
+  border-radius: 0.8rem;
+  background: #f8fbfa;
+}
+
+.presetToolbarLabel {
+  display: grid;
+  gap: 0.12rem;
+}
+
+.presetToolbarLabel strong {
+  color: var(--ink, #17352f);
+  font-size: 0.84rem;
+}
+
+.presetToolbarLabel span {
+  color: #4f6761;
+  font-size: 0.78rem;
+}
+
+.dayList {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.dayRow {
+  display: grid;
+  grid-template-columns: 11.5rem minmax(0, 1fr);
+  gap: 0.85rem;
+  align-items: start;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid var(--line, #dbe5e2);
+  border-radius: 0.85rem;
+  background: #fff;
+}
+
+.dayRow.closed {
+  background: #f8faf9;
+}
+
+.dayRow.hasError {
+  border-color: #c25555;
+  background: #fff7f7;
+}
+
+.dayToggle {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  min-height: 2.25rem;
+}
+
+.dayToggle input {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: #177a62;
+  cursor: pointer;
+}
+
+.dayToggleText {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.dayToggleText strong {
+  color: var(--ink, #17352f);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.dayToggleText small {
+  color: #4f6761;
+  font-size: 0.78rem;
+}
+
+.dayClosedNote {
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
+  color: #546964;
+  font-size: 0.84rem;
+}
+
+.dayEditors {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.rangeRow {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) auto minmax(7rem, 1fr) auto;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.rangeSelect {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.45rem;
+  padding: 0 0.55rem;
+  border: 1px solid #cbd9d4;
+  border-radius: 0.6rem;
+  background: #fff;
+  color: var(--ink, #17352f);
+  font-size: 0.86rem;
+}
+
+.rangeSeparator {
+  color: #4f6761;
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.dayActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.linkButton {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid #cbd9d4;
+  border-radius: 0.55rem;
+  background: #fff;
+  color: #12614d;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.linkButton:hover {
+  background: #f0f8f4;
+  border-color: #177a62;
+}
+
+.breakBlock {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.7rem;
+  background: #f4f8f6;
+}
+
+.breakTitle {
+  color: #35504a;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.dayWarning {
+  margin: 0;
+  color: #9e2a2b;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  .meetingTopRow,
+  .dayRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rangeRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .rangeSeparator {
+    display: none;
+  }
+
+  .rangeRow button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+@media (max-width: 520px) {
+  .statusBanner,
+  .meetingCard,
+  .dayRow {
+    padding: 0.75rem;
+  }
+
+  .rangeRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -11,6 +11,131 @@ const weekdays = [
   'sunday',
 ];
 
+const monthIndexByToken: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
+
+const monthTokenPattern =
+  '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const dayFirstMonthRegex = new RegExp(
+  `(?:^|\\s)(\\d{1,2})(?:st|nd|rd|th)?\\s+(${monthTokenPattern})(?:,?\\s+(\\d{4}))?(?=\\s|[,.!?]|$)`,
+  'gu',
+);
+const monthFirstDayRegex = new RegExp(
+  `(?:^|\\s)(${monthTokenPattern})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?(?=\\s|[,.!?]|$)`,
+  'gu',
+);
+
+function parseCalendarDate(
+  dayNumber: number,
+  month: number,
+  explicitYear: number | undefined,
+  today: DateTime,
+  timezone: string,
+): DateTime | null {
+  if (!month || month < 1 || month > 12 || dayNumber < 1 || dayNumber > 31)
+    return null;
+  const year = explicitYear ?? today.year;
+  const candidate = DateTime.fromObject(
+    { year, month, day: dayNumber },
+    { zone: timezone },
+  ).startOf('day');
+  if (
+    !candidate.isValid ||
+    candidate.month !== month ||
+    candidate.day !== dayNumber
+  ) {
+    return null;
+  }
+  if (candidate < today && explicitYear === undefined) {
+    // Only roll forward Dec -> Jan style dates (>180 days ago), never last week.
+    if (today.diff(candidate, 'days').days > 180) {
+      const nextYear = DateTime.fromObject(
+        { year: today.year + 1, month, day: dayNumber },
+        { zone: timezone },
+      ).startOf('day');
+      if (
+        nextYear.isValid &&
+        nextYear.month === month &&
+        nextYear.day === dayNumber &&
+        nextYear >= today
+      ) {
+        return nextYear;
+      }
+    }
+    return null;
+  }
+  return candidate;
+}
+
+function parseNamedMonthDate(
+  dayNumber: number,
+  monthToken: string,
+  explicitYear: number | undefined,
+  today: DateTime,
+  timezone: string,
+): DateTime | null {
+  const month = monthIndexByToken[monthToken];
+  if (!month) return null;
+  return parseCalendarDate(dayNumber, month, explicitYear, today, timezone);
+}
+
+function extractNamedMonthDates(
+  input: string,
+  today: DateTime,
+  timezone: string,
+): DateTime[] {
+  const results: DateTime[] = [];
+  for (const match of input.matchAll(
+    new RegExp(dayFirstMonthRegex.source, 'gu'),
+  )) {
+    const parsed = parseNamedMonthDate(
+      Number(match[1]),
+      match[2] ?? '',
+      match[3] ? Number(match[3]) : undefined,
+      today,
+      timezone,
+    );
+    if (parsed) results.push(parsed);
+  }
+  for (const match of input.matchAll(
+    new RegExp(monthFirstDayRegex.source, 'gu'),
+  )) {
+    const parsed = parseNamedMonthDate(
+      Number(match[2]),
+      match[1] ?? '',
+      match[3] ? Number(match[3]) : undefined,
+      today,
+      timezone,
+    );
+    if (parsed) results.push(parsed);
+  }
+  return results;
+}
+
 export {
   bookingPreferenceSchema,
   type BookingPreference,
@@ -53,7 +178,10 @@ export function isNaturalBookingRequest(text: string): boolean {
     /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:(?:i|we) (?:really )?(?:need|want|would like)(?: to (?:book|schedule|arrange|reserve|make|get|have))? |(?:(?:can|could|would|will) (?:i|we|you) )?(?:please )?(?:book|schedule|arrange|reserve|make|get|have)(?: me| us)? )(?:a |an |some )?(?:booking|appointment|meeting|consultation|reservation|slot|call)\b(?:[,\s]+.*)?$/u.test(
       request,
     ) ||
-    /(?:meeting|appointment|booking|call|consultation|मीटिंग|अपॉइंटमेंट)\s+(?:chahiye|karni hai|book karni hai|lena hai|karwa\s*(?:do|de|dijiye|dejiye|dena)|fix\s*(?:karni hai|kar\s*(?:do|dijiye|dejiye|dena))|schedule\s*(?:karni hai|kar\s*(?:do|dijiye|dejiye|dena))|arrange\s*(?:karni hai|kar\s*(?:do|dijiye|dejiye|dena))|rakhni hai|चाहिए|करनी है|करवा\s*(?:ओ|दें|दीजिए))(?:\s+(?:please|plz|pls|ji|sir))?(?:[.!?]|$)/iu.test(
+    /(?:^|[,.!?]\s+)(?:please\s+)?(?:(?:i|we)\s+(?:really\s+)?(?:need|want|would\s+like)\s+(?:to\s+)?(?:book|schedule|arrange|request)\s+|(?:book|schedule|arrange|request)\s+)(?:a\s+|an\s+)?(?:meeting|appointment|consultation|call)\b/u.test(
+      request,
+    ) ||
+    /(?:meeting|appointment|booking|call|consultation|मीटिंग|अपॉइंटमेंट)\s+(?:(?:(?:milne|baat\s+karne|karne|lene)\s+(?:ka|ki|ke(?:\s+liye)?)|(?:ka|ki|ke(?:\s+liye)?))\s+)?(?:chahiye|book\s+karn[ai]\s+hai|karwan[ai]\s+hai|karn[ai]\s+hai|lena\s+hai|book\s+kar\s*(?:do|de|dijiye|dejiye|dena|kijiye|kijye)|book\s+kardo|book\s+kr\s*(?:do|de|dijiye)|karwa\s*(?:do|de|dijiye|dejiye|dena)|fix\s*(?:karn[ai]\s+hai|kar\s*(?:do|de|dijiye|dejiye|dena))|schedule\s*(?:karn[ai]\s+hai|kar\s*(?:do|de|dijiye|dejiye|dena))|arrange\s*(?:karn[ai]\s+hai|kar\s*(?:do|de|dijiye|dejiye|dena))|rakhn[ai]\s+hai|चाहिए|करनी है|करवा\s*(?:ओ|दें|दीजिए)|बुक\s+कर\s*(?:दो|दें|दीजिए))(?=\s|[,.!?]|$)/iu.test(
       input,
     ) ||
     /^(?:can|could|may) (?:i|we) meet(?:\s+.*)?$/u.test(input) ||
@@ -77,10 +205,53 @@ export function parseBookingPreference(
   const today = DateTime.fromJSDate(now, { zone: timezone }).startOf('day');
   if (!today.isValid) return null;
   const explicitDates = Array.from(
-    input.matchAll(/(?:^|\s)(\d{4}-\d{2}-\d{2})(?=\s|$)/gu),
+    input.matchAll(/(?:^|\s)(\d{4}-\d{2}-\d{2})(?=\s|[,.!?]|$)/gu),
   );
+  const namedMonthDates = extractNamedMonthDates(input, today, timezone);
+  const slashDashDates: DateTime[] = [];
+  let hasAmbiguousNumericDate = false;
+  for (const match of input.matchAll(
+    /(?:^|\s)(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?(?=\s|[,.!?]|$)/gu,
+  )) {
+    const first = Number(match[1]);
+    const second = Number(match[2]);
+    const explicitYear = match[3] ? Number(match[3]) : undefined;
+    if (
+      first < 1 ||
+      second < 1 ||
+      first > 31 ||
+      second > 31 ||
+      (first > 12 && second > 12)
+    ) {
+      continue;
+    }
+    let dayNum: number;
+    let monthNum: number;
+    if (first > 12 && second <= 12) {
+      dayNum = first;
+      monthNum = second;
+    } else if (second > 12 && first <= 12) {
+      monthNum = first;
+      dayNum = second;
+    } else if (first === second && first <= 12) {
+      dayNum = first;
+      monthNum = second;
+    } else {
+      hasAmbiguousNumericDate = true;
+      continue;
+    }
+    const parsed = parseCalendarDate(
+      dayNum,
+      monthNum,
+      explicitYear,
+      today,
+      timezone,
+    );
+    if (parsed) slashDashDates.push(parsed);
+  }
+  if (hasAmbiguousNumericDate) return 'AMBIGUOUS';
   if (
-    explicitDates.length > 1 ||
+    explicitDates.length + namedMonthDates.length + slashDashDates.length > 1 ||
     /\b(?:or|ya)\b|(?:^|\s)या(?=\s|$)/u.test(input)
   ) {
     return 'AMBIGUOUS';
@@ -92,6 +263,10 @@ export function parseBookingPreference(
     );
   let day: DateTime = today;
   if (isoDate) day = DateTime.fromISO(isoDate, { zone: timezone });
+  else if (namedMonthDates[0]) day = namedMonthDates[0];
+  else if (slashDashDates[0]) day = slashDashDates[0];
+  else if (/\bday\s+after\s+tomorrow\b/u.test(input))
+    day = today.plus({ days: 2 });
   else if (/\btomorrow\b/u.test(input)) day = today.plus({ days: 1 });
   else if (weekday?.[2]) {
     const delta = (weekdays.indexOf(weekday[2]) + 1 - today.weekday + 7) % 7;
@@ -100,9 +275,12 @@ export function parseBookingPreference(
         days: 8 - today.weekday + weekdays.indexOf(weekday[2]),
       });
     else day = today.plus({ days: delta });
-  } else if (/(?:^|\s)(?:kal|कल)(?=\s|$)/u.test(input)) {
+  } else if (
+    /(?:^|\s)(?:kal|कल|parso|parson|परसों)(?=\s|[,.!?]|$)/u.test(input)
+  ) {
     return 'AMBIGUOUS';
-  } else if (!/(?:^|\s)(?:today|aaj|आज)(?=\s|$)/u.test(input)) return null;
+  } else if (!/(?:^|\s)(?:today|aaj|आज)(?=\s|[,.!?]|$)/u.test(input))
+    return null;
 
   const date = day.toISODate();
   if (!date || !day.isValid || day < today) return null;
@@ -148,11 +326,13 @@ export function parseBookingPreference(
     const from = Number(clock24[1]) * 60 + Number(clock24[2]);
     return { date, from, until: from + 1 };
   }
-  if (/\bafternoon\b/u.test(input)) return { date, from: 720, until: 1020 };
-  if (/(?:^|\s)(?:evening|shaam|sham|शाम)(?=\s|$)/u.test(input)) {
+  if (/(?:^|\s)(?:afternoon|dopahar|दोपहर)(?=\s|[,.!?]|$)/u.test(input)) {
+    return { date, from: 720, until: 1020 };
+  }
+  if (/(?:^|\s)(?:evening|shaam|sham|शाम)(?=\s|[,.!?]|$)/u.test(input)) {
     return { date, from: 1020, until: 1440 };
   }
-  if (/(?:^|\s)(?:morning|subah|सुबह)(?=\s|$)/u.test(input)) {
+  if (/(?:^|\s)(?:morning|subah|सुबह)(?=\s|[,.!?]|$)/u.test(input)) {
     return { date, from: 0, until: 720 };
   }
   return { date };
@@ -197,4 +377,48 @@ export function filterPreferredSlots(
     const minute = local.hour * 60 + local.minute;
     return minute >= from && minute < until;
   });
+}
+
+export function closestPreferredSlots(
+  slots: string[],
+  timezone: string,
+  preference: BookingPreference,
+  limit = 10,
+): string[] {
+  if (
+    slots.length === 0 ||
+    preference.from === undefined ||
+    preference.until === undefined
+  ) {
+    return slots.slice(0, limit);
+  }
+  const target =
+    preference.until - preference.from > 1
+      ? Math.round((preference.from + preference.until) / 2)
+      : preference.from;
+  return slots
+    .map((slot, index) => {
+      const local = DateTime.fromISO(slot, { zone: timezone });
+      const minute = local.hour * 60 + local.minute;
+      return { slot, index, distance: Math.abs(minute - target) };
+    })
+    .sort(
+      (left, right) =>
+        left.distance - right.distance || left.index - right.index,
+    )
+    .slice(0, limit)
+    .sort((left, right) => left.index - right.index)
+    .map((entry) => entry.slot);
+}
+
+export function isAffirmativeBookingReply(text: string): boolean {
+  const normalized = text
+    .normalize('NFKC')
+    .toLowerCase()
+    .trim()
+    .replace(/[.!?]+$/gu, '')
+    .replace(/\s+/gu, ' ');
+  return /^(?:yes|yeah|yep|sure|ok|okay|please|go ahead|haan|han|ha|haan ji|hanji|ji|bilkul|हाँ|हां|जी|बिल्कुल)(?:[, ]+(?:please|thanks|thank you|check|karo|dikhao))?$/u.test(
+    normalized,
+  );
 }

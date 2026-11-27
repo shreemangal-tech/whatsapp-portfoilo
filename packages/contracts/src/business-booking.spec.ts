@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  availableDayIntervals,
   businessBookingPolicySchema,
+  hasBookableTimings,
+  longestBookableShiftMinutes,
   updateBusinessBookingPolicySchema,
 } from './business-booking.js';
 
@@ -98,5 +101,55 @@ describe('single-owner business booking policy', () => {
       businessBookingPolicySchema.safeParse({ ...valid(), timezone: '' })
         .success,
     ).toBe(false);
+  });
+
+  it('checks true bookability after subtracting breaks and notice/advance bounds', () => {
+    const base = valid();
+    expect(hasBookableTimings(base)).toBe(true);
+    expect(
+      availableDayIntervals(
+        [{ startMinute: 540, endMinute: 1080 }],
+        [{ startMinute: 780, endMinute: 840 }],
+      ),
+    ).toEqual([
+      { startMinute: 540, endMinute: 780 },
+      { startMinute: 840, endMinute: 1080 },
+    ]);
+    expect(
+      hasBookableTimings({
+        ...base,
+        weeklyHours: base.weeklyHours.map((day) => ({
+          ...day,
+          windows: [],
+          breaks: [],
+        })),
+      }),
+    ).toBe(false);
+    expect(
+      hasBookableTimings({
+        ...base,
+        weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+          weekday,
+          windows: [{ startMinute: 540, endMinute: 580 }],
+          breaks: [{ startMinute: 555, endMinute: 570 }],
+        })),
+      }),
+    ).toBe(false);
+    expect(
+      longestBookableShiftMinutes([
+        {
+          windows: [{ startMinute: 540, endMinute: 580 }],
+          breaks: [{ startMinute: 555, endMinute: 570 }],
+        },
+      ]),
+    ).toBe(15);
+    expect(
+      hasBookableTimings({
+        ...base,
+        minimumNoticeMinutes: 1440 * 7,
+        maximumAdvanceDays: 7,
+      }),
+    ).toBe(false);
+    expect(hasBookableTimings({ ...base, mode: 'REQUEST_ONLY' })).toBe(false);
   });
 });

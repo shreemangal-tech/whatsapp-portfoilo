@@ -142,3 +142,127 @@ export type BusinessBookingPolicy = z.infer<typeof businessBookingPolicySchema>;
 export type UpdateBusinessBookingPolicy = z.infer<
   typeof updateBusinessBookingPolicySchema
 >;
+
+export interface BookingTimeInterval {
+  startMinute: number;
+  endMinute: number;
+}
+
+/** Subtract configured breaks from open windows to get continuous bookable intervals. */
+export function availableDayIntervals(
+  windows: readonly BookingTimeInterval[],
+  breaks: readonly BookingTimeInterval[] = [],
+): BookingTimeInterval[] {
+  let intervals = windows
+    .filter((window) => window.startMinute < window.endMinute)
+    .map(({ startMinute, endMinute }) => ({ startMinute, endMinute }));
+  for (const pause of breaks) {
+    if (pause.startMinute >= pause.endMinute) continue;
+    intervals = intervals.flatMap((interval) => {
+      if (
+        pause.endMinute <= interval.startMinute ||
+        pause.startMinute >= interval.endMinute
+      ) {
+        return [interval];
+      }
+      const next: BookingTimeInterval[] = [];
+      if (interval.startMinute < pause.startMinute) {
+        next.push({
+          startMinute: interval.startMinute,
+          endMinute: pause.startMinute,
+        });
+      }
+      if (pause.endMinute < interval.endMinute) {
+        next.push({
+          startMinute: pause.endMinute,
+          endMinute: interval.endMinute,
+        });
+      }
+      return next;
+    });
+  }
+  return intervals.sort(
+    (left, right) =>
+      left.startMinute - right.startMinute || left.endMinute - right.endMinute,
+  );
+}
+
+export function longestBookableShiftMinutes(
+  weeklyHours: readonly {
+    windows: readonly BookingTimeInterval[];
+    breaks?: readonly BookingTimeInterval[];
+  }[],
+): number {
+  let longest = 0;
+  for (const day of weeklyHours) {
+    for (const interval of availableDayIntervals(
+      day.windows,
+      day.breaks ?? [],
+    )) {
+      const duration = interval.endMinute - interval.startMinute;
+      if (duration > longest) longest = duration;
+    }
+  }
+  return longest;
+}
+
+export function hasInvalidBookingNoticeWindow(
+  policy:
+    | {
+        minimumNoticeMinutes?: number | null;
+        maximumAdvanceDays?: number | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  return (
+    typeof policy?.minimumNoticeMinutes === 'number' &&
+    typeof policy.maximumAdvanceDays === 'number' &&
+    policy.minimumNoticeMinutes >= policy.maximumAdvanceDays * 1440
+  );
+}
+
+export interface BookabilityCheckPolicy {
+  mode: 'INSTANT' | 'OWNER_APPROVAL' | 'REQUEST_ONLY';
+  meetingTypes: readonly {
+    active: boolean;
+    durationMinutes: number;
+    name?: string;
+  }[];
+  weeklyHours: readonly {
+    windows: readonly BookingTimeInterval[];
+    breaks?: readonly BookingTimeInterval[];
+  }[];
+  bufferBeforeMinutes?: number;
+  bufferAfterMinutes?: number;
+  minimumNoticeMinutes?: number;
+  maximumAdvanceDays?: number;
+}
+
+/**
+ * True only when the policy enables booking AND has at least one active meeting
+ * type that actually fits inside open weekly timings (after subtracting breaks)
+ * within a valid notice/advance window.
+ */
+export function hasBookableTimings(
+  policy: BookabilityCheckPolicy | null | undefined,
+  options: { includeBuffersInWindow?: boolean } = {},
+): boolean {
+  if (!policy || policy.mode === 'REQUEST_ONLY') return false;
+  const activeTypes = policy.meetingTypes.filter(
+    (type) =>
+      type.active && (type.name === undefined || type.name.trim().length > 0),
+  );
+  if (activeTypes.length === 0) return false;
+  if (hasInvalidBookingNoticeWindow(policy)) return false;
+  const shortestDuration = Math.min(
+    ...activeTypes.map((type) => type.durationMinutes),
+  );
+  const buffers = options.includeBuffersInWindow
+    ? (policy.bufferBeforeMinutes ?? 0) + (policy.bufferAfterMinutes ?? 0)
+    : 0;
+  return (
+    longestBookableShiftMinutes(policy.weeklyHours) >=
+    shortestDuration + buffers
+  );
+}

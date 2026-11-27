@@ -24,9 +24,9 @@ const inquiryStages = {
 
 /** Canonical operational prompt; AI may rewrite it but cannot invent slots. */
 export const meetingRequestCompanyPrompt =
-  'What is your business or company name? If this is personal, reply Individual. Reply MENU to exit.';
+  'What is your business or company name? If it is personal, reply Individual. Reply MENU to go back.';
 export const meetingRequestDatePrompt =
-  'What date and time would you prefer? For example, 2026-12-01 3 PM or tomorrow afternoon. Availability is not confirmed until the owner reviews it. Reply MENU to exit.';
+  'What date and time work best for you? Try "tomorrow 3 PM" or "Dec 5 afternoon". Availability is not confirmed until the owner reviews it. Reply MENU to go back.';
 export const meetingRequestDetailsPrompt =
   'What would you like to discuss? Please give a short reason for the meeting. The owner will review your preferred time, which is not confirmed yet. Reply MENU to exit.';
 
@@ -52,6 +52,7 @@ export function portfolioInquiryTurn(
   isText: boolean,
   route: { intent: BusinessAssistantIntent; text: string },
   meetingRequest = false,
+  businessName?: string,
 ): { stage: BusinessInquiryPreviewStage | 'MENU'; reply: string } {
   const { invalid, maxLength } = inquiryStages[stage];
   const reminder =
@@ -113,7 +114,7 @@ export function portfolioInquiryTurn(
   return {
     stage: 'MENU',
     reply: meetingRequest
-      ? 'Your meeting request has been saved for the owner. They can contact you in this chat when available. The requested time is not confirmed yet.'
+      ? `Your meeting request has been saved for the owner. ${businessName?.trim() ? `${businessName.trim()} will connect with you shortly.` : 'They can contact you in this chat when available.'} The requested time is not confirmed yet.`
       : 'Your inquiry has been saved in the business inbox. ' +
         ownerReplyExpectation,
   };

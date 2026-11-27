@@ -124,4 +124,37 @@ describe('Real WhatsApp screenshot regression: DMT, booking time and courtesy', 
       expect(meetingOfferDecision(input)).toBe(decision);
     },
   );
+
+  it('never extracts question, negation, or provider business name into customer businessName', () => {
+    expect(
+      extractExplicitCustomerFacts(
+        'To mere business ka name Studio Alpha kaise hai ?',
+        'wamid.q1',
+        'Studio Alpha',
+      ),
+    ).toEqual({});
+    expect(
+      extractExplicitCustomerFacts(
+        'My business name is Studio Alpha',
+        'wamid.q2',
+        'Studio Alpha',
+      ),
+    ).toEqual({});
+    expect(
+      extractExplicitCustomerFacts(
+        'My business name is not Studio Beta',
+        'wamid.q3',
+        'Studio Alpha',
+      ),
+    ).toEqual({});
+    expect(
+      extractExplicitCustomerFacts(
+        'Mera business ka naam Beta Tech hai',
+        'wamid.q4',
+        'Studio Alpha',
+      ),
+    ).toEqual({
+      businessName: { value: 'Beta Tech', source: 'wamid.q4' },
+    });
+  });
 });

@@ -1,6 +1,8 @@
-import type {
-  BusinessBookingPolicy,
-  WhatsappConnection,
+import {
+  hasInvalidBookingNoticeWindow,
+  longestBookableShiftMinutes,
+  type BusinessBookingPolicy,
+  type WhatsappConnection,
 } from '@clinic/contracts';
 
 export type PortfolioSetupTarget =
@@ -42,11 +44,16 @@ export function bookingReadiness(
       action: 'Add meeting type',
     };
   }
-  if (
-    !policy.weeklyHours.some((day) =>
-      day.windows.some((window) => window.startMinute < window.endMinute),
-    )
-  ) {
+  if (hasInvalidBookingNoticeWindow(policy)) {
+    return {
+      ready: false,
+      label: 'Setup needed',
+      detail: 'Minimum notice is longer than your booking window.',
+      action: 'Adjust notice rules',
+    };
+  }
+  const longestAvailable = longestBookableShiftMinutes(policy.weeklyHours);
+  if (longestAvailable <= 0) {
     return {
       ready: false,
       label: 'Setup needed',
@@ -59,13 +66,7 @@ export function bookingReadiness(
   );
   const minimumWindow =
     shortestMeeting + policy.bufferBeforeMinutes + policy.bufferAfterMinutes;
-  if (
-    !policy.weeklyHours.some((day) =>
-      day.windows.some(
-        (window) => window.endMinute - window.startMinute >= minimumWindow,
-      ),
-    )
-  ) {
+  if (longestAvailable < minimumWindow) {
     return {
       ready: false,
       label: 'Setup needed',

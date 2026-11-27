@@ -395,7 +395,7 @@ export class ContextBuilder {
     const activeMeetingTypes = new Set(
       booking.meetingTypes.map((item) => item.id),
     );
-    if (booking.policy && booking.policy.mode !== 'REQUEST_ONLY') {
+    if (booking.bookable) {
       for (const priorTurn of prior) {
         if (
           priorTurn.status !== 'COMMITTED' &&

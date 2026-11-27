@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { hasBookableTimings } from '@clinic/contracts';
 import {
   BadRequestException,
   ConflictException,
@@ -201,7 +202,7 @@ export async function executeTurnBookingActions(
         const meetingType = current.bookingConfiguration.meetingTypes.find(
           (item) => item.id === action.input.meetingTypeRef,
         );
-        if (!policy || policy.mode === 'REQUEST_ONLY' || !meetingType) {
+        if (!policy || !hasBookableTimings(policy) || !meetingType) {
           results.push(
             buildResult({
               turnId: lease.turnId,
@@ -240,7 +241,7 @@ export async function executeTurnBookingActions(
       }
 
       if (action.capability === 'CONFIRM_BOOKING') {
-        if (!policy || policy.mode === 'REQUEST_ONLY' || !customerPhone) {
+        if (!policy || !hasBookableTimings(policy) || !customerPhone) {
           results.push(
             buildResult({
               turnId: lease.turnId,
@@ -441,7 +442,7 @@ export async function executeTurnBookingActions(
       }
 
       if (action.capability === 'RESCHEDULE_BOOKING') {
-        if (!policy || policy.mode === 'REQUEST_ONLY' || !customerPhone) {
+        if (!policy || !hasBookableTimings(policy) || !customerPhone) {
           results.push(
             buildResult({
               turnId: lease.turnId,

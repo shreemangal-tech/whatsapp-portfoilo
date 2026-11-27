@@ -2178,4 +2178,188 @@ describe('Compound intake and workflow clarification regression checks', () => {
     ).resolves.toBeNull();
     expect(model).toHaveBeenCalledTimes(1);
   });
+
+  it('builds non-bookable timings and owner-name synonym facts cleanly', () => {
+    const unbookableFacts = buildBusinessFacts(
+      [],
+      {
+        name: 'Studio Alpha',
+        ownerName: 'Rohan Mehta',
+        bookingMode: 'OWNER_APPROVAL',
+        bookableTimings: false,
+      },
+      [{ id: 't1', name: 'Consultation', durationMinutes: 30, active: true }],
+    );
+    expect(unbookableFacts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          question:
+            'Who owns the business? / What is the owner name? / owner / name / naam / नाम / मालिक',
+          answer: 'Rohan Mehta',
+        }),
+        expect.objectContaining({
+          question:
+            'How does booking and approval work? / booking policy / appointment confirmation',
+          answer:
+            'Online booking timings are not configured yet. Studio Alpha will connect with you shortly.',
+        }),
+      ]),
+    );
+    expect(
+      unbookableFacts.some((fact) => fact.question === 'Appointment booking'),
+    ).toBe(false);
+
+    const matched = retrieveBusinessFacts(
+      'Apke owner ka name kya hai',
+      unbookableFacts,
+    );
+    expect(matched.some((fact) => fact.answer.includes('Rohan Mehta'))).toBe(
+      true,
+    );
+  });
+
+  it('keeps provider business separate from customer business and blocks misattribution deterministically', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const question = 'To mere business ka name Studio Alpha kaise hai ?';
+    const profileFacts = buildBusinessFacts(
+      [],
+      { name: 'Studio Alpha', ownerName: 'Rohan Mehta' },
+      [],
+    );
+    const identityContext = {
+      providerBusiness: { name: 'Studio Alpha', ownerName: 'Rohan Mehta' },
+      customer: { name: 'Ankur', businessName: null },
+    };
+
+    const badModel = provider({
+      factIds: [1],
+      reply: 'Aapka business Studio Alpha hai aur owner Rohan Mehta hain.',
+      complete: true,
+      requestCoverage: [
+        { excerpt: question, disposition: 'ANSWERED', factIds: [1] },
+      ],
+    });
+    await expect(
+      selectBusinessAnswer(
+        question,
+        profileFacts,
+        [],
+        undefined,
+        identityContext,
+      ),
+    ).resolves.toBeNull();
+    expect(badModel).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith({
+      event: 'BUSINESS_AI_VALIDATION_REJECTED',
+      stage: 'generation',
+      reason: 'customer_fact_misattribution',
+    });
+
+    const truthfulReply =
+      'Studio Alpha hamare business ka naam hai; aapke business ka naam abhi record mein nahi hai.';
+    const goodModel = provider(
+      {
+        factIds: [1],
+        reply: truthfulReply,
+        complete: true,
+        requestCoverage: [
+          { excerpt: question, disposition: 'ANSWERED', factIds: [1] },
+        ],
+      },
+      { supported: true, reason: 'supported' },
+    );
+    const good = await selectBusinessAnswer(
+      question,
+      profileFacts,
+      [],
+      undefined,
+      identityContext,
+    );
+    expect(good).toMatchObject({ reply: truthfulReply });
+    const genPayload = JSON.parse(
+      (goodModel.mock.calls[0]?.[1] as { body: string }).body,
+    ) as { messages: { content: string }[] };
+    expect(genPayload.messages[1]?.content).toContain('"providerBusiness"');
+    expect(genPayload.messages[1]?.content).toContain('"businessName":null');
+  });
+
+  it('allows awaiting workflow steps, calendar/12h-24h equivalents, and normalized missing topics while rejecting invented prices', async () => {
+    const question =
+      'Apke owner ka name kya hai mujhe appointment milne ka book kar do?';
+    const workflowOutcome =
+      'Choose a meeting type:\n1. Consultation\n\nPublished business owner: Rohan Mehta.';
+    const reply =
+      'Hamare owner Rohan Mehta hain. Meeting book karne ke liye Consultation chunein.';
+    const okModel = provider(
+      {
+        factIds: [1],
+        reply,
+        complete: false,
+        missingTopics: [],
+        ownerFollowUpRequired: false,
+        requestCoverage: [
+          {
+            excerpt:
+              'Apke owner ka name kya hai mujhe appointment milne ka book kar do?',
+            disposition: 'ANSWERED',
+            factIds: [1],
+          },
+        ],
+      },
+      { supported: true, reason: 'supported' },
+    );
+    await expect(
+      selectWorkflowAnswer(question, workflowOutcome, []),
+    ).resolves.toMatchObject({ reply });
+    expect(okModel).toHaveBeenCalledTimes(2);
+
+    const timeOutcome =
+      'Available slots on 2026-12-05:\n1. 15:00\nReply with the number to select.';
+    const friendlyReply = 'Available times on Dec 5: 3:00 PM. Reply 1 to pick.';
+    provider(
+      {
+        factIds: [1],
+        reply: friendlyReply,
+        complete: true,
+        requestCoverage: [
+          {
+            excerpt: 'Tomorrow afternoon slots?',
+            disposition: 'ANSWERED',
+            factIds: [1],
+          },
+        ],
+      },
+      { supported: true, reason: 'supported' },
+    );
+    await expect(
+      selectWorkflowAnswer('Tomorrow afternoon slots?', timeOutcome, []),
+    ).resolves.toMatchObject({ reply: friendlyReply });
+
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const inventedPriceModel = provider({
+      factIds: [1],
+      reply: 'Slot on Dec 5 at 3:00 PM costs ₹9999.',
+      complete: true,
+      requestCoverage: [
+        {
+          excerpt: 'Tomorrow afternoon slots?',
+          disposition: 'ANSWERED',
+          factIds: [1],
+        },
+      ],
+    });
+    await expect(
+      selectWorkflowAnswer('Tomorrow afternoon slots?', timeOutcome, []),
+    ).resolves.toBeNull();
+    expect(inventedPriceModel).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith({
+      event: 'BUSINESS_AI_VALIDATION_REJECTED',
+      stage: 'generation',
+      reason: 'unsupported_number_or_link',
+    });
+  });
 });

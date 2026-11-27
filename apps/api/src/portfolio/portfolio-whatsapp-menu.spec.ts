@@ -4,6 +4,7 @@ import {
   classifyPortfolioMenuInput,
   findPortfolioAnswer,
   isPortfolioAiQuestion,
+  publicBusinessView,
 } from './portfolio-whatsapp-menu.js';
 
 const profile = {
@@ -348,5 +349,88 @@ describe('Deterministic WhatsApp menu', () => {
     expect(classifyPortfolioMenuInput('Mujhe owner se baat karwa dijiye')).toBe(
       'TALK_TO_OWNER',
     );
+  });
+
+  it('routes simple availability queries to BOOK while keeping dated AI availability questions for the planner', () => {
+    for (const phrase of [
+      'availability',
+      'Check availability',
+      'Available times',
+      'Available slots',
+      'When are you free?',
+      'When are you available?',
+    ]) {
+      expect(classifyPortfolioMenuInput(phrase)).toBe('BOOK');
+    }
+    expect(classifyPortfolioMenuInput('Availability on 2026-12-01?')).toBe(
+      'UNKNOWN',
+    );
+  });
+
+  it('routes Hinglish owner-name + booking requests to BOOK and uses business-name connect notice when timings are unconfigured', () => {
+    expect(
+      classifyPortfolioMenuInput(
+        'Apke owner ka name kya hai mujhe appointment milne ka book kar do',
+      ),
+    ).toBe('BOOK');
+
+    const unconfigured = publicBusinessView({
+      name: 'Atelier K',
+      email: 'owner@example.com',
+      phone: '+919999999999',
+      timezone: 'Asia/Kolkata',
+      portfolioProfile: {
+        ownerName: 'Rohan Mehta',
+        description: 'Design studio',
+        website: 'https://example.com',
+        address: 'Jaipur',
+        updatedAt: new Date('2026-11-17T00:00:00.000Z'),
+      },
+      portfolioCalendar: {
+        policyJson: {
+          mode: 'OWNER_APPROVAL',
+          weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+            weekday,
+            windows: [],
+            breaks: [],
+          })),
+        },
+        updatedAt: new Date('2026-11-17T00:00:00.000Z'),
+      },
+    });
+    expect(unconfigured.bookable).toBe(false);
+    expect(unconfigured.profile.bookableTimings).toBe(false);
+
+    const bookReply = buildPortfolioMenuReply(
+      'book',
+      unconfigured.profile,
+      unconfigured.meetingTypes,
+    );
+    expect(bookReply.text).toContain(
+      'Online booking timings are not configured yet, so Atelier K will connect with you shortly.',
+    );
+    expect(bookReply.text).not.toContain('Choose a meeting type');
+
+    const blockedByBreaks = publicBusinessView({
+      name: 'Studio Q',
+      email: 'owner@example.com',
+      phone: '+919999999999',
+      timezone: 'Asia/Kolkata',
+      portfolioProfile: null,
+      portfolioCalendar: {
+        policyJson: {
+          mode: 'INSTANT',
+          weeklyHours: [
+            {
+              weekday: 1,
+              windows: [{ startMinute: 540, endMinute: 600 }],
+              breaks: [{ startMinute: 540, endMinute: 590 }],
+            },
+          ],
+        },
+        updatedAt: new Date('2026-11-17T00:00:00.000Z'),
+      },
+    });
+    expect(blockedByBreaks.bookable).toBe(false);
   });
 });

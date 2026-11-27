@@ -20,17 +20,40 @@ export function cleanProjectRequirement(value: string): string {
 export function extractExplicitCustomerFacts(
   message: string,
   sourceMessageId: string,
+  providerBusinessName?: string,
 ): CustomerMemory {
   const result: CustomerMemory = {};
   if (!sourceMessageId || message.length > 600) return result;
+  const providerNormalized = providerBusinessName
+    ?.normalize('NFKC')
+    .toLocaleLowerCase('en')
+    .replace(/\s+/gu, ' ')
+    .trim();
 
   const capture = (pattern: RegExp, field: 'businessName' | 'customerName') => {
     const match = pattern.exec(message);
     if (!match?.[1]) return;
+    const rawClause = message.slice(match.index);
+    const clauseEnd = rawClause.search(/[\n,.;!]/u);
+    const clause =
+      clauseEnd >= 0 ? rawClause.slice(0, clauseEnd + 1) : rawClause;
+    if (
+      /[?？]/u.test(clause) ||
+      /\b(?:what|why|how|who|which|kya|kaise|kyu|kyon)\b|क्या|कैसे|क्यों/iu.test(
+        clause,
+      )
+    ) {
+      return;
+    }
     const value = match[1]
       .trim()
       .replace(/\s+(?:and|but)\s+(?:i|we|my|our)\b.*$/iu, '')
       .replace(/[\s,.;!?]+$/gu, '')
+      .trim();
+    const normalizedValue = value
+      .normalize('NFKC')
+      .toLocaleLowerCase('en')
+      .replace(/\s+/gu, ' ')
       .trim();
     if (
       value.length < 2 ||
@@ -38,9 +61,15 @@ export function extractExplicitCustomerFacts(
       !/[\p{L}]/u.test(value) ||
       value.includes('@') ||
       /https?:\/\/|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\d{6,}/iu.test(value) ||
+      /^(?:not|never|no|nahi|nahin|nhi)\b|\b(?:nahi|nahin|nhi)\s*$|नहीं|मत/iu.test(
+        value,
+      ) ||
       /^(?:not sure|unknown|none|no|yes|tomorrow|today|appointment|meeting)$/iu.test(
         value,
-      )
+      ) ||
+      (field === 'businessName' &&
+        Boolean(providerNormalized) &&
+        normalizedValue === providerNormalized)
     )
       return;
     result[field] = { value, source: sourceMessageId };
@@ -49,6 +78,12 @@ export function extractExplicitCustomerFacts(
     /\b(?:my|our)\s+(?:(?:business|company)\s+name|company|business)(?:\s+is\b|\s*[:=])\s*([^\n,.;!?]+)/iu,
     'businessName',
   );
+  if (!result.businessName) {
+    capture(
+      /\b(?:mer[aei]|hamar[aei])\s+(?:business|company)(?:\s+ka)?\s+na(?:me|am)(?:\s+(?:is|hai))?\s+([^\n,.;!?]+?)(?=\s+(?:hai|and|aur|but)\b|[\n,.;!?]|$)/iu,
+      'businessName',
+    );
+  }
   if (!result.businessName) {
     capture(
       /\b(?:business|company)\s+name(?:\s+is\b|\s*[:=])\s*([^\n,.;!?]+)/iu,

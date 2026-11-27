@@ -37,6 +37,27 @@ describe('portfolio setup readiness', () => {
         weeklyHours: [{ windows: [{ startMinute: 540, endMinute: 550 }] }],
       } as never).action,
     ).toBe('Extend working hours');
+    expect(
+      bookingReadiness({
+        ...base,
+        meetingTypes: [type],
+        weeklyHours: [
+          {
+            windows: [{ startMinute: 540, endMinute: 580 }],
+            breaks: [{ startMinute: 555, endMinute: 570 }],
+          },
+        ],
+      } as never).action,
+    ).toBe('Extend working hours');
+    expect(
+      bookingReadiness({
+        ...base,
+        minimumNoticeMinutes: 7 * 1440,
+        maximumAdvanceDays: 7,
+        meetingTypes: [type],
+        weeklyHours: hours,
+      } as never).action,
+    ).toBe('Adjust notice rules');
   });
 
   it('makes inquiry-only explicit without promising bookings', () => {

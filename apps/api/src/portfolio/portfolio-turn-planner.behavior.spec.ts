@@ -317,4 +317,59 @@ describe('AI contextual understanding outside webhook transactions', () => {
       requirement: { value: 'fintech website' },
     });
   });
+
+  it('rejects provider-name self-attribution and question/negation clauses into customer businessName, while detecting asksOwnerName', async () => {
+    const { service, client } = setup();
+    client.clinic.findUnique.mockResolvedValue({
+      name: 'Studio Alpha',
+      portfolioActivatedAt: occurredAt,
+      status: 'ACTIVE',
+      deletedAt: null,
+    });
+    vi.mocked(requestStructuredAnswer).mockResolvedValueOnce({
+      intent: 'QUESTION',
+      actions: [],
+      asksBusinessLocation: false,
+      asksOwnerName: false,
+      businessName: {
+        value: 'Studio Alpha',
+        evidence: 'mere business ka name Studio Alpha kaise hai ?',
+      },
+      customerName: null,
+      serviceInterest: null,
+      requirement: null,
+    });
+    const questioned = await service.prepare({
+      ...input,
+      message: 'To mere business ka name Studio Alpha kaise hai ?',
+    });
+    expect(questioned?.facts.businessName).toBeUndefined();
+
+    const promptPayload = vi.mocked(requestStructuredAnswer).mock
+      .calls[0]?.[5] as {
+      providerBusinessName?: string;
+    };
+    expect(promptPayload.providerBusinessName).toBe('Studio Alpha');
+
+    vi.mocked(requestStructuredAnswer).mockResolvedValueOnce({
+      intent: 'BOOK',
+      actions: ['BOOK'],
+      asksBusinessLocation: false,
+      asksOwnerName: true,
+      businessName: null,
+      customerName: null,
+      serviceInterest: null,
+      requirement: null,
+    });
+    const combined = await service.prepare({
+      ...input,
+      message:
+        'Apke owner ka name kya hai mujhe appointment milne ka book kar do',
+    });
+    expect(combined).toMatchObject({
+      intent: 'BOOK',
+      actions: ['BOOK'],
+      asksOwnerName: true,
+    });
+  });
 });

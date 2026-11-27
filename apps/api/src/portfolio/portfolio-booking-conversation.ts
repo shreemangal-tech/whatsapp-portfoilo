@@ -17,7 +17,7 @@ export const bookingConfirmPrompt = 'Reply YES to confirm, or MENU to exit.';
 export const bookingChangeHelp =
   'The owner will help you change this meeting. Your current booking is unchanged. Please share your preferred date and time.';
 export const bookingChangeDatePrompt =
-  'Send your preferred date in YYYY-MM-DD format. Your current time stays booked until you confirm a new time.';
+  'Which new day would you like? Try "tomorrow", "Monday", or "Dec 5". Your current booking stays saved until you confirm the change.';
 export const bookingChangeUnavailable =
   'That change is no longer available. Reply MY BOOKINGS to refresh, or OWNER for help.';
 export const bookingManageUnavailable =
@@ -117,38 +117,115 @@ export const invalidMeetingPurpose =
 export const requestMeetingEmail =
   'What email address should the owner use for this meeting? Reply MENU to exit.';
 export const requestMeetingPurpose =
-  'Which business or company are you representing, and what would you like to discuss? If this is personal, say Individual. Reply MENU to exit.';
+  'What would you like to discuss? If this is for a company, please include its name. Reply MENU to go back.';
 export const bookingSlotUnavailable =
-  'That slot is no longer available. Please choose another date (YYYY-MM-DD).';
+  'That time is no longer available. Please send another date (like "tomorrow" or "Dec 5").';
 export const bookingIntakeUnavailable =
   'Availability changed. Reply 1 to start again.';
 
+export function formatFriendlyIsoDate(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return isoDate;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC',
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(date);
+}
+
 export const bookingDatePrompt =
-  'Send a date in YYYY-MM-DD format or try “tomorrow evening”. Reply MENU to exit.';
+  'What date works best for you? Try "tomorrow", "Monday", or "Dec 5" (and add morning, afternoon, or a time like 3 PM). Reply MENU to go back.';
 export const ambiguousBookingDatePrompt =
-  'Please send the exact date in YYYY-MM-DD format and include AM or PM if you want a specific time.';
+  'Please send one clear day (like "tomorrow" or "Dec 5") and add AM or PM if you want an exact time.';
 export const onlineBookingUnavailable =
-  'Online booking is unavailable. Reply 4 to talk to the owner.';
+  'Self-booking is turned off right now. Reply 4 to message the owner directly.';
 export const ambiguousBookingSlotPrompt =
-  'Please specify AM or PM, or choose a number from the list.';
+  'Please add AM or PM (for example, 3 PM), or reply with a number from the list above.';
 export const bookingSideQuestionFallback =
   'I could not answer that from the published business information. Reply OWNER to ask the business, or continue with your selection.';
 
+export function noMatchingBookingSlotsReply(isoDate: string): string {
+  return `No open times match ${formatFriendlyIsoDate(isoDate)}. Send another date (like "tomorrow" or "Dec 5") or try "morning" or "afternoon".`;
+}
+
+export function closestBookingSlotsReply(
+  isoDate: string,
+  listingText: string,
+): string {
+  return `Your exact requested time is not available on ${formatFriendlyIsoDate(isoDate)}. Closest open times:\n${listingText}`;
+}
+
+export function matchBookingTypeChoice<T extends { id: string; name: string }>(
+  input: string,
+  types: readonly T[],
+  typeChoices?: readonly string[],
+): T | undefined {
+  const trimmed = input.trim();
+  const numberReply = /^(\d+)[.)]?$/.exec(trimmed)?.[1];
+  if (numberReply) {
+    const choiceId = typeChoices?.[Number(numberReply) - 1];
+    return choiceId ? types.find((type) => type.id === choiceId) : undefined;
+  }
+  const available = typeChoices?.length
+    ? types.filter((type) => typeChoices.includes(type.id))
+    : types;
+  if (available.some((type) => type.id === trimmed)) {
+    return available.find((type) => type.id === trimmed);
+  }
+  const normalized = trimmed
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/^\d+[.)]\s*/u, '')
+    .replace(/\s*\(\d+\s*min(?:utes?)?\)$/iu, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  if (normalized.length < 3 || looksLikeQuestion(trimmed)) return undefined;
+  const exact = available.find(
+    (type) =>
+      type.name.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim() ===
+      normalized,
+  );
+  if (exact) return exact;
+  if (normalized.length < 4) return undefined;
+  const partial = available.filter((type) => {
+    const typeName = type.name
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/\s+/gu, ' ')
+      .trim();
+    return typeName.includes(normalized) || normalized.includes(typeName);
+  });
+  return partial.length === 1 ? partial[0] : undefined;
+}
+
 export function selectedMeetingTypePrompt(
   name: string,
-  timezone: string,
+  _timezone: string,
   preference?: BookingPreference,
 ): string {
   return preference
-    ? `You selected ${name}. Reply YES to check ${preference.date} in ${timezone}, or send another date.`
-    : `You selected ${name}. Send a date in YYYY-MM-DD format, or try “tomorrow evening”. Use a date and AM or PM when “kal” or the time is ambiguous.`;
+    ? `Got it — ${name}. Check open times for ${formatFriendlyIsoDate(preference.date)}? Reply YES, or send another day (like "tomorrow" or "Dec 5").`
+    : `Got it — ${name}. Which day would you like to meet? Try "tomorrow", "Monday afternoon", or "Dec 5 at 3 PM".`;
 }
 
 export function selectedMeetingSlotPrompt(
   slot: string,
   timezone: string,
 ): string {
-  return `Selected ${meetingLocalTime(slot, timezone)}. Please reply with your name to request this meeting.`;
+  return `You picked ${portfolioBookingTime(new Date(slot), timezone)}. What is your name?`;
+}
+
+export function meetingClockOnly(instant: string, timezone: string): string {
+  return new Intl.DateTimeFormat('en', {
+    timeZone: timezone,
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(instant));
 }
 
 export function meetingLocalTime(instant: string, timezone: string): string {
@@ -166,6 +243,7 @@ export function portfolioSlotList(
   slots: string[],
   timezone: string,
   requestedPage: number,
+  isoDate?: string,
 ) {
   const lastPage = Math.max(0, Math.ceil(slots.length / MAX_PAGE_SIZE) - 1);
   const page = Math.min(lastPage, Math.max(0, requestedPage));
@@ -175,15 +253,18 @@ export function portfolioSlotList(
     return {
       page,
       choices,
-      text: 'No available times. Send another date in YYYY-MM-DD format.',
+      text: 'No open times available on that day. Send another date (like "tomorrow" or "Dec 5").',
     };
   }
   const lines = choices.map(
     (slot, index) =>
-      `${String(index + 1)}. ${meetingLocalTime(slot, timezone)}`,
+      `${String(index + 1)}. ${meetingClockOnly(slot, timezone)}`,
   );
+  const header = isoDate
+    ? `Available times for ${formatFriendlyIsoDate(isoDate)} (${timezone} time):`
+    : `Available times (${timezone} time):`;
   const text =
-    `Available times (${timezone}):\n${lines.join('\n')}\nReply with a number.` +
+    `${header}\n${lines.join('\n')}\nReply with a number to pick a time.` +
     (page < lastPage ? '\nReply MORE for later times.' : '') +
     (page > 0 ? '\nReply BACK for earlier times.' : '');
   return { page, choices, text };

@@ -649,7 +649,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       });
       expect(changed).toMatchObject({
         reply:
-          'That slot is no longer available. Please choose another date (YYYY-MM-DD).',
+          'That time is no longer available. Please send another date (like "tomorrow" or "Dec 5").',
         booking: { stage: 'DATE', meetingTypeId: typeId },
       });
       expect(changed.bookingCompleted).toBeUndefined();
@@ -2886,4 +2886,263 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
       );
     },
   );
+
+  it('answers owner name and guides configured bookings by type name, haan date confirmation, kal 3pm meridiem check, and closest slot fallback', async () => {
+    const { service, tx, meetings } = setup();
+    meetings.slots.mockResolvedValue([
+      '2026-11-11T04:30:00.000Z',
+      '2026-11-11T09:30:00.000Z',
+    ]);
+
+    const first = await service.process(
+      tx as never,
+      conversation,
+      {
+        type: 'TEXT',
+        text: 'Apke owner ka name kya hai mujhe appointment milne ka book kar do',
+      },
+      now,
+      'wamid.hinglish.book.1',
+    );
+    expect(first?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Choose a meeting type'),
+    );
+    expect(first?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Published business owner: Solo Owner.'),
+    );
+
+    const byName = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'TYPE',
+          meetingTypeId: typeId,
+          typeChoices: [typeId],
+          preference: { date: '2026-11-11' },
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'Consultation' },
+      now,
+      'wamid.type.name',
+    );
+    expect(byName?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Consultation'),
+    );
+
+    const confirmDate = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'DATE',
+          meetingTypeId: typeId,
+          preference: { date: '2026-11-11' },
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'haan' },
+      now,
+      'wamid.date.haan',
+    );
+    expect(confirmDate?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Reply with a number to pick a time.'),
+    );
+
+    const ambig = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'SLOT',
+          meetingTypeId: typeId,
+          date: '2026-11-11',
+          slotChoices: ['2026-11-11T09:30:00.000Z'],
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'kal 3pm' },
+      now,
+      'wamid.slot.kal3pm',
+    );
+    expect(ambig?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Please send one clear day'),
+    );
+
+    const ambigMeridiem = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'SLOT',
+          meetingTypeId: typeId,
+          date: '2026-11-11',
+          slotChoices: ['2026-11-11T09:30:00.000Z'],
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: '3 baje' },
+      now,
+      'wamid.slot.3baje',
+    );
+    expect(ambigMeridiem?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Please add AM or PM'),
+    );
+
+    const closest = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'SLOT',
+          meetingTypeId: typeId,
+          date: '2026-11-11',
+          slotChoices: ['2026-11-11T09:30:00.000Z'],
+          updatedAt: now.toISOString(),
+        },
+      },
+      { type: 'TEXT', text: 'tomorrow 4 pm' },
+      now,
+      'wamid.slot.closest',
+    );
+    expect(closest?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Closest open times:'),
+    );
+  });
+
+  it('persists inquiry and sends <BusinessName> will connect with you shortly when timings are unconfigured, while scrubbing poisoned provider businessName', async () => {
+    const { service, tx, inquiries } = setup();
+    tx.portfolioCalendar.findUnique.mockResolvedValue({
+      policyJson: {
+        ...policy,
+        weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+          weekday,
+          windows: [],
+          breaks: [],
+        })),
+      },
+    });
+    tx.patient.findFirstOrThrow.mockResolvedValue({
+      name: null,
+      whatsappE164: '+919999999999',
+    });
+
+    const firstTurn = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'IDLE',
+        botContextJson: {
+          customerMemory: {
+            businessName: { value: 'Solo Studio', source: 'wamid.poison' },
+          },
+        },
+      },
+      {
+        type: 'TEXT',
+        text: 'Apke owner ka name kya hai mujhe appointment milne ka book kar do',
+      },
+      now,
+      'wamid.unconf.1',
+    );
+    expect(firstTurn?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Published business owner: Solo Owner.'),
+    );
+    const savedFirst = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: {
+        botContextJson: {
+          stage: string;
+          pendingQuestion?: string;
+          customerMemory?: { businessName?: unknown };
+        };
+      };
+    };
+    expect(savedFirst.data.botContextJson.stage).toBe('CONTACT_NAME');
+    expect(savedFirst.data.botContextJson.pendingQuestion).toBe(
+      'Apke owner ka name kya hai mujhe appointment milne ka book kar do',
+    );
+    expect(
+      savedFirst.data.botContextJson.customerMemory?.businessName,
+    ).toBeUndefined();
+
+    const secondTurn = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: savedFirst.data.botContextJson as Prisma.JsonValue,
+      },
+      { type: 'TEXT', text: 'Ankur' },
+      now,
+      'wamid.unconf.2',
+    );
+    expect(inquiries.recordInboundInTransaction).toHaveBeenCalledWith(
+      tx,
+      clinicId,
+      expect.objectContaining({
+        sourceMessageId: 'wamid.unconf.2',
+        customerName: 'Ankur',
+        subject: 'Meeting request (booking timings not configured)',
+      }) as unknown,
+      'Apke owner ka name kya hai mujhe appointment milne ka book kar do',
+    );
+    expect(secondTurn?.response).toHaveProperty(
+      'text',
+      expect.stringContaining(
+        'Online booking timings are not configured yet, so Solo Studio will connect with you shortly.',
+      ),
+    );
+    expect(secondTurn?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('Published business owner: Solo Owner.'),
+    );
+
+    const poisonedTurn = await service.process(
+      tx as never,
+      {
+        ...conversation,
+        botState: 'PORTFOLIO_MENU',
+        botContextJson: {
+          flow: 'BUSINESS_WHATSAPP_V1',
+          stage: 'MENU',
+          customerMemory: {
+            businessName: { value: 'Solo Studio', source: 'wamid.poison2' },
+          },
+          updatedAt: now.toISOString(),
+        },
+      },
+      {
+        type: 'TEXT',
+        text: 'To mere business ka name Solo Studio kaise hai ?',
+      },
+      now,
+      'wamid.unconf.3',
+    );
+    const savedPoisoned = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: { customerMemory?: { businessName?: unknown } } };
+    };
+    expect(
+      savedPoisoned.data.botContextJson.customerMemory?.businessName,
+    ).toBeUndefined();
+    expect(poisonedTurn?.portfolioAiSource).toBe('wamid.unconf.3');
+  });
 });

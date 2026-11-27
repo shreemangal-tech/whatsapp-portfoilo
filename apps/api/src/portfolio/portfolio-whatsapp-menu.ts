@@ -3,6 +3,7 @@ import { assistantGreeting } from './portfolio-contact-introduction.js';
 import {
   businessBookingPolicySchema,
   defaultBusinessAssistantText,
+  hasBookableTimings,
   type BusinessAssistantItem,
   type BusinessAssistantIntent,
 } from '@clinic/contracts';
@@ -28,6 +29,7 @@ export interface PortfolioMenuProfile {
   address?: string | null;
   ownerName?: string | null;
   bookingMode?: 'INSTANT' | 'OWNER_APPROVAL' | 'REQUEST_ONLY';
+  bookableTimings?: boolean;
 }
 export interface PortfolioMenuMeetingType {
   id: string;
@@ -59,19 +61,23 @@ export function publicBusinessView(
   const policy = businessBookingPolicySchema.safeParse(
     portfolioCalendar?.policyJson,
   );
+  const parsedPolicy = policy.success ? policy.data : null;
+  const bookable = hasBookableTimings(parsedPolicy);
   const profile: PortfolioMenuProfile = {
     ...portfolioProfile,
     name,
     phone,
     email,
-    bookingMode: policy.success ? policy.data.mode : 'REQUEST_ONLY',
+    bookingMode: parsedPolicy ? parsedPolicy.mode : 'REQUEST_ONLY',
+    bookableTimings: bookable,
   };
   return {
     profile,
-    policy: policy.success ? policy.data : null,
-    timezone: policy.success ? policy.data.timezone : business.timezone,
-    meetingTypes: policy.success
-      ? policy.data.meetingTypes.filter(({ active }) => active)
+    policy: parsedPolicy,
+    bookable,
+    timezone: parsedPolicy ? parsedPolicy.timezone : business.timezone,
+    meetingTypes: parsedPolicy
+      ? parsedPolicy.meetingTypes.filter(({ active }) => active)
       : [],
   };
 }
@@ -192,6 +198,22 @@ export function isAssistantIdentityQuestion(input: string): boolean {
   );
 }
 
+const standaloneAvailabilityCommands = new Set([
+  'availability',
+  'check availability',
+  'meeting availability',
+  'available times',
+  'available slots',
+  'available timings',
+  'open times',
+  'open slots',
+  'free slots',
+  'when are you free',
+  'when are you available',
+  'are you free',
+  'are you available',
+]);
+
 export function classifyPortfolioMenuInput(
   input: unknown,
 ): PortfolioMenuIntent {
@@ -204,6 +226,7 @@ export function classifyPortfolioMenuInput(
   if (/^(?:h[iu]+|he+y+|he+l+o+|namaste|नमस्ते)$/iu.test(command))
     return 'WELCOME';
   if (assistantIdentity.test(command)) return 'WELCOME';
+  if (standaloneAvailabilityCommands.has(command)) return 'BOOK';
   return Object.hasOwn(intents, command)
     ? (intents[command] ?? 'UNKNOWN')
     : isNaturalBookingRequest(input)
@@ -382,18 +405,18 @@ export function buildPortfolioMenuReply(
       text: 'Your message is in the business inbox. ' + ownerReplyExpectation,
     };
   }
-  if (
-    intent === 'BOOK' &&
-    (profile.bookingMode === 'REQUEST_ONLY' ||
-      !meetingTypes.some((type) => type.active))
-  ) {
+  const isOnlineBookable =
+    profile.bookableTimings ??
+    (profile.bookingMode !== 'REQUEST_ONLY' &&
+      meetingTypes.some((type) => type.active));
+  if (intent === 'BOOK' && !isOnlineBookable) {
     return {
       intent,
       handoff: false,
       choices: [{ id: 'portfolio:owner', title: 'Talk to Owner' }],
       // The customer can actually submit a meeting request through the
-      // existing persisted inquiry flow rather than being sent in circles.
-      text: inquiryStartPrompt,
+      // existing persisted inquiry flow while knowing the business will connect.
+      text: `Online booking timings are not configured yet, so ${name} will connect with you shortly.\n\n${inquiryStartPrompt}`,
     };
   }
   if (intent === 'BOOK') {

@@ -10,9 +10,20 @@ import {
 import { apiRequest, errorMessage } from '../../lib/api-client';
 import { MaterialButton } from '../ui/material-controls';
 import { SettingsCard, SettingsForm } from './settings-ui';
+import {
+  ADVANCE_PRESETS,
+  BOOKING_MODE_COPY,
+  BookingStatusSummary,
+  BUFFER_PRESETS,
+  DURATION_PRESETS,
+  formatIsoDateFriendly,
+  formatMinutesPlain,
+  NOTICE_PRESETS,
+  PresetChips,
+  WeeklyHoursSimpleList,
+} from './booking-simple-controls';
+import styles from './booking-simple-controls.module.css';
 
-type WorkingDay = BusinessBookingPolicy['weeklyHours'][number];
-type TimeRange = WorkingDay['windows'][number];
 type MeetingType = BusinessBookingPolicy['meetingTypes'][number];
 type Draft = UpdateBusinessBookingPolicy;
 
@@ -20,28 +31,6 @@ type State =
   | { status: 'loading' }
   | { status: 'error'; message: string }
   | { status: 'ready'; saved: BusinessBookingPolicy; draft: Draft };
-
-const weekdays = [
-  'Sunday',
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-] as const;
-const minuteOptions = Array.from({ length: 97 }, (_, i) => i * 15);
-const selectableMinutes = (current: number, isEnd: boolean) =>
-  Array.from(
-    new Set([
-      ...minuteOptions.filter((minute) => (isEnd ? minute > 0 : minute < 1440)),
-      current,
-    ]),
-  ).sort((a, b) => a - b);
-
-function toTime(minute: number): string {
-  return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-}
 
 function toDraft(policy: BusinessBookingPolicy): Draft {
   return structuredClone({
@@ -79,97 +68,6 @@ function numberField(
         }}
       />
     </label>
-  );
-}
-
-function RangeEditor({
-  ranges,
-  label,
-  kind,
-  onChange,
-}: {
-  ranges: TimeRange[];
-  label: string;
-  kind: 'work' | 'break';
-  onChange: (ranges: TimeRange[]) => void;
-}) {
-  return (
-    <div className="grid gap-2">
-      <p className="text-sm font-medium">{label}</p>
-      {ranges.map((range, index) => (
-        <div className="flex flex-wrap items-center gap-2" key={index}>
-          <label className="settings-v2-field">
-            <span>From</span>
-            <select
-              className="settings-v2-input"
-              value={range.startMinute}
-              onChange={(event) => {
-                onChange(
-                  ranges.map((item, i) =>
-                    i === index
-                      ? { ...item, startMinute: Number(event.target.value) }
-                      : item,
-                  ),
-                );
-              }}
-            >
-              {selectableMinutes(range.startMinute, false).map((minute) => (
-                <option key={minute} value={minute}>
-                  {toTime(minute)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="settings-v2-field">
-            <span>To</span>
-            <select
-              className="settings-v2-input"
-              value={range.endMinute}
-              onChange={(event) => {
-                onChange(
-                  ranges.map((item, i) =>
-                    i === index
-                      ? { ...item, endMinute: Number(event.target.value) }
-                      : item,
-                  ),
-                );
-              }}
-            >
-              {selectableMinutes(range.endMinute, true).map((minute) => (
-                <option key={minute} value={minute}>
-                  {toTime(minute)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <MaterialButton
-            type="button"
-            variant="outlined"
-            onClick={() => {
-              onChange(ranges.filter((_, i) => i !== index));
-            }}
-          >
-            Remove {label.toLowerCase().slice(0, -1)}
-          </MaterialButton>
-        </div>
-      ))}
-      {ranges.length < 6 && (
-        <MaterialButton
-          type="button"
-          variant="outlined"
-          onClick={() => {
-            onChange([
-              ...ranges,
-              kind === 'break'
-                ? { startMinute: 720, endMinute: 780 }
-                : { startMinute: 540, endMinute: 1020 },
-            ]);
-          }}
-        >
-          Add {label.toLowerCase().slice(0, -1)}
-        </MaterialButton>
-      )}
-    </div>
   );
 }
 
@@ -247,13 +145,6 @@ export function SettingsBusinessBooking({
         : previous,
     );
   };
-  const updateDay = (weekday: number, change: Partial<WorkingDay>) => {
-    update({
-      weeklyHours: draft.weeklyHours.map((day) =>
-        day.weekday === weekday ? { ...day, ...change } : day,
-      ),
-    });
-  };
   const updateType = (id: string, change: Partial<MeetingType>) => {
     update({
       meetingTypes: draft.meetingTypes.map((type) =>
@@ -265,13 +156,13 @@ export function SettingsBusinessBooking({
   return (
     <section
       aria-labelledby="portfolio-booking-title"
-      className="settings-v2-section"
+      className={`settings-v2-section ${styles.bookingRoot ?? ''}`}
     >
       <header className="settings-v2-card-heading">
         <h2 id="portfolio-booking-title">Availability and meetings</h2>
         <p>
-          One owner, one calendar. Customers receive a confirmed date and time;
-          no video meeting link or external calendar account is required.
+          Choose when customers can book time with you on WhatsApp. No meeting
+          link or external calendar account needed.
         </p>
       </header>
       <SettingsForm
@@ -296,13 +187,14 @@ export function SettingsBusinessBooking({
           onSaved();
         }}
       >
-        <div className="grid gap-4">
+        <div className="grid min-w-0 gap-4">
+          <BookingStatusSummary draft={draft} onUpdate={update} />
           <SettingsCard
-            title="Booking policy"
-            description="Decide whether customers can book instantly or must wait for your approval."
+            title="How customers book"
+            description="Choose if WhatsApp bookings confirm right away or wait for your approval."
           >
             <label className="settings-v2-field">
-              <span>Booking mode</span>
+              <span>Booking option</span>
               <select
                 className="settings-v2-input"
                 value={draft.mode}
@@ -310,23 +202,27 @@ export function SettingsBusinessBooking({
                   update({ mode: event.target.value as Draft['mode'] });
                 }}
               >
-                <option value="OWNER_APPROVAL">Request my approval</option>
+                <option value="OWNER_APPROVAL">
+                  {BOOKING_MODE_COPY.OWNER_APPROVAL.optionLabel}
+                </option>
                 <option value="INSTANT">
-                  Confirm immediately when available
+                  {BOOKING_MODE_COPY.INSTANT.optionLabel}
                 </option>
                 <option value="REQUEST_ONLY">
-                  Inquiries only — disable booking
+                  {BOOKING_MODE_COPY.REQUEST_ONLY.optionLabel}
                 </option>
               </select>
             </label>
+            <p className={styles.modeHint}>
+              {BOOKING_MODE_COPY[draft.mode].explanation}
+            </p>
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
               <div>
                 <strong className="block text-sm font-semibold text-slate-900">
-                  Business timezone: {draft.timezone}
+                  Your timezone: {draft.timezone}
                 </strong>
-                <span className="text-xs text-slate-500">
-                  Timezone controls meeting scheduling and WhatsApp operating
-                  hours.
+                <span className="text-xs text-slate-600">
+                  Meeting times and open hours on WhatsApp use this timezone.
                 </span>
               </div>
               <MaterialButton
@@ -338,106 +234,170 @@ export function SettingsBusinessBooking({
               </MaterialButton>
             </div>
             <details>
-              <summary className="cursor-pointer font-medium">
-                Advanced scheduling rules
+              <summary
+                className={`cursor-pointer font-medium ${styles.ruleSummary ?? ''}`}
+              >
+                <span>Timing &amp; notice rules (optional)</span>
+                <span className={styles.ruleSummaryMeta}>
+                  Notice: {formatMinutesPlain(draft.minimumNoticeMinutes)} ·
+                  Book up to {String(draft.maximumAdvanceDays)} days ahead
+                </span>
               </summary>
-              <p className="text-sm text-slate-600">
-                A 15-minute buffer before and after a 30-minute meeting blocks
-                60 minutes of your calendar.
+              <p className="mt-2 text-sm text-slate-600">
+                Set how early customers must book, or add quiet gaps before and
+                after meetings.
               </p>
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {numberField(
-                  'Buffer before (minutes)',
-                  draft.bufferBeforeMinutes,
-                  0,
-                  120,
-                  (value) => {
-                    update({ bufferBeforeMinutes: value });
-                  },
-                )}
-                {numberField(
-                  'Buffer after (minutes)',
-                  draft.bufferAfterMinutes,
-                  0,
-                  120,
-                  (value) => {
-                    update({ bufferAfterMinutes: value });
-                  },
-                )}
-                {numberField(
-                  'Minimum notice (minutes)',
-                  draft.minimumNoticeMinutes,
-                  0,
-                  43200,
-                  (value) => {
-                    update({ minimumNoticeMinutes: value });
-                  },
-                )}
-                {numberField(
-                  'Book up to (days ahead)',
-                  draft.maximumAdvanceDays,
-                  1,
-                  365,
-                  (value) => {
-                    update({ maximumAdvanceDays: value });
-                  },
-                )}
+              <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="grid gap-1">
+                  {numberField(
+                    `Minimum notice before meeting (${formatMinutesPlain(draft.minimumNoticeMinutes)})`,
+                    draft.minimumNoticeMinutes,
+                    0,
+                    43200,
+                    (value) => {
+                      update({ minimumNoticeMinutes: value });
+                    },
+                  )}
+                  <PresetChips
+                    ariaLabel="Minimum notice presets"
+                    options={NOTICE_PRESETS}
+                    selectedValue={draft.minimumNoticeMinutes}
+                    onSelect={(value) => {
+                      update({ minimumNoticeMinutes: value });
+                    }}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  {numberField(
+                    'How far ahead customers can book (days)',
+                    draft.maximumAdvanceDays,
+                    1,
+                    365,
+                    (value) => {
+                      update({ maximumAdvanceDays: value });
+                    },
+                  )}
+                  <PresetChips
+                    ariaLabel="Booking window presets"
+                    options={ADVANCE_PRESETS}
+                    selectedValue={draft.maximumAdvanceDays}
+                    onSelect={(value) => {
+                      update({ maximumAdvanceDays: value });
+                    }}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  {numberField(
+                    `Gap before a meeting (${formatMinutesPlain(draft.bufferBeforeMinutes)})`,
+                    draft.bufferBeforeMinutes,
+                    0,
+                    120,
+                    (value) => {
+                      update({ bufferBeforeMinutes: value });
+                    },
+                  )}
+                  <PresetChips
+                    ariaLabel="Gap before presets"
+                    options={BUFFER_PRESETS}
+                    selectedValue={draft.bufferBeforeMinutes}
+                    onSelect={(value) => {
+                      update({ bufferBeforeMinutes: value });
+                    }}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  {numberField(
+                    `Gap after a meeting (${formatMinutesPlain(draft.bufferAfterMinutes)})`,
+                    draft.bufferAfterMinutes,
+                    0,
+                    120,
+                    (value) => {
+                      update({ bufferAfterMinutes: value });
+                    },
+                  )}
+                  <PresetChips
+                    ariaLabel="Gap after presets"
+                    options={BUFFER_PRESETS}
+                    selectedValue={draft.bufferAfterMinutes}
+                    onSelect={(value) => {
+                      update({ bufferAfterMinutes: value });
+                    }}
+                  />
+                </div>
               </div>
             </details>
           </SettingsCard>
           <SettingsCard
             title="Meeting types"
-            description="Customers select a meeting type, then an available start time."
+            description="Add the kinds of calls or meetings customers can pick on WhatsApp."
           >
-            <div className="grid gap-3">
+            <div className="grid min-w-0 gap-3">
+              {draft.meetingTypes.length === 0 && (
+                <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-sm text-slate-600">
+                  No meeting types yet. Add one below (for example, Consultation
+                  or Discovery Call) so customers know what to book.
+                </p>
+              )}
               {draft.meetingTypes.map((type) => (
-                <div
-                  className="grid gap-2 rounded-xl border border-slate-200 p-3"
-                  key={type.id}
-                >
-                  <label className="settings-v2-field">
-                    <span>Meeting name</span>
-                    <input
-                      className="settings-v2-input"
-                      maxLength={100}
-                      value={type.name}
-                      onChange={(event) => {
-                        updateType(type.id, { name: event.target.value });
+                <div className={styles.meetingCard} key={type.id}>
+                  <div className={styles.meetingTopRow}>
+                    <label className="settings-v2-field">
+                      <span>Meeting name</span>
+                      <input
+                        className="settings-v2-input"
+                        maxLength={100}
+                        placeholder="e.g. Consultation or Intro call"
+                        value={type.name}
+                        onChange={(event) => {
+                          updateType(type.id, { name: event.target.value });
+                        }}
+                      />
+                    </label>
+                    <div className="grid gap-1">
+                      {numberField(
+                        `Length (${formatMinutesPlain(type.durationMinutes)})`,
+                        type.durationMinutes,
+                        5,
+                        480,
+                        (value) => {
+                          updateType(type.id, { durationMinutes: value });
+                        },
+                      )}
+                      <PresetChips
+                        ariaLabel={`${type.name || 'Meeting'} duration presets`}
+                        options={DURATION_PRESETS}
+                        selectedValue={type.durationMinutes}
+                        onSelect={(value) => {
+                          updateType(type.id, { durationMinutes: value });
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div className={styles.meetingFooter}>
+                    <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={type.active}
+                        onChange={(event) => {
+                          updateType(type.id, { active: event.target.checked });
+                        }}
+                      />
+                      Show on WhatsApp so customers can book this
+                    </label>
+                    <MaterialButton
+                      type="button"
+                      variant="outlined"
+                      onClick={() => {
+                        update({
+                          meetingTypes: draft.meetingTypes.filter(
+                            (item) => item.id !== type.id,
+                          ),
+                        });
                       }}
-                    />
-                  </label>
-                  {numberField(
-                    'Duration (minutes)',
-                    type.durationMinutes,
-                    5,
-                    480,
-                    (value) => {
-                      updateType(type.id, { durationMinutes: value });
-                    },
-                  )}
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={type.active}
-                      onChange={(event) => {
-                        updateType(type.id, { active: event.target.checked });
-                      }}
-                    />
-                    Active for booking
-                  </label>
-                  <MaterialButton
-                    type="button"
-                    variant="outlined"
-                    onClick={() => {
-                      update({
-                        meetingTypes: draft.meetingTypes.filter(
-                          (item) => item.id !== type.id,
-                        ),
-                      });
-                    }}
-                  >
-                    Remove meeting type
-                  </MaterialButton>
+                    >
+                      Remove
+                    </MaterialButton>
+                  </div>
                 </div>
               ))}
               {draft.meetingTypes.length < 30 && (
@@ -450,7 +410,7 @@ export function SettingsBusinessBooking({
                         ...draft.meetingTypes,
                         {
                           id: crypto.randomUUID(),
-                          name: 'New meeting',
+                          name: 'Consultation',
                           durationMinutes: 30,
                           active: true,
                         },
@@ -465,101 +425,22 @@ export function SettingsBusinessBooking({
           </SettingsCard>
           <SettingsCard
             title="Weekly working hours"
-            description="Choose when customers can request meetings. Days without working hours are closed."
+            description="Turn on the days you take meetings. Closed days will not offer times on WhatsApp."
           >
-            <div className="flex flex-wrap gap-2 mb-3">
-              <MaterialButton
-                type="button"
-                variant="outlined"
-                onClick={() => {
-                  update({
-                    weeklyHours: draft.weeklyHours.map((day) =>
-                      day.weekday >= 1 && day.weekday <= 5
-                        ? {
-                            ...day,
-                            windows: [{ startMinute: 540, endMinute: 1020 }],
-                            breaks: [],
-                          }
-                        : day,
-                    ),
-                  });
-                }}
-              >
-                Set Mon–Fri 9 AM–5 PM
-              </MaterialButton>
-              <MaterialButton
-                type="button"
-                variant="outlined"
-                disabled={
-                  !draft.weeklyHours.find((day) => day.weekday === 1)?.windows
-                    .length
-                }
-                onClick={() => {
-                  const monday = draft.weeklyHours.find(
-                    (day) => day.weekday === 1,
-                  );
-                  if (!monday) return;
-                  update({
-                    weeklyHours: draft.weeklyHours.map((day) =>
-                      day.weekday >= 1 && day.weekday <= 5
-                        ? {
-                            ...day,
-                            windows: structuredClone(monday.windows),
-                            breaks: structuredClone(monday.breaks),
-                          }
-                        : day,
-                    ),
-                  });
-                }}
-              >
-                Copy Monday to weekdays
-              </MaterialButton>
-            </div>
-            <div className="grid gap-3">
-              {draft.weeklyHours.map((day) => (
-                <div
-                  className="grid gap-3 rounded-xl border border-slate-200 p-3.5 md:grid md:grid-cols-[130px_1fr] md:items-start"
-                  key={day.weekday}
-                >
-                  <div className="md:pt-1">
-                    <h3 className="font-semibold text-slate-900">
-                      {weekdays[day.weekday]}
-                    </h3>
-                    <span className="text-xs text-slate-500">
-                      {day.windows.length === 0
-                        ? 'Closed'
-                        : `${String(day.windows.length)} shift${day.windows.length > 1 ? 's' : ''}`}
-                    </span>
-                  </div>
-                  <div className="grid gap-3">
-                    <RangeEditor
-                      label="Working hours"
-                      kind="work"
-                      ranges={day.windows}
-                      onChange={(windows) => {
-                        updateDay(day.weekday, { windows });
-                      }}
-                    />
-                    <RangeEditor
-                      label="Break times"
-                      kind="break"
-                      ranges={day.breaks}
-                      onChange={(breaks) => {
-                        updateDay(day.weekday, { breaks });
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+            <WeeklyHoursSimpleList
+              weeklyHours={draft.weeklyHours}
+              onChange={(weeklyHours) => {
+                update({ weeklyHours });
+              }}
+            />
           </SettingsCard>
           <SettingsCard
-            title="Closed dates"
-            description="Holidays and personal days off; these dates won't offer bookable slots."
+            title="Holidays & days off"
+            description="Block dates when you are away so customers cannot pick them."
           >
             <div className="flex flex-wrap items-end gap-2">
               <label className="settings-v2-field">
-                <span>Date</span>
+                <span>Pick a date</span>
                 <input
                   className="settings-v2-input"
                   type="date"
@@ -584,32 +465,40 @@ export function SettingsBusinessBooking({
                   setClosedDate('');
                 }}
               >
-                Add closed date
+                Block this date
               </MaterialButton>
             </div>
-            <ul className="mt-3 grid gap-2">
-              {draft.closedDates.map((date) => (
-                <li
-                  className="flex items-center justify-between gap-3"
-                  key={date}
-                >
-                  <span>{date}</span>
-                  <MaterialButton
-                    type="button"
-                    variant="outlined"
-                    onClick={() => {
-                      update({
-                        closedDates: draft.closedDates.filter(
-                          (item) => item !== date,
-                        ),
-                      });
-                    }}
+            {draft.closedDates.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-600">
+                No days off blocked yet.
+              </p>
+            ) : (
+              <ul className="mt-3 grid gap-2">
+                {draft.closedDates.map((date) => (
+                  <li
+                    className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2"
+                    key={date}
                   >
-                    Remove
-                  </MaterialButton>
-                </li>
-              ))}
-            </ul>
+                    <span className="text-sm font-medium text-slate-800">
+                      {formatIsoDateFriendly(date)}
+                    </span>
+                    <MaterialButton
+                      type="button"
+                      variant="outlined"
+                      onClick={() => {
+                        update({
+                          closedDates: draft.closedDates.filter(
+                            (item) => item !== date,
+                          ),
+                        });
+                      }}
+                    >
+                      Remove
+                    </MaterialButton>
+                  </li>
+                ))}
+              </ul>
+            )}
           </SettingsCard>
         </div>
       </SettingsForm>

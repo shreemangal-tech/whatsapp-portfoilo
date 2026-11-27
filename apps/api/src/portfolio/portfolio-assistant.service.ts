@@ -342,7 +342,7 @@ export class PortfolioAssistantService {
       select: publicBusinessSelect,
     });
     if (!business) throw new NotFoundException('Business not found.');
-    const { profile, meetingTypes, timezone, policy } =
+    const { profile, meetingTypes, timezone, policy, bookable } =
       publicBusinessView(business);
     const now = new Date();
     const preference = parseBookingPreference(question, now, timezone);
@@ -352,8 +352,6 @@ export class PortfolioAssistantService {
       booking && isBookingIntakeStage(booking.stage)
         ? booking.stage
         : undefined;
-    const bookable =
-      !!policy && policy.mode !== 'REQUEST_ONLY' && meetingTypes.length > 0;
     const route = routePortfolioInput(question, profile, meetingTypes, draft, {
       inMenu,
       exactFaqOnly:
@@ -533,6 +531,7 @@ export class PortfolioAssistantService {
           timezone,
           meetingTypes,
           bookingMode: policy?.mode,
+          bookable,
           preference,
           bookingMenu: buildPortfolioMenuReply(
             'book',
