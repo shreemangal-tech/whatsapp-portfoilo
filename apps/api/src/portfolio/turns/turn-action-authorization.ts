@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { Analysis, validateAnalysis } from './analysis-contract.js';
+import type { TurnScope } from './turn-scope.js';
+import type { TurnLease } from './durable-turn-store.js';
 import { redactConversationContacts } from '../portfolio-context-privacy.js';
 
 type ValidatedAnalysis = ReturnType<typeof validateAnalysis>;
@@ -8,6 +10,18 @@ type Segment = Analysis['segments'][number];
 // Process-local receipt for the exact validated, reviewed plan. Never supplied
 // by a provider or persisted as a replayable authorization token.
 const authorizedPlans = new WeakMap<ValidatedAnalysis, string>();
+
+function receiptKey(analysis: ValidatedAnalysis, scope: TurnScope, lease: TurnLease): string {
+  return JSON.stringify([
+    scope.clinicId,
+    scope.contactId,
+    scope.conversationId,
+    lease.turnId,
+    lease.workerId,
+    lease.fence.toString(),
+    analysis,
+  ]);
+}
 
 export const actionAuthorizationSchema = z.strictObject({
   decisions: z.array(
@@ -46,6 +60,8 @@ export function safeActionProposal(segment: Segment): boolean {
 export function applyActionAuthorization(
   analysis: ValidatedAnalysis,
   raw: unknown,
+  scope: TurnScope,
+  lease: TurnLease,
 ): ValidatedAnalysis {
   const mutations = analysis.accepted.filter(requiresActionAuthorization);
   if (!mutations.length) return analysis;
@@ -72,14 +88,16 @@ export function applyActionAuthorization(
       .map((segment) => segment.id),
   );
   const unresolved = new Set(analysis.unresolvedSpanIds);
+  for (const segment of analysis.accepted) {
+    if (rejected.has(segment.id)) {
+      for (const span of segment.spanIds) unresolved.add(span);
+    }
+  }
   let changed = true;
   while (changed) {
     changed = false;
     for (const segment of analysis.accepted) {
-      if (rejected.has(segment.id)) {
-        for (const span of segment.spanIds) unresolved.add(span);
-        continue;
-      }
+      if (rejected.has(segment.id)) continue;
       const action = segment.action;
       if (
         segment.spanIds.some((span) => unresolved.has(span)) ||
@@ -97,15 +115,19 @@ export function applyActionAuthorization(
     accepted: analysis.accepted.filter((segment) => !rejected.has(segment.id)),
     unresolvedSpanIds: [...unresolved],
   };
-  authorizedPlans.set(reviewed, JSON.stringify(reviewed));
+  authorizedPlans.set(reviewed, receiptKey(reviewed, scope, lease));
   return reviewed;
 }
 
 /** Internal executors must receive the exact reviewed plan, not a raw proposal. */
-export function assertAuthorizedActionPlan(analysis: ValidatedAnalysis): void {
+export function assertAuthorizedActionPlan(
+  analysis: ValidatedAnalysis,
+  scope: TurnScope,
+  lease: TurnLease,
+): void {
   if (
     analysis.accepted.some(requiresActionAuthorization) &&
-    authorizedPlans.get(analysis) !== JSON.stringify(analysis)
+    authorizedPlans.get(analysis) !== receiptKey(analysis, scope, lease)
   )
     throw new Error('TURN_ACTION_AUTHORIZATION_REQUIRED');
 }

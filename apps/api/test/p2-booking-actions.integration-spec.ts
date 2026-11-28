@@ -1709,6 +1709,8 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         unresolvedSpanIds: [],
       },
       { decisions: [{ segmentId: 'seg-1', authorized: true }] },
+      scope,
+      lease,
     );
     const res1 = await executeTurnBookingActions(
       db,

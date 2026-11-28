@@ -103,7 +103,7 @@ export async function executeTurnMemoryAndObjectiveActions(
   postActionRevisions: TurnRevision | null;
   requestedOwner: boolean;
 } | null> {
-  assertAuthorizedActionPlan(analysis);
+  assertAuthorizedActionPlan(analysis, scope, lease);
   const segments = analysis.accepted.filter((segment) =>
     memoryAndObjectiveCapabilities.has(segment.action.capability),
   );

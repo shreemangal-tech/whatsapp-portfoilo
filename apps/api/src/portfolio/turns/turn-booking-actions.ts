@@ -165,7 +165,7 @@ export async function executeTurnBookingActions(
   actionResults: BookingActionResult[];
   postActionRevisions: TurnRevision | null;
 } | null> {
-  assertAuthorizedActionPlan(analysis);
+  assertAuthorizedActionPlan(analysis, scope, lease);
   const segments = analysis.accepted.filter((segment) =>
     bookingCapabilities.has(segment.action.capability),
   );
