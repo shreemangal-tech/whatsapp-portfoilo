@@ -105,6 +105,65 @@ async function fixture() {
 }
 
 describe('P1 durable turn and context staging integration', () => {
+  it('retains same-provider-second dialogue without including current, future, failed or foreign messages', async () => {
+    const { scope, addMessage } = await fixture();
+    const other = await fixture();
+    const at = new Date(Math.floor(Date.now() / 1000) * 1000 - 1000);
+    const prior = await addMessage('The earlier project is a website.');
+    const current = await addMessage('Please schedule a discussion.');
+    await db.message.updateMany({
+      where: { id: { in: [prior.id, current.id] } },
+      data: { createdAt: at },
+    });
+    const delivered = await db.message.create({
+      data: {
+        clinicId: scope.clinicId,
+        conversationId: scope.conversationId,
+        direction: 'OUTBOUND',
+        senderType: 'BOT',
+        messageType: 'TEXT',
+        status: 'DELIVERED',
+        textBody: 'What would you like to discuss?',
+        createdAt: at,
+      },
+    });
+    const failed = await db.message.create({
+      data: {
+        clinicId: scope.clinicId,
+        conversationId: scope.conversationId,
+        direction: 'OUTBOUND',
+        senderType: 'BOT',
+        messageType: 'TEXT',
+        status: 'FAILED',
+        textBody: 'An undelivered draft.',
+        createdAt: at,
+      },
+    });
+    const future = await addMessage('A later customer request.');
+    await db.message.update({
+      where: { id: future.id },
+      data: { createdAt: new Date(at.getTime() + 1000) },
+    });
+    const foreign = await other.addMessage('Another customer project.');
+    await db.message.update({
+      where: { id: foreign.id },
+      data: { createdAt: at },
+    });
+    await store.stage(scope, [current.id]);
+    const lease = await store.claim(scope, 'same-second-context', 60_000);
+    if (!lease) throw new Error('Expected context lease');
+    const snapshot = await context.build(scope, lease);
+    if (snapshot.status !== 'READY') throw new Error('Expected ready context');
+    const ids = snapshot.recentDialogue.map((message) => message.id);
+    expect(ids).toContain(prior.id);
+    expect(ids).toContain(delivered.id);
+    for (const excluded of [current, failed, future, foreign])
+      expect(ids).not.toContain(excluded.id);
+    expect(projectTurnModelContext(snapshot).currentInputs).toEqual([
+      expect.objectContaining({ id: current.id, text: current.textBody }),
+    ]);
+  });
+
   it('rejects cross-tenant and inbound-message frozen envelope links in PostgreSQL', async () => {
     const first = await fixture();
     const second = await fixture();

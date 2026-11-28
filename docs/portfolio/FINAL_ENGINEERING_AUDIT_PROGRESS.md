@@ -219,6 +219,39 @@ The user explicitly declined paid calls in this continuation. M03–M08 can use
 fixture providers and actual isolated persistence/delivery machinery, but no
 live-model semantic accuracy or paid-performance acceptance may be claimed.
 
+## M03 — original incident, runtime ownership and context continuity
+
+M02 commit `16b338c` is pushed. M03 is locally verified for the executed scope;
+real-model semantic acceptance remains BLOCKED by the explicit no-paid-calls
+instruction. See [FINAL_AI_ARCHITECTURE_AUDIT.md](../../FINAL_AI_ARCHITECTURE_AUDIT.md)
+for source paths and the complete stage-by-stage fixture trace summary.
+
+AUD-008: V2's recent-dialogue query used a strict timestamp upper bound, dropping
+prior requirements in the same provider second as a new input. Deterministic
+PostgreSQL RED reproduced an empty history. An inclusive boundary preserves that
+dialogue while the existing tenant/conversation, current-ID exclusion, privacy
+watermark, future-time and delivered-only outbound checks remain in place.
+
+Executed original four-message signed ingress/dispatch/delivery replay under
+default V1 and explicit V2 pins, plus Hindi/Hinglish follow-ups: six fixture-model
+cases / 24 customer turns. Both engines reach their actual date-entry state and
+create zero meetings before slot/identity/confirmation requirements. Signed
+duplicate receipt and outbound-worker replays do not duplicate delivery. V1
+requirements remain source-backed in persisted state; V2 receives the missing
+prior input after the fix. Fixture intent labels are not real-model evaluation.
+
+Verification: 98/98 integration tests across full context, booking and webhook
+files (`audit-m03-verified-integration.log`); 985 API units; API build/typecheck;
+changed-file strict lint. The initial fixture JSON string-coercion lint error
+was corrected with a type guard, not a disabled rule. Final full API lint,
+strict typecheck and whole-workspace formatting passed. Earlier failed original replay, fixture stage-name
+expectation and missing model-configuration results remain recorded separately.
+
+Unresolved: deployed runtime selection/incident cause, true multilingual semantic
+accuracy, total ordering of equal timestamps, exact offered-slot visibility,
+advanced memory/erasure and recovery acceptance. No production runtime, credential,
+model, quota or business-specific routing change was made.
+
 ## Remaining milestones and evidence
 
 | Milestone | Required work                                                                                         | Status      |

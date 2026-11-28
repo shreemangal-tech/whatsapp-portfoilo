@@ -1,0 +1,101 @@
+# AI architecture audit — verified checkpoints, acceptance incomplete
+
+29 November 2026. Production: **BLOCKED**. This report covers actual M02/M03
+execution in the isolated audit worktree, not production tenant inspection.
+
+## Active runtime selection
+
+`apps/api/src/whatsapp/processing/webhook-event-processor.service.ts` reads
+`portfolioAutomationRuntime` before planning and again inside the tenant-scoped
+ingress transaction. With no V2 pin, existing V1 planning/automation applies.
+Persisted V2 pins bypass V1 planning and own their inputs even while paused;
+admissions, grouped turns and leased processing retain accountability. No runtime
+pin was changed outside disposable fixtures. No deployed tenant's active engine
+has been established by this audit.
+
+V1 uses `portfolio-turn-planner.service.ts` outside ingress locks, existing
+portfolio workflows inside the transaction, and the metered business reply and
+verification worker before dispatch. Known menu actions and the existing narrow
+identity/greeting mechanism may avoid planning. The Hinglish replay verified
+that this path can skip the planner while preserving composer history and saved
+requirements. V1's existing lexical routing is still present and requires the
+requested hardcoding/migration audit; it was not expanded or deleted here.
+
+V2 uses `ContextBuilder`, the existing bounded analyzer/authorization/composer/
+verifier adapter, typed transactional executors, frozen reply provenance, the
+existing outbound processor and signed receipt reconciliation. A proposal is not
+execution authority. The shared greeting exception does not authorize arbitrary
+model text. Both engines reuse the same Meta webhook and provider adapter.
+
+## Original incident replay
+
+The exact inputs were executed as separate signed webhook events:
+
+1. `whats your name ?`
+2. `i want a wevsite`
+3. `i want a website`
+4. `yes please schedule the meething`
+
+The isolated business has actual persisted published fixture knowledge and one
+OWNER_APPROVAL calendar. Model responses and Meta HTTP are deterministic test
+fixtures. Model interpretation is supplied by fixtures, **not measured semantic
+accuracy**. No paid provider call or production record was used.
+
+| Stage                | V1 default fixture                                                     | Explicit V2 fixture                                                                    |
+| -------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Admission            | Existing verified ingress, no V2 admission                             | Signed ingress, V2 admission and one grouped source turn                               |
+| Identity             | Existing server greeting                                               | Existing server greeting                                                               |
+| Project turns        | Planner, persisted sourced requirement, workflow composition, verifier | Current source spans, published evidence, analyzer and verifier                        |
+| Meeting request      | Validated BOOK proposal / existing workflow                            | Separate mutation authorization, START_BOOKING, post-action composition, verifier      |
+| Result               | DATE state                                                             | SELECT_DATE state                                                                      |
+| Appointment creation | Zero                                                                   | Zero                                                                                   |
+| Dispatch             | Existing processor twice; exactly one send per source                  | Existing processor twice; exactly one send per source                                  |
+| Delivery             | Signed duplicate delivery callbacks, persisted DELIVERED               | Signed duplicate delivery callbacks, persisted DELIVERED and obligation reconciliation |
+
+Hindi and Hinglish project/meeting follow-ups were also executed after the same
+approved English identity question: six replay cases, 24 customer turns total.
+These are protocol/context regressions, not six independently assessed real-model
+conversations. Do not count them as live multilingual acceptance.
+
+## AUD-008 — same-timestamp context omission
+
+The original replay exposed a V2 omission: `context-builder.ts` selected recent
+dialogue with `createdAt < firstCurrent`. WhatsApp timestamps have second
+precision, so a previous persisted requirement sharing that second disappeared
+from the analyzer's recent dialogue. The first original fixture replay also
+missed a required V1 model configuration; explicit fixture configuration fixed
+that setup issue, not a production incident.
+
+A deterministic PostgreSQL regression sets prior/current inbound and a delivered
+bot reply to the same instant. It failed with an empty history. The minimal fix
+includes the timestamp boundary while continuing to exclude current input IDs,
+future timestamps, failed drafts, foreign conversations and privacy-erased data.
+Source-span/action authorization, freshness revisions and tenant constraints are
+unchanged. The regression and the exact incident then passed.
+
+Remaining chronology risk: equal provider timestamps still do not establish
+total causal order. V1's existing time/UUID ordering can reorder ties. This audit
+does not infer event generation order from a UUID or relax slot-offer chronology.
+The separate subsecond visible-offer problem is tracked under M04.
+
+## Executed evidence and limits
+
+- M02: 398 API and 16 database integration tests passed; 19 Portfolio Chromium
+  journeys passed; workspace formatting/lint/typecheck/units/build passed with
+  caches disclosed in the persistent progress report.
+- M03: 98 context, booking and signed-webhook integration tests passed across
+  three complete files. API units passed 985/985. API build/typecheck passed;
+  final strict lint/format collection is recorded in the milestone report.
+- Initial focused replay failures and the deterministic same-second RED result
+  remain in `audit-m03-replay-{red,context}.log` and
+  `audit-m03-same-second-red.log`. Full fixture traces, source references, model
+  stage names, workflow and delivery/obligation states are in
+  `audit-m03-verified-integration.log` (`AUDIT_M03_FIXTURE_TRACE`).
+
+This establishes a reproducible local context defect and repair. It does not
+prove the cause of the original production fallback: deployed SHA, tenant pin,
+configuration, provider outcomes and incident traces were not accessed. Memory
+erasure, exact visible-slot subsets, multi-mutation/post-commit reconstruction,
+budget/recovery obligations, 250 reviewed scenarios and real-model/live Meta
+acceptance remain pending the subsequent milestones. The user declined paid
+calls. Hosted CI also remains blocked with no recorded job steps or logs.

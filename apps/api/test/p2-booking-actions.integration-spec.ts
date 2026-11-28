@@ -18,6 +18,7 @@ import { configureApplication } from '../src/app.setup.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { PortfolioApprovedRecoveryService } from '../src/portfolio/portfolio-approved-recovery.service.js';
 import { PortfolioMeetingsService } from '../src/portfolio/portfolio-meetings.service.js';
+import { PortfolioTurnPlannerService } from '../src/portfolio/portfolio-turn-planner.service.js';
 import {
   ContextBuilder,
   offeredSlotRef,
@@ -332,6 +333,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     text: string,
   ) {
     const eventId = `wamid.in.${randomUUID()}`;
+    const previousJobs = new Set(outboundQueue.jobs.keys());
     const payload = {
       object: 'whatsapp_business_account',
       entry: [
@@ -415,8 +417,17 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         })
-      : null;
-    return { conversationId: inboundMsg.conversationId, outbound };
+      : await db.client.message.findFirst({
+          where: {
+            clinicId: business.clinicId,
+            id: {
+              in: [...outboundQueue.jobs.keys()].filter(
+                (id) => !previousJobs.has(id),
+              ),
+            },
+          },
+        });
+    return { conversationId: inboundMsg.conversationId, outbound, eventId };
   }
 
   async function sendAvailabilityOffer(
@@ -534,6 +545,359 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     }
     return { replyAccepted: true, units: [{ id: 'u-read', accepted: true }] };
   }
+
+  it.each(
+    ([1, 2] as const).flatMap((engineVersion) => [
+      {
+        engineVersion,
+        language: 'original',
+        messages: [
+          'whats your name ?',
+          'i want a wevsite',
+          'i want a website',
+          'yes please schedule the meething',
+        ],
+      },
+      {
+        engineVersion,
+        language: 'Hindi follow-ups',
+        messages: [
+          'whats your name ?',
+          'मुझे वेबसाइट चाहिए',
+          'मुझे एक वेबसाइट बनवानी है',
+          'हाँ, कृपया एक मीटिंग तय करें',
+        ],
+      },
+      {
+        engineVersion,
+        language: 'Hinglish follow-ups',
+        messages: [
+          'whats your name ?',
+          'mujhe website chahiye',
+          'ek website banwani hai',
+          'haan please meeting schedule kar dijiye',
+        ],
+      },
+    ]),
+  )(
+    'replays the four-message incident with fixture models: engine $engineVersion / $language',
+    async ({ engineVersion, language, messages }) => {
+      const factId = randomUUID();
+      const published =
+        'We design and build websites from customer requirements.';
+      const business = await setupBusiness({
+        mode: 'OWNER_APPROVAL',
+        assistantItems: [
+          {
+            id: factId,
+            question: 'What services are published?',
+            answer: published,
+            keywords: [],
+            enabled: true,
+            showInMenu: false,
+          },
+        ],
+      });
+      if (engineVersion === 1)
+        await db.client.portfolioAutomationRuntime.delete({
+          where: { clinicId: business.clinicId },
+        });
+      vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', undefined);
+      vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
+      vi.stubEnv('OPENROUTER_MODEL', 'test/legacy-model');
+      const planner = vi.spyOn(app.get(PortfolioTurnPlannerService), 'prepare');
+      let step = 0;
+      const stages: string[][] = messages.map(() => []);
+      const trace: object[] = [];
+      const views = new Map<
+        number,
+        {
+          prior: string[];
+          rememberedRequirement?: string | undefined;
+        }
+      >();
+      type Input = AnalyzerTurnInput & {
+        currentMessage?: string;
+        priorContext?: { role: string; content: string }[];
+        priorConversation?: { role: string; text: string }[];
+        rememberedFacts?: { requirement?: { value: string } };
+        recentDialogue?: { text: string }[];
+        currentInputs?: { text: string }[];
+        facts?: { id: number; answer: string }[];
+        requiredCoverageExcerpt?: string;
+        requiredRequestSegments?: string[];
+        draft?: { units: { id: string }[] };
+        composedText?: string;
+      };
+      const model = vi.fn((_url: unknown, init?: RequestInit) => {
+        if (typeof init?.body !== 'string')
+          throw new Error('Expected structured fixture request body');
+        const body = JSON.parse(init.body) as {
+          response_format: { json_schema: { name: string } };
+          messages: { content: string }[];
+        };
+        const stage = body.response_format.json_schema.name;
+        const input = JSON.parse(must(body.messages[1]).content) as Input;
+        must(stages[step]).push(stage);
+        let result: object;
+        if (stage === 'portfolio_turn_understanding') {
+          expect(input.currentMessage).toBe(messages[step]);
+          views.set(step, {
+            prior: input.priorContext?.map((item) => item.content) ?? [],
+            rememberedRequirement: input.rememberedFacts?.requirement?.value,
+          });
+          result = {
+            intent: step === 3 ? 'BOOK' : 'PROVIDE_DETAILS',
+            businessName: null,
+            customerName: null,
+            serviceInterest: null,
+            requirement:
+              step === 3
+                ? null
+                : {
+                    value: messages[step],
+                    evidence: messages[step],
+                  },
+          };
+        } else if (stage === 'grounded_business_reply') {
+          if (!views.has(step))
+            views.set(step, {
+              prior: input.priorConversation?.map((item) => item.text) ?? [],
+            });
+          const fact = must(input.facts?.[0]);
+          const excerpts = input.requiredRequestSegments ?? [
+            must(input.requiredCoverageExcerpt),
+          ];
+          result = {
+            factIds: [fact.id],
+            reply: fact.answer,
+            complete: true,
+            missingTopics: [],
+            matchedIntentIds: [],
+            ownerFollowUpRequired: false,
+            requestCoverage: excerpts.map((excerpt) => ({
+              excerpt,
+              disposition: 'ANSWERED',
+              factIds: [fact.id],
+            })),
+            customerFactQuotes: [],
+          };
+        } else if (stage === 'business_reply_verification') {
+          result = { supported: true };
+        } else if (stage === 'portfolio_turn_analysis') {
+          expect(input.currentInputs?.map((item) => item.text)).toContain(
+            messages[step],
+          );
+          views.set(step, {
+            prior: input.recentDialogue?.map((item) => item.text) ?? [],
+          });
+          const span = must(input.spans[0]);
+          result = {
+            analysis: {
+              segments: [
+                {
+                  id: 'incident',
+                  spanIds: [span.id],
+                  topic: 'Current customer request',
+                  kind: step === 3 ? 'ACTION' : 'QUESTION',
+                  evidenceRefs: [factId],
+                  action:
+                    step === 3
+                      ? {
+                          capability: 'START_BOOKING',
+                          input: { meetingTypeRef: business.typeId },
+                        }
+                      : { capability: 'NO_ACTION', input: {} },
+                },
+              ],
+            },
+            units: [
+              {
+                id: 'incident-reply',
+                spanIds: [span.id],
+                evidenceIds: [factId],
+                text: published,
+              },
+            ],
+          };
+        } else if (stage === 'portfolio_turn_action_verification') {
+          expect(step).toBe(3);
+          result = {
+            decisions: input.proposedActions?.map(({ id }) => ({
+              segmentId: id,
+              authorized: true,
+            })),
+          };
+        } else if (stage === 'portfolio_turn_composition') {
+          const action = must(input.actionResults?.[0]);
+          expect(action.status).toBe('READY');
+          result = {
+            units: [
+              {
+                id: 'incident-reply',
+                spanIds: [must(input.spans[0]).id],
+                evidenceIds: [action.evidenceId],
+                text: `Which date would you prefer for ${must(action.meetingTypeName)}?`,
+              },
+            ],
+          };
+        } else {
+          expect(stage).toBe('portfolio_turn_verification');
+          result = {
+            replyAccepted: true,
+            units: [{ id: 'incident-reply', accepted: true }],
+          };
+        }
+        return Promise.resolve(
+          Response.json({
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: { content: JSON.stringify(result) },
+              },
+            ],
+            usage: { prompt_tokens: 20, completion_tokens: 20, cost: 0.0001 },
+          }),
+        );
+      });
+      vi.stubGlobal('fetch', model);
+      try {
+        for (step = 0; step < messages.length; step++) {
+          const message = must(messages[step]);
+          const turn = await ingestAndProcessTurn(business, message);
+          const outbound = must(
+            turn.outbound,
+            `No reply at incident step ${String(step)}`,
+          );
+          const sends = metaHttp.requests.length;
+          const job = must(outboundQueue.jobs.get(outbound.id));
+          await app.get(OutboundMessageProcessor).process(job);
+          await app.get(OutboundMessageProcessor).process(job);
+          expect(metaHttp.requests).toHaveLength(sends + 1);
+          const sent = await db.client.message.findUniqueOrThrow({
+            where: { id: outbound.id },
+          });
+          expect(sent.status).toBe('SENT');
+          if (step > 1)
+            expect(views.get(step)?.prior).toContain(messages[step - 1]);
+          expect(sent.textBody).not.toBe(
+            'Sorry, we could not answer that right now.',
+          );
+          if (step === 0) expect(sent.textBody).toContain('Mishti');
+          const inbound = await db.client.message.findFirstOrThrow({
+            where: {
+              clinicId: business.clinicId,
+              providerMessageId: turn.eventId,
+            },
+          });
+          const admission = await db.client.portfolioTurnAdmission.findUnique({
+            where: {
+              clinicId_messageId: {
+                clinicId: business.clinicId,
+                messageId: inbound.id,
+              },
+            },
+          });
+          expect(admission?.engineVersion ?? 1).toBe(engineVersion);
+          const conversation = await db.client.conversation.findUniqueOrThrow({
+            where: { id: turn.conversationId },
+          });
+          if (engineVersion === 1 && step === 3)
+            expect(conversation.botContextJson).toMatchObject({
+              customerMemory: { requirement: { value: messages[2] } },
+            });
+          const providerId = must(sent.providerMessageId);
+          const receiptBody = JSON.stringify({
+            object: 'whatsapp_business_account',
+            entry: [
+              {
+                changes: [
+                  {
+                    field: 'messages',
+                    value: {
+                      metadata: { phone_number_id: business.phoneNumberId },
+                      statuses: [
+                        {
+                          id: providerId,
+                          status: 'delivered',
+                          timestamp: Math.ceil(Date.now() / 1000).toString(),
+                          recipient_id: business.customerPhone.replace(
+                            /^\+/,
+                            '',
+                          ),
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          });
+          const secret = must(
+            app.get(ConfigService).get<string>('META_APP_SECRET'),
+          );
+          const signature = `sha256=${createHmac('sha256', secret).update(receiptBody).digest('hex')}`;
+          for (let replay = 0; replay < 2; replay++)
+            await request(app.getHttpServer())
+              .post('/webhooks/whatsapp')
+              .set('Content-Type', 'application/json')
+              .set('X-Hub-Signature-256', signature)
+              .send(receiptBody)
+              .expect(200);
+          const receipt = await db.client.webhookEvent.findFirstOrThrow({
+            where: {
+              clinicId: business.clinicId,
+              eventKey: { startsWith: `${providerId}:` },
+            },
+          });
+          const receiptJob = must(webhookQueue.jobs.get(receipt.id));
+          await app.get(WebhookEventProcessor).process(receiptJob);
+          await app.get(WebhookEventProcessor).process(receiptJob);
+          const delivered = await db.client.message.findUniqueOrThrow({
+            where: { id: sent.id },
+          });
+          expect(delivered.status).toBe('DELIVERED');
+          const obligations = await db.client.responseObligation.findMany({
+            where: { clinicId: business.clinicId, sourceMessageId: inbound.id },
+            select: { state: true },
+          });
+          trace.push({
+            step,
+            engineVersion,
+            source: turn.eventId,
+            admission: admission?.state ?? 'V1',
+            stages: stages[step],
+            status: delivered.status,
+            obligations,
+            workflow: conversation.botContextJson,
+          });
+          if (step === 3)
+            expect(conversation.botContextJson).toMatchObject({
+              stage: engineVersion === 1 ? 'DATE' : 'SELECT_DATE',
+            });
+        }
+        expect(planner).toHaveBeenCalledTimes(engineVersion === 1 ? 4 : 0);
+        expect(
+          await db.client.portfolioMeeting.count({
+            where: { clinicId: business.clinicId },
+          }),
+        ).toBe(0);
+        console.info('AUDIT_M03_FIXTURE_TRACE', JSON.stringify(trace));
+      } finally {
+        console.info(
+          'AUDIT_M03_FIXTURE_STAGES',
+          JSON.stringify({
+            engineVersion,
+            language,
+            stages,
+            views: [...views],
+          }),
+        );
+        planner.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it.each([true, false])(
     'keeps a same-span FAQ and calendar read together (complete evidence=%s)',

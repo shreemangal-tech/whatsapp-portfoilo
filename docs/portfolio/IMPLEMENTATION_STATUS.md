@@ -11,6 +11,15 @@ fixture provenance are disclosed in the persistent report. Hosted CI still has
 failed jobs without steps/logs; real models/Meta and full release acceptance
 remain BLOCKED. Paid calls were explicitly declined. M03 is next.
 
+M03 continuation: an actual same-provider-second history omission in V2 is fixed
+without changing action authorization. The exact original four-message sequence
+and Hindi/Hinglish follow-ups now pass signed ingress, engine-selection,
+context/workflow, dispatch and delivery-receipt checks under fixture providers.
+The full affected integration suites passed 98 tests; API units passed 985.
+These results do not prove deployed behavior or real-model semantic accuracy.
+See the persistent progress report and `FINAL_AI_ARCHITECTURE_AUDIT.md` for the
+trace, failed baseline evidence and remaining chronology/booking/privacy risks.
+
 Milestone progress and current failures are tracked in
 [FINAL_ENGINEERING_AUDIT_PROGRESS.md](FINAL_ENGINEERING_AUDIT_PROGRESS.md).
 M01 (`ef3ee89`) fixes a reproduced per-language false-rejection gap in the offline

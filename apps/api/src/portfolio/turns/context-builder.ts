@@ -508,7 +508,10 @@ export class ContextBuilder {
             : prior.length
               ? { gte: earliest }
               : {}),
-          lt: firstCurrent,
+          // Provider timestamps have second precision. Other persisted turns
+          // can share this instant; current inputs are excluded by ID above.
+          // Future instants, failed drafts and privacy-erased text stay excluded.
+          lte: firstCurrent,
         },
         messageType: 'TEXT',
         OR: [
