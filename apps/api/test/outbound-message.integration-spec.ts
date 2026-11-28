@@ -1,4 +1,4 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -2570,6 +2570,12 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           0,
         ],
         [
+          'I am looking for a website',
+          'What would you like the project to achieve?',
+          1,
+        ],
+        ['An online store', 'Which features would you like to start with?', 1],
+        [
           'Ok i want website of ecommerce',
           'What would you like the project to achieve?',
           1,
@@ -3163,7 +3169,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
       vi.stubEnv('OPENROUTER_MODEL', 'test/model');
       vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
-      const question = 'I am looking for website';
+      const question = 'Can you help me with a website?';
       const clarification = 'What kind of website do you need?';
       const model = vi.fn((_url: unknown, init?: RequestInit) => {
         const request = JSON.parse(init?.body as string) as {
@@ -3395,7 +3401,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       vi.stubGlobal('fetch', model);
       try {
         const before = http.requests.length;
-        const first = await receiveContactText('Mujhe website banwana h');
+        const first = await receiveContactText(
+          'Can you help me build a website?',
+        );
         if (!first.job) throw new Error('Expected first reply');
         await processor.process(first.job);
         const second = await receiveContactText(followUp);

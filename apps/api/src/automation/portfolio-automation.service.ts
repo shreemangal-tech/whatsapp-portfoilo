@@ -553,6 +553,11 @@ export class PortfolioAutomationService {
       inputText(content),
       sourceMessageId ?? '',
       publicProfile.name,
+      Boolean(
+        pendingMeetingOffer &&
+        previous.success &&
+        previous.data.customerMemory?.requirement,
+      ),
     );
     // A booking request alone is not the customer's project requirement.
     if (intent === 'BOOK') delete explicitFacts.requirement;
@@ -788,6 +793,13 @@ export class PortfolioAutomationService {
         : company
           ? `Thanks for sharing the details for ${company}. Is there anything else you’d like us to know? You can also request a meeting.`
           : 'Thanks for sharing those details. What would you like help with next? You can also request a meeting.';
+      if (
+        pendingMeetingOffer &&
+        explicitFacts.requirement?.value === incoming.trim()
+      ) {
+        reply =
+          'Which features would you like to start with? You can also request a meeting.';
+      }
       portfolioAiSource = sourceMessageId;
       portfolioAiWorkflow = true;
     } else if (intent === 'TALK_TO_OWNER' && sourceMessageId) {

@@ -801,3 +801,7 @@ Local checks passed for 920 unit tests, 122 PostgreSQL integration tests, six AP
 Customer-facing acknowledgements now thank customers for the project details and ask one clear follow-up. The AI composer can still see the saved requirements, and the WhatsApp reply does not need to repeat the customer’s raw wording.
 
 WhatsApp accepts partial month names in booking dates, including “30 nove 1 pm”. A customer answering a pending booking date question within 24 hours can resume a fresh availability lookup. Existing slot selections and confirmations retain their interactive expiry. Local routing tests replay the 1 PM request and a date-only answer after 183 minutes. Live WhatsApp delivery for these messages remains unverified.
+
+## Plain-language project intake
+
+A customer can start a project conversation with a short English or Hinglish request, including “I am looking for a website”. The booking and FAQ workflows continue to handle their own questions. After the project prompt, a short description such as “An online store” can supply the project type and lead to a question about features. Local tests cover the greeting, project intake and provider-outage delivery. Live WhatsApp acceptance remains pending.

@@ -1577,6 +1577,38 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     });
   });
 
+  it.each([
+    'I am looking for a website',
+    "I'm looking for a website",
+    'We are interested in an online store',
+    'Mujhe website chahiye',
+  ])('continues project intake after a greeting for %s', async (text) => {
+    const { service, tx, meetings } = setup();
+    await service.process(
+      tx as never,
+      conversation,
+      { type: 'TEXT', text: 'Hi' },
+      now,
+      'wamid.hi',
+    );
+    const greeting = tx.conversation.updateMany.mock.lastCall?.[0] as {
+      data: { botContextJson: Prisma.JsonValue };
+    };
+    const result = await service.process(
+      tx as never,
+      { ...conversation, botContextJson: greeting.data.botContextJson },
+      { type: 'TEXT', text },
+      new Date(now.getTime() + 1000),
+      'wamid.website',
+    );
+    expect(result?.response).toHaveProperty(
+      'text',
+      expect.stringContaining('What would you like the project to achieve?'),
+    );
+    expect(result?.portfolioAiWorkflow).toBe(true);
+    expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+  });
+
   it('remembers DMT from Amazon-type website requirements and skips re-asking its company for booking', async () => {
     const { service, tx, inquiries } = setup();
     tx.portfolioAssistant.findUnique.mockResolvedValue({
