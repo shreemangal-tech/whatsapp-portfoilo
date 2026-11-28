@@ -1579,6 +1579,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         ],
       },
     });
+    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'false');
     vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
     vi.stubEnv('OPENROUTER_MODEL', 'test/model');
     vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '20');
@@ -2224,7 +2225,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     'misconfigured',
     'missing-assistant',
   ])(
-    'keeps validated booking state and respects no-canned-reply rules when AI is %s',
+    'keeps the validated booking state and delivers its next step when AI is %s',
     async (verdict) => {
       const typeId = randomUUID();
       const business = await database.client.clinic.findUniqueOrThrow({
@@ -2416,37 +2417,27 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           mode: 'BOT',
           botContextJson: { stage: 'DATE', meetingTypeId: typeId },
         });
-        // A verified workflow still starts, but its draft prompt must not
-        // become customer-visible text when generation is rejected or down.
         expect(
           await database.client.auditLog.count({
             where: {
               clinicId,
               entityId: conversationId,
               action: 'PORTFOLIO_WORKFLOW_REPLY_RECOVERED',
+              afterJson: { path: ['source'], equals: source },
             },
           }),
-        ).toBe(0);
-        const noOwnerFallback = verdict === 'missing-assistant';
-        expect(http.requests).toHaveLength(
-          requestCount + (noOwnerFallback ? 0 : 1),
-        );
+        ).toBe(verdict === 'accepted' ? 0 : 1);
+        expect(http.requests).toHaveLength(requestCount + 1);
         await expect(
           database.client.message.findUniqueOrThrow({
             where: { id: job.messageId },
           }),
-        ).resolves.toMatchObject(
-          verdict === 'accepted'
-            ? {
-                status: 'SENT',
-                textBody: expect.stringContaining(
-                  'Which day would you like to meet?',
-                ) as unknown,
-              }
-            : noOwnerFallback
-              ? { status: 'FAILED' }
-              : { status: 'SENT', textBody: 'The owner can reply.' },
-        );
+        ).resolves.toMatchObject({
+          status: 'SENT',
+          textBody: expect.stringContaining(
+            'Which day would you like to meet?',
+          ) as unknown,
+        });
         expect(
           await database.client.portfolioMeeting.count({ where: { clinicId } }),
         ).toBe(beforeMeetings);
@@ -2553,6 +2544,88 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     return { source, job: jobs[0], occurredAt };
   }
 
+  it('continues the reported WhatsApp conversation when the provider is unavailable', async () => {
+    await setupContactJourney();
+    await database.client.portfolioAssistant.update({
+      where: { clinicId },
+      data: { aiEnabled: true },
+    });
+    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', undefined);
+    vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
+    vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(null, { status: 404 })),
+    );
+    try {
+      const sentBefore = http.requests.length;
+      const meetingsBefore = await database.client.portfolioMeeting.count({
+        where: { clinicId },
+      });
+      const turns = [
+        [
+          'Do you know which type of site i want ?',
+          'What would you like to build?',
+          0,
+        ],
+        ['Ok i want website of ecommerce', 'website of ecommerce', 1],
+        [
+          'Do you know which type of site i want ?',
+          'Your saved project requirement is: website of ecommerce.',
+          0,
+        ],
+        [
+          "No I don't have any examples I just want talk to your owner",
+          'Your request to speak with the owner has been saved.',
+          1,
+        ],
+        [
+          'Can you schedule the appointment',
+          'What name should the business use',
+          1,
+        ],
+      ] as const;
+      for (const [message, expectedReply, inquiryEvents] of turns) {
+        const turn = await receiveContactText(message);
+        if (!turn.job) throw new Error('Expected a queued workflow reply.');
+        await processor.process(turn.job);
+        await processor.process(turn.job);
+        await expect(
+          database.client.message.findUniqueOrThrow({
+            where: { id: turn.job.messageId },
+          }),
+        ).resolves.toMatchObject({
+          status: 'SENT',
+          textBody: expect.stringContaining(expectedReply) as unknown,
+        });
+        await expect(
+          database.client.portfolioInquiryEvent.count({
+            where: { clinicId, sourceMessageId: turn.source },
+          }),
+        ).resolves.toBe(inquiryEvents);
+      }
+      expect(http.requests).toHaveLength(sentBefore + turns.length);
+      await expect(
+        database.client.portfolioMeeting.count({ where: { clinicId } }),
+      ).resolves.toBe(meetingsBefore);
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+        }),
+      ).resolves.toMatchObject({
+        mode: 'BOT',
+        botContextJson: {
+          stage: 'INQUIRY_NAME',
+          customerMemory: { requirement: { value: 'website of ecommerce' } },
+        },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('saves media for owner review without disabling the following booking request', async () => {
     await setupContactJourney();
     const before = http.requests.length;
@@ -2609,6 +2682,16 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         ['tomorrow afternoon', 'INQUIRY_DETAILS'],
         ['Discuss a business website', 'MENU'],
       ] as const;
+      const expectedReplies = [
+        null,
+        'What name should the business use',
+        'Please reply with your name',
+        'Your request has been saved. The owner can reply here.',
+        'What is your business or company name',
+        'What date and time work best',
+        'What would you like to discuss',
+        'Your meeting request has been saved',
+      ];
       let lastSource = '';
       for (const [index, [text, stage]] of steps.entries()) {
         const turn = await receiveContactText(text);
@@ -2625,10 +2708,8 @@ describe('outbound WhatsApp persistence and dispatch', () => {
             where: { id: conversationId },
           }),
         ).resolves.toMatchObject({ mode: 'BOT', botContextJson: { stage } });
-        if (index > 0)
-          expect(message.textBody).toBe(
-            'Your request has been saved. The owner can reply here.',
-          );
+        const expectedReply = expectedReplies[index];
+        if (expectedReply) expect(message.textBody).toContain(expectedReply);
         lastSource = turn.source;
       }
       const event =
@@ -2860,6 +2941,15 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       ['Discuss the website requirements', 'MENU'],
       ['Ok thanks', 'MENU'],
     ] as const;
+    const expectedReplies = [
+      null,
+      'DMT',
+      'What name should the business use',
+      'What date and time work best',
+      'different times',
+      'What would you like to discuss',
+      'Your meeting request has been saved',
+    ];
     let projectSource = '';
     for (const [index, [text, stage]] of steps.entries()) {
       const turn = await receiveContactText(text);
@@ -2876,10 +2966,8 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         if (index === 1) {
           projectSource = turn.source;
         }
-        if (index > 0)
-          expect(message.textBody).toBe(
-            'Your request has been saved. The owner can reply here.',
-          );
+        const expectedReply = expectedReplies[index];
+        if (expectedReply) expect(message.textBody).toContain(expectedReply);
       }
       await expect(
         database.client.conversation.findUniqueOrThrow({
@@ -3486,13 +3574,13 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     },
   );
 
-  it('runs an enabled metered planner outside webhook locks and applies sourced meeting details once', async () => {
+  it('runs the default metered planner outside webhook locks and applies sourced meeting details once', async () => {
     await setupContactJourney();
     await database.client.portfolioAssistant.update({
       where: { clinicId },
       data: { aiEnabled: true },
     });
-    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'true');
+    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', undefined);
     vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
     vi.stubEnv('OPENROUTER_MODEL', 'test/model');
     vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
@@ -3553,7 +3641,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
     vi.stubGlobal('fetch', model);
     try {
       const turn = await receiveContactText(
-        'Yes, could you make my appointment tomorrow at 12 pm? My name is Ravi and my business is Acme.',
+        'My name is Ravi and my business is Acme. Can you schedule the appointment tomorrow at 12 pm?',
       );
       if (!turn.job) throw new Error('Expected a planned workflow message.');
       await processor.process(turn.job);
@@ -3819,6 +3907,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
 
   it('answers transliterated questions and records AI timeouts and limits without disabling automation', async () => {
     const published = 'We build business websites and customer-support tools.';
+    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', 'false');
     vi.stubEnv('OPENROUTER_API_KEY', 'local-integration-only');
     vi.stubEnv('OPENROUTER_MODEL', 'test/model');
     vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '100');
@@ -4314,7 +4403,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       ).resolves.toMatchObject({
         status: 'SENT',
         textBody: expect.stringMatching(
-          /Studio Vertex will connect with you shortly[\s\S]*Kiran Patel/,
+          /leave a meeting request for the owner to review[\s\S]*Kiran Patel/,
         ) as unknown,
       });
 

@@ -619,6 +619,9 @@ export class OutboundMessageProcessor {
           fallback: content,
           ...(aiRequest.portfolioAiSideQuestion ? { sideQuestion: true } : {}),
           ...(aiRequest.portfolioAiWorkflow ? { workflow: true } : {}),
+          ...(aiRequest.portfolioWorkflowRecovery
+            ? { recoverWorkflow: true }
+            : {}),
         });
       } catch (error) {
         // The Meta send has not started. A database failure here can safely retry.
@@ -642,9 +645,7 @@ export class OutboundMessageProcessor {
         );
       }
       if (prepared.content === null) {
-        // Never deliver a built-in fallback or draft workflow prompt when
-        // OpenRouter has no grounded answer and the owner has not authored
-        // a custom fallback. The pending handoff remains visible in Inbox.
+        // Unanswered business questions remain visible in Inbox.
         await this.fail(
           message.id,
           portfolioAiFailure(

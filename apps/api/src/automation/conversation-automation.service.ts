@@ -71,6 +71,7 @@ export class ConversationAutomationService {
     portfolioAiSource?: string;
     portfolioAiSideQuestion?: boolean;
     portfolioAiWorkflow?: boolean;
+    portfolioWorkflowRecovery?: boolean;
     portfolioGreeting?: boolean;
     portfolioOwnerHandoffSource?: string;
     status: 'BYPASSED_HUMAN' | 'PROCESSED';

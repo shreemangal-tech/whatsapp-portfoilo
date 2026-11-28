@@ -95,6 +95,7 @@ import {
 } from '../portfolio/portfolio-whatsapp-menu.js';
 import {
   extractExplicitCustomerFacts,
+  isSavedRequirementQuestion,
   isSimpleCourtesyClose,
   conflictingMeridiemPrompt,
   meetingOfferDecision,
@@ -221,6 +222,7 @@ export class PortfolioAutomationService {
     portfolioAiSource?: string;
     portfolioAiSideQuestion?: boolean;
     portfolioAiWorkflow?: boolean;
+    portfolioWorkflowRecovery?: boolean;
     portfolioGreeting?: boolean;
     portfolioOwnerHandoffSource?: string;
   } | null> {
@@ -423,6 +425,7 @@ export class PortfolioAutomationService {
     let portfolioOwnerHandoffSource: string | undefined;
     let portfolioAiSideQuestion = false;
     let portfolioAiWorkflow = false;
+    let recoverableWorkflow = false;
     let bookingConfirmationNoticeOnly = false;
     let meetingOfferCreated = false;
     const aiForQuestion =
@@ -484,8 +487,10 @@ export class PortfolioAutomationService {
         : turnPlan?.actions?.includes('INQUIRY')
           ? 'INQUIRY'
           : turnPlan?.intent;
+    const asksSavedRequirement = isSavedRequirementQuestion(incoming);
     const proposedIntent =
       !asksOwnIdentity &&
+      !asksSavedRequirement &&
       sourceMessageId &&
       assistantRow?.aiEnabled === true &&
       turnPlan?.clinicId === conversation.clinicId &&
@@ -542,11 +547,19 @@ export class PortfolioAutomationService {
     if (intent === 'BOOK') delete explicitFacts.requirement;
     const suppliedFacts =
       !asksOwnIdentity &&
+      !asksSavedRequirement &&
       assistantRow?.aiEnabled === true &&
       turnPlan?.clinicId === conversation.clinicId &&
       turnPlan.sourceMessageId === sourceMessageId
-        ? turnPlan.facts
+        ? turnPlan.intent === 'RECALL_REQUIREMENT'
+          ? {}
+          : turnPlan.facts
         : undefined;
+    const recallsRequirement =
+      intent === 'UNKNOWN' &&
+      (asksSavedRequirement ||
+        (suppliedFacts !== undefined &&
+          turnPlan?.intent === 'RECALL_REQUIREMENT'));
     const customerDetailsTurn =
       isMenu &&
       intent === 'UNKNOWN' &&
@@ -564,7 +577,8 @@ export class PortfolioAutomationService {
     const workflowWithoutAi =
       !aiForQuestion &&
       !!sourceMessageId &&
-      (customerDetailsTurn ||
+      (recallsRequirement ||
+        customerDetailsTurn ||
         offerDecision !== null ||
         courtesyClose ||
         intent === 'BOOK' ||
@@ -649,6 +663,7 @@ export class PortfolioAutomationService {
       reply = assistantIntroduction(publicProfile.name);
       introductionOnly = true;
     } else if (asksOwnIdentity && sourceMessageId) {
+      recoverableWorkflow = true;
       // Only this contact's previously saved identity can answer the question.
       // The turn must neither fill a form field nor restart a booking.
       reply = savedCustomerIdentityOutcome(
@@ -656,6 +671,17 @@ export class PortfolioAutomationService {
           ? (previous.data.customerMemory?.customerName?.value ?? patient.name)
           : patient.name,
       );
+      portfolioAiSource = sourceMessageId;
+      portfolioAiWorkflow = true;
+    } else if (recallsRequirement && sourceMessageId) {
+      recoverableWorkflow = true;
+      const savedRequirement = previous.success
+        ? (previous.data.customerMemory?.requirement?.value ??
+          previous.data.customerMemory?.serviceInterest?.value)
+        : undefined;
+      reply = savedRequirement
+        ? `Your saved project requirement is: ${savedRequirement}.`
+        : 'I do not have your project requirement saved yet. What would you like to build?';
       portfolioAiSource = sourceMessageId;
       portfolioAiWorkflow = true;
     } else if (isAssistantIdentityQuestion(incoming)) {
@@ -722,10 +748,13 @@ export class PortfolioAutomationService {
       silentCourtesy = true;
       reply = '';
     } else if (customerDetailsTurn && sourceMessageId) {
+      recoverableWorkflow = true;
       // Do not send this customer statement through the FAQ verifier. It is
       // the user's own requirements, not a question about published facts.
       // Save an owner-visible lead only after the signed webhook is committed.
-      if (remembered.businessName || remembered.requirement) {
+      const requirement = (remembered.requirement ?? remembered.serviceInterest)
+        ?.value;
+      if (remembered.businessName || requirement) {
         await this.inquiries.recordInboundInTransaction(
           tx,
           conversation.clinicId,
@@ -741,18 +770,17 @@ export class PortfolioAutomationService {
       }
       next = initial;
       meetingOfferCreated = true;
-      const projectContext = remembered.requirement?.value
-        ? ` (${remembered.requirement.value})`
-        : '';
-      reply = remembered.businessName
-        ? `I've saved the details you shared for ${remembered.businessName.value}${projectContext}. ` +
-          'Would you like to request a meeting or add anything else?'
-        : remembered.requirement
-          ? `I've saved your project reference (${remembered.requirement.value}). Which part of that reference matters most to you? You can also request a meeting.`
+      const company = remembered.businessName?.value;
+      const companyContext = company ? ` for ${company}` : '';
+      reply = requirement
+        ? `I've saved what you want to build${companyContext} (${requirement}). What would you like it to do? You can also request a meeting.`
+        : company
+          ? `I've saved the details you shared for ${company}. Would you like to request a meeting or add anything else?`
           : 'I have noted your requirements. Would you like to discuss them here or request a meeting?';
       portfolioAiSource = sourceMessageId;
       portfolioAiWorkflow = true;
     } else if (intent === 'TALK_TO_OWNER' && sourceMessageId) {
+      recoverableWorkflow = true;
       // A customer asking to contact the owner creates a durable, owner-visible
       // case. It is NOT a staff takeover: the customer must still be able to
       // send an appointment request later without manually resuming the bot.
@@ -802,6 +830,7 @@ export class PortfolioAutomationService {
         proposedIntent === 'BOOK' ||
         ['book', 'portfolio:book'].includes(normalized))
     ) {
+      recoverableWorkflow = true;
       const onlineBooking = bookable;
       const knownName = knownCustomerName;
       const hasPreferredTime =
@@ -867,7 +896,7 @@ export class PortfolioAutomationService {
             ...(knownCompany ? { inquiryCompany: knownCompany } : {}),
             ...(hasPreferredTime ? { inquiryPreference: preference } : {}),
           };
-      const connectNotice = `Online booking timings are not configured yet, so ${publicProfile.name} will connect with you shortly.`;
+      const connectNotice = `Online booking timings are not configured yet, so you can leave a meeting request for the owner to review.`;
       const stepPrompt = !knownName
         ? inquiryStartPrompt
         : !knownCompany
@@ -891,6 +920,7 @@ export class PortfolioAutomationService {
         : initial;
       reply = portfolioBookingsList(bookings, timezone);
     } else if (intent === 'INQUIRY' && !inquiryStage) {
+      recoverableWorkflow = true;
       next = { ...initial, stage: 'INQUIRY_NAME' };
       reply = menu.text;
     } else if (
@@ -900,6 +930,9 @@ export class PortfolioAutomationService {
       next = initial;
       reply = closedPortfolioFormReply;
     } else if (inquiryStage) {
+      recoverableWorkflow =
+        !['SERVICES', 'BUSINESS_INFO', 'CUSTOM'].includes(intent) &&
+        (!looksLikeQuestion(incoming) || isWorkflowHelpQuestion(incoming));
       const meetingRequest = next.inquiryPurpose === 'MEETING';
       const validNewTime =
         preference &&
@@ -931,7 +964,6 @@ export class PortfolioAutomationService {
           content.type === 'TEXT',
           menu,
           meetingRequest,
-          publicProfile.name,
         );
         reply = turn.reply;
         if (turn.stage === 'INQUIRY_TOPIC' && inquiryStage === 'INQUIRY_NAME') {
@@ -1038,6 +1070,7 @@ export class PortfolioAutomationService {
       next.stage === 'INQUIRY_COMPANY' &&
       next.inquiryPurpose === 'MEETING'
     ) {
+      recoverableWorkflow = true;
       if (
         preference &&
         preference !== 'AMBIGUOUS' &&
@@ -1085,6 +1118,7 @@ export class PortfolioAutomationService {
       next.stage === 'INQUIRY_DATE' &&
       next.inquiryPurpose === 'MEETING'
     ) {
+      recoverableWorkflow = true;
       if (
         content.type !== 'TEXT' ||
         !preference ||
@@ -1208,6 +1242,7 @@ export class PortfolioAutomationService {
     } else if (
       ['NAME', 'MEETING_EMAIL', 'MEETING_PURPOSE'].includes(next.stage)
     ) {
+      recoverableWorkflow = true;
       const email = meetingEmailSchema.safeParse(incoming);
       const purpose = meetingPurposeSchema.safeParse(incoming);
       const type = types.find((item) => item.id === next.meetingTypeId);
@@ -1315,6 +1350,7 @@ export class PortfolioAutomationService {
       next = initial;
       reply = onlineBookingUnavailable;
     } else if (next.stage === 'TYPE') {
+      recoverableWorkflow = true;
       const selected = matchBookingTypeChoice(
         incoming,
         types,
@@ -1343,6 +1379,7 @@ export class PortfolioAutomationService {
         reply = entry.reply;
       }
     } else if (next.stage === 'DATE') {
+      recoverableWorkflow = true;
       const type = types.find((item) => item.id === next.meetingTypeId);
       const requested = isAffirmativeBookingReply(incoming)
         ? next.preference
@@ -1367,6 +1404,7 @@ export class PortfolioAutomationService {
         reply = entry.reply;
       }
     } else if (next.stage === 'SLOT') {
+      recoverableWorkflow = true;
       const type = types.find((item) => item.id === next.meetingTypeId);
       if (!type || !next.date || !policy || !bookable) {
         next = initial;
@@ -1662,7 +1700,16 @@ export class PortfolioAutomationService {
       ...(isGreeting ? { portfolioGreeting: true } : {}),
       ...(portfolioOwnerHandoffSource ? { portfolioOwnerHandoffSource } : {}),
       ...(portfolioAiSource
-        ? { portfolioAiSource, portfolioAiSideQuestion, portfolioAiWorkflow }
+        ? {
+            portfolioAiSource,
+            portfolioAiSideQuestion,
+            portfolioAiWorkflow,
+            ...(recoverableWorkflow &&
+            portfolioAiWorkflow &&
+            !portfolioAiSideQuestion
+              ? { portfolioWorkflowRecovery: true }
+              : {}),
+          }
         : {}),
     };
   }

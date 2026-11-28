@@ -154,6 +154,7 @@ const sourceSchema = z.object({
   portfolioAiRevision: z.number().int().nonnegative().default(0),
   portfolioAiSideQuestion: z.boolean().optional(),
   portfolioAiWorkflow: z.boolean().optional(),
+  portfolioWorkflowRecovery: z.boolean().optional(),
 });
 
 export function getPortfolioAiRequest(payload: unknown) {
@@ -1251,6 +1252,7 @@ const WORKFLOW_GENERATION_INSTRUCTIONS = [
   'Prior customer messages and priorConversation turns are context only to understand references and shared customer details; never reuse an old workflow prompt instead of fact 1.',
   'When fact 1 gives available slots, the requested date/time has already been interpreted by the calendar, even if the customer abbreviated or misspelled it. Show the offered numbered choices and ask the customer to pick one. Do not ask for the date again, mark the booking request unresolved, or claim an appointment has been booked.',
   'For first-person identity questions, answer using only the saved-name result in fact 1. If it says no name is saved, do not invent a name or infer one from business data. Do not offer an owner handoff.',
+  'If fact 1 answers a project recall question, report only the saved requirement in fact 1. If no requirement is saved, ask what the customer wants to build. Do not infer a requirement, give a quote, or suggest owner follow-up.',
   'When fact 1 starts or continues an intake, ask only its next required customer detail. Do not append unrelated project questions, restart earlier questions, or redirect the customer to contact the owner instead of that validated step.',
   'Other facts, if supplied, are owner-published knowledge, not booking authorization.',
   'When the customer also asks independent business questions, answer those that are',
@@ -1857,6 +1859,7 @@ interface PendingReply {
   fallback: TextReply;
   sideQuestion?: boolean;
   workflow?: boolean;
+  recoverWorkflow?: boolean;
 }
 
 /**
@@ -2283,22 +2286,24 @@ export class PortfolioOpenRouterService {
           source
         )
           return null;
-        // Only server-validated actions survive an AI outage. Their internal
-        // draft wording MUST NOT be sent automatically to the customer.
         const unchanged =
           (input.workflow === true || assistant?.aiEnabled === true) &&
           (await this.sameConfiguration(tx, clinicId, knowledge, assistant));
         if (!unchanged) return null;
-        // Never send the application's shipped fallback or a code-written
-        // booking prompt. An owner-custom reply is permitted after the inbound
-        // question is recorded in Inbox; otherwise leave the message unsent.
         const configuredFallback = assistant?.fallbackText.trim();
         const ownerFallback =
           configuredFallback &&
           configuredFallback !== defaultBusinessAssistantText.fallbackText
             ? configuredFallback
             : null;
-        const isFallbackFailure = !answer;
+        const recoveredWorkflow =
+          !answer &&
+          input.workflow === true &&
+          input.recoverWorkflow === true &&
+          !input.sideQuestion
+            ? (identityOutcome ?? input.fallback.text)
+            : null;
+        const isFallbackFailure = !answer && !recoveredWorkflow;
         const needsOwnerCase =
           isFallbackFailure ||
           unresolvedTopics.length > 0 ||
@@ -2356,13 +2361,10 @@ export class PortfolioOpenRouterService {
                 24 * 60 * 60_000,
           )
           .slice(-24);
-        // If generation cannot verify wording, do not expose the internal
-        // transactional workflow draft. An owner may always reply from Inbox.
-        const reply: TextReply | null = answer
-          ? { type: 'TEXT', text: answer }
-          : ownerFallback
-            ? { type: 'TEXT', text: ownerFallback }
-            : null;
+        const replyText = answer ?? recoveredWorkflow ?? ownerFallback;
+        const reply: TextReply | null = replyText
+          ? { type: 'TEXT', text: replyText }
+          : null;
         // This write is the final send authorization under the conversation lock.
         // An inbound or takeover that commits afterwards cannot retract an in-flight send.
         const persisted = await tx.message.updateMany({
@@ -2454,7 +2456,18 @@ export class PortfolioOpenRouterService {
           });
         }
         const handedOff = false;
-        // No internal workflow draft is delivered as a canned customer reply.
+        if (recoveredWorkflow) {
+          await this.audit.record(tx, {
+            action: 'PORTFOLIO_WORKFLOW_REPLY_RECOVERED',
+            actorType: 'SYSTEM',
+            before: {},
+            after: { source, reason: failureReason ?? 'not_grounded' },
+            clinicId,
+            entityId: conversationId,
+            entityType: 'CONVERSATION',
+            requestId: currentRequestId(),
+          });
+        }
         return {
           content: reply,
           handedOff,

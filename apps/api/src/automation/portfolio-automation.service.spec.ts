@@ -1743,7 +1743,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     const result = await service.process(
       tx as never,
       conversation,
-      { type: 'TEXT', text: 'No thanks I just want contact with your owner' },
+      {
+        type: 'TEXT',
+        text: 'No I don’t have any examples I just want talk to your owner',
+      },
       now,
       source,
       {
@@ -1764,7 +1767,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
         sourceMessageId: source,
         subject: 'Customer requested contact with the owner',
       }) as unknown,
-      'No thanks I just want contact with your owner',
+      'No I don’t have any examples I just want talk to your owner',
     );
     expect(result?.response).toHaveProperty(
       'text',
@@ -1776,6 +1779,71 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     };
     expect(update.data.mode).toBeUndefined();
   });
+
+  it.each([
+    [
+      'Ok i want website of ecommerce',
+      'PROVIDE_DETAILS',
+      'website of ecommerce',
+    ],
+    [
+      'Do you know which type of site i want ?',
+      'RECALL_REQUIREMENT',
+      'website of ecommerce',
+    ],
+  ] as const)(
+    'uses the planned customer requirement for %s',
+    async (message, intent, value) => {
+      const { service, tx, inquiries } = setup();
+      const source = 'wamid.customer-project';
+      const previouslySaved = { value, source: 'wamid.earlier-project' };
+      const recalls = intent === 'RECALL_REQUIREMENT';
+      const result = await service.process(
+        tx as never,
+        {
+          ...conversation,
+          botState: 'PORTFOLIO_MENU',
+          botContextJson: {
+            flow: 'BUSINESS_WHATSAPP_V1',
+            stage: 'MENU',
+            updatedAt: now.toISOString(),
+            ...(recalls
+              ? { customerMemory: { requirement: previouslySaved } }
+              : {}),
+          },
+        },
+        { type: 'TEXT', text: message },
+        now,
+        source,
+        {
+          clinicId,
+          sourceMessageId: source,
+          conversationId: conversation.id,
+          observedLastInboundAt: null,
+          observedLastInboundSource: null,
+          observedAutomationRevision: 0,
+          intent,
+          facts: recalls ? {} : { requirement: { value, source } },
+        },
+      );
+      expect(result?.response).toHaveProperty(
+        'text',
+        expect.stringContaining(value) as unknown,
+      );
+      expect(result?.portfolioAiWorkflow).toBe(true);
+      expect(inquiries.recordInboundInTransaction).toHaveBeenCalledTimes(
+        recalls ? 0 : 1,
+      );
+      const update = tx.conversation.updateMany.mock.lastCall?.[0] as {
+        data: { botContextJson: unknown };
+      };
+      expect(update.data.botContextJson).toMatchObject({
+        customerMemory: {
+          requirement: recalls ? previouslySaved : { value, source },
+        },
+      });
+    },
+  );
 
   it('reuses customer name, business and explicit time when starting a meeting', async () => {
     const { service, tx, meetings } = setup();
@@ -1859,7 +1927,10 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     await service.process(
       tx as never,
       conversation,
-      { type: 'TEXT', text: 'No thanks I just want contact with your owner' },
+      {
+        type: 'TEXT',
+        text: 'Could someone help me with this?',
+      },
       now,
       'wamid.current',
       {
@@ -2746,7 +2817,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
     expect(lead?.response).toHaveProperty(
       'text',
-      expect.stringContaining('Would you like to request a meeting'),
+      expect.stringContaining('You can also request a meeting.'),
     );
     const first = tx.conversation.updateMany.mock.lastCall?.[0] as {
       data: {
@@ -3187,7 +3258,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     );
   });
 
-  it('persists inquiry and sends <BusinessName> will connect with you shortly when timings are unconfigured, while scrubbing poisoned provider businessName', async () => {
+  it('persists an owner-review request when timings are unconfigured, while scrubbing poisoned provider businessName', async () => {
     const { service, tx, inquiries } = setup();
     tx.portfolioCalendar.findUnique.mockResolvedValue({
       policyJson: {
@@ -3267,7 +3338,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(secondTurn?.response).toHaveProperty(
       'text',
       expect.stringContaining(
-        'Online booking timings are not configured yet, so Solo Studio will connect with you shortly.',
+        'Online booking timings are not configured yet, so you can leave a meeting request for the owner to review.',
       ),
     );
     expect(secondTurn?.response).toHaveProperty(

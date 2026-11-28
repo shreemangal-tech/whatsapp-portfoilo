@@ -41,6 +41,7 @@ describe('Real WhatsApp screenshot regression: DMT, booking time and courtesy', 
     'I want an app like Acme and how much will it cost',
     'Can you build a website like Acme?',
     'Mujhe website banwana h',
+    'I want a photo of your work',
   ])('preserves the service question route for %s', (message) => {
     expect(
       extractExplicitCustomerFacts(message, 'source').requirement,
@@ -49,6 +50,8 @@ describe('Real WhatsApp screenshot regression: DMT, booking time and courtesy', 
 
   it.each([
     ['I want a catalogue like Arbor', 'a catalogue like Arbor'],
+    ['Ok i want website of ecommerce', 'website of ecommerce'],
+    ['I want an ecommerce website', 'an ecommerce website'],
     ['Mujhe Arbor jaisa catalogue chahiye', 'Arbor jaisa catalogue'],
   ])('records the customer reference in %s', (message, value) => {
     expect(extractExplicitCustomerFacts(message, 'source').requirement).toEqual(

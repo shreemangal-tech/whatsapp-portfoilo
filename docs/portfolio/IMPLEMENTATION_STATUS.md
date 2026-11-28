@@ -779,3 +779,15 @@ A follow-up for the live screenshot repairs common misspellings of “tomorrow�
 ## Project reference follow-ups — 28 November 2026
 
 The customer can give a named reference in an English or Hinglish project request before sharing a company name. The intake records the original requirement with its inbound message ID and asks which aspect matters most. Pricing questions still use the business-answer flow. Local webhook-to-outbound tests replay each screenshot follow-up after a clarification with the contextual planner disabled and fixture providers. They check the sent reply, saved requirement, one inquiry event on worker retry, and zero meetings. Production delivery and the original production fallback reason remain unverified.
+
+## Contextual routing for AI-enabled WhatsApp businesses — 28 November 2026
+
+V1 now uses the contextual planner by default for eligible free-text messages from AI-enabled businesses. Setting `PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED=false` still disables it. The planner interprets requests using recent turns and saved context. The application validates the resulting actions and resolves recalled project requirements from the current customer's saved state. A budget reservation for planning leaves an attempt available for the reply within the existing attempt limits. Provider failures and replies that fail verification can still use the configured owner fallback. Local verification uses fixture providers. Live model accuracy and production delivery remain to be verified.
+
+Verification passed for 917 API unit tests, 121 PostgreSQL integration tests, six API end-to-end checks, and two Chromium owner-preview journeys. API formatting, lint, type checking, and build passed.
+
+## WhatsApp workflow reply recovery — 28 November 2026
+
+The signed inbound workflow can authorize recovery for a saved requirement, customer-specific recall, owner request, or booking and inquiry step. If OpenRouter is unavailable or its wording fails verification, the outbound worker can send that exact application result after the existing freshness, tenant, configuration and messaging checks. Unanswered business questions stay on the owner fallback path. A preferred or offered time still requires the existing booking workflow to complete and recheck availability. The local outage replay uses the reported ecommerce, project recall, owner-request and appointment messages. Production WhatsApp delivery remains unverified.
+
+Verification passed for 920 API unit tests, 122 PostgreSQL integration tests, six API end-to-end checks, and two Chromium owner-preview journeys. API formatting, lint, type checking, and build passed.

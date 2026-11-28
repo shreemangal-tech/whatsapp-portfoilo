@@ -44,6 +44,7 @@ export interface QueueOutboundMessageInput {
   portfolioAiSource?: string;
   portfolioAiSideQuestion?: boolean;
   portfolioAiWorkflow?: boolean;
+  portfolioWorkflowRecovery?: boolean;
   portfolioGreeting?: boolean;
   portfolioOwnerHandoffSource?: string;
 }
@@ -338,6 +339,11 @@ export class OutboundMessageService {
                   : {}),
                 ...(rawInput.portfolioAiWorkflow
                   ? { portfolioAiWorkflow: true }
+                  : {}),
+                ...(rawInput.portfolioAiSource &&
+                rawInput.portfolioAiWorkflow &&
+                rawInput.portfolioWorkflowRecovery
+                  ? { portfolioWorkflowRecovery: true }
                   : {}),
               }
             : rawInput.portfolioTurnLease

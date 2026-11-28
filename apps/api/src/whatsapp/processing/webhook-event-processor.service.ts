@@ -53,6 +53,7 @@ interface InboundPersistenceResult {
   portfolioAiSource?: string;
   portfolioAiSideQuestion?: boolean;
   portfolioAiWorkflow?: boolean;
+  portfolioWorkflowRecovery?: boolean;
   portfolioGreeting?: boolean;
   portfolioOwnerHandoffSource?: string;
 }
@@ -252,6 +253,9 @@ export class WebhookEventProcessor {
                           : {}),
                         ...(inbound.portfolioAiWorkflow
                           ? { portfolioAiWorkflow: true }
+                          : {}),
+                        ...(inbound.portfolioWorkflowRecovery
+                          ? { portfolioWorkflowRecovery: true }
                           : {}),
                       }
                     : {}),
@@ -617,6 +621,9 @@ export class WebhookEventProcessor {
               : {}),
             ...(automation.portfolioAiWorkflow
               ? { portfolioAiWorkflow: true }
+              : {}),
+            ...(automation.portfolioWorkflowRecovery
+              ? { portfolioWorkflowRecovery: true }
               : {}),
           }
         : {}),

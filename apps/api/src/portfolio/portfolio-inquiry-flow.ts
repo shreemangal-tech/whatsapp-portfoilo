@@ -52,7 +52,6 @@ export function portfolioInquiryTurn(
   isText: boolean,
   route: { intent: BusinessAssistantIntent; text: string },
   meetingRequest = false,
-  businessName?: string,
 ): { stage: BusinessInquiryPreviewStage | 'MENU'; reply: string } {
   const { invalid, maxLength } = inquiryStages[stage];
   const reminder =
@@ -114,7 +113,7 @@ export function portfolioInquiryTurn(
   return {
     stage: 'MENU',
     reply: meetingRequest
-      ? `Your meeting request has been saved for the owner. ${businessName?.trim() ? `${businessName.trim()} will connect with you shortly.` : 'They can contact you in this chat when available.'} The requested time is not confirmed yet.`
+      ? 'Your meeting request has been saved for the owner. They can reply in this chat. The requested time is not confirmed yet.'
       : 'Your inquiry has been saved in the business inbox. ' +
         ownerReplyExpectation,
   };

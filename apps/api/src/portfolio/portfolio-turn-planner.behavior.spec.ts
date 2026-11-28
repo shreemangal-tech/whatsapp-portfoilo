@@ -170,6 +170,7 @@ describe('AI contextual understanding outside webhook transactions', () => {
       expect.stringMatching(
         /^[a-f0-9]{8}-[a-f0-9]{4}-5[a-f0-9]{3}-a[a-f0-9]{3}-[a-f0-9]{12}$/,
       ) as unknown,
+      'CONTEXT_PLANNING',
     );
   });
 
@@ -248,11 +249,13 @@ describe('AI contextual understanding outside webhook transactions', () => {
     expect(await service.prepare({ ...input, message: 'Hu' })).toBeNull();
     expect(requestStructuredAnswer).not.toHaveBeenCalled();
   });
-  it('requires explicit rollout enablement for consented multi-intent planning', async () => {
-    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', '');
+  it('plans free text by default for businesses with AI enabled', async () => {
+    vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', undefined);
     const { service } = setup();
-    await expect(service.prepare(input)).resolves.toBeNull();
-    expect(requestStructuredAnswer).not.toHaveBeenCalled();
+    await expect(service.prepare(input)).resolves.toMatchObject({
+      intent: 'PROVIDE_DETAILS',
+    });
+    expect(requestStructuredAnswer).toHaveBeenCalledTimes(1);
   });
 
   it('passes an unexpired meeting offer to the AI and keeps actions structured', async () => {

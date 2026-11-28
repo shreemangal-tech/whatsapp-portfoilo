@@ -73,6 +73,7 @@ export async function reservePortfolioAiAttempt(
   clinicId: string,
   conversationId: string,
   purpose:
+    | 'CONTEXT_PLANNING'
     | 'CUSTOMER_REPLY'
     | 'LEAD_ANALYSIS'
     | 'INTENT_COMPILATION'
@@ -188,9 +189,16 @@ export async function reservePortfolioAiAttempt(
       process.env.PORTFOLIO_LEADS_REPLY_CAPACITY_PERCENT,
       25,
     );
+    // Planning consumes the same allowance and should leave an attempt for the reply.
+    const isPlanning = purpose === 'CONTEXT_PLANNING';
     if (
       !counts ||
+      (isPlanning &&
+        (counts.daily >= limit - 1 ||
+          counts.burst >= burst - 1 ||
+          counts.active >= concurrent - 1)) ||
       (purpose !== 'CUSTOMER_REPLY' &&
+        !isPlanning &&
         shouldDeferLeadAnalysis(
           counts.daily,
           limit,

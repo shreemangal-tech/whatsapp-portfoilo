@@ -3,6 +3,13 @@ import { looksLikeQuestion } from './portfolio-inquiry-flow.js';
 import type { CustomerMemory } from './portfolio-turn-planner.service.js';
 import { isNaturalBookingRequest } from './portfolio-booking-preference.js';
 
+/** Recognize a standalone question about the customer's previously shared project. */
+export function isSavedRequirementQuestion(message: string): boolean {
+  return /^(?:(?:do you (?:know|remember)|can you tell me)\s+(?:what|which)\s+(?:(?:kind|type)\s+of\s+)?(?:project|site|website|app|application|store|requirements?)\s+(?:i|we)\s+(?:want|asked for)|(?:what|which)\s+(?:project|requirements?)\s+did\s+(?:i|we)\s+(?:share|mention))[?.!\s]*$/iu.test(
+    message,
+  );
+}
+
 /** A project requirement must not absorb a separate company-identity clause. */
 export function cleanProjectRequirement(value: string): string {
   return value
@@ -127,6 +134,7 @@ export function extractExplicitCustomerFacts(
   ) {
     const statement = message
       .trim()
+      .replace(/^(?:ok(?:ay)?|yes|sure)[,\s]+/iu, '')
       .replace(/[.!]+$/u, '')
       .trim();
     const requirement =
@@ -139,10 +147,10 @@ export function extractExplicitCustomerFacts(
     if (
       requirement &&
       requirement.length <= 160 &&
-      /\S\s+(?:like|similar to|styled after|type(?: of)?|style|jais[aei])\s+\S/iu.test(
+      /\S\s+(?:like|similar to|styled after|type(?: of)?|style|jais[aei])\s+\S|\b(?:site|website|store)\s+of\s+\S|\b(?:e-?commerce|online shopping)\s+(?:site|website|store)\b/iu.test(
         requirement,
       ) &&
-      !/^(?:to\s|information\b|details\b)|\b(?:price|pricing|quote|cost|estimate|discount|kitn[aei]|how|whether|not|nahi|nahin)\b|[@?:;]|\d{6,}/iu.test(
+      !/^(?:to\s|information\b|details\b|(?:a\s+)?(?:list|overview|summary|copy)\s+of\b)|\b(?:price|pricing|quote|cost|estimate|discount|kitn[aei]|how|whether|not|nahi|nahin)\b|[@?:;]|\d{6,}/iu.test(
         requirement,
       )
     ) {

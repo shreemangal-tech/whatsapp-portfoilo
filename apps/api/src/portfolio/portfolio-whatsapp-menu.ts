@@ -227,6 +227,13 @@ export function classifyPortfolioMenuInput(
     return 'WELCOME';
   if (assistantIdentity.test(command)) return 'WELCOME';
   if (standaloneAvailabilityCommands.has(command)) return 'BOOK';
+  // A refusal to give examples can introduce a separate, explicit owner request.
+  if (
+    /^(?:no[, ]+(?:i\s+)?(?:do not|don['’]t) have (?:any )?examples[,. ]+)?(?:i\s+(?:just\s+)?(?:want|need)\s+(?:to\s+)?|please\s+)(?:talk|speak)\s+to\s+(?:your|the)\s+owner[.!?]*$/iu.test(
+      key.normalize('NFKC'),
+    )
+  )
+    return 'TALK_TO_OWNER';
   return Object.hasOwn(intents, command)
     ? (intents[command] ?? 'UNKNOWN')
     : isNaturalBookingRequest(input)

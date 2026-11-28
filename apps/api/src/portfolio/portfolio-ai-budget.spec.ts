@@ -97,6 +97,39 @@ describe('Every model call receives its own accurate reservation', () => {
     expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
+  it.each(['CONTEXT_PLANNING', 'CUSTOMER_REPLY'] as const)(
+    'leaves the final burst attempt for a reply when reserving %s',
+    async (purpose) => {
+      vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '3');
+      try {
+        const { client, tx } = setup();
+        tx.$queryRaw
+          .mockReset()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              daily: 2,
+              burst: 2,
+              active: 0,
+              completion: 0n,
+              promptThresholdReached: false,
+              costThresholdReached: false,
+            },
+          ]);
+        const attempt = await reservePortfolioAiAttempt(
+          client as never,
+          clinicId,
+          clinicId,
+          purpose,
+        );
+        if (purpose === 'CONTEXT_PLANNING') expect(attempt).toBeNull();
+        else expect(attempt).toBeTypeOf('string');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it('rejects invalid per-call reservations instead of silently undercounting', async () => {
     const { client } = setup();
     await expect(

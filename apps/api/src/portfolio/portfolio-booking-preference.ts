@@ -175,7 +175,7 @@ export function isNaturalBookingRequest(text: string): boolean {
   )
     return true;
   return (
-    /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:(?:i|we) (?:really )?(?:need|want|would like)(?: to (?:book|schedule|arrange|reserve|make|get|have))? |(?:(?:can|could|would|will) (?:i|we|you) )?(?:please )?(?:book|schedule|arrange|reserve|make|get|have)(?: me| us)? )(?:a |an |some )?(?:booking|appointment|meeting|consultation|reservation|slot|call)\b(?:[,\s]+.*)?$/u.test(
+    /^(?:(?:hi|hello|hey)[, ]+)?(?:please )?(?:(?:i|we) (?:really )?(?:need|want|would like)(?: to (?:book|schedule|arrange|reserve|make|get|have))? |(?:(?:can|could|would|will) (?:i|we|you) )?(?:please )?(?:book|schedule|arrange|reserve|make|get|have)(?: me| us)? )(?:a |an |the |some )?(?:booking|appointment|meeting|consultation|reservation|slot|call)\b(?:[,\s]+.*)?$/u.test(
       request,
     ) ||
     /(?:^|[,.!?]\s+)(?:please\s+)?(?:(?:i|we)\s+(?:really\s+)?(?:need|want|would\s+like)\s+(?:to\s+)?(?:book|schedule|arrange|request)\s+|(?:book|schedule|arrange|request)\s+)(?:a\s+|an\s+)?(?:meeting|appointment|consultation|call)\b/u.test(
