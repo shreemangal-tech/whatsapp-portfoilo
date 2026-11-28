@@ -276,13 +276,16 @@ export async function eraseContactMemoryInTransaction(
     if (!targetFact) throw new Error('MEMORY_ERASURE_TARGET_STALE');
     if (
       (options.field !== undefined && options.field !== targetFact.field) ||
-      (options.inquiryId !== undefined && options.inquiryId !== targetFact.inquiryId)
+      (options.inquiryId !== undefined &&
+        options.inquiryId !== targetFact.inquiryId)
     )
       throw new Error('MEMORY_ERASURE_SCOPE_INVALID');
   }
 
   if (
-    options.inquiryId && (!options.field || options.field === '*') && !targetFact
+    options.inquiryId &&
+    (!options.field || options.field === '*') &&
+    !targetFact
   )
     throw new Error('MEMORY_ERASURE_SCOPE_INVALID');
   const effectiveField = options.legacyFullRetraction
@@ -331,7 +334,12 @@ export async function eraseContactMemoryInTransaction(
   let factFilter: Prisma.CustomerMemoryFactWhereInput;
   if (targetFact?.field === 'requirement') {
     const rows = await tx.customerMemoryFact.findMany({
-      where: { clinicId, contactId, field: targetFact.field, inquiryId: targetFact.inquiryId },
+      where: {
+        clinicId,
+        contactId,
+        field: targetFact.field,
+        inquiryId: targetFact.inquiryId,
+      },
       select: { id: true, supersededById: true },
     });
     const ids = new Set([targetFact.id]);
@@ -339,7 +347,11 @@ export async function eraseContactMemoryInTransaction(
     while (changed) {
       changed = false;
       for (const row of rows) {
-        if (row.supersededById && ids.has(row.supersededById) && !ids.has(row.id)) {
+        if (
+          row.supersededById &&
+          ids.has(row.supersededById) &&
+          !ids.has(row.id)
+        ) {
           ids.add(row.id);
           changed = true;
         }
@@ -351,7 +363,9 @@ export async function eraseContactMemoryInTransaction(
       clinicId,
       contactId,
       field: effectiveField,
-      ...(targetFact || effectiveInquiryId !== null ? { inquiryId: effectiveInquiryId } : {}),
+      ...(targetFact || effectiveInquiryId !== null
+        ? { inquiryId: effectiveInquiryId }
+        : {}),
     };
   } else {
     factFilter = { clinicId, contactId };
@@ -464,6 +478,7 @@ export async function eraseContactMemoryInTransaction(
     epoch,
     sourceWatermark: clock.now,
     field: effectiveField,
+    inquiryId: effectiveInquiryId,
     clearedCustomerName: clearsCustomerName,
     scope: options.legacyFullRetraction
       ? ('P1_STAGED_MEMORY_ONLY' as const)

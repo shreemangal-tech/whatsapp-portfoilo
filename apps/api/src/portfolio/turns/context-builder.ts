@@ -318,7 +318,12 @@ export class ContextBuilder {
         contactId: scope.contactId,
         memoryEpoch: lane.patient.memoryEpoch,
         AND: [
-          { OR: [{ inquiryId: null }, { inquiryId: { in: objectives.map((item) => item.id) } }] },
+          {
+            OR: [
+              { inquiryId: null },
+              { inquiryId: { in: objectives.map((item) => item.id) } },
+            ],
+          },
           { OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
         ],
         status: { in: ['ACTIVE', 'CONFLICT'] },

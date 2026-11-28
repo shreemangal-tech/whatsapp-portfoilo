@@ -47,20 +47,27 @@ function safeCustomerName(context: ReadyTurnContext): string | null {
   return name;
 }
 
-/** A customer assertion may be recalled, never used as a business claim. */
+/** Scoped customer facts may be recalled with their actual provenance. */
 export function customerRecallEvidence(context: ReadyTurnContext) {
   const facts = context.customerFacts.flatMap((fact) => {
     if (fact.status !== 'ACTIVE') return [];
     if (
       fact.inquiryId &&
       !context.objectives.some((item) => item.id === fact.inquiryId)
-    ) return [];
-    if (context.memoryConflicts.some((item) => item.inquiryId === fact.inquiryId && item.field === fact.field)) return [];
-    const expectedKind = fact.provenance === 'CUSTOMER_STATED'
-      ? 'CUSTOMER_STATED_TEXT'
-      : fact.provenance === 'OWNER_CONFIRMED'
-        ? 'OWNER_CORRECTED_TEXT'
-        : null;
+    )
+      return [];
+    if (
+      context.memoryConflicts.some(
+        (item) => item.inquiryId === fact.inquiryId && item.field === fact.field,
+      )
+    )
+      return [];
+    const expectedKind =
+      fact.provenance === 'CUSTOMER_STATED'
+        ? 'CUSTOMER_STATED_TEXT'
+        : fact.provenance === 'OWNER_CONFIRMED'
+          ? 'OWNER_CORRECTED_TEXT'
+          : null;
     if (!expectedKind) return [];
     const value = z
       .object({ kind: z.literal(expectedKind), text: z.string() })

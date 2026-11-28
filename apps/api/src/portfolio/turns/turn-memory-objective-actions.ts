@@ -377,19 +377,21 @@ export async function executeTurnMemoryAndObjectiveActions(
               ),
           );
           await syncPatientMemoryCounters();
-          const hasConflict = saved.status === 'CONFLICT' || Boolean(
-            await tx.customerMemoryFact.findFirst({
+          const hasConflict =
+            saved.status === 'CONFLICT' ||
+            Boolean(
+              await tx.customerMemoryFact.findFirst({
               where: {
                 clinicId: scope.clinicId,
                 contactId: scope.contactId,
                 inquiryId: saved.inquiryId,
                 field: saved.field,
                 memoryEpoch: liveEpoch,
-                status: 'CONFLICT',
-              },
-              select: { id: true },
-            }),
-          );
+                  status: 'CONFLICT',
+                },
+                select: { id: true },
+              }),
+            );
           if (audit) {
             await audit.record(tx, {
               action: 'CUSTOMER_MEMORY_V2_RECORDED',
@@ -572,6 +574,7 @@ export async function executeTurnMemoryAndObjectiveActions(
               status: 'ERASED',
               erasedEpoch: erased.epoch,
               ...(erased.field ? { field: erased.field } : {}),
+              ...(erased.inquiryId ? { inquiryId: erased.inquiryId } : {}),
             }),
           );
         } catch {
@@ -765,6 +768,10 @@ export async function validateMemoryActionResults(
     select: { memoryEpoch: true },
   });
   if (!contact) return false;
+  const [clock] = await tx.$queryRaw<
+    { now: Date }[]
+  >`SELECT clock_timestamp() AS now`;
+  if (!clock) return false;
   const seen = new Set<string>();
   for (const raw of results) {
     const parsed = memoryActionResultSchema.safeParse(raw);
@@ -788,6 +795,7 @@ export async function validateMemoryActionResults(
           field: rest.field,
           inquiryId: rest.inquiryId ?? null,
           status: { in: ['ACTIVE', 'CONFLICT'] },
+          OR: [{ validUntil: null }, { validUntil: { gt: clock.now } }],
         },
         select: { id: true, value: true, status: true },
       });
@@ -807,8 +815,13 @@ export async function validateMemoryActionResults(
         if (!conflict || rest.valueText !== undefined) return false;
       } else {
         const value = z.object({ text: z.string() }).safeParse(liveFact.value);
-        if (conflict || liveFact.status !== 'ACTIVE' || !value.success ||
-          value.data.text !== rest.valueText?.trim()) return false;
+        if (
+          conflict ||
+          liveFact.status !== 'ACTIVE' ||
+          !value.success ||
+          value.data.text !== rest.valueText?.trim()
+        )
+          return false;
       }
     }
     if (
@@ -826,7 +839,13 @@ export async function validateMemoryActionResults(
       rest.erasedEpoch !== undefined
     ) {
       const tombstone = await tx.customerMemoryTombstone.findFirst({
-        where: { clinicId, contactId: turn.contactId, memoryEpoch: rest.erasedEpoch, field: rest.status === 'CONTACT_ERASED' ? '*' : rest.field ?? null },
+        where: {
+          clinicId,
+          contactId: turn.contactId,
+          memoryEpoch: rest.erasedEpoch,
+          field: rest.status === 'CONTACT_ERASED' ? '*' : (rest.field ?? null),
+          inquiryId: rest.inquiryId ?? null,
+        },
         select: { id: true },
       });
       if (!tombstone) return false;

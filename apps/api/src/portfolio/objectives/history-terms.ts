@@ -15,7 +15,9 @@ export function normalizeHistoryTerms(query: string): string[] {
  */
 export function boundedHistoryTerms(query: string): string[] {
   const terms = [
-    ...new Set(query.normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []),
+    ...new Set(
+      query.normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [],
+    ),
   ].filter((term) => term.length <= 128 && /[\p{L}\p{N}]/u.test(term));
   if (terms.length <= 32) return terms;
   return terms.sort((a, b) => b.length - a.length).slice(0, 32);

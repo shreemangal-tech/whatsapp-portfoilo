@@ -1,0 +1,30 @@
+# Conversation reliability Phase 6 — advanced scoped memory
+
+Date: 2026-11-28. Branch: codex/conversation-reliability-simplification. Draft PR #15. Base: reliability Phase 5 commit cd47d03e0fd24386fc8e471d3a1aa70b072f6b46.
+
+## Implemented
+
+- Reuse the V2 structured memory store, PostgreSQL contact/objective relationships, exact source spans, independent action authorization, optimistic revisions and epoch fencing. No new business-specific fields, fixed customer data, reply text, service keywords, embeddings dependency or model choice.
+- Active objective recall: only contact facts and facts linked to an active stable contact-scoped inquiry enter the normal context. Distinct inquiry IDs remain distinct. Model instructions require the appropriate inquiry scope, actual provenance and clarification if the objective is ambiguous. Historical messages are context, not authoritative current memory.
+- Owner-confirmed corrections now have recall evidence when their value shape matches provenance; customer-stated facts retain their own provenance. Memory projection includes observed time and revision; conflicts and retracted facts are not recall evidence. Owner-corrected text is not a customer quotation.
+- Conflicting facts are available as correction/erasure targets but not settled recall evidence. The patient name projection is cleared when a contradictory assertion produces a conflict. Recording into an unresolved group returns MEMORY_CONFLICT rather than a successful settled memory claim; its projection has conflict=true, recorded=false. Explicit correction still needs current customer authorization and exact source evidence.
+- Stale duplicate source replays now reject retracted, superseded, foreign-epoch or expired values. Scope-specific erasure watermarks distinguish inquiry IDs when specified. Current database time controls replay checks; expired records are not reused as current evidence.
+- Targeted erasure validates target identity, epoch and scope before writes. A missing/stale fact cannot silently advance the epoch or masquerade as a contact-wide erase. Singleton field erasure by fact clears the field's competing and superseded versions in the same inquiry/contact scope. Additive requirement erasure follows only the selected fact's predecessor chain. Unrelated active facts survive the epoch change. This deliberately changes singleton-fact erasure semantics to field-within-scope erasure; review owner UI wording before rollout.
+- Memory-action result verification binds live fact, field, inquiry, contact, epoch, value, status and validity to the actual turn; erasure evidence matches the same contact, exact epoch, field and inquiry rather than any tenant tombstone. Conflicts cannot pass as settled memory. Inquiry references are contact-scoped.
+- Optional lexical history query now uses bounded Unicode term selection rather than aborting a turn on long grouped input. It deduplicates normalized terms, filters overlong tokens and retains up to 32 terms (longer terms preferred when over limit). Full current messages remain in primary context. Existing strict standalone normalization helper is retained.
+- No migrations, V1 retirement, runtime pin changes, deployment or new provider calls.
+
+## Verification
+
+- Source-extracted JavaScript harness: 14/14 focused checks passed (Unicode normalization, long grouped input bounds, no added vocabulary, strict helper contract, active/closed objective recall, conflict suppression, owner provenance, invalid provenance, private text exclusion, revision evidence, retraction and name conflict). TypeScript annotations removed; Zod parsing and contact redaction modeled. This is not a database or full application test.
+- Added repository tests for bounded retrieval and transactional memory conflicts, correction, owner-confirmed recall projection, stale source replay, stale-target erasure and retraction of singleton lineage. These tests have not been executed.
+- GitHub Actions run 46169445315 (commit 38cc88d6947c34f9d0056e3a27e4594e2dd4a9a9) reports validate and admin-browser failed with zero executed steps. Cause not established. Full build, lint, format, typecheck, Vitest, PostgreSQL and real-model/WhatsApp acceptance pending.
+
+## Limitations and rollout gates
+
+- Existing generic memory fields and singleton versus additive-requirement semantics remain. This is not an arbitrary fact schema or semantic embedding/vector retrieval system. History retrieval is lexical and may miss paraphrases; closed inquiries are intentionally excluded from active recall, not erased.
+- Current context keeps active memory and relevant history; large mandatory context may still defer, and the model must correctly select an objective. Prompt guidance is not proof of semantic accuracy. Expired singleton replacement and legacy memory reconciliation require further validation; no automatic migration of older conflicting display names has been performed.
+- Scoped erasure suppresses pre-watermark raw history conservatively, including unrelated old messages; surviving structured memory remains available. Existing raw message retention, historical audit records, lead artifacts, mixed-action in-turn evidence and all downstream consumers require dedicated privacy/erasure testing; this is not a claim of complete data deletion. Earlier V1 behavior and legacy full-retraction blocking remain.
+- Review singleton erasure UI, prior frozen reply compatibility and stored mutation evidence after changes; old queued envelopes may fail closed rather than send. Run all earlier phase release gates plus multi-objective budget/requirements, correction conflicts, stale replay, expired records, cross-contact and cross-tenant erasure, same-turn corrections and erasure, long Hindi/Hinglish histories, owner-confirmed recall, race conditions and delivery revalidation. Do not merge or activate V2 based solely on focused checks.
+
+Status: initial Phase 6 V2 implementation and regression coverage committed; full acceptance pending. Main branch and deployment unchanged.
