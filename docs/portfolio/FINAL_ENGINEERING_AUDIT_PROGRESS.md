@@ -60,6 +60,62 @@ Then complete dynamic dependencies, processing stress roots, privacy chronology
 and retention distinctions, fallback coverage and the isolated corpus driver.
 Run the complete cumulative suite and reconcile all eight reports at the end.
 
+### R2-J02 — result-only response reconstruction (in progress)
+
+Root cause: model evaluation unconditionally returned null for any committed
+stage, even after R2-J01 made its authorized source ledger durable. Recovery
+therefore retained safe obligations/notices but could never compose the actual
+action outcome. The existing admitted crash test proves that baseline deferral.
+
+Added turn-action-recovery.ts: under the existing scoped lane/lease transaction,
+reload current context, require active V2 and exact observed revisions, validate
+journal scope/source span bindings, known capabilities/kinds, result membership,
+post-stage memory epochs, actual booking state and live memory evidence. Legacy,
+erased, mismatched and stale records fail closed before provider input. It
+returns a rendering-only ResponseAnalysis without executable typed inputs or
+restoring the process-local mutation receipt.
+
+The model path separates preparation from its existing shared composition and
+verification pipeline. Recovery skips analysis, action authorization and all
+executors; only a fresh metered composer and independent exact-envelope verifier
+run. Existing structural/literal checks, shared-intent coverage, revision checks,
+frozen provenance and outbound policy are reused. No hardcoded recovery reply.
+Changed configuration is supplied as current context; changes during composition
+still invalidate commit. No provider calls occur while database locks are held.
+
+Executed adversarial crash matrix: 11/11 passed. Journaled booking recomposes,
+verifies and sends exactly once; duplicate processor/send calls do not duplicate
+the appointment or envelope. Legacy, source change, erasure, stale meeting,
+foreign binding, takeover and verifier rejection do not produce a false reply.
+Lease loss after composition rejects the old commit; a new fenced claim
+recomposes/verifies without rerunning the booking. Current config before recovery
+is accepted; a mid-composition config change blocks staging. First matrix was
+8/9 because the takeover fixture expected a deferred turn instead of the actual
+authoritative lane rejection; fixture now explicitly asserts that rejection and
+zero new provider/model calls, preserving takeover enforcement.
+
+Evidence: audit-r2-recovery-{crash,adversarial,adversarial-current}.log;
+the final matrix is 11 passed, 30 filtered out, not 41 executed cases. API units
+1005/1005 passed; strict typecheck, build and changed-source/fixture lint passed.
+Initial preparation union typing and redundant-condition lint failures were
+corrected with an explicit internal prepared-result type, not casts or disabled
+checks. Final affected integration passed 78/78 across the complete turn-store,
+booking and memory-erasure files (71.43 s). A requested webhook filename filter
+was unmatched; its actual webhook.integration-spec.ts was then executed
+separately and passed 43/43 (30.49 s). These are 121 distinct executed integration
+tests across four files, not a single 121-test invocation. Logs:
+audit-r2-recovery-integration.log and audit-r2-recovery-webhook.log. Formatting
+and git diff whitespace checks passed before this checkpoint commit.
+
+Priority 1 remains active: memory-specific crash reconstruction, partially
+completed stages and the complete boundary/fault matrix still require evidence.
+Persisted reads and pending operation dependency resumption are not claimed
+complete. Prior legacy journals still safely defer. Priority 2–6 implementation,
+stress roots, privacy retention/chronology, fallback audit, isolated corpus
+driver and final cumulative/report reconciliation remain part of the full goal.
+The crash matrix verifies frozen text dispatch; lifecycle of fallback utility
+notices, including stale meeting state, still needs direct worker evidence.
+
 ### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:

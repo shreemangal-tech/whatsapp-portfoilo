@@ -49,6 +49,7 @@ export const actionJournalSchema = z.strictObject({
 
 const digest = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export const actionJournalDigest = digest;
 
 const stageCapabilities = {
   booking: new Set([

@@ -1,5 +1,5 @@
 import type { Prisma } from '@clinic/database';
-import type { Analysis } from './analysis-contract.js';
+import type { ResponseAnalysis } from './analysis-contract.js';
 import type { PortfolioAiCallOutcome } from '../portfolio-ai-budget.js';
 import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { hasStoredActionResults } from './turn-action-authorization.js';
@@ -143,7 +143,7 @@ export async function alreadyAcknowledgedRecovery(
  * must still accept the exact text; a generator label grants no send bypass.
  */
 export function clarificationSpans(
-  segments: readonly Analysis['segments'][number][],
+  segments: readonly ResponseAnalysis['accepted'][number][],
   units: readonly { spanIds: readonly string[] }[],
 ): string[] {
   return [...new Set(units.flatMap((unit) => unit.spanIds))].filter((span) => {

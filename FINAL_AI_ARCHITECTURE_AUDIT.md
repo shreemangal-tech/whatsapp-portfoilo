@@ -31,6 +31,14 @@ copy of customer text/values. It is not an execution or send authorization.
 Full composition recovery remains in progress; the earlier crash-gap description
 above is the reproduced baseline. See the persistent report for current tests.
 
+R2-J02 now reconstructs a journaled booking reply through the same metered
+composer, independent verifier and frozen dispatch path. Its scoped read-only
+loader validates source bindings, epoch and actual result state, and returns
+rendering intents without executable inputs or mutation receipts. Eleven
+adversarial PostgreSQL cases passed, including post-composition lease loss and
+reclaim; stale/erased/takeover/rejected cases cannot send a false confirmation.
+Full memory/partial-stage/boundary recovery and Round 2 acceptance remain active.
+
 `apps/api/src/whatsapp/processing/webhook-event-processor.service.ts` reads
 `portfolioAutomationRuntime` before planning and again inside the tenant-scoped
 ingress transaction. With no V2 pin, existing V1 planning/automation applies.

@@ -105,6 +105,18 @@ export const analysisSchema = z.strictObject({
   ),
 });
 export type Analysis = z.infer<typeof analysisSchema>;
+/** Rendering-only intent ledger: deliberately lacks executable action inputs. */
+export interface ResponseAnalysis {
+  accepted: {
+    id: string;
+    spanIds: string[];
+    kind: string;
+    evidenceRefs: string[];
+    action: { capability: string; input?: unknown };
+    topic?: string;
+  }[];
+  unresolvedSpanIds: string[];
+}
 export interface AnalysisReferences {
   spans: ReadonlySet<string>;
   evidence: ReadonlySet<string>;
@@ -371,7 +383,7 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
  * claims still require the independent semantic verifier.
  */
 export function unitCoversIntentSegments(
-  segments: readonly Analysis['segments'][number][],
+  segments: readonly ResponseAnalysis['accepted'][number][],
   unit: { spanIds: readonly string[]; evidenceIds: readonly string[] },
   actionEvidence: readonly { segmentId: string; evidenceId: string }[],
 ): boolean {

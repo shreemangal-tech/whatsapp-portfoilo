@@ -93,6 +93,17 @@ audit or raw message records were silently deleted to improve acceptance.
 
 ## Remaining release limitations
 
+Round 2 R2-J01/R2-J02 addresses the unconditional committed-action refusal in
+the V2 model service. Journaled booking outcomes can now be recomposed and
+independently verified from current context and actual committed results,
+without invoking analyzers/authorization/executors again. The read-only loader
+checks scoped source bindings, epochs and live result validity; legacy or invalid
+journals remain safe deferrals. Eleven PostgreSQL crash/fault variants passed,
+including configuration changes and a second claim after lease loss following
+composition. Full memory/partial-stage and Round 2 completion remain unproven;
+see the persistent report. These tests are deterministic-provider engineering
+evidence, not real-model intelligence or live WhatsApp acceptance.
+
 Final M08 broad-run stability finding: API 412/415 passed, with two unchanged
 20-second V1 original/Hindi replay timeouts and one TURN_GROUP_INPUT_INVALID in
 the complete same-span FAQ/read case (`grouping-policy.ts:48`, via

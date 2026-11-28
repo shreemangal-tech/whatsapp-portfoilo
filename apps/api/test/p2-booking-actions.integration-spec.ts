@@ -1,3 +1,5 @@
+import { eraseContactMemory } from '../src/portfolio/turns/memory-store.js';
+import { actionJournalSchema } from '../src/portfolio/turns/turn-action-journal.js';
 import { applyActionAuthorization } from '../src/portfolio/turns/turn-action-authorization.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
@@ -2491,202 +2493,383 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     ).toBe(1);
   });
 
-  it('commits booking atomically and preserves recovery accountability after a worker crash', async () => {
-    const biz = await setupBusiness({ mode: 'INSTANT' });
-    const day = futureDayIso(5);
-    const startsAt = `${day}T09:00:00.000Z`;
-    const modelCalls = stubOpenRouter((schemaName, input) =>
-      buildReadAvailabilityReply(schemaName, input, biz.typeId, day),
-    );
-    const offer = await sendAvailabilityOffer(biz, `Availability on ${day}?`);
-    const slotRef = offeredSlotRef(
-      biz.clinicId,
-      offer.conversationId,
-      biz.typeId,
-      startsAt,
-    );
-    // Stop only the worker at its boundary; preserve signed ingress, durable
-    // admission and grouping before simulating a crash after the real commit.
-    const processor = app.get(PortfolioTurnProcessorService);
-    const pausedWorker = vi
-      .spyOn(processor, 'processNext')
-      .mockResolvedValue(undefined);
-    let sourceEventId: string;
-    try {
-      sourceEventId = (await ingestAndProcessTurn(biz, 'Book 09:00 UTC'))
-        .eventId;
-    } finally {
-      pausedWorker.mockRestore();
-    }
-    const setupMsg = await db.client.message.findFirstOrThrow({
-      where: { clinicId: biz.clinicId, providerMessageId: sourceEventId },
-    });
-    const scope = {
-      clinicId: biz.clinicId,
-      contactId: biz.patientId,
-      conversationId: offer.conversationId,
-    };
-    const store = new DurableTurnStore(db.client);
-    await store.stage(scope, [setupMsg.id]);
-    const lease = must(
-      await store.claim(scope, 'direct-worker', 60_000),
-      'Expected lease',
-    );
-    const refreshed = await new ContextBuilder(db.client).build(scope, lease);
-    if (refreshed.status !== 'READY')
-      throw new Error('Expected refreshed READY');
-    expect(refreshed.offeredSlots).toContainEqual(
-      expect.objectContaining({ slotRef, startsAt }),
-    );
-    const span = must(
-      buildTurnSpans([{ id: setupMsg.id, text: 'Book 09:00 UTC' }])[0],
-    );
-    const plan = applyActionAuthorization(
-      {
-        accepted: [
-          {
-            id: 'seg-1',
-            spanIds: [span.id],
-            topic: 'Book',
-            kind: 'ACTION',
-            evidenceRefs: ['business-profile'],
-            action: {
-              capability: 'CONFIRM_BOOKING',
-              input: { slotRef, confirmationSpanId: span.id },
+  it.each([
+    'legacy',
+    'journal',
+    'configuration',
+    'configuration-during-composition',
+    'expired-after-composition',
+    'rejected',
+    'source-changed',
+    'erased',
+    'stale-result',
+    'foreign-scope',
+    'takeover',
+  ] as const)(
+    'commits booking atomically and recovers after a worker crash (%s)',
+    async (mode) => {
+      const biz = await setupBusiness({ mode: 'INSTANT' });
+      const shouldRecover =
+        mode === 'journal' ||
+        mode === 'configuration' ||
+        mode === 'expired-after-composition';
+      const expectedCalls =
+        mode === 'expired-after-composition'
+          ? 4
+          : shouldRecover ||
+              mode === 'rejected' ||
+              mode === 'configuration-during-composition'
+            ? 2
+            : 0;
+      let expiredDuringComposition = false;
+      const day = futureDayIso(5);
+      const startsAt = `${day}T09:00:00.000Z`;
+      const modelCalls = stubOpenRouter((schemaName, input) => {
+        const action = input.actionResults?.[0];
+        if (action) {
+          if (schemaName === 'portfolio_turn_composition') {
+            const composed = {
+              units: [
+                {
+                  id: 'recovered',
+                  spanIds: [must(input.spans[0]).id],
+                  evidenceIds: [action.evidenceId],
+                  text: `Confirmed on ${must(action.localDate)} at ${must(action.localStart)} UTC.`,
+                },
+              ],
+            };
+            if (mode === 'configuration-during-composition')
+              return db.client.clinic
+                .update({
+                  where: { id: biz.clinicId },
+                  data: { name: 'Changed during recovery fixture' },
+                })
+                .then(() => composed);
+            if (
+              mode === 'expired-after-composition' &&
+              !expiredDuringComposition
+            ) {
+              expiredDuringComposition = true;
+              return db.client.conversationTurn
+                .update({
+                  where: { id: lease.turnId },
+                  data: {
+                    leaseClaimedAt: new Date(Date.now() - 60_000),
+                    leaseExpiresAt: new Date(Date.now() - 1000),
+                  },
+                })
+                .then(() => composed);
+            }
+            return composed;
+          }
+          if (schemaName === 'portfolio_turn_verification')
+            return {
+              replyAccepted: mode !== 'rejected',
+              units: [{ id: 'recovered', accepted: mode !== 'rejected' }],
+            };
+          throw new Error(
+            'Recovery must not analyze or authorize another mutation',
+          );
+        }
+        return buildReadAvailabilityReply(schemaName, input, biz.typeId, day);
+      });
+      const offer = await sendAvailabilityOffer(biz, `Availability on ${day}?`);
+      const slotRef = offeredSlotRef(
+        biz.clinicId,
+        offer.conversationId,
+        biz.typeId,
+        startsAt,
+      );
+      // Stop only the worker at its boundary; preserve signed ingress, durable
+      // admission and grouping before simulating a crash after the real commit.
+      const processor = app.get(PortfolioTurnProcessorService);
+      const pausedWorker = vi
+        .spyOn(processor, 'processNext')
+        .mockResolvedValue(undefined);
+      let sourceEventId: string;
+      try {
+        sourceEventId = (await ingestAndProcessTurn(biz, 'Book 09:00 UTC'))
+          .eventId;
+      } finally {
+        pausedWorker.mockRestore();
+      }
+      const setupMsg = await db.client.message.findFirstOrThrow({
+        where: { clinicId: biz.clinicId, providerMessageId: sourceEventId },
+      });
+      const scope = {
+        clinicId: biz.clinicId,
+        contactId: biz.patientId,
+        conversationId: offer.conversationId,
+      };
+      const store = new DurableTurnStore(db.client);
+      await store.stage(scope, [setupMsg.id]);
+      const lease = must(
+        await store.claim(scope, 'direct-worker', 60_000),
+        'Expected lease',
+      );
+      const refreshed = await new ContextBuilder(db.client).build(scope, lease);
+      if (refreshed.status !== 'READY')
+        throw new Error('Expected refreshed READY');
+      expect(refreshed.offeredSlots).toContainEqual(
+        expect.objectContaining({ slotRef, startsAt }),
+      );
+      const span = must(
+        buildTurnSpans([{ id: setupMsg.id, text: 'Book 09:00 UTC' }])[0],
+      );
+      const plan = applyActionAuthorization(
+        {
+          accepted: [
+            {
+              id: 'seg-1',
+              spanIds: [span.id],
+              topic: 'Book',
+              kind: 'ACTION',
+              evidenceRefs: ['business-profile'],
+              action: {
+                capability: 'CONFIRM_BOOKING',
+                input: { slotRef, confirmationSpanId: span.id },
+              },
             },
-          },
-        ],
-        unresolvedSpanIds: [],
-      },
-      { decisions: [{ segmentId: 'seg-1', authorized: true }] },
-      scope,
-      lease,
-    );
-    await db.client.conversationTurn.update({
-      where: { id: lease.turnId },
-      data: { segments: { actionJournal: { version: -1 } } },
-    });
-    await expect(
-      executeTurnBookingActions(
+          ],
+          unresolvedSpanIds: [],
+        },
+        { decisions: [{ segmentId: 'seg-1', authorized: true }] },
+        scope,
+        lease,
+      );
+      await db.client.conversationTurn.update({
+        where: { id: lease.turnId },
+        data: { segments: { actionJournal: { version: -1 } } },
+      });
+      await expect(
+        executeTurnBookingActions(
+          db,
+          undefined,
+          scope,
+          lease,
+          plan,
+          refreshed.revisions,
+        ),
+      ).rejects.toMatchObject({ name: 'ZodError' });
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(0);
+      await db.client.conversationTurn.update({
+        where: { id: lease.turnId },
+        data: { segments: {} },
+      });
+      const res1 = await executeTurnBookingActions(
         db,
         undefined,
         scope,
         lease,
         plan,
         refreshed.revisions,
-      ),
-    ).rejects.toMatchObject({ name: 'ZodError' });
-    expect(
-      await db.client.portfolioMeeting.count({
-        where: { clinicId: biz.clinicId },
-      }),
-    ).toBe(0);
-    await db.client.conversationTurn.update({
-      where: { id: lease.turnId },
-      data: { segments: {} },
-    });
-    const res1 = await executeTurnBookingActions(
-      db,
-      undefined,
-      scope,
-      lease,
-      plan,
-      refreshed.revisions,
-    );
-    expect(res1?.actionResults[0]?.status).toBe('CONFIRMED');
-    const journaled = await db.client.conversationTurn.findUniqueOrThrow({
-      where: { id: lease.turnId },
-    });
-    expect(journaled.segments).toMatchObject({
-      actionJournal: {
-        version: 1,
-        scope: { ...scope, turnId: lease.turnId },
-        sourceSpans: [
-          {
-            id: span.id,
-            messageId: setupMsg.id,
-            startUtf16: 0,
-            endUtf16: 'Book 09:00 UTC'.length,
-          },
-        ],
-        accepted: [
-          {
-            id: 'seg-1',
-            spanIds: [span.id],
-            kind: 'ACTION',
-            capability: 'CONFIRM_BOOKING',
-          },
-        ],
-        unresolvedSpanIds: [],
-        stages: {
-          booking: {
-            resultEvidenceIds: res1?.actionResults.map(
-              (result) => result.evidenceId,
-            ),
-            memoryEpoch: 0,
+      );
+      expect(res1?.actionResults[0]?.status).toBe('CONFIRMED');
+      const journaled = await db.client.conversationTurn.findUniqueOrThrow({
+        where: { id: lease.turnId },
+      });
+      expect(journaled.segments).toMatchObject({
+        actionJournal: {
+          version: 1,
+          scope: { ...scope, turnId: lease.turnId },
+          sourceSpans: [
+            {
+              id: span.id,
+              messageId: setupMsg.id,
+              startUtf16: 0,
+              endUtf16: 'Book 09:00 UTC'.length,
+            },
+          ],
+          accepted: [
+            {
+              id: 'seg-1',
+              spanIds: [span.id],
+              kind: 'ACTION',
+              capability: 'CONFIRM_BOOKING',
+            },
+          ],
+          unresolvedSpanIds: [],
+          stages: {
+            booking: {
+              resultEvidenceIds: res1?.actionResults.map(
+                (result) => result.evidenceId,
+              ),
+              memoryEpoch: 0,
+            },
           },
         },
-      },
-    });
-    const after = await new ContextBuilder(db.client).build(scope, lease);
-    if (after.status !== 'READY') throw new Error('Expected READY');
-    expect(after.hasCommittedActionResults).toBe(true);
-    await expect(
-      executeTurnBookingActions(
-        db,
-        undefined,
-        scope,
-        lease,
-        plan,
-        after.revisions,
-      ),
-    ).rejects.toThrow('TURN_ACTION_RECOVERY_REQUIRED');
-    expect(
-      await db.client.portfolioMeeting.count({
-        where: { clinicId: biz.clinicId },
-      }),
-    ).toBe(1);
-    const callsBeforeRecovery = modelCalls.mock.calls.length;
-    await db.client.conversationTurn.update({
-      where: { id: lease.turnId },
-      data: {
-        leaseClaimedAt: new Date(Date.now() - 60_000),
-        leaseExpiresAt: new Date(Date.now() - 1000),
-      },
-    });
-    await processor.processNext(scope);
-    await processor.processNext(scope);
-    expect(modelCalls.mock.calls).toHaveLength(callsBeforeRecovery);
-    expect(
-      await db.client.portfolioMeeting.count({
-        where: { clinicId: biz.clinicId },
-      }),
-    ).toBe(1);
-    expect(
-      await db.client.portfolioMeetingNotice.count({
-        where: { clinicId: biz.clinicId, kind: 'CONFIRMED' },
-      }),
-    ).toBe(1);
-    expect(
-      await db.client.conversationTurn.findUniqueOrThrow({
+      });
+      const after = await new ContextBuilder(db.client).build(scope, lease);
+      if (after.status !== 'READY') throw new Error('Expected READY');
+      expect(after.hasCommittedActionResults).toBe(true);
+      await expect(
+        executeTurnBookingActions(
+          db,
+          undefined,
+          scope,
+          lease,
+          plan,
+          after.revisions,
+        ),
+      ).rejects.toThrow('TURN_ACTION_RECOVERY_REQUIRED');
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(1);
+      if (mode === 'legacy') {
+        const raw = journaled.segments;
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+          throw new Error('Expected stored results');
+        const { actionJournal: removed, ...legacySegments } = raw;
+        expect(removed).toBeDefined();
+        await db.client.conversationTurn.update({
+          where: { id: lease.turnId },
+          data: { segments: legacySegments },
+        });
+      }
+      if (mode === 'configuration')
+        await db.client.clinic.update({
+          where: { id: biz.clinicId },
+          data: { name: 'Updated published fixture identity' },
+        });
+      if (mode === 'source-changed')
+        await db.client.message.update({
+          where: { id: setupMsg.id },
+          data: { textBody: 'Do not book this appointment' },
+        });
+      if (mode === 'erased')
+        await eraseContactMemory(
+          db.client,
+          biz.clinicId,
+          biz.patientId,
+          'OWNER',
+        );
+      if (mode === 'stale-result')
+        await db.client.portfolioMeeting.updateMany({
+          where: { clinicId: biz.clinicId },
+          data: { status: 'CANCELLED' },
+        });
+      if (mode === 'foreign-scope') {
+        const raw = journaled.segments;
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+          throw new Error('Expected stored results');
+        const journal = actionJournalSchema.parse(raw.actionJournal);
+        await db.client.conversationTurn.update({
+          where: { id: lease.turnId },
+          data: {
+            segments: {
+              ...raw,
+              actionJournal: {
+                ...journal,
+                scope: { ...journal.scope, contactId: randomUUID() },
+              },
+            },
+          },
+        });
+      }
+      if (mode === 'takeover')
+        await db.client.conversation.update({
+          where: { id: scope.conversationId },
+          data: {
+            mode: 'HUMAN',
+            takenOverAt: new Date(),
+            automationRevision: { increment: 1 },
+          },
+        });
+      const callsBeforeRecovery = modelCalls.mock.calls.length;
+      await db.client.conversationTurn.update({
         where: { id: lease.turnId },
-      }),
-    ).toMatchObject({
-      status: 'DEFERRED',
-      terminalReason: 'ACTION_RECOVERY_REQUIRED',
-      leaseOwner: null,
-    });
-    expect(
-      await db.client.responseObligation.findMany({
-        where: { sourceTurnId: lease.turnId },
-      }),
-    ).toEqual([
-      expect.objectContaining({ sourceMessageId: setupMsg.id, state: 'OPEN' }),
-    ]);
-    expect(
-      await db.client.portfolioTurnEnvelope.count({
-        where: { turnId: lease.turnId },
-      }),
-    ).toBe(0);
-  });
+        data: {
+          leaseClaimedAt: new Date(Date.now() - 60_000),
+          leaseExpiresAt: new Date(Date.now() - 1000),
+        },
+      });
+      if (mode === 'takeover') {
+        await expect(processor.processNext(scope)).rejects.toThrow(
+          'TURN_LANE_NOT_AVAILABLE',
+        );
+        expect(modelCalls.mock.calls).toHaveLength(callsBeforeRecovery);
+        expect(
+          await db.client.portfolioTurnEnvelope.count({
+            where: { turnId: lease.turnId },
+          }),
+        ).toBe(0);
+        expect(
+          await db.client.portfolioMeeting.count({
+            where: { clinicId: biz.clinicId },
+          }),
+        ).toBe(1);
+        expect(metaHttp.requests).toHaveLength(1);
+        return;
+      }
+      if (mode === 'expired-after-composition')
+        await expect(processor.processNext(scope)).rejects.toThrow(
+          'TURN_LEASE_LOST',
+        );
+      await processor.processNext(scope);
+      await processor.processNext(scope);
+      expect(modelCalls.mock.calls).toHaveLength(
+        callsBeforeRecovery + expectedCalls,
+      );
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(1);
+      expect(
+        await db.client.portfolioMeetingNotice.count({
+          where: { clinicId: biz.clinicId, kind: 'CONFIRMED' },
+        }),
+      ).toBe(shouldRecover ? 0 : 1);
+      expect(
+        await db.client.conversationTurn.findUniqueOrThrow({
+          where: { id: lease.turnId },
+        }),
+      ).toMatchObject({
+        status: shouldRecover ? 'COMMITTED' : 'DEFERRED',
+        ...(mode === 'legacy'
+          ? { terminalReason: 'ACTION_RECOVERY_REQUIRED' }
+          : {}),
+        leaseOwner: null,
+      });
+      expect(
+        await db.client.responseObligation.findMany({
+          where: { sourceTurnId: lease.turnId },
+        }),
+      ).toEqual([
+        expect.objectContaining({
+          sourceMessageId: setupMsg.id,
+          state: shouldRecover ? 'PLANNED' : 'OPEN',
+        }),
+      ]);
+      expect(
+        await db.client.portfolioTurnEnvelope.count({
+          where: { turnId: lease.turnId },
+        }),
+      ).toBe(shouldRecover ? 1 : 0);
+      if (shouldRecover) {
+        const envelope = await db.client.portfolioTurnEnvelope.findFirstOrThrow(
+          { where: { turnId: lease.turnId } },
+        );
+        const job = {
+          clinicId: biz.clinicId,
+          messageId: envelope.messageId,
+          whatsappConnectionId: biz.connectionId,
+        };
+        await app.get(OutboundMessageProcessor).process(job);
+        await app.get(OutboundMessageProcessor).process(job);
+        expect(metaHttp.requests).toHaveLength(2);
+        expect(
+          await db.client.message.findUniqueOrThrow({
+            where: { id: envelope.messageId },
+          }),
+        ).toMatchObject({ status: 'SENT', outboundSendState: 'ACKNOWLEDGED' });
+      }
+    },
+  );
 });
