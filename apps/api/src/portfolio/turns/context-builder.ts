@@ -93,9 +93,9 @@ export class ContextBuilder {
     lease: TurnLease,
     options?: TurnLaneOptions,
   ) {
-    await lockTurnLane(tx, raw, options);
+    const locked = await lockTurnLane(tx, raw, options);
     await assertCurrentLease(tx, raw, lease);
-    return this.readSnapshot(tx, raw, lease.turnId, lease.fence, options);
+    return this.readSnapshot(tx, locked, lease.turnId, lease.fence, options);
   }
 
   /** Read-only dispatch snapshot; committed state never grants send permission itself. */
@@ -105,22 +105,23 @@ export class ContextBuilder {
     turnId: string,
     options?: TurnLaneOptions,
   ) {
-    await lockTurnLane(tx, raw, options);
+    const locked = await lockTurnLane(tx, raw, options);
     const turn = await tx.conversationTurn.findFirstOrThrow({
       where: { ...raw, id: turnId, status: 'COMMITTED' },
       select: { leaseFence: true },
     });
-    return this.readSnapshot(tx, raw, turnId, turn.leaseFence, options);
+    return this.readSnapshot(tx, locked, turnId, turn.leaseFence, options);
   }
 
   private async readSnapshot(
     tx: Prisma.TransactionClient,
-    raw: TurnScope,
+    locked: Awaited<ReturnType<typeof lockTurnLane>>,
     turnId: string,
     fence: bigint,
     options?: TurnLaneOptions,
   ) {
-    const { scope, lane } = await lockTurnLane(tx, raw, options);
+    // Reuse locks acquired inside this same transaction, never across turns.
+    const { scope, lane } = locked;
     const runtimePin = await tx.portfolioAutomationRuntime.findUnique({
       where: { clinicId: scope.clinicId },
       select: { engineVersion: true, phase: true, revision: true },
