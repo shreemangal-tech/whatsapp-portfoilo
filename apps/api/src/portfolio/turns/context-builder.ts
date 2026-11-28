@@ -234,6 +234,7 @@ export class ContextBuilder {
         subject: true,
         status: true,
         revision: true,
+        createdAt: true,
         updatedAt: true,
       },
       orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
@@ -265,7 +266,9 @@ export class ContextBuilder {
         endUtf16: true,
         sourceInput: {
           select: {
-            message: { select: { textBody: true, messageType: true } },
+            message: {
+              select: { textBody: true, messageType: true, createdAt: true },
+            },
           },
         },
       },
@@ -293,9 +296,12 @@ export class ContextBuilder {
         // Redact against the full source: a span may contain only part of a
         // phone or email split across boundaries. Preserve the server span ID.
         excerpt:
-          redactConversationContacts(text) === text
-            ? excerpt
-            : '[contact-redacted source]',
+          tombstoneWatermark &&
+          sourceInput.message.createdAt <= tombstoneWatermark
+            ? '[memory-redacted source]'
+            : redactConversationContacts(text) === text
+              ? excerpt
+              : '[contact-redacted source]',
         messageType: sourceInput.message.messageType,
       };
     });
@@ -536,6 +542,10 @@ export class ContextBuilder {
         ['obligations', hash(obligationRows)],
         ['memory', hash(memory)],
         ['inbound', hash(spans)],
+        [
+          'inboundTiming',
+          hash(inbound.map(({ id, receivedAt }) => ({ id, receivedAt }))),
+        ],
         ['dialogue', hash(recent)],
         ['runtime', hash(runtimePin)],
         ['history', hash(historicalEvidence)],

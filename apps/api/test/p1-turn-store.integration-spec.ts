@@ -278,6 +278,17 @@ describe('P1 durable turn and context staging integration', () => {
     };
     expect(customerRecallEvidence(conflicting)).toEqual([]);
     expect(projectTurnModelContext(conflicting).customerIdentity.name).toBeNull();
+    const privateFact = {
+      ...current,
+      customerFacts: current.customerFacts.map((item) => ({
+        ...item,
+        value: { kind: 'CUSTOMER_STATED_TEXT', text: 'private@example.test' },
+      })),
+    };
+    expect(turnContextEvidence(privateFact).has(reference)).toBe(false);
+    expect(JSON.stringify(projectTurnModelContext(privateFact))).not.toContain(
+      'private@example.test',
+    );
     await retractStagedContactMemory(
       db,
       scope.clinicId,

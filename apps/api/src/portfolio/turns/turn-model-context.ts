@@ -194,7 +194,11 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
     })),
     objectives: context.objectives.map((objective) => ({
       ...objective,
-      subject: redactConversationContacts(objective.subject),
+      subject:
+        context.tombstoneWatermark &&
+        objective.createdAt <= context.tombstoneWatermark
+          ? '[memory-redacted objective]'
+          : redactConversationContacts(objective.subject),
     })),
     obligations: context.obligations,
     recentDialogue: context.recentDialogue,
