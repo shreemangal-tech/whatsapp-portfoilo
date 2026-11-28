@@ -66,10 +66,10 @@ const actionSchema = z.discriminatedUnion('capability', [
     input: z.strictObject({
       factRef: reference,
       sourceSpanId: reference,
-      messageId: reference.optional(),
-      startUtf16: z.number().int().min(0).optional(),
-      endUtf16: z.number().int().min(1).optional(),
-      quote: z.string().trim().min(1).max(300).optional(),
+      messageId: reference,
+      startUtf16: z.number().int().min(0),
+      endUtf16: z.number().int().min(1),
+      quote: z.string().trim().min(1).max(300),
     }),
   }),
   z.strictObject({
@@ -252,9 +252,8 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
           known.memoryFacts.has(action.input.factRef) &&
           anchored(action.input.sourceSpanId) &&
           matchesSource(action.input) &&
-          (action.input.messageId === undefined ||
-            !known.messages ||
-            known.messages.has(action.input.messageId))
+          action.input.endUtf16 > action.input.startUtf16 &&
+          (!known.messages || known.messages.has(action.input.messageId))
         );
       case 'ERASE_MEMORY':
         return (

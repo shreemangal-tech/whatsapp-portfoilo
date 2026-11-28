@@ -449,15 +449,19 @@ export async function executeTurnMemoryAndObjectiveActions(
         const span = turnSpans.find(
           (item) => item.id === action.input.sourceSpanId,
         );
-        const messageId = action.input.messageId ?? span?.messageId;
-        const quote = action.input.quote ?? span?.rawText.trim() ?? '';
-        const spanLeadingOffset =
-          span && quote.length > 0 ? span.rawText.indexOf(quote) : 0;
-        const startUtf16 =
-          action.input.startUtf16 ??
-          (span ? span.startUtf16 + Math.max(0, spanLeadingOffset) : 0);
-        const endUtf16 = action.input.endUtf16 ?? startUtf16 + quote.length;
-        if (!priorFact || !messageId || !quote.length) {
+        const { messageId, quote, startUtf16, endUtf16 } = action.input;
+        if (
+          !priorFact ||
+          !span ||
+          messageId !== span.messageId ||
+          startUtf16 < span.startUtf16 ||
+          endUtf16 > span.endUtf16 ||
+          endUtf16 <= startUtf16 ||
+          span.rawText.slice(
+            startUtf16 - span.startUtf16,
+            endUtf16 - span.startUtf16,
+          ) !== quote
+        ) {
           results.push(
             buildResult({
               turnId: lease.turnId,

@@ -248,6 +248,39 @@ describe('Generic analyzer proposal boundary', () => {
     ).toBe(true);
   });
 
+  it('requires an exact current value for a memory correction, never a whole-sentence fallback', () => {
+    const scoped: AnalysisReferences = {
+      ...known,
+      currentSpans: new Set(['s1']),
+      messages: new Set(['message']),
+      currentSourceRanges: new Map([
+        ['s1', { messageId: 'message', startUtf16: 0, endUtf16: 18, rawText: 'My name is Rohan.' }],
+      ]),
+    };
+    const correction = {
+      ...segment,
+      kind: 'CORRECTION',
+      action: {
+        capability: 'CORRECT_MEMORY',
+        input: {
+          factRef: 'memory', sourceSpanId: 's1', messageId: 'message',
+          startUtf16: 11, endUtf16: 16, quote: 'Rohan',
+        },
+      },
+    };
+    expect(validateAnalysis({ segments: [correction] }, scoped).accepted)
+      .toEqual([correction]);
+    for (const input of [
+      { factRef: 'memory', sourceSpanId: 's1' },
+      { ...correction.action.input, quote: 'Rahul' },
+      { ...correction.action.input, messageId: 'another-message' },
+    ]) {
+      expect(validateAnalysis({
+        segments: [{ ...correction, action: { ...correction.action, input } }],
+      }, scoped).accepted).toEqual([]);
+    }
+  });
+
   it('does not accept model-selected tenant or arbitrary action input', () => {
     expect(
       validateAnalysis(
