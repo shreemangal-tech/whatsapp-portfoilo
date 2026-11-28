@@ -2,6 +2,15 @@
 
 ## Final engineering audit — 28 November 2026
 
+29 November continuation: M02 local workspace verification passed formatting,
+lint (16 tasks), typecheck (18), units (14; API 985 executed tests), build (9),
+398 API plus 16 database PostgreSQL integration tests, six API E2E checks,
+19 Portfolio Chromium journeys, 55 standalone checks and both Compose
+validations. Cache use, failed baseline runs, minimal lint repairs and corrected
+fixture provenance are disclosed in the persistent report. Hosted CI still has
+failed jobs without steps/logs; real models/Meta and full release acceptance
+remain BLOCKED. Paid calls were explicitly declined. M03 is next.
+
 Milestone progress and current failures are tracked in
 [FINAL_ENGINEERING_AUDIT_PROGRESS.md](FINAL_ENGINEERING_AUDIT_PROGRESS.md).
 M01 (`ef3ee89`) fixes a reproduced per-language false-rejection gap in the offline

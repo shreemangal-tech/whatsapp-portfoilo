@@ -52,22 +52,32 @@ const decision = (segmentId: string, authorized: boolean) => ({
 describe('V2 action authorization and recovery boundary', () => {
   it('rejects an unreviewed plan and accepts only the exact reviewed plan', () => {
     const input = plan(booking());
-    expect(() => assertAuthorizedActionPlan(input, scope, lease)).toThrow(
-      'TURN_ACTION_AUTHORIZATION_REQUIRED',
-    );
+    expect(() => {
+      assertAuthorizedActionPlan(input, scope, lease);
+    }).toThrow('TURN_ACTION_AUTHORIZATION_REQUIRED');
     const approved = review(input, { decisions: [decision('booking', true)] });
-    expect(() => assertAuthorizedActionPlan(approved, scope, lease)).not.toThrow();
-    expect(() => assertAuthorizedActionPlan({ ...approved }, scope, lease)).toThrow();
-    expect(() =>
-      assertAuthorizedActionPlan(approved, { ...scope, clinicId: 'other' }, lease),
-    ).toThrow();
-    expect(() =>
-      assertAuthorizedActionPlan(approved, scope, { ...lease, fence: 2n }),
-    ).toThrow();
+    expect(() => {
+      assertAuthorizedActionPlan(approved, scope, lease);
+    }).not.toThrow();
+    expect(() => {
+      assertAuthorizedActionPlan({ ...approved }, scope, lease);
+    }).toThrow();
+    expect(() => {
+      assertAuthorizedActionPlan(
+        approved,
+        { ...scope, clinicId: 'other' },
+        lease,
+      );
+    }).toThrow();
+    expect(() => {
+      assertAuthorizedActionPlan(approved, scope, { ...lease, fence: 2n });
+    }).toThrow();
     const first = approved.accepted[0];
     if (!first) throw new Error('Expected approved action');
     first.topic = 'Altered proposal';
-    expect(() => assertAuthorizedActionPlan(approved, scope, lease)).toThrow();
+    expect(() => {
+      assertAuthorizedActionPlan(approved, scope, lease);
+    }).toThrow();
   });
 
   it.each([
@@ -87,8 +97,13 @@ describe('V2 action authorization and recovery boundary', () => {
   it('keeps the entire rejected shared span unresolved regardless of order', () => {
     const shared = information('shared-info', ['span-one']);
     const independent = information('independent', ['span-two']);
-    for (const input of [plan(shared, booking(), independent), plan(booking(), shared, independent)]) {
-      expect(review(input, { decisions: [decision('booking', false)] })).toEqual({
+    for (const input of [
+      plan(shared, booking(), independent),
+      plan(booking(), shared, independent),
+    ]) {
+      expect(
+        review(input, { decisions: [decision('booking', false)] }),
+      ).toEqual({
         accepted: [independent],
         unresolvedSpanIds: ['span-one'],
       });
@@ -100,18 +115,22 @@ describe('V2 action authorization and recovery boundary', () => {
       capability: 'CREATE_INQUIRY',
       input: { sourceSpanId: 'span-one', subject: 'New requirement' },
     });
-    const child = segment('child', {
-      capability: 'RECORD_MEMORY',
-      input: {
-        field: 'requirement',
-        objectiveSegmentRef: 'parent',
-        sourceSpanId: 'span-two',
-        messageId: 'message',
-        startUtf16: 0,
-        endUtf16: 4,
-        quote: 'test',
+    const child = segment(
+      'child',
+      {
+        capability: 'RECORD_MEMORY',
+        input: {
+          field: 'requirement',
+          objectiveSegmentRef: 'parent',
+          sourceSpanId: 'span-two',
+          messageId: 'message',
+          startUtf16: 0,
+          endUtf16: 4,
+          quote: 'test',
+        },
       },
-    }, ['span-two']);
+      ['span-two'],
+    );
     const result = review(plan(child, parent), {
       decisions: [decision('child', true), decision('parent', false)],
     });
@@ -122,12 +141,15 @@ describe('V2 action authorization and recovery boundary', () => {
   });
 
   it('does not authorize contact-bearing free text', () => {
-    const input = plan(segment('private', {
-      capability: 'CREATE_INQUIRY',
-      input: { sourceSpanId: 'span-one', subject: 'private@example.test' },
-    }));
-    expect(review(input, { decisions: [decision('private', true)] }).accepted)
-      .toEqual([]);
+    const input = plan(
+      segment('private', {
+        capability: 'CREATE_INQUIRY',
+        input: { sourceSpanId: 'span-one', subject: 'private@example.test' },
+      }),
+    );
+    expect(
+      review(input, { decisions: [decision('private', true)] }).accepted,
+    ).toEqual([]);
   });
 
   it('allows read-only availability and information without a mutation receipt', () => {
@@ -138,7 +160,9 @@ describe('V2 action authorization and recovery boundary', () => {
         input: { meetingTypeRef: 'type', date: '2026-12-01' },
       }),
     );
-    expect(() => assertAuthorizedActionPlan(input, scope, lease)).not.toThrow();
+    expect(() => {
+      assertAuthorizedActionPlan(input, scope, lease);
+    }).not.toThrow();
     expect(review(input, null)).toBe(input);
   });
 
@@ -148,7 +172,14 @@ describe('V2 action authorization and recovery boundary', () => {
     expect(hasStoredActionResults({ actionResults: null })).toBe(true);
     expect(hasStoredActionResults({ actionResults: [{}] })).toBe(true);
     expect(hasStoredActionResults({ memoryActionResults: [{}] })).toBe(true);
-    expect(hasStoredActionResults({ memoryActionResults: [{}] }, 'actionResults')).toBe(false);
-    expect(hasStoredActionResults({ memoryActionResults: [{}] }, 'memoryActionResults')).toBe(true);
+    expect(
+      hasStoredActionResults({ memoryActionResults: [{}] }, 'actionResults'),
+    ).toBe(false);
+    expect(
+      hasStoredActionResults(
+        { memoryActionResults: [{}] },
+        'memoryActionResults',
+      ),
+    ).toBe(true);
   });
 });

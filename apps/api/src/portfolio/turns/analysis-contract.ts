@@ -172,10 +172,7 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
       if (!known.currentSourceRanges) return true;
       const source = known.currentSourceRanges.get(input.sourceSpanId);
       if (!source) return false;
-      if (
-        input.messageId !== undefined &&
-        input.messageId !== source.messageId
-      )
+      if (input.messageId !== undefined && input.messageId !== source.messageId)
         return false;
       if (
         input.startUtf16 === undefined &&

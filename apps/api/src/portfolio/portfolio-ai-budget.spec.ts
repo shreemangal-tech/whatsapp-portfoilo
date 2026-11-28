@@ -146,7 +146,7 @@ describe('Every model call receives its own accurate reservation', () => {
       vi.stubEnv('PORTFOLIO_AI_CONCURRENT_ATTEMPTS', '3');
       const logger = vi
         .spyOn(Logger.prototype, 'warn')
-        .mockImplementation(() => {});
+        .mockImplementation(() => undefined);
       try {
         const { client, tx } = setup();
         tx.$queryRaw

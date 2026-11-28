@@ -64,15 +64,13 @@ function setup() {
         { direction: 'INBOUND', textBody: 'Contact me at buyer@example.com' },
       ]),
     },
-    $queryRaw: vi
-      .fn()
-      .mockResolvedValue([
-        {
-          providerMessageId: 'wamid.prior',
-          verified: true,
-          createdAt: occurredAt,
-        },
-      ]),
+    $queryRaw: vi.fn().mockResolvedValue([
+      {
+        providerMessageId: 'wamid.prior',
+        verified: true,
+        createdAt: occurredAt,
+      },
+    ]),
   };
   return {
     service: new PortfolioTurnPlannerService({ client } as never),

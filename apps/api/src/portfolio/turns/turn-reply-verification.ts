@@ -33,7 +33,8 @@ export function deterministicGreeting(
     context.objectives.length ||
     context.offeredSlots.length ||
     context.obligations.some(
-      (item) => item.sourceTurnId !== context.turnId || item.state !== 'PLANNED',
+      (item) =>
+        item.sourceTurnId !== context.turnId || item.state !== 'PLANNED',
     ) ||
     (workflow !== null &&
       (typeof workflow !== 'object' ||
@@ -54,7 +55,8 @@ export function deterministicGreeting(
   };
 }
 
-export type ReplyRisk = 'CONVERSATIONAL' | 'GROUNDED_INFORMATION' | 'TOOL_RESULT';
+export type ReplyRisk =
+  'CONVERSATIONAL' | 'GROUNDED_INFORMATION' | 'TOOL_RESULT';
 
 /** Risk is derived from the validated evidence and actual tool results,
  * never from a risk label chosen by the generator.

@@ -160,9 +160,10 @@ export class PortfolioTurnProcessorService {
             (proposal) => ({ proposal, failure: null }),
             (error: unknown) => ({
               proposal: null,
-              failure: error instanceof TurnModelFailure
-                ? error
-                : new TurnModelFailure('internal_error', false),
+              failure:
+                error instanceof TurnModelFailure
+                  ? error
+                  : new TurnModelFailure('internal_error', false),
             }),
           )
         : { proposal: null, failure: null };
@@ -240,11 +241,12 @@ export class PortfolioTurnProcessorService {
             lease.turnId,
             citedMemoryActionResults,
           ));
+        const retryContextReady =
+          current.status === 'READY' && !current.hasCommittedActionResults;
         if (
           fresh &&
           failure?.retryable &&
-          current.status === 'READY' &&
-          !current.hasCommittedActionResults &&
+          retryContextReady &&
           (await requeueTransientTurn(tx, scope, lease))
         ) {
           this.logger.warn({
@@ -292,7 +294,10 @@ export class PortfolioTurnProcessorService {
         const recovery =
           approved &&
           !(await alreadyAcknowledgedRecovery(
-            tx, scope, lease.turnId, approved.version,
+            tx,
+            scope,
+            lease.turnId,
+            approved.version,
           ))
             ? approved
             : null;
@@ -308,7 +313,9 @@ export class PortfolioTurnProcessorService {
               ? clarificationSpans(proposal.analysis.accepted, candidates)
               : [];
           const pending = new Set(nonResolving);
-          const answered = new Set([...covered].filter((id) => !pending.has(id)));
+          const answered = new Set(
+            [...covered].filter((id) => !pending.has(id)),
+          );
           await tx.responseObligation.createMany({
             data: context.inbound.map((span) => ({
               ...scope,
@@ -455,7 +462,9 @@ export class PortfolioTurnProcessorService {
               ? { memoryActionResults: citedMemoryActionResults }
               : {}),
             ...(recovery ? { approvedRecoveryVersion: recovery.version } : {}),
-            ...(nonResolving.length ? { nonResolvingSpanIds: nonResolving } : {}),
+            ...(nonResolving.length
+              ? { nonResolvingSpanIds: nonResolving }
+              : {}),
             ...(proposal?.verificationMode === 'SERVER_GREETING' && !recovery
               ? { verificationMode: proposal.verificationMode }
               : {}),
@@ -495,7 +504,8 @@ export class PortfolioTurnProcessorService {
           turnId: lease.turnId,
           reason: !fresh
             ? 'context_blocked'
-            : failure?.reason ?? (proposal ? 'verification_rejected' : 'model_unavailable'),
+            : (failure?.reason ??
+              (proposal ? 'verification_rejected' : 'model_unavailable')),
         });
         await deferTurnWithObligations(
           tx,

@@ -102,7 +102,9 @@ describe('Generic analyzer proposal boundary', () => {
       ...segment,
       action: { capability: 'NO_ACTION', input: {} },
     };
-    expect(validateAnalysis({ segments: [info] }, old).accepted).toEqual([info]);
+    expect(validateAnalysis({ segments: [info] }, old).accepted).toEqual([
+      info,
+    ]);
   });
 
   it('accepts distinct calendar reads but requires every result in the unit', () => {
@@ -184,11 +186,21 @@ describe('Generic analyzer proposal boundary', () => {
       currentSourceRanges: new Map([
         [
           's1',
-          { messageId: 'message1', startUtf16: 10, endUtf16: 14, rawText: 'Asha' },
+          {
+            messageId: 'message1',
+            startUtf16: 10,
+            endUtf16: 14,
+            rawText: 'Asha',
+          },
         ],
         [
           's2',
-          { messageId: 'message2', startUtf16: 0, endUtf16: 4, rawText: 'Ravi' },
+          {
+            messageId: 'message2',
+            startUtf16: 0,
+            endUtf16: 4,
+            rawText: 'Ravi',
+          },
         ],
       ]),
     };
@@ -254,7 +266,15 @@ describe('Generic analyzer proposal boundary', () => {
       currentSpans: new Set(['s1']),
       messages: new Set(['message']),
       currentSourceRanges: new Map([
-        ['s1', { messageId: 'message', startUtf16: 0, endUtf16: 18, rawText: 'My name is Rohan.' }],
+        [
+          's1',
+          {
+            messageId: 'message',
+            startUtf16: 0,
+            endUtf16: 18,
+            rawText: 'My name is Rohan.',
+          },
+        ],
       ]),
     };
     const correction = {
@@ -263,21 +283,33 @@ describe('Generic analyzer proposal boundary', () => {
       action: {
         capability: 'CORRECT_MEMORY',
         input: {
-          factRef: 'memory', sourceSpanId: 's1', messageId: 'message',
-          startUtf16: 11, endUtf16: 16, quote: 'Rohan',
+          factRef: 'memory',
+          sourceSpanId: 's1',
+          messageId: 'message',
+          startUtf16: 11,
+          endUtf16: 16,
+          quote: 'Rohan',
         },
       },
     };
-    expect(validateAnalysis({ segments: [correction] }, scoped).accepted)
-      .toEqual([correction]);
+    expect(
+      validateAnalysis({ segments: [correction] }, scoped).accepted,
+    ).toEqual([correction]);
     for (const input of [
       { factRef: 'memory', sourceSpanId: 's1' },
       { ...correction.action.input, quote: 'Rahul' },
       { ...correction.action.input, messageId: 'another-message' },
     ]) {
-      expect(validateAnalysis({
-        segments: [{ ...correction, action: { ...correction.action, input } }],
-      }, scoped).accepted).toEqual([]);
+      expect(
+        validateAnalysis(
+          {
+            segments: [
+              { ...correction, action: { ...correction.action, input } },
+            ],
+          },
+          scoped,
+        ).accepted,
+      ).toEqual([]);
     }
   });
 

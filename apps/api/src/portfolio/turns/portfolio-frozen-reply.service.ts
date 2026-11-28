@@ -216,9 +216,17 @@ export class PortfolioFrozenReplyService {
       ))
     )
       return false;
+    const nonResolving = parsed.data.nonResolvingSpanIds ?? [];
+    if (
+      nonResolving.length &&
+      (parsed.data.approvedRecoveryVersion !== undefined ||
+        parsed.data.verificationMode !== undefined)
+    )
+      return false;
     if (parsed.data.verificationMode === 'SERVER_GREETING') {
       const expected = deterministicGreeting(current);
-      const [envelope] = envelopes;
+      const envelope = envelopes.find((item) => item.messageId === messageId);
+      if (!envelope) return false;
       if (
         !expected ||
         parsed.data.approvedRecoveryVersion !== undefined ||
@@ -226,10 +234,10 @@ export class PortfolioFrozenReplyService {
         actions.length ||
         memoryActions.length ||
         parsed.data.envelopes.length !== 1 ||
-        !envelope ||
         envelope.text !== expected.text ||
         JSON.stringify(envelope.spanIds) !== JSON.stringify(expected.spanIds) ||
-        JSON.stringify(envelope.evidenceIds) !== JSON.stringify(expected.evidenceIds)
+        JSON.stringify(envelope.evidenceIds) !==
+          JSON.stringify(expected.evidenceIds)
       )
         return false;
     }
@@ -277,11 +285,8 @@ export class PortfolioFrozenReplyService {
         })) === 0
       );
     }
-    const nonResolving = parsed.data.nonResolvingSpanIds ?? [];
     if (nonResolving.length) {
       if (
-        parsed.data.approvedRecoveryVersion !== undefined ||
-        parsed.data.verificationMode !== undefined ||
         new Set(nonResolving).size !== nonResolving.length ||
         nonResolving.some(
           (id) => !envelopes.some((item) => item.spanIds.includes(id)),
@@ -299,13 +304,16 @@ export class PortfolioFrozenReplyService {
         select: { sourceSpanId: true },
       });
       if (
-        nonResolving.some((id) => !pending.some((item) => item.sourceSpanId === id))
+        nonResolving.some(
+          (id) => !pending.some((item) => item.sourceSpanId === id),
+        )
       )
         return false;
       if (
         await tx.portfolioObligationEnvelope.count({
           where: {
-            clinicId, messageId,
+            clinicId,
+            messageId,
             obligation: { sourceSpanId: { in: nonResolving } },
           },
         })

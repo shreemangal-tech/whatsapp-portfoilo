@@ -116,6 +116,109 @@ real-model quality, exact visible-slot provenance, complete privacy erasure and
 live WhatsApp acceptance unverified. M02 establishes buildability, not release
 readiness. The whole-workspace baseline portion of M02 remains open.
 
+## M02 continuation — 29 November 2026 (in progress)
+
+Preserved M01/M02 commits. Recreated the same dedicated disposable services.
+Whole-workspace formatting drift was reproduced from the existing log, repaired
+with the pinned formatter, and `pnpm format:check` passed. Initial workspace
+lint failed with 15 strict-rule violations. Mechanical fixes preserve guards:
+void assertion callbacks use braces; the log spy returns undefined; source
+quote comparison uses optional chaining; the existing required-row query still
+throws; the READY predicate is retained in `retryContextReady`; missing greeting
+envelopes explicitly return false; incompatible clarification/recovery/greeting
+metadata is rejected before branching. Two new signed-webhook scenarios assert
+zero provider sends for mixed greeting/recovery and clarification plans.
+
+Automatic review rejected an intermediate validation command because an earlier
+cleanup removed guards. That approach was replaced with the guard-preserving
+structure described above; the revised verification command was approved. No
+lint rule, assertion, schema or security requirement was disabled.
+
+Executed baseline checks so far (not final-source acceptance):
+
+- `pnpm test`: PASS, 14 Turbo tasks (13 cached), API 985 executed tests. Cached
+  package results include admin 238, contracts 159, database 22, scheduling 21,
+  config 10 and UI 1. A prior attempted `pnpm test -- --maxWorkers=1` invocation
+  was rejected by Turbo argument parsing, so the unmodified command was used.
+- `pnpm typecheck`: PASS, 18 tasks (15 cached), including API/admin builds.
+- Portfolio Chromium: PASS, 19 existing journeys on isolated local port 3118.
+- Standalone Node evaluation tests: PASS, 55; synthetic review gates are not
+  actual customer conversation or live-model quality results.
+- `pnpm audit --prod --audit-level high`: PASS threshold, five advisories remain
+  (three moderate, two low); no high/critical advisory reported.
+- Development Compose configuration: PASS.
+- Full PostgreSQL baseline is still running. Database package passed 16 tests;
+  API has reported five failures so far (V2 ACTIVE ownership and four booking
+  cases). Do not count this run as passing. Exact failures are under investigation
+  in a second disposable database, `portfolio_audit_focus_test`, Redis DB 13.
+
+Evidence logs use `audit-m02-workspace-*`, `audit-m02-all-integration.log`,
+`audit-m02-browser.log`, `audit-m02-offline.log`,
+`audit-m02-dependency-audit.log` and `audit-m02-booking-red.log`.
+
+### Reproduced integration roots and focused repair
+
+The first complete API run finished **391 passed, 5 failed / 396 tests** across
+43 files; database integration passed 16/16. A separate focused booking replay
+failed 7/17 because the same timestamp issue is sensitive to which second a
+fixture runs in. These failed runs remain evidence, not successes.
+
+- AUD-003: 25 formatting files and 15 lint errors in the reliability branch.
+  Strict lint now passes all 16 tasks (15 cached). Current typecheck passes all
+  18 tasks (14 cached). No rules or tests disabled.
+- AUD-004: the direct booking fixture only inserted a COMMITTED turn with read
+  JSON, omitting an acknowledged relational envelope. It now obtains an actual
+  availability reply through signed ingress and the outbound processor before
+  calling the executor. It asserts that the selected real slot is in context.
+- AUD-005: fixture follow-up timestamps used the floored current provider second,
+  which could predate the prior offer's millisecond send start. The production
+  guard correctly excluded that offer. Test replies now represent the next
+  provider second, preserving the existing chronology guard. **The live
+  subsecond ambiguity remains an M04 risk:** do not round production timestamps
+  up or treat receipt ordering as proof of customer-visible offer ordering.
+- AUD-006: the cancellation provider fixture looked for a still-CONFIRMED meeting
+  during composition after cancellation committed. That fixture exception
+  correctly triggered a durable fallback notice. The active-target lookup now
+  occurs only during analysis; composition reads the committed result. Original
+  zero-duplicate-notice and mutation assertions remain intact.
+- AUD-007: ownership test assumed ACTIVE admission always remained PENDING until
+  explicit recovery, but ingress legitimately groups when debounce has elapsed.
+  It now checks PENDING has zero membership, ASSIGNED has exactly one matching
+  membership, PAUSED stays PENDING, and recovery still yields one source turn.
+
+Focused final booking suite: **17/17 passed** (`audit-m02-booking-verified.log`).
+The two new mixed-plan dispatch cases passed in the prior focused run; that run
+was 59/60 overall before the cancellation fixture repair. Current full
+integration, units/build and API E2E remain under verification. Logs distinguish
+the baseline failures, focused retries and current cumulative run.
+
+Hosted run 46175875306 for `01a3e92` failed both jobs without recorded steps;
+validate job 141074280537 logs return 404 BlobNotFound. Cause remains unverified.
+Do not bypass hosted checks or infer that local source failures caused jobs
+which did not execute. M03–M08 have not started in this continuation.
+
+### M02 local verification completed
+
+Final full integration passed **398 API tests / 43 files and 16 database tests**
+(`audit-m02-integration-current.log`). No skipped test is counted as passed.
+Current API E2E passed 6/6. Current workspace unit command passed 14 Turbo tasks
+(13 cached; API 985 tests executed). Current build passed nine tasks (seven
+cached). Final fixture lint and whole-workspace formatting passed. Browser
+fixture TypeScript check passed. The existing 19 Portfolio Chromium journeys,
+55 offline checks, both Compose validations and high-severity dependency audit
+passed as detailed above. No lockfile, database migration, runtime pin, model
+configuration or production business response changed.
+
+M02 is **locally verified; hosted CI acceptance remains BLOCKED**. A read-only
+browser attempt confirmed the run page returns GitHub's logged-out 404, so no
+runner/account cause was inferred or account setting changed. Full inherited
+clinic/cross-browser journeys, production container/readiness checks, chaos and
+live-provider acceptance remain release work, not inferred from the 19 journeys.
+
+The user explicitly declined paid calls in this continuation. M03–M08 can use
+fixture providers and actual isolated persistence/delivery machinery, but no
+live-model semantic accuracy or paid-performance acceptance may be claimed.
+
 ## Remaining milestones and evidence
 
 | Milestone | Required work                                                                                         | Status      |

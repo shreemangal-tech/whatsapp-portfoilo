@@ -59,7 +59,9 @@ export function mayRetryTurn(
 ): boolean {
   // This operational bound is not a business rule or response template.
   return (
-    replanCount === 0 && !hasStoredActionResults(segments) && envelopeCount === 0
+    replanCount === 0 &&
+    !hasStoredActionResults(segments) &&
+    envelopeCount === 0
   );
 }
 
@@ -145,7 +147,9 @@ export function clarificationSpans(
   units: readonly { spanIds: readonly string[] }[],
 ): string[] {
   return [...new Set(units.flatMap((unit) => unit.spanIds))].filter((span) => {
-    const related = segments.filter((segment) => segment.spanIds.includes(span));
+    const related = segments.filter((segment) =>
+      segment.spanIds.includes(span),
+    );
     return (
       related.length > 0 &&
       related.every(

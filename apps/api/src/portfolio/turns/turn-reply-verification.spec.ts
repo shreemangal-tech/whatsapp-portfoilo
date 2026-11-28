@@ -21,9 +21,18 @@ const verdict = (...ids: string[]) => ({
 });
 
 describe('V2 reply verification routing', () => {
-  it.each(['hi', 'hello', 'whats your name ?', 'what’s your name?', 'who are you?', 'नमस्ते'])(
+  it.each([
+    'hi',
+    'hello',
+    'whats your name ?',
+    'what’s your name?',
+    'who are you?',
+    'नमस्ते',
+  ])(
     'recognizes only the existing standalone greeting or identity form: %s',
-    (message) => expect(isStandalonePortfolioGreeting(message)).toBe(true),
+    (message) => {
+      expect(isStandalonePortfolioGreeting(message)).toBe(true);
+    },
   );
 
   it.each([
@@ -34,16 +43,19 @@ describe('V2 reply verification routing', () => {
     'hi and book a meeting',
     'what is your name and price?',
     'hi@example.test',
-  ])('does not route unrelated or compound requests as greetings: %s', (message) => {
-    expect(isStandalonePortfolioGreeting(message)).toBe(false);
-  });
+  ])(
+    'does not route unrelated or compound requests as greetings: %s',
+    (message) => {
+      expect(isStandalonePortfolioGreeting(message)).toBe(false);
+    },
+  );
 
   it('derives risk from server evidence without trusting a generator label', () => {
     expect(replyRisk([identity], new Set())).toBe('CONVERSATIONAL');
     expect(replyRisk([identity, fact], new Set())).toBe('GROUNDED_INFORMATION');
-    expect(replyRisk([identity, fact, result], new Set(['committed-result']))).toBe(
-      'TOOL_RESULT',
-    );
+    expect(
+      replyRisk([identity, fact, result], new Set(['committed-result'])),
+    ).toBe('TOOL_RESULT');
     expect(replyRisk([result], new Set())).toBe('GROUNDED_INFORMATION');
   });
 
@@ -51,11 +63,17 @@ describe('V2 reply verification routing', () => {
     const units = [identity, fact];
     expect(exactReplyVerdict(units, verdict('fact', 'identity'))).toBe(true);
     expect(exactReplyVerdict(units, verdict('identity'))).toBe(false);
-    expect(exactReplyVerdict(units, verdict('identity', 'fact', 'extra'))).toBe(false);
-    expect(exactReplyVerdict(units, verdict('identity', 'identity'))).toBe(false);
-    expect(exactReplyVerdict(units, verdict('identity', 'foreign'))).toBe(false);
-    expect(exactReplyVerdict([identity, identity], verdict('identity', 'identity'))).toBe(
+    expect(exactReplyVerdict(units, verdict('identity', 'fact', 'extra'))).toBe(
       false,
     );
+    expect(exactReplyVerdict(units, verdict('identity', 'identity'))).toBe(
+      false,
+    );
+    expect(exactReplyVerdict(units, verdict('identity', 'foreign'))).toBe(
+      false,
+    );
+    expect(
+      exactReplyVerdict([identity, identity], verdict('identity', 'identity')),
+    ).toBe(false);
   });
 });

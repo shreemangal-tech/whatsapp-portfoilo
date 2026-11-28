@@ -37,7 +37,9 @@ export const actionAuthorizationSchema = z.strictObject({
 });
 
 export function requiresActionAuthorization(segment: Segment): boolean {
-  return !['NO_ACTION', 'READ_AVAILABILITY'].includes(segment.action.capability);
+  return !['NO_ACTION', 'READ_AVAILABILITY'].includes(
+    segment.action.capability,
+  );
 }
 
 /** Model-generated quotes and subjects can contain identifiers. Do not send
@@ -143,7 +145,8 @@ export function hasStoredActionResults(
   raw: unknown,
   stage?: 'actionResults' | 'memoryActionResults',
 ): boolean {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return false;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    return false;
   const record = raw as Record<string, unknown>;
   const keys = stage ? [stage] : ['actionResults', 'memoryActionResults'];
   return keys.some((key) => {

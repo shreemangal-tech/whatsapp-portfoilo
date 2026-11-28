@@ -346,7 +346,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
                     from: business.customerPhone.replace(/^\+/, ''),
                     id: eventId,
                     text: { body: text },
-                    timestamp: Math.floor(Date.now() / 1_000).toString(),
+                    // Model a later provider second: a customer cannot select
+                    // an offer whose send starts after this input timestamp.
+                    timestamp: Math.ceil(Date.now() / 1_000).toString(),
                     type: 'text',
                   },
                 ],
@@ -643,22 +645,37 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         if (schemaName === 'portfolio_turn_analysis') {
           return {
             analysis: {
-              segments: [{
-                id: 'info', spanIds: [span.id], topic: 'Business identity',
-                kind: 'QUESTION', evidenceRefs: ['business-profile'],
-                action: { capability: 'NO_ACTION', input: {} },
-              }],
+              segments: [
+                {
+                  id: 'info',
+                  spanIds: [span.id],
+                  topic: 'Business identity',
+                  kind: 'QUESTION',
+                  evidenceRefs: ['business-profile'],
+                  action: { capability: 'NO_ACTION', input: {} },
+                },
+              ],
             },
-            units: [{
-              id: 'reply', spanIds: [span.id],
-              evidenceIds: ['business-profile'], text: 'Booking Actions Studio.',
-            }],
+            units: [
+              {
+                id: 'reply',
+                spanIds: [span.id],
+                evidenceIds: ['business-profile'],
+                text: 'Booking Actions Studio.',
+              },
+            ],
           };
         }
-        return { replyAccepted: true, units: [{ id: 'reply', accepted: true }] };
+        return {
+          replyAccepted: true,
+          units: [{ id: 'reply', accepted: true }],
+        };
       });
       provider.mockResolvedValueOnce(new Response('{}', { status }));
-      const first = await ingestAndProcessTurn(biz, 'What is the business called?');
+      const first = await ingestAndProcessTurn(
+        biz,
+        'What is the business called?',
+      );
       expect(first.outbound).toBeNull();
       const turn = await db.client.conversationTurn.findFirstOrThrow({
         where: { clinicId: biz.clinicId, conversationId: first.conversationId },
@@ -671,9 +688,11 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       });
       expect(after.status).toBe(status === 503 ? 'COMMITTED' : 'DEFERRED');
       expect(provider).toHaveBeenCalledTimes(status === 503 ? 3 : 1);
-      expect(await db.client.portfolioAiReplyAttempt.count({
-        where: { clinicId: biz.clinicId },
-      })).toBe(status === 503 ? 2 : 1);
+      expect(
+        await db.client.portfolioAiReplyAttempt.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(status === 503 ? 2 : 1);
     },
   );
 
@@ -684,21 +703,36 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       if (schemaName === 'portfolio_turn_analysis') {
         return {
           analysis: {
-            segments: [{
-              id: 'clarify', spanIds: [span.id], topic: 'Unspecified service',
-              kind: 'CLARIFICATION', evidenceRefs: ['assistant-identity'],
-              action: { capability: 'NO_ACTION', input: {} },
-            }],
+            segments: [
+              {
+                id: 'clarify',
+                spanIds: [span.id],
+                topic: 'Unspecified service',
+                kind: 'CLARIFICATION',
+                evidenceRefs: ['assistant-identity'],
+                action: { capability: 'NO_ACTION', input: {} },
+              },
+            ],
           },
-          units: [{
-            id: 'question', spanIds: [span.id],
-            evidenceIds: ['assistant-identity'], text: 'Which service are you interested in?',
-          }],
+          units: [
+            {
+              id: 'question',
+              spanIds: [span.id],
+              evidenceIds: ['assistant-identity'],
+              text: 'Which service are you interested in?',
+            },
+          ],
         };
       }
-      return { replyAccepted: true, units: [{ id: 'question', accepted: true }] };
+      return {
+        replyAccepted: true,
+        units: [{ id: 'question', accepted: true }],
+      };
     });
-    const { outbound, conversationId } = await ingestAndProcessTurn(biz, 'What does it cost?');
+    const { outbound, conversationId } = await ingestAndProcessTurn(
+      biz,
+      'What does it cost?',
+    );
     const message = must(outbound);
     const turn = await db.client.conversationTurn.findFirstOrThrow({
       where: { clinicId: biz.clinicId, conversationId },
@@ -711,9 +745,11 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     expect(turn.frozenReplyPlan).toMatchObject({
       nonResolvingSpanIds: [obligations[0]?.sourceSpanId],
     });
-    expect(await db.client.portfolioObligationEnvelope.count({
-      where: { clinicId: biz.clinicId, messageId: message.id },
-    })).toBe(0);
+    expect(
+      await db.client.portfolioObligationEnvelope.count({
+        where: { clinicId: biz.clinicId, messageId: message.id },
+      }),
+    ).toBe(0);
     expect(provider).toHaveBeenCalledTimes(2);
   });
 
@@ -727,7 +763,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       must(outbound).structuredPayloadJson,
     );
     expect(reply.type === 'TEXT' && reply.text).toContain('Mishti');
-    expect(reply.type === 'TEXT' && reply.text).toContain('Booking Actions Studio');
+    expect(reply.type === 'TEXT' && reply.text).toContain(
+      'Booking Actions Studio',
+    );
     expect(provider).not.toHaveBeenCalled();
     expect(
       await db.client.portfolioAiReplyAttempt.count({
@@ -750,17 +788,19 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       const span = must(input.spans[0]);
       return {
         analysis: {
-          segments: [{
-            id: 'unrequested-start',
-            spanIds: [span.id],
-            topic: 'Start booking',
-            kind: 'ACTION',
-            evidenceRefs: [],
-            action: {
-              capability: 'START_BOOKING',
-              input: { meetingTypeRef: biz.typeId },
+          segments: [
+            {
+              id: 'unrequested-start',
+              spanIds: [span.id],
+              topic: 'Start booking',
+              kind: 'ACTION',
+              evidenceRefs: [],
+              action: {
+                capability: 'START_BOOKING',
+                input: { meetingTypeRef: biz.typeId },
+              },
             },
-          }],
+          ],
         },
         units: [],
       };
@@ -858,33 +898,48 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     const day = futureDayIso(3);
     let initial = true;
     stubOpenRouter((schemaName, input) => {
-      if (initial) return buildReadAvailabilityReply(schemaName, input, biz.typeId, day);
+      if (initial)
+        return buildReadAvailabilityReply(schemaName, input, biz.typeId, day);
       expect(input.offeredSlots).toEqual([]);
       const span = must(input.spans[0]);
       if (schemaName === 'portfolio_turn_analysis') {
         return {
           analysis: {
-            segments: [{
-              id: 'clarify', spanIds: [span.id], topic: 'No visible prior offer',
-              kind: 'CLARIFICATION', evidenceRefs: ['assistant-identity'],
-              action: { capability: 'NO_ACTION', input: {} },
-            }],
+            segments: [
+              {
+                id: 'clarify',
+                spanIds: [span.id],
+                topic: 'No visible prior offer',
+                kind: 'CLARIFICATION',
+                evidenceRefs: ['assistant-identity'],
+                action: { capability: 'NO_ACTION', input: {} },
+              },
+            ],
           },
-          units: [{
-            id: 'question', spanIds: [span.id],
-            evidenceIds: ['assistant-identity'], text: 'Which time would you prefer?',
-          }],
+          units: [
+            {
+              id: 'question',
+              spanIds: [span.id],
+              evidenceIds: ['assistant-identity'],
+              text: 'Which time would you prefer?',
+            },
+          ],
         };
       }
-      return { replyAccepted: true, units: [{ id: 'question', accepted: true }] };
+      return {
+        replyAccepted: true,
+        units: [{ id: 'question', accepted: true }],
+      };
     });
     const offer = await ingestAndProcessTurn(biz, `Slots on ${day}?`);
     expect(must(offer.outbound).providerMessageId).toBeNull();
     initial = false;
     await ingestAndProcessTurn(biz, 'Yes, confirm that slot.');
-    expect(await db.client.portfolioMeeting.count({
-      where: { clinicId: biz.clinicId },
-    })).toBe(0);
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId },
+      }),
+    ).toBe(0);
   });
 
   it('completes 2-turn READ_AVAILABILITY -> CONFIRM_BOOKING (INSTANT) with reminders, audit and zero duplicate notice', async () => {
@@ -1420,10 +1475,10 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
       }
 
-      const active = must(
-        input.customerMeetings.find((m) => m.status === 'CONFIRMED'),
-      );
       if (schemaName === 'portfolio_turn_analysis') {
+        const active = must(
+          input.customerMeetings.find((m) => m.status === 'CONFIRMED'),
+        );
         return {
           analysis: {
             segments: [
@@ -1741,17 +1796,24 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     );
     expect(recoveryTurn.outbound).not.toBeNull();
     const recoveryMessage = must(recoveryTurn.outbound);
-    const recoveryEnvelope = await db.client.portfolioTurnEnvelope.findUniqueOrThrow({
-      where: { clinicId_messageId: { clinicId: biz.clinicId, messageId: recoveryMessage.id } },
-    });
+    const recoveryEnvelope =
+      await db.client.portfolioTurnEnvelope.findUniqueOrThrow({
+        where: {
+          clinicId_messageId: {
+            clinicId: biz.clinicId,
+            messageId: recoveryMessage.id,
+          },
+        },
+      });
     const scopeForRecovery = {
       clinicId: biz.clinicId,
       contactId: biz.patientId,
       conversationId: recoveryTurn.conversationId,
     };
-    const suppress = () => db.client.$transaction((tx) =>
-      alreadyAcknowledgedRecovery(tx, scopeForRecovery, randomUUID(), 1),
-    );
+    const suppress = () =>
+      db.client.$transaction((tx) =>
+        alreadyAcknowledgedRecovery(tx, scopeForRecovery, randomUUID(), 1),
+      );
     expect(await suppress()).toBe(false);
     await db.client.message.update({
       where: { id: recoveryMessage.id },
@@ -1797,35 +1859,33 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
 
   it('commits executeTurnBookingActions atomically under a valid lease', async () => {
     const biz = await setupBusiness({ mode: 'INSTANT' });
-    const startsAt = `${futureDayIso(5)}T10:00:00.000Z`;
-    const conversation = await db.client.conversation.create({
-      data: {
-        clinicId: biz.clinicId,
-        patientId: biz.patientId,
-        whatsappPhoneNumberId: biz.phoneNumberId,
-      },
-    });
+    const day = futureDayIso(5);
+    const startsAt = `${day}T09:00:00.000Z`;
+    stubOpenRouter((schemaName, input) =>
+      buildReadAvailabilityReply(schemaName, input, biz.typeId, day),
+    );
+    const offer = await sendAvailabilityOffer(biz, `Availability on ${day}?`);
     const slotRef = offeredSlotRef(
       biz.clinicId,
-      conversation.id,
+      offer.conversationId,
       biz.typeId,
       startsAt,
     );
     const setupMsg = await db.client.message.create({
       data: {
         clinicId: biz.clinicId,
-        conversationId: conversation.id,
+        conversationId: offer.conversationId,
         direction: 'INBOUND',
         senderType: 'PATIENT',
         messageType: 'TEXT',
         status: 'RECEIVED',
-        textBody: 'Book 10:00 UTC',
+        textBody: 'Book 09:00 UTC',
       },
     });
     const scope = {
       clinicId: biz.clinicId,
       contactId: biz.patientId,
-      conversationId: conversation.id,
+      conversationId: offer.conversationId,
     };
     const store = new DurableTurnStore(db.client);
     await store.stage(scope, [setupMsg.id]);
@@ -1833,48 +1893,14 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       await store.claim(scope, 'direct-worker', 60_000),
       'Expected lease',
     );
-    const priorMsg = await db.client.message.create({
-      data: {
-        clinicId: biz.clinicId,
-        conversationId: scope.conversationId,
-        direction: 'INBOUND',
-        senderType: 'PATIENT',
-        messageType: 'TEXT',
-        status: 'RECEIVED',
-        createdAt: new Date(Date.now() - 60_000),
-        textBody: 'Availability?',
-      },
-    });
-    await db.client.conversationTurn.create({
-      data: {
-        clinicId: biz.clinicId,
-        conversationId: scope.conversationId,
-        contactId: biz.patientId,
-        status: 'COMMITTED',
-        inputs: {
-          create: {
-            messageId: priorMsg.id,
-            position: 0,
-          },
-        },
-        frozenReplyPlan: {
-          readResults: [
-            {
-              meetingTypeId: biz.typeId,
-              timezone: 'UTC',
-              slots: [startsAt],
-              observedAt: new Date().toISOString(),
-            },
-          ],
-        },
-      },
-    });
-
     const refreshed = await new ContextBuilder(db.client).build(scope, lease);
     if (refreshed.status !== 'READY')
       throw new Error('Expected refreshed READY');
+    expect(refreshed.offeredSlots).toContainEqual(
+      expect.objectContaining({ slotRef, startsAt }),
+    );
     const span = must(
-      buildTurnSpans([{ id: setupMsg.id, text: 'Book 10:00 UTC' }])[0],
+      buildTurnSpans([{ id: setupMsg.id, text: 'Book 09:00 UTC' }])[0],
     );
     const plan = applyActionAuthorization(
       {

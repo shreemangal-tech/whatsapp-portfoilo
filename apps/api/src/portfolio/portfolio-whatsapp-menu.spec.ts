@@ -147,7 +147,7 @@ describe('Deterministic WhatsApp menu', () => {
     'What is your name?',
     'whats your name ?',
     "what's your name?",
-    "what’s your name?",
+    'what’s your name?',
     'Are you an AI?',
   ])(
     'identifies the assistant for %s without impersonating the business',

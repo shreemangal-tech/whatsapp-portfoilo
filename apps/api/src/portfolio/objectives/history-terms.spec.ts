@@ -36,12 +36,16 @@ describe('P2 Unicode history terms', () => {
 describe('Bounded optional retrieval', () => {
   it('keeps ordinary Unicode terms unchanged', () => {
     expect(boundedHistoryTerms('वेबसाइट café WEBSITE website')).toEqual([
-      'वेबसाइट', 'café', 'website',
+      'वेबसाइट',
+      'café',
+      'website',
     ]);
   });
   it('bounds long grouped messages without introducing vocabulary', () => {
     const input = Array.from({ length: 80 }, (_, i) => 'term' + String(i));
-    const result = boundedHistoryTerms(input.join(' ') + ' ' + 'x'.repeat(5000));
+    const result = boundedHistoryTerms(
+      input.join(' ') + ' ' + 'x'.repeat(5000),
+    );
     expect(result).toHaveLength(32);
     expect(result.every((term) => input.includes(term))).toBe(true);
     expect(boundedHistoryTerms('🙂 !')).toEqual([]);

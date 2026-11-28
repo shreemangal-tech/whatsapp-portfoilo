@@ -84,7 +84,8 @@ export async function persistVerifiedMemory(
       (row) =>
         (row.field === '*' ||
           (row.field === proposal.field &&
-            (row.inquiryId === null || row.inquiryId === proposal.inquiryId))) &&
+            (row.inquiryId === null ||
+              row.inquiryId === proposal.inquiryId))) &&
         proposalSource.observedAt <= row.sourceWatermark,
     )
   ) {

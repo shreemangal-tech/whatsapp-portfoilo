@@ -58,7 +58,8 @@ export function customerRecallEvidence(context: ReadyTurnContext) {
       return [];
     if (
       context.memoryConflicts.some(
-        (item) => item.inquiryId === fact.inquiryId && item.field === fact.field,
+        (item) =>
+          item.inquiryId === fact.inquiryId && item.field === fact.field,
       )
     )
       return [];
@@ -150,7 +151,9 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
   }).formatToParts(context.observedAt);
   const part = (type: string) =>
     dateParts.find((entry) => entry.type === type)?.value ?? '';
-  const recentIds = new Set(context.recentDialogue.map((message) => message.id));
+  const recentIds = new Set(
+    context.recentDialogue.map((message) => message.id),
+  );
   const historicalEvidence =
     context.historicalEvidence.status === 'READY'
       ? {
@@ -264,7 +267,10 @@ export function fitTurnModelContext<T extends ProjectedContext>(
   if (history.status !== 'READY' || !history.matches.length) return null;
   const prefix = (length: number): T => ({
     ...context,
-    historicalEvidence: { ...history, matches: history.matches.slice(0, length) },
+    historicalEvidence: {
+      ...history,
+      matches: history.matches.slice(0, length),
+    },
   });
   const essential = prefix(0);
   if (size(essential) > maxBytes) return null;

@@ -381,12 +381,12 @@ export async function executeTurnMemoryAndObjectiveActions(
             saved.status === 'CONFLICT' ||
             Boolean(
               await tx.customerMemoryFact.findFirst({
-              where: {
-                clinicId: scope.clinicId,
-                contactId: scope.contactId,
-                inquiryId: saved.inquiryId,
-                field: saved.field,
-                memoryEpoch: liveEpoch,
+                where: {
+                  clinicId: scope.clinicId,
+                  contactId: scope.contactId,
+                  inquiryId: saved.inquiryId,
+                  field: saved.field,
+                  memoryEpoch: liveEpoch,
                   status: 'CONFLICT',
                 },
                 select: { id: true },
@@ -452,8 +452,7 @@ export async function executeTurnMemoryAndObjectiveActions(
         const { messageId, quote, startUtf16, endUtf16 } = action.input;
         if (
           !priorFact ||
-          !span ||
-          messageId !== span.messageId ||
+          messageId !== span?.messageId ||
           startUtf16 < span.startUtf16 ||
           endUtf16 > span.endUtf16 ||
           endUtf16 <= startUtf16 ||
@@ -731,7 +730,8 @@ export async function executeTurnMemoryAndObjectiveActions(
       scope,
       lease,
     );
-    if (after.status !== 'READY') throw new Error('TURN_ACTION_CONTEXT_BLOCKED');
+    if (after.status !== 'READY')
+      throw new Error('TURN_ACTION_CONTEXT_BLOCKED');
     const prevSegments =
       turnRecord.segments &&
       typeof turnRecord.segments === 'object' &&

@@ -5,6 +5,7 @@ import {
 import { PortfolioObligationResolutionService } from '../src/portfolio/turns/portfolio-obligation-resolution.service.js';
 import { retractStagedContactMemory } from '../src/portfolio/turns/memory-store.js';
 import { PortfolioTurnModelService } from '../src/portfolio/turns/portfolio-turn-model.service.js';
+import { committedReplyPlanSchema } from '../src/portfolio/turns/portfolio-frozen-reply.service.js';
 import { OutboundMessageProcessor } from '../src/whatsapp/outbound/outbound-message-processor.service.js';
 import { META_HTTP_CLIENT } from '../src/whatsapp/meta/meta-http-client.js';
 import { PortfolioTurnGroupingService } from '../src/portfolio/turns/portfolio-turn-grouping.service.js';
@@ -1634,6 +1635,8 @@ describe('WhatsApp webhook verification and deduplication', () => {
     'OWNER_RESOLVED',
     'AVAILABILITY_VALID',
     'AVAILABILITY_CHANGED',
+    'GREETING_WITH_CLARIFICATION',
+    'RECOVERY_WITH_CLARIFICATION',
   ] as const)(
     'commits and sends one frozen V2 reply with final gate: %s',
     async (scenario) => {
@@ -1650,6 +1653,8 @@ describe('WhatsApp webhook verification and deduplication', () => {
             'OWNER_RESOLVED',
             'AVAILABILITY_VALID',
             'AVAILABILITY_CHANGED',
+            'GREETING_WITH_CLARIFICATION',
+            'RECOVERY_WITH_CLARIFICATION',
           ].indexOf(scenario),
         ).padStart(2, '0');
       const original = await database.client.clinic.findUniqueOrThrow({
@@ -1903,6 +1908,31 @@ describe('WhatsApp webhook verification and deduplication', () => {
           });
         const outboundJob = outboundQueue.jobs.get(envelope.messageId);
         if (!outboundJob) throw new Error('Expected committed outbox job');
+        if (
+          scenario === 'GREETING_WITH_CLARIFICATION' ||
+          scenario === 'RECOVERY_WITH_CLARIFICATION'
+        ) {
+          const turn = await database.client.conversationTurn.findUniqueOrThrow(
+            {
+              where: { id: admission.turnId },
+            },
+          );
+          const plan = committedReplyPlanSchema.parse(turn.frozenReplyPlan);
+          await database.client.conversationTurn.update({
+            where: { id: admission.turnId },
+            data: {
+              frozenReplyPlan: {
+                ...plan,
+                nonResolvingSpanIds: plan.envelopes.flatMap(
+                  (item) => item.spanIds,
+                ),
+                ...(scenario === 'GREETING_WITH_CLARIFICATION'
+                  ? { verificationMode: 'SERVER_GREETING' }
+                  : { approvedRecoveryVersion: 1 }),
+              },
+            },
+          });
+        }
         if (scenario === 'AVAILABILITY_CHANGED') {
           if (!activeRead?.slots[0] || !availabilityCalendarId)
             throw new Error('Expected committed read');
@@ -2405,10 +2435,28 @@ describe('WhatsApp webhook verification and deduplication', () => {
         expect(admissions[0]).toMatchObject({
           engineVersion: 2,
           runtimeRevision: 1,
-          state: 'PENDING',
-          turnId: null,
           reason: phase === 'PAUSED' ? 'RUNTIME_PAUSED' : null,
         });
+        // Ingress may itself assign an ACTIVE admission once debounce elapsed.
+        // Assert the exact state/membership relationship, not wall-clock speed.
+        const admitted = admissions[0];
+        if (!admitted) throw new Error('Expected one admission');
+        if (phase === 'PAUSED' || admitted.turnId === null) {
+          expect(admitted).toMatchObject({ state: 'PENDING', turnId: null });
+          expect(
+            await database.client.conversationTurnInput.count({
+              where: { clinicId, messageId: message.id },
+            }),
+          ).toBe(0);
+        } else {
+          expect(admitted.state).toBe('ASSIGNED');
+          expect(
+            await database.client.conversationTurnInput.findMany({
+              where: { clinicId, messageId: message.id },
+              select: { turnId: true },
+            }),
+          ).toEqual([{ turnId: admitted.turnId }]);
+        }
         await database.client.webhookEvent.update({
           where: { id: event.id },
           data: { receivedAt: new Date(Date.now() - 5000) },

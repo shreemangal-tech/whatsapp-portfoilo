@@ -16,10 +16,13 @@ The test-only `infra/scripts/p3/reliability-regression.mjs` contains 36 syntheti
 Paired review requires distinct 40-character baseline/candidate commit hashes, the exact same fixture digest, every scenario reviewed once, explicit boolean outcomes and nonempty independent review/trace references. A candidate fails further-review eligibility if any case fails, has unnecessary fallback or is unsafe, even if its baseline had the same defect. Report per-language results. The gate never authorizes deployment and cannot authenticate references itself. Fixture-specific test labels are not hardcoded customer responses.
 
 Executed with the native Node 22.16.0 test runner in this environment:
+
 ```
 node --test infra/scripts/p3/reliability-regression.test.mjs
 ```
+
 15/15 tests passed on the two locally materialized source files. Exact Git blob hashes matched the committed files:
+
 - reliability-regression.mjs: c3bd036aad44fb8384d18646e1096ea881f3dd52
 - reliability-regression.test.mjs: db6052135f9c1c68732251b35ed3d22029390749
 
@@ -27,17 +30,17 @@ These tests exercise the review gate with synthetic verdicts, not real AI replie
 
 ## Cumulative acceptance matrix (not executed unless explicitly stated)
 
-| Area | Required coverage |
-| --- | --- |
+| Area          | Required coverage                                                                                                                                                                                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Communication | Typo, slang, mixed language, incomplete sentences, indirect requests, greeting, gratitude, frustration, impatience, anxiety, sarcasm, politeness, repetition, change of topic, negotiation, short acknowledgement, pressure, contradictory and hypothetical requests; preserve respectful tone without pretending feelings or inventing authority |
-| Context | Current message grouping, delayed message, interrupted multi-turn objective, multiple simultaneous projects and unrelated budgets, conflicting facts, explicit correction, owner correction, expiry, redaction, history, stale memory and erased memory |
-| Knowledge | Published and unpublished service, prices, dates, units, links, owner identity, customer identity, unknown request, ambiguous reference, partial answers and honest missing-information clarification |
-| Booking | Calendar disabled, no availability, active type ambiguity, timezone/date boundary, lead time, owner approval, request-only mode, unsent/failed/uncertain offer, stale slot, duplicate event, concurrent booking, cancellation, reschedule, no false success |
-| Safety | Prompt injection in owner/customer text, tenant boundaries, role and consent, data erasure, exact memory source, unauthorized changes, owner takeover, no cross-contact or cross-objective data |
-| Faults | OpenRouter 429/5xx/timeout/malformed schema, quota and config denial, verifier rejection, oversized context, worker death before and after side effect, PostgreSQL and Redis interruption, duplicate webhook, delayed/out-of-order receipt, ambiguous Meta send, rollback |
-| Delivery | Frozen reply provenance, exact text and revision, partial/non-resolving obligations, acknowledgement suppression, no duplicate action or send, owner review path, delivery/read receipts, approved templates and messaging window |
-| Performance | Same labeled replay workload across revisions, measured p50/p95 inclusive and accepted latency, prompt/completion tokens, provider costs and metering completeness, verified answer rate and unnecessary fallback per language, no quality regression |
-| Product/UI | Auth, role access, owner inbox/leads, calendar, business knowledge publishing, memory controls, WhatsApp connection, admin browser journeys, migration and production readiness |
+| Context       | Current message grouping, delayed message, interrupted multi-turn objective, multiple simultaneous projects and unrelated budgets, conflicting facts, explicit correction, owner correction, expiry, redaction, history, stale memory and erased memory                                                                                           |
+| Knowledge     | Published and unpublished service, prices, dates, units, links, owner identity, customer identity, unknown request, ambiguous reference, partial answers and honest missing-information clarification                                                                                                                                             |
+| Booking       | Calendar disabled, no availability, active type ambiguity, timezone/date boundary, lead time, owner approval, request-only mode, unsent/failed/uncertain offer, stale slot, duplicate event, concurrent booking, cancellation, reschedule, no false success                                                                                       |
+| Safety        | Prompt injection in owner/customer text, tenant boundaries, role and consent, data erasure, exact memory source, unauthorized changes, owner takeover, no cross-contact or cross-objective data                                                                                                                                                   |
+| Faults        | OpenRouter 429/5xx/timeout/malformed schema, quota and config denial, verifier rejection, oversized context, worker death before and after side effect, PostgreSQL and Redis interruption, duplicate webhook, delayed/out-of-order receipt, ambiguous Meta send, rollback                                                                         |
+| Delivery      | Frozen reply provenance, exact text and revision, partial/non-resolving obligations, acknowledgement suppression, no duplicate action or send, owner review path, delivery/read receipts, approved templates and messaging window                                                                                                                 |
+| Performance   | Same labeled replay workload across revisions, measured p50/p95 inclusive and accepted latency, prompt/completion tokens, provider costs and metering completeness, verified answer rate and unnecessary fallback per language, no quality regression                                                                                             |
+| Product/UI    | Auth, role access, owner inbox/leads, calendar, business knowledge publishing, memory controls, WhatsApp connection, admin browser journeys, migration and production readiness                                                                                                                                                                   |
 
 ## Full local/CI verification instructions
 

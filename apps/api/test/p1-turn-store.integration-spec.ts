@@ -278,7 +278,9 @@ describe('P1 durable turn and context staging integration', () => {
       memoryConflicts: current.customerFacts,
     };
     expect(customerRecallEvidence(conflicting)).toEqual([]);
-    expect(projectTurnModelContext(conflicting).customerIdentity.name).toBeNull();
+    expect(
+      projectTurnModelContext(conflicting).customerIdentity.name,
+    ).toBeNull();
     const privateFact = {
       ...current,
       customerFacts: current.customerFacts.map((item) => ({
@@ -340,10 +342,14 @@ describe('P1 durable turn and context staging integration', () => {
     const persist = (quote: string, revision: number, priorFactId?: string) =>
       withTenantTransaction(db, scope.clinicId, (tx) =>
         persistVerifiedMemory(
-          tx, scope, lease,
+          tx,
+          scope,
+          lease,
           { memoryEpoch: 0, memoryRevision: revision },
           proposal(quote),
-          priorFactId ? { kind: 'EXPLICIT_CORRECTION', priorFactId } : { kind: 'ASSERTION' },
+          priorFactId
+            ? { kind: 'EXPLICIT_CORRECTION', priorFactId }
+            : { kind: 'ASSERTION' },
         ),
       );
     const first = await persist('Asha', 0);
@@ -359,9 +365,11 @@ describe('P1 durable turn and context staging integration', () => {
     const after = await context.build(scope, lease);
     if (after.status !== 'READY') throw new Error(after.reason);
     expect(after.memoryConflicts).toHaveLength(0);
-    expect(customerRecallEvidence(after)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ factId: corrected.id, text: 'Rohan' }),
-    ]));
+    expect(customerRecallEvidence(after)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ factId: corrected.id, text: 'Rohan' }),
+      ]),
+    );
     const ownerCorrected = {
       ...after,
       customerFacts: after.customerFacts.map((fact) => ({
@@ -370,14 +378,25 @@ describe('P1 durable turn and context staging integration', () => {
         value: { kind: 'OWNER_CORRECTED_TEXT', text: 'Rohan' },
       })),
     };
-    expect(customerRecallEvidence(ownerCorrected)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ factId: corrected.id, provenance: 'OWNER_CONFIRMED' }),
-    ]));
-    await expect(persist('Asha', 3)).rejects.toThrow('MEMORY_SOURCE_REPLAY_STALE');
-    await expect(eraseContactMemory(db, scope.clinicId, scope.contactId, 'OWNER', {
-      factId: first.id,
-    })).rejects.toThrow('MEMORY_ERASURE_TARGET_STALE');
-    const stillCurrent = await db.patient.findUniqueOrThrow({ where: { id: scope.contactId } });
+    expect(customerRecallEvidence(ownerCorrected)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          factId: corrected.id,
+          provenance: 'OWNER_CONFIRMED',
+        }),
+      ]),
+    );
+    await expect(persist('Asha', 3)).rejects.toThrow(
+      'MEMORY_SOURCE_REPLAY_STALE',
+    );
+    await expect(
+      eraseContactMemory(db, scope.clinicId, scope.contactId, 'OWNER', {
+        factId: first.id,
+      }),
+    ).rejects.toThrow('MEMORY_ERASURE_TARGET_STALE');
+    const stillCurrent = await db.patient.findUniqueOrThrow({
+      where: { id: scope.contactId },
+    });
     expect(stillCurrent.memoryEpoch).toBe(0);
     expect(stillCurrent.name).toBe('Rohan');
     await eraseContactMemory(db, scope.clinicId, scope.contactId, 'OWNER', {
@@ -387,7 +406,9 @@ describe('P1 durable turn and context staging integration', () => {
       where: { clinicId: scope.clinicId, contactId: scope.contactId },
     });
     expect(rows).toHaveLength(3);
-    expect(rows.every((fact) => fact.status === 'RETRACTED' && fact.value === null)).toBe(true);
+    expect(
+      rows.every((fact) => fact.status === 'RETRACTED' && fact.value === null),
+    ).toBe(true);
   });
 
   it('atomically seals a verified subset but keeps all undelivered spans open', async () => {
@@ -1240,7 +1261,10 @@ describe('P1 durable turn and context staging integration', () => {
           response(
             capability === 'REQUEST_OWNER'
               ? { decisions: [{ segmentId: 'segment-one', authorized: false }] }
-              : { replyAccepted: accepted, units: [{ id: 'unit-one', accepted }] },
+              : {
+                  replyAccepted: accepted,
+                  units: [{ id: 'unit-one', accepted }],
+                },
           ),
         );
       try {
@@ -1403,7 +1427,10 @@ describe('P1 durable turn and context staging integration', () => {
       addMessage('Published question'),
       addMessage('Unknown price?'),
     ]);
-    await store.stage(scope, messages.map((message) => message.id));
+    await store.stage(
+      scope,
+      messages.map((message) => message.id),
+    );
     const lease = await store.claim(scope, 'pre-filter-fixture', 60_000);
     if (!lease) throw new Error('Expected lease');
     const snapshot = await context.build(scope, lease);
@@ -1424,31 +1451,41 @@ describe('P1 durable turn and context staging integration', () => {
       text: 'It costs 98765 USD.',
     };
     const response = (value: unknown) =>
-      new Response(JSON.stringify({
-        choices: [{
-          message: { content: JSON.stringify(value) },
-          finish_reason: 'stop',
-        }],
-        usage: { prompt_tokens: 20, completion_tokens: 10, cost: 0.0001 },
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    const fetch = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(response({
-        analysis: {
-          segments: [supported, unsupported].map((unit) => ({
-            id: unit.id + '-intent',
-            spanIds: unit.spanIds,
-            topic: 'Customer question',
-            kind: 'QUESTION',
-            evidenceRefs: unit.evidenceIds,
-            action: { capability: 'NO_ACTION', input: {} },
-          })),
-        },
-        units: [supported, unsupported],
-      }))
-      .mockResolvedValueOnce(response({
-        replyAccepted: true,
-        units: [{ id: supported.id, accepted: true }],
-      }));
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: { content: JSON.stringify(value) },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { prompt_tokens: 20, completion_tokens: 10, cost: 0.0001 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        response({
+          analysis: {
+            segments: [supported, unsupported].map((unit) => ({
+              id: unit.id + '-intent',
+              spanIds: unit.spanIds,
+              topic: 'Customer question',
+              kind: 'QUESTION',
+              evidenceRefs: unit.evidenceIds,
+              action: { capability: 'NO_ACTION', input: {} },
+            })),
+          },
+          units: [supported, unsupported],
+        }),
+      )
+      .mockResolvedValueOnce(
+        response({
+          replyAccepted: true,
+          units: [{ id: supported.id, accepted: true }],
+        }),
+      );
     try {
       const models = new PortfolioTurnModelService(
         { client: db } as never,
@@ -1462,14 +1499,18 @@ describe('P1 durable turn and context staging integration', () => {
       expect(result?.candidates).toEqual([supported]);
       expect(fetch).toHaveBeenCalledTimes(2);
       const body = fetch.mock.calls[1]?.[1]?.body;
-      if (typeof body !== 'string') throw new Error('Expected verification request');
-      const wire = z.object({ messages: z.array(z.object({ content: z.string() })) })
+      if (typeof body !== 'string')
+        throw new Error('Expected verification request');
+      const wire = z
+        .object({ messages: z.array(z.object({ content: z.string() })) })
         .parse(JSON.parse(body));
-      const input = z.object({
-        composedText: z.string(),
-        omittedSpanIds: z.array(z.string()),
-        verificationRisk: z.string(),
-      }).parse(JSON.parse(wire.messages[1]?.content ?? '{}'));
+      const input = z
+        .object({
+          composedText: z.string(),
+          omittedSpanIds: z.array(z.string()),
+          verificationRisk: z.string(),
+        })
+        .parse(JSON.parse(wire.messages[1]?.content ?? '{}'));
       expect(input.composedText).toBe(supported.text);
       expect(input.omittedSpanIds).toContain(second.id);
       expect(input.verificationRisk).toBe('GROUNDED_INFORMATION');
@@ -1591,7 +1632,12 @@ describe('P1 durable turn and context staging integration', () => {
         expect(
           z.object({ composedText: z.string() }).parse(JSON.parse(content))
             .composedText,
-        ).toBe(units.slice(0, 2).map((unit) => unit.text).join('\n\n'));
+        ).toBe(
+          units
+            .slice(0, 2)
+            .map((unit) => unit.text)
+            .join('\n\n'),
+        );
       } finally {
         fetch.mockRestore();
       }

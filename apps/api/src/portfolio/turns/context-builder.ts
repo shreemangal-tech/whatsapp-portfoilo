@@ -27,7 +27,9 @@ function hash(value: unknown): string {
 }
 
 const storedReadResultsSchema = z.object({
-  envelopes: z.array(z.object({ messageId: z.uuid(), evidenceIds: z.array(z.string()) })),
+  envelopes: z.array(
+    z.object({ messageId: z.uuid(), evidenceIds: z.array(z.string()) }),
+  ),
   readResults: z
     .array(
       z.object({
@@ -452,15 +454,18 @@ export class ContextBuilder {
           // A staged or uncertain offer is not a prior customer-visible offer.
           // A successful provider send must have begun before the new input,
           // and its exact frozen envelope must cite this availability result.
-          const acknowledged = priorTurn.envelopes.some(({ message }) =>
-            message.providerMessageId !== null &&
-            ['SENT', 'DELIVERED', 'READ'].includes(message.status) &&
-            message.outboundSendStartedAt !== null &&
-            message.outboundSendStartedAt <= firstCurrent &&
-            (!tombstoneWatermark || message.createdAt > tombstoneWatermark) &&
-            parsedPlan.data.envelopes.some((envelope) =>
-              envelope.messageId === message.id && envelope.evidenceIds.includes(read.evidenceId),
-            ),
+          const acknowledged = priorTurn.envelopes.some(
+            ({ message }) =>
+              message.providerMessageId !== null &&
+              ['SENT', 'DELIVERED', 'READ'].includes(message.status) &&
+              message.outboundSendStartedAt !== null &&
+              message.outboundSendStartedAt <= firstCurrent &&
+              (!tombstoneWatermark || message.createdAt > tombstoneWatermark) &&
+              parsedPlan.data.envelopes.some(
+                (envelope) =>
+                  envelope.messageId === message.id &&
+                  envelope.evidenceIds.includes(read.evidenceId),
+              ),
           );
           if (!acknowledged) continue;
           for (const slotIso of read.slots) {

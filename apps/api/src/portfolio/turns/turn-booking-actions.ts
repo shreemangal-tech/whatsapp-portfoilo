@@ -576,9 +576,10 @@ export async function executeTurnBookingActions(
       scope,
       lease,
     );
-    if (after.status !== 'READY') throw new Error('TURN_ACTION_CONTEXT_BLOCKED');
+    if (after.status !== 'READY')
+      throw new Error('TURN_ACTION_CONTEXT_BLOCKED');
     const prevSegments =
-      existingTurn?.segments &&
+      existingTurn.segments &&
       typeof existingTurn.segments === 'object' &&
       !Array.isArray(existingTurn.segments)
         ? existingTurn.segments
