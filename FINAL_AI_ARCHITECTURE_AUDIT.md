@@ -24,6 +24,13 @@ See the scenario, security/privacy and performance reports for remaining risks.
 
 ## Active runtime selection
 
+Round 2 R2-J01 adds a versioned source/intent ledger atomically alongside
+executor results and preserves it during processor staging. The ledger contains
+scoped source references/digests and accepted capability mappings, not another
+copy of customer text/values. It is not an execution or send authorization.
+Full composition recovery remains in progress; the earlier crash-gap description
+above is the reproduced baseline. See the persistent report for current tests.
+
 `apps/api/src/whatsapp/processing/webhook-event-processor.service.ts` reads
 `portfolioAutomationRuntime` before planning and again inside the tenant-scoped
 ingress transaction. With no V2 pin, existing V1 planning/automation applies.

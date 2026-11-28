@@ -3,6 +3,7 @@ import {
   hasStoredActionResults,
 } from './turn-action-authorization.js';
 import { createHash } from 'node:crypto';
+import { journalActionStage } from './turn-action-journal.js';
 import type { Prisma } from '@clinic/database';
 import { z } from 'zod';
 import type { AuditService } from '../../audit/audit.service.js';
@@ -743,6 +744,16 @@ export async function executeTurnMemoryAndObjectiveActions(
       data: {
         segments: {
           ...prevSegments,
+          actionJournal: journalActionStage(
+            prevSegments,
+            scope,
+            lease,
+            analysis,
+            current,
+            after,
+            'memory',
+            results,
+          ),
           memoryActionResults: results,
         },
       },

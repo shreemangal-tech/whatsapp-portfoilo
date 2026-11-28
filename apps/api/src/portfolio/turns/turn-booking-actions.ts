@@ -3,6 +3,7 @@ import {
   hasStoredActionResults,
 } from './turn-action-authorization.js';
 import { createHash } from 'node:crypto';
+import { journalActionStage } from './turn-action-journal.js';
 import { hasBookableTimings } from '@clinic/contracts';
 import {
   BadRequestException,
@@ -587,7 +588,20 @@ export async function executeTurnBookingActions(
     await tx.conversationTurn.update({
       where: { id: lease.turnId },
       data: {
-        segments: { ...prevSegments, actionResults: results },
+        segments: {
+          ...prevSegments,
+          actionJournal: journalActionStage(
+            prevSegments,
+            scope,
+            lease,
+            analysis,
+            current,
+            after,
+            'booking',
+            results,
+          ),
+          actionResults: results,
+        },
       },
     });
     return { actionResults: results, postActionRevisions: after.revisions };

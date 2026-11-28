@@ -4,7 +4,63 @@
 Work one subsystem per milestone. No merge, deployment or paid model evaluation
 is authorized by this report.
 
-## Source and environment
+## Round 2 — architectural stabilization (active)
+
+Instructions read from attachment 7fb66905-526b-40ac-8911-686e4d4cc85b,
+pasted-text-1.txt. Verified starting HEAD 0d3519496f66dc5989fe3bb287259680f9e987d7,
+clean worktree; previous source checkpoint a06c489 is preserved. The previous
+goal work made implementation and verification progress; no task is marked
+complete merely because earlier local checks passed. Paid calls, production
+access, live messaging, destructive retention changes, merge and deployment
+remain prohibited. Full Round 2 scope remains active in priority order.
+
+### R2-J01 — atomic authorized source ledger (implementation checkpoint)
+
+Reproduced the first Priority 1 crash gap in the existing signed-admission,
+real-booking crash regression: booking actionResults exist but no authorized
+source-to-intent mapping survives before evaluate returns. New assertion failed
+in audit-r2-journal-red.log (1 failed, 30 filtered out).
+
+Added turns/turn-action-journal.ts, written in the same transactions as booking
+and memory/objective result arrays. It stores versioned tenant/contact/turn
+bindings, source span IDs/ranges, plan/source/proposal digests, accepted segment
+IDs/kinds/capabilities/evidence refs, unresolved spans and per-stage committed
+result IDs, post-memory epoch, revision digest and fence. It does not copy raw
+source, quote, subject or customer-value fields. Model-chosen identifiers remain
+subject to existing bounded contracts; full identifier/journal privacy remains
+part of Priority 4.
+The existing process-local action authorization receipt is still mandatory.
+Changed scope/source/plan, duplicate stage or mismatched result bindings fail
+closed; journal failure rolls back the actual booking mutation. Processor
+staging preserves the ledger, querying it only for committed-action turns.
+No migration, new webhook, provider call, hardcoded response or replay authority.
+
+Executed so far: affected complete booking + memory-erasure files 34/34;
+explicit malformed-journal transaction rollback + crash recovery 1/1;
+12 adversarial journal units (including missing results/wrong stage); API strict
+typecheck and build passed. Complete API units passed 1004 before the final
+missing-result guard/test addition; the final focused suite passed 12/12.
+Initial unit fixture used inquiryId instead of contract inquiryRef and forbidden
+non-null assertions; compiler/lint caught these and the fixture was corrected,
+without disabling checks. Full API lint and changed fixture lint/formatting
+passed. Final affected integration after the missing-result guard and normal
+staging assertions passed 34/34 (audit-r2-journal-stage-completeness.log,
+52.44 s); final focused units passed 12/12 in audit-r2-journal-unit-current.log.
+Latest build and changed journal/fixture lint/formatting passed. The malformed
+journal regression proves transaction rollback, not response reconstruction.
+
+This is a necessary persistence checkpoint, NOT complete response recovery.
+The model still safely refuses committed-action replay. Next: a read-only
+recovery loader that validates ledger/source/result/current-epoch bindings,
+then metered composition and independent verification from actual current
+context/results without mutation reexecution. Legacy journals without mappings
+must remain safe deferrals. Test crashes at each boundary, partial stages,
+config changes, owner takeover, erasure, stale results and duplicate sends.
+Then complete dynamic dependencies, processing stress roots, privacy chronology
+and retention distinctions, fallback coverage and the isolated corpus driver.
+Run the complete cumulative suite and reconcile all eight reports at the end.
+
+### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:
 `a6795554bdc5924007bc9c2e1e4bfc306088e757`, PR #15. The original checkout was

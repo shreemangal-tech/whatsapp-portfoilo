@@ -435,6 +435,29 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
             },
           },
         });
+    if (turnInput) {
+      const saved = await db.client.conversationTurn.findUniqueOrThrow({
+        where: { id: turnInput.turnId },
+        select: { segments: true },
+      });
+      const segments = saved.segments;
+      if (
+        segments &&
+        typeof segments === 'object' &&
+        !Array.isArray(segments) &&
+        ((Array.isArray(segments.actionResults) &&
+          segments.actionResults.length > 0) ||
+          (Array.isArray(segments.memoryActionResults) &&
+            segments.memoryActionResults.length > 0))
+      ) {
+        expect(segments).toMatchObject({
+          actionJournal: {
+            version: 1,
+            scope: { clinicId: business.clinicId, turnId: turnInput.turnId },
+          },
+        });
+      }
+    }
     return { conversationId: inboundMsg.conversationId, outbound, eventId };
   }
 
@@ -2539,6 +2562,29 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       scope,
       lease,
     );
+    await db.client.conversationTurn.update({
+      where: { id: lease.turnId },
+      data: { segments: { actionJournal: { version: -1 } } },
+    });
+    await expect(
+      executeTurnBookingActions(
+        db,
+        undefined,
+        scope,
+        lease,
+        plan,
+        refreshed.revisions,
+      ),
+    ).rejects.toMatchObject({ name: 'ZodError' });
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId },
+      }),
+    ).toBe(0);
+    await db.client.conversationTurn.update({
+      where: { id: lease.turnId },
+      data: { segments: {} },
+    });
     const res1 = await executeTurnBookingActions(
       db,
       undefined,
@@ -2548,6 +2594,40 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       refreshed.revisions,
     );
     expect(res1?.actionResults[0]?.status).toBe('CONFIRMED');
+    const journaled = await db.client.conversationTurn.findUniqueOrThrow({
+      where: { id: lease.turnId },
+    });
+    expect(journaled.segments).toMatchObject({
+      actionJournal: {
+        version: 1,
+        scope: { ...scope, turnId: lease.turnId },
+        sourceSpans: [
+          {
+            id: span.id,
+            messageId: setupMsg.id,
+            startUtf16: 0,
+            endUtf16: 'Book 09:00 UTC'.length,
+          },
+        ],
+        accepted: [
+          {
+            id: 'seg-1',
+            spanIds: [span.id],
+            kind: 'ACTION',
+            capability: 'CONFIRM_BOOKING',
+          },
+        ],
+        unresolvedSpanIds: [],
+        stages: {
+          booking: {
+            resultEvidenceIds: res1?.actionResults.map(
+              (result) => result.evidenceId,
+            ),
+            memoryEpoch: 0,
+          },
+        },
+      },
+    });
     const after = await new ContextBuilder(db.client).build(scope, lease);
     if (after.status !== 'READY') throw new Error('Expected READY');
     expect(after.hasCommittedActionResults).toBe(true);

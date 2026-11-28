@@ -258,6 +258,20 @@ export class PortfolioTurnProcessorService {
           return null;
         }
         if (fresh) {
+          const journaledTurn = current.hasCommittedActionResults
+            ? await tx.conversationTurn.findFirstOrThrow({
+                where: { ...scope, id: lease.turnId },
+                select: { segments: true },
+              })
+            : null;
+          const storedSegments = journaledTurn?.segments;
+          const actionJournal =
+            storedSegments &&
+            typeof storedSegments === 'object' &&
+            !Array.isArray(storedSegments) &&
+            'actionJournal' in storedSegments
+              ? storedSegments.actionJournal
+              : undefined;
           await tx.conversationTurn.update({
             where: { id: lease.turnId },
             data: {
@@ -269,6 +283,9 @@ export class PortfolioTurnProcessorService {
                     segments: JSON.parse(
                       JSON.stringify({
                         analysis: proposal.analysis,
+                        ...(actionJournal !== undefined
+                          ? { actionJournal }
+                          : {}),
                         readResults: proposal.readResults,
                         ...(proposal.memoryActionResults
                           ? {
