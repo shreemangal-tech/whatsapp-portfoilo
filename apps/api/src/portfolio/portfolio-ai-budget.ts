@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@clinic/database';
 
@@ -38,6 +39,8 @@ export interface PortfolioAiUsage {
   verificationOutcome?: PortfolioAiCallOutcome;
   replyOutcome?: PortfolioAiReplyOutcome;
 }
+
+const budgetLogger = new Logger('PortfolioAiBudget');
 
 function positiveLimit(raw: string | undefined, fallback: number): number {
   if (raw === undefined) return fallback;
@@ -80,13 +83,23 @@ export async function reservePortfolioAiAttempt(
     | 'OWNER_PREVIEW' = 'CUSTOMER_REPLY',
   callCompletionTokens = reservedCompletionTokens,
 ): Promise<string | null> {
+  const deny = (reason: string): null => {
+    budgetLogger.debug({
+      event: 'PORTFOLIO_AI_RESERVATION_DENIED',
+      clinicId,
+      conversationId,
+      purpose,
+      reason,
+    });
+    return null;
+  };
   // Every catalog batch reserves its own provider call and output capacity.
   if (
     !Number.isSafeInteger(callCompletionTokens) ||
     callCompletionTokens < 1 ||
     callCompletionTokens > 8000
   )
-    return null;
+    return deny('invalid_token_reservation');
   // Planning shares the exact same customer-reply allowance as generation.
   // A feature flag must never silently increase the business's spend ceiling.
   const daily = positiveLimit(process.env.PORTFOLIO_AI_DAILY_ATTEMPTS, 100);
@@ -98,7 +111,8 @@ export async function reservePortfolioAiAttempt(
     process.env.PORTFOLIO_AI_CONCURRENT_ATTEMPTS,
     3,
   );
-  if (daily === 0 || burst === 0 || concurrent === 0) return null;
+  if (daily === 0 || burst === 0 || concurrent === 0)
+    return deny('environment_limit_disabled');
   return client.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${clinicId}::uuid FOR UPDATE`;
     const subscription = await tx.businessSubscription.findUnique({
@@ -126,7 +140,7 @@ export async function reservePortfolioAiAttempt(
           subscription.status,
         ))
     ) {
-      return null;
+      return deny('subscription_inactive');
     }
     const limit = Math.min(
       daily,
@@ -142,7 +156,7 @@ export async function reservePortfolioAiAttempt(
       costThreshold === 0 ||
       (completionLimit != null && completionLimit < callCompletionTokens)
     ) {
-      return null;
+      return deny('plan_limit_unavailable');
     }
     await tx.$executeRaw`
       DELETE FROM portfolio_ai_reply_attempts
@@ -191,31 +205,38 @@ export async function reservePortfolioAiAttempt(
     );
     // Planning consumes the same allowance and should leave an attempt for the reply.
     const isPlanning = purpose === 'CONTEXT_PLANNING';
+    if (!counts) return deny('usage_snapshot_unavailable');
+    if (counts.daily >= limit) return deny('daily_attempt_limit');
+    if (counts.burst >= burst) return deny('conversation_burst_limit');
+    if (counts.active >= concurrent) return deny('concurrent_attempt_limit');
+    if (counts.promptThresholdReached) return deny('prompt_threshold');
+    if (counts.costThresholdReached) return deny('cost_threshold');
     if (
-      !counts ||
-      (isPlanning &&
-        (counts.daily >= limit - 1 ||
-          counts.burst >= burst - 1 ||
-          counts.active >= concurrent - 1)) ||
-      (purpose !== 'CUSTOMER_REPLY' &&
-        !isPlanning &&
-        shouldDeferLeadAnalysis(
-          counts.daily,
-          limit,
-          counts.active,
-          concurrent,
-          reservePercent,
-        )) ||
-      counts.daily >= limit ||
-      counts.burst >= burst ||
-      counts.active >= concurrent ||
-      counts.promptThresholdReached ||
-      counts.costThresholdReached ||
-      (completionLimit != null &&
-        counts.completion + BigInt(callCompletionTokens) >
-          BigInt(completionLimit))
+      completionLimit != null &&
+      counts.completion + BigInt(callCompletionTokens) > BigInt(completionLimit)
     ) {
-      return null;
+      return deny('completion_token_limit');
+    }
+    if (
+      isPlanning &&
+      (counts.daily >= limit - 1 ||
+        counts.burst >= burst - 1 ||
+        counts.active >= concurrent - 1)
+    ) {
+      return deny('reserve_customer_reply_capacity');
+    }
+    if (
+      purpose !== 'CUSTOMER_REPLY' &&
+      !isPlanning &&
+      shouldDeferLeadAnalysis(
+        counts.daily,
+        limit,
+        counts.active,
+        concurrent,
+        reservePercent,
+      )
+    ) {
+      return deny('reserve_interactive_capacity');
     }
     const id = randomUUID();
     await tx.$executeRaw`

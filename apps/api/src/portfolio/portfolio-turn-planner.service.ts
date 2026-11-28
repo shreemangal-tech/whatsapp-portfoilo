@@ -316,6 +316,7 @@ export class PortfolioTurnPlannerService {
     fromE164: string;
     sourceMessageId: string;
     message: string;
+    occurredAt?: string;
   }): Promise<ContextualTurnPlan | null> {
     const { clinicId, message, sourceMessageId } = input;
     const exactIntent = classifyPortfolioMenuInput(message);
@@ -386,6 +387,19 @@ export class PortfolioTurnPlannerService {
         })
       : null;
     if (conversation?.mode === 'HUMAN') return null;
+    // The transaction still enforces ordering; this early exit only avoids
+    // paying for a plan that the existing ingress will discard.
+    if (
+      input.occurredAt &&
+      conversation?.lastInboundAt &&
+      Date.parse(input.occurredAt) < conversation.lastInboundAt.getTime()
+    ) {
+      logger.debug({
+        event: 'PORTFOLIO_TURN_PLAN_SKIPPED',
+        reason: 'out_of_order_input',
+      });
+      return null;
+    }
     const latestInbound = conversation
       ? await latestPortfolioInbound(
           this.database.client,
@@ -394,48 +408,14 @@ export class PortfolioTurnPlannerService {
         )
       : undefined;
 
-    const recent = conversation
-      ? await this.database.client.message.findMany({
-          where: {
-            clinicId,
-            conversationId: conversation.id,
-            messageType: 'TEXT',
-            OR: [
-              { direction: 'INBOUND' },
-              {
-                direction: 'OUTBOUND',
-                status: { in: ['SENT', 'DELIVERED', 'READ'] },
-              },
-            ],
-            createdAt: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
-          },
-          select: { direction: true, textBody: true },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          take: 8,
-        })
-      : [];
-    const priorContext = recent.reverse().flatMap((turn) =>
-      turn.textBody
-        ? [
-            {
-              role: turn.direction === 'INBOUND' ? 'customer' : 'assistant',
-              content: redactContactDetails(turn.textBody).slice(0, 320),
-            },
-          ]
-        : [],
-    );
-    const currentState = z
-      .object({
-        stage: z.string().max(50),
-        customerMemory: customerMemorySchema.optional(),
-        pendingOffer: z
-          .object({
-            kind: z.literal('MEETING_REQUEST'),
-            expiresAt: z.iso.datetime(),
-          })
-          .optional(),
-      })
-      .safeParse(conversation?.botContextJson);
+    if (latestInbound?.providerMessageId === sourceMessageId) {
+      logger.debug({
+        event: 'PORTFOLIO_TURN_PLAN_SKIPPED',
+        reason: 'duplicate_input',
+      });
+      return null;
+    }
+
     const attempt = await reservePortfolioAiAttempt(
       this.database.client,
       clinicId,
@@ -444,7 +424,13 @@ export class PortfolioTurnPlannerService {
       'CONTEXT_PLANNING',
       plannerCompletionTokens,
     );
-    if (!attempt) return null;
+    if (!attempt) {
+      logger.debug({
+        event: 'PORTFOLIO_TURN_PLAN_SKIPPED',
+        reason: 'budget_unavailable',
+      });
+      return null;
+    }
 
     const usage: PortfolioAiUsage = {
       providerCalls: 0,
@@ -455,6 +441,48 @@ export class PortfolioTurnPlannerService {
       providerCostCredits: 0,
     };
     try {
+      const recent = conversation
+        ? await this.database.client.message.findMany({
+            where: {
+              clinicId,
+              conversationId: conversation.id,
+              messageType: 'TEXT',
+              OR: [
+                { direction: 'INBOUND' },
+                {
+                  direction: 'OUTBOUND',
+                  status: { in: ['SENT', 'DELIVERED', 'READ'] },
+                },
+              ],
+              createdAt: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
+            },
+            select: { direction: true, textBody: true },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 8,
+          })
+        : [];
+      const priorContext = recent.reverse().flatMap((turn) =>
+        turn.textBody
+          ? [
+              {
+                role: turn.direction === 'INBOUND' ? 'customer' : 'assistant',
+                content: redactContactDetails(turn.textBody).slice(0, 320),
+              },
+            ]
+          : [],
+      );
+      const currentState = z
+        .object({
+          stage: z.string().max(50),
+          customerMemory: customerMemorySchema.optional(),
+          pendingOffer: z
+            .object({
+              kind: z.literal('MEETING_REQUEST'),
+              expiresAt: z.iso.datetime(),
+            })
+            .optional(),
+        })
+        .safeParse(conversation?.botContextJson);
       const key = process.env.OPENROUTER_API_KEY?.trim();
       const model = process.env.OPENROUTER_MODEL?.trim();
       if (!key || !model) return null;

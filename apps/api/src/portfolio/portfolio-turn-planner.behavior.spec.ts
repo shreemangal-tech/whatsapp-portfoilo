@@ -171,6 +171,7 @@ describe('AI contextual understanding outside webhook transactions', () => {
         /^[a-f0-9]{8}-[a-f0-9]{4}-5[a-f0-9]{3}-a[a-f0-9]{3}-[a-f0-9]{12}$/,
       ) as unknown,
       'CONTEXT_PLANNING',
+      768,
     );
   });
 
@@ -249,6 +250,45 @@ describe('AI contextual understanding outside webhook transactions', () => {
     expect(await service.prepare({ ...input, message: 'Hu' })).toBeNull();
     expect(requestStructuredAnswer).not.toHaveBeenCalled();
   });
+  it('does not read dialogue or call the model when planning quota is denied', async () => {
+    const { service, client } = setup();
+    vi.mocked(reservePortfolioAiAttempt).mockResolvedValueOnce(null);
+    expect(await service.prepare(input)).toBeNull();
+    expect(client.message.findMany).not.toHaveBeenCalled();
+    expect(requestStructuredAnswer).not.toHaveBeenCalled();
+    expect(finishPortfolioAiAttempt).not.toHaveBeenCalled();
+  });
+
+  it('skips a previously persisted inbound source before spending AI quota', async () => {
+    const { service, client } = setup();
+    client.$queryRaw.mockResolvedValueOnce([
+      { providerMessageId: input.sourceMessageId, verified: true },
+    ]);
+    expect(await service.prepare(input)).toBeNull();
+    expect(reservePortfolioAiAttempt).not.toHaveBeenCalled();
+    expect(client.message.findMany).not.toHaveBeenCalled();
+  });
+
+  it('does not plan a strictly older inbound message', async () => {
+    const { service, client } = setup();
+    expect(
+      await service.prepare({
+        ...input,
+        occurredAt: new Date(occurredAt.getTime() - 1000).toISOString(),
+      }),
+    ).toBeNull();
+    expect(reservePortfolioAiAttempt).not.toHaveBeenCalled();
+    expect(client.message.findMany).not.toHaveBeenCalled();
+  });
+
+  it('still plans timestamp ties because signed arrival order can differ', async () => {
+    const { service } = setup();
+    await expect(
+      service.prepare({ ...input, occurredAt: occurredAt.toISOString() }),
+    ).resolves.toMatchObject({ intent: 'PROVIDE_DETAILS' });
+    expect(requestStructuredAnswer).toHaveBeenCalledTimes(1);
+  });
+
   it('plans free text by default for businesses with AI enabled', async () => {
     vi.stubEnv('PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED', undefined);
     const { service } = setup();

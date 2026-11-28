@@ -133,6 +133,7 @@ export class WebhookEventProcessor {
             fromE164: event.fromE164,
             sourceMessageId: event.providerEventId,
             message: event.content.text,
+            occurredAt: event.occurredAt,
           });
         }
       } catch {
