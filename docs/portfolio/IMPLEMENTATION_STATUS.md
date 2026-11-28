@@ -1,5 +1,14 @@
 # WhatsApp Portfolio — Implementation Status
 
+## Final engineering audit — 28 November 2026
+
+Milestone progress and current failures are tracked in
+[FINAL_ENGINEERING_AUDIT_PROGRESS.md](FINAL_ENGINEERING_AUDIT_PROGRESS.md).
+M01 fixes a reproduced per-language false-rejection gap in the offline release
+gate: 53 standalone P3 checks pass. Full formatting currently fails on an existing
+model-runtime syntax error and formatting drift; whole-product acceptance remains
+incomplete. Test verdict fixtures are not live conversational acceptance.
+
 ## V2 memory, objective, erasure, owner memory API & Portfolio PII purge — 2026-11-26
 
 - Integrated V2 memory and objective actions (`CREATE_INQUIRY`, `UPDATE_INQUIRY`, `RECORD_MEMORY`, `CORRECT_MEMORY`, `ERASE_MEMORY`, `ERASE_CONTACT_MEMORY`, `REQUEST_OWNER`) into `PortfolioTurnModelService`, `PortfolioTurnProcessorService`, and `PortfolioFrozenReplyService`, including `REQUEST_OWNER` handoff (`HUMAN` / `OWNER_REQUESTED`) with `allowPendingHandoff` propagated through `lockTurnLane`, `ContextBuilder`, and `ObjectiveHistorySearch.searchInTransaction`.

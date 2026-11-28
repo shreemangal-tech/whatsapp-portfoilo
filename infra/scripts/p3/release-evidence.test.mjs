@@ -185,3 +185,75 @@ test('aggregate retrieval cannot hide poor Hindi recall or missing unknown cases
   );
   assert.equal(assessReleaseBundle(missing, policy).decision.eligible, false);
 });
+
+for (const language of policy.requiredLanguages) {
+  test(`aggregate quality cannot hide excessive ${language} false rejection`, () => {
+    const b = fixture();
+    const ids = new Set(
+      b.answerLabels
+        .filter((r) => r.language === language && r.kind === 'ANSWERABLE')
+        .slice(0, 4)
+        .map((r) => r.id),
+    );
+    for (const review of b.answerReviews)
+      if (ids.has(review.id)) review.outcome = 'DEFERRED';
+    const result = assessReleaseBundle(b, policy);
+    assert.equal(result.quality.falseRejection.rate, 0.02);
+    assert.ok(result.quality.languages[language].accuracy >= 0.9);
+    assert.ok(result.quality.languages[language].falseRejectionRate > 0.05);
+    assert.equal(result.decision.eligible, false);
+    assert.equal(result.decision.nextPercent, null);
+    assert.ok(result.decision.blockers.includes('MULTILINGUAL_QUALITY_GATE'));
+    assert.equal(result.deployAuthorized, false);
+  });
+}
+
+test('required language needs enough answerable reviews to measure rejection', () => {
+  for (const answerableCount of [0, policy.minLanguageQueries - 1]) {
+    const b = fixture();
+    let retained = 0;
+    for (const label of b.answerLabels) {
+      if (label.language !== 'hi' || label.kind !== 'ANSWERABLE') continue;
+      if (retained++ < answerableCount) continue;
+      label.kind = 'AMBIGUOUS';
+      b.answerReviews.find((r) => r.id === label.id).outcome = 'CLARIFIED';
+    }
+    const result = assessReleaseBundle(b, policy);
+    assert.equal(result.quality.languages.hi.accuracy, 1);
+    assert.equal(result.decision.eligible, false);
+    assert.ok(result.decision.blockers.includes('MULTILINGUAL_QUALITY_GATE'));
+  }
+});
+
+test('each language may pass with measured false rejection below the limit', () => {
+  const b = fixture();
+  for (const language of policy.requiredLanguages) {
+    const label = b.answerLabels.find(
+      (r) => r.language === language && r.kind === 'ANSWERABLE',
+    );
+    b.answerReviews.find((r) => r.id === label.id).outcome = 'DEFERRED';
+  }
+  assert.equal(assessReleaseBundle(b, policy).decision.eligible, true);
+});
+
+test('per-language rejection threshold is strict at the policy boundary', () => {
+  const b = fixture();
+  const labels = b.answerLabels.filter(
+    (r) => r.language === 'hi' && r.kind === 'ANSWERABLE',
+  );
+  const rejected = new Set(labels.slice(0, 3).map((r) => r.id));
+  for (const review of b.answerReviews)
+    if (rejected.has(review.id)) review.outcome = 'DEFERRED';
+  const rate = rejected.size / labels.length;
+  const atLimit = assessReleaseBundle(b, {
+    ...policy,
+    maxFalseRejection: rate,
+  });
+  assert.equal(atLimit.decision.eligible, false);
+  assert.ok(atLimit.decision.blockers.includes('MULTILINGUAL_QUALITY_GATE'));
+  assert.equal(
+    assessReleaseBundle(b, { ...policy, maxFalseRejection: rate + 0.0001 })
+      .decision.eligible,
+    true,
+  );
+});

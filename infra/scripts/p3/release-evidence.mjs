@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import console from 'node:console';
+import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { assessPromotion } from './promotion-gate.mjs';
 import { evaluateRetrieval, summarizeTurns } from './evaluation-metrics.mjs';
@@ -85,7 +87,10 @@ export function assessReleaseBundle(bundle, policy) {
         retrievalGroup?.queries >= policy.minLanguageQueries &&
         retrievalGroup.recall >= policy.minLanguageRecall &&
         answerGroup?.queries >= policy.minLanguageQueries &&
-        answerGroup.accuracy >= policy.minAnswerAccuracy
+        answerGroup.accuracy >= policy.minAnswerAccuracy &&
+        answerGroup.answerable >= policy.minLanguageQueries &&
+        Number.isFinite(answerGroup.falseRejectionRate) &&
+        answerGroup.falseRejectionRate < policy.maxFalseRejection
       );
     });
   const labelsByKind = new Set(bundle.answerLabels.map((label) => label.kind));
