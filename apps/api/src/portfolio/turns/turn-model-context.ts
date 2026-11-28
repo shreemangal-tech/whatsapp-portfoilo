@@ -150,6 +150,13 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
   const redactedByMessage = new Map(
     context.redactedInbound.map((message) => [message.id, message.text]),
   );
+  const rawByMessage = new Map<string, string>();
+  for (const span of context.inbound) {
+    rawByMessage.set(
+      span.messageId,
+      (rawByMessage.get(span.messageId) ?? '') + span.rawText,
+    );
+  }
   return {
     assistantIdentity: portfolioAssistantIdentity,
     businessIdentity: context.businessIdentity,
@@ -177,10 +184,7 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
       const source = redactedByMessage.get(span.messageId);
       // Do not derive a substring from shifted redaction offsets. If the
       // whole message changed, keep the redacted currentInputs as context.
-      const rawSource = context.inbound
-        .filter((item) => item.messageId === span.messageId)
-        .map((item) => item.rawText)
-        .join('');
+      const rawSource = rawByMessage.get(span.messageId);
       return {
         id: span.id,
         messageId: span.messageId,

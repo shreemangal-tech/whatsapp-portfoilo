@@ -182,8 +182,14 @@ describe('Generic analyzer proposal boundary', () => {
       ...known,
       currentSpans: new Set(['s1', 's2']),
       currentSourceRanges: new Map([
-        ['s1', { messageId: 'message1', startUtf16: 10, endUtf16: 14, rawText: 'Asha' }],
-        ['s2', { messageId: 'message2', startUtf16: 0, endUtf16: 4, rawText: 'Ravi' }],
+        [
+          's1',
+          { messageId: 'message1', startUtf16: 10, endUtf16: 14, rawText: 'Asha' },
+        ],
+        [
+          's2',
+          { messageId: 'message2', startUtf16: 0, endUtf16: 4, rawText: 'Ravi' },
+        ],
       ]),
     };
     const memory = {
@@ -200,15 +206,20 @@ describe('Generic analyzer proposal boundary', () => {
         },
       },
     };
-    expect(validateAnalysis({ segments: [memory] }, scoped).accepted).toEqual([memory]);
+    expect(validateAnalysis({ segments: [memory] }, scoped).accepted).toEqual([
+      memory,
+    ]);
     for (const input of [
       { ...memory.action.input, messageId: 'message2' },
       { ...memory.action.input, quote: 'Ravi' },
       { ...memory.action.input, startUtf16: 9 },
     ]) {
-      expect(validateAnalysis({
-        segments: [{ ...memory, action: { ...memory.action, input } }],
-      }, scoped).accepted).toEqual([]);
+      expect(
+        validateAnalysis(
+          { segments: [{ ...memory, action: { ...memory.action, input } }] },
+          scoped,
+        ).accepted,
+      ).toEqual([]);
     }
   });
 
@@ -221,12 +232,20 @@ describe('Generic analyzer proposal boundary', () => {
     };
     const analysis = validateAnalysis({ segments: [action, info] }, known);
     const result = [{ segmentId: action.id, evidenceId: 'result' }];
-    expect(unitCoversIntentSegments(analysis.accepted, {
-      spanIds: ['s1'], evidenceIds: ['result'],
-    }, result)).toBe(false);
-    expect(unitCoversIntentSegments(analysis.accepted, {
-      spanIds: ['s1', 's2'], evidenceIds: ['result'],
-    }, result)).toBe(true);
+    expect(
+      unitCoversIntentSegments(
+        analysis.accepted,
+        { spanIds: ['s1'], evidenceIds: ['result'] },
+        result,
+      ),
+    ).toBe(false);
+    expect(
+      unitCoversIntentSegments(
+        analysis.accepted,
+        { spanIds: ['s1', 's2'], evidenceIds: ['result'] },
+        result,
+      ),
+    ).toBe(true);
   });
 
   it('does not accept model-selected tenant or arbitrary action input', () => {

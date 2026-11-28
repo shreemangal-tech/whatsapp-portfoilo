@@ -502,6 +502,107 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     return { replyAccepted: true, units: [{ id: 'u-read', accepted: true }] };
   }
 
+  it.each([true, false])(
+    'keeps a same-span FAQ and calendar read together (complete evidence=%s)',
+    async (completeEvidence) => {
+      const faqId = randomUUID();
+      const biz = await setupBusiness({
+        mode: 'INSTANT',
+        assistantItems: [
+          {
+            id: faqId,
+            question: 'What is your consultation fee?',
+            answer: 'Consultations start at 500 USD.',
+            keywords: [],
+            enabled: true,
+            showInMenu: false,
+          },
+        ],
+      });
+      const day = futureDayIso(3);
+      stubOpenRouter((schemaName, input) => {
+        const span = must(input.spans[0]);
+        expect(input.spans).toHaveLength(1);
+        if (schemaName === 'portfolio_turn_analysis') {
+          return {
+            analysis: {
+              segments: [
+                {
+                  id: 'info',
+                  spanIds: [span.id],
+                  topic: 'Published service fee',
+                  kind: 'QUESTION',
+                  evidenceRefs: [faqId],
+                  action: { capability: 'NO_ACTION', input: {} },
+                },
+                {
+                  id: 'read',
+                  spanIds: [span.id],
+                  topic: 'Requested calendar availability',
+                  kind: 'ACTION',
+                  evidenceRefs: [],
+                  action: {
+                    capability: 'READ_AVAILABILITY',
+                    input: { meetingTypeRef: biz.typeId, date: day },
+                  },
+                },
+              ],
+            },
+            units: [
+              {
+                id: 'combined',
+                spanIds: [span.id],
+                evidenceIds: [faqId],
+                text: 'Consultations start at 500 USD.',
+              },
+            ],
+          };
+        }
+        if (schemaName === 'portfolio_turn_composition') {
+          const read = must(input.readResults?.[0]);
+          const slot = must(read.localSlots[0]);
+          return {
+            units: [
+              {
+                id: 'combined',
+                spanIds: [span.id],
+                evidenceIds: completeEvidence
+                  ? [faqId, read.evidenceId]
+                  : [faqId],
+                text: completeEvidence
+                  ? `Consultations start at 500 USD. Available on ${slot.localDate} at ${slot.localTime} UTC.`
+                  : 'Consultations start at 500 USD.',
+              },
+            ],
+          };
+        }
+        // Even an overly permissive verifier cannot waive missing tool evidence.
+        return {
+          replyAccepted: true,
+          units: [{ id: 'combined', accepted: true }],
+        };
+      });
+      const { outbound } = await ingestAndProcessTurn(
+        biz,
+        `What is the fee and are you available on ${day}?`,
+      );
+      if (completeEvidence) {
+        const reply = outboundMessageContentSchema.parse(
+          must(outbound).structuredPayloadJson,
+        );
+        expect(reply.type === 'TEXT' && reply.text).toContain('500 USD');
+        expect(reply.type === 'TEXT' && reply.text).toContain(day);
+      } else {
+        expect(outbound).toBeNull();
+      }
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(0);
+    },
+  );
+
   it('START_BOOKING updates botContextJson without creating a meeting', async () => {
     const biz = await setupBusiness({ mode: 'INSTANT' });
     stubOpenRouter((schemaName, input) => {
