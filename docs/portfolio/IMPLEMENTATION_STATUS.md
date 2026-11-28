@@ -845,6 +845,16 @@ A customer can start a project conversation with a short English or Hinglish req
 
 ## Final audit M05 — 29 November 2026
 
+M08 release review: root formatting/lint/typecheck/units/build and API E2E passed;
+API units executed 993 tests. API and migration images built and ran non-root;
+local isolated readiness passed and 67 migrations had none pending. Initial broad
+integration failed 3/415 API tests; the affected file passed 31/31 in isolation
+without changes. The full sequential rerun passed API 415/415 and database 16/16;
+the earlier intermittent failures remain documented risks in the persistent
+report. Hosted CI again failed before recorded steps. All eight
+requested reports exist; real-model, live Meta, full reconstruction/privacy and
+remaining acceptance are incomplete. Production remains BLOCKED.
+
 M07 checkpoint: 266 review cases now enter the mandatory corpus digest and
 paired acceptance gate. Offline policy/integrity checks passed 55/55; no actual
 model outcomes or independent reviews for this corpus are claimed. Paid calls

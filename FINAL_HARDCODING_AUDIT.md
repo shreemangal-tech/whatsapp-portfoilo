@@ -1,4 +1,47 @@
-# Hardcoding and reply authority audit — in progress
+# Hardcoding and reply authority audit — acceptance incomplete
+
+## Current audit checkpoint — 29 November 2026
+
+Production remains BLOCKED. Fresh source inspection covers runtime selection,
+V2 model instructions/action contracts, calendar offer rendering, memory
+projections, frozen dispatch, V1 menu/intake helpers and the common outbound
+processor. M03–M07 added no production business facts, business-specific intent
+catalog, keyword workaround or original-conversation phrase matcher. Fictional
+names/amounts/provider responses in tests and review corpora remain synthetic.
+
+`turns/turn-calendar-offers.ts` renders exact configured meeting-type names and
+real instants/timezones into validated choice rows. Its protocol metadata and
+operational row format are not a hardcoded business answer. The selected subset
+must survive independent verification and current frozen dispatch validation.
+`turns/memory-store.ts` and `context-builder.ts` changes affect expiry/provenance,
+not customer reply wording. ACTION_RECOVERY_REQUIRED is an internal durable
+diagnostic, not a successful business response.
+
+Existing product identity in `portfolio-contact-introduction.ts` is Mishti / AI
+assistant. Existing server greeting has a restricted V2 path in
+`turns/turn-reply-verification.ts`; frozen dispatch recomputes its exact text.
+This is inherited product identity/operational copy, not tenant-published
+capability or pricing. Free model COURTESY output does not gain that bypass.
+Owner-approved recovery requires the current exact version and remains
+non-resolving; it does not stand in for an answer.
+
+Legacy V1 still contains deterministic name/identity recognition and menu/intake
+phrases. `portfolio-whatsapp-menu.ts:isPortfolioAiQuestion` retains a two-word
+and 4096-character eligibility gate; the contextual planner uses model meaning
+but coexists with inherited workflows. Arbitrary one-word follow-ups and the
+complete operational-copy publication lifecycle are not certified. Removing
+these paths wholesale would exceed a minimal fix and risk inherited behavior.
+The historical inventory below is retained with this limitation; its older
+claims about missing frozen plans/approved recovery are superseded by current
+V2 implementation and FINAL_AI_ARCHITECTURE_AUDIT.md.
+
+Executed evidence: M03 signed fixture replays, M04 106/106 affected integration,
+M05 37/37 memory/turn-store integration, M06 65/65 booking/turn-store integration,
+and M07 55/55 offline corpus/policy tests. These overlap; no combined scenario
+count or paid-model quality claim is made. Production sink traces, original
+live fallback and live template/operational-copy acceptance remain unverified.
+
+## Earlier source inventory (historical)
 
 Status: INCOMPLETE. The complete literal/call-path inventory and provider-boundary acceptance matrix are still open. A string existing in a helper is not, by itself, proof that it reaches a customer.
 

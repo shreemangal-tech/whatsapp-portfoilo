@@ -1,6 +1,6 @@
 # Final engineering audit — persistent progress
 
-28 November 2026. Overall status: **INCOMPLETE; production BLOCKED**.
+29 November 2026. Overall status: **INCOMPLETE; production BLOCKED**.
 Work one subsystem per milestone. No merge, deployment or paid model evaluation
 is authorized by this report.
 
@@ -15,9 +15,10 @@ untouched in the original checkout, which is back on main.
 Audit work uses the isolated managed `reliability-final-audit/whatsapp-portfoilo`
 worktree on `codex/conversation-reliability-simplification` at the verified HEAD.
 Node 26.7.0; pinned pnpm 11.16.0; frozen installation passed. Docker CLI 29.6.2,
-Compose v5.3.1; daemon access was denied in the sandbox, and isolated PostgreSQL
-and Redis connectivity have not yet been established. Initial Git/pnpm sandbox
-network failures were resolved through authorized escalated execution.
+Compose v5.3.1. Authorized escalated execution established dedicated disposable
+PostgreSQL/Redis on loopback 55442/56442; original services remain untouched.
+Initial Git/pnpm sandbox network failures were resolved through authorized
+escalated execution. Later sections supersede the initial baseline failures.
 
 ## M01 — offline multilingual release gate
 
@@ -322,6 +323,52 @@ those limits were not bypassed to finish the slot-provenance fix.
 
 ## Remaining milestones and evidence
 
+### M08 final local verification and release review — 29 November 2026
+
+Source checkpoint a06c489ab443a58bd8bf9fb0109045c31e7ea81a. The API changes
+in M05/M06 and expanded review gate remain preserved. Final local results:
+
+| Executed check                              | Actual result                                                         |
+| ------------------------------------------- | --------------------------------------------------------------------- |
+| Root units                                  | 14 Turbo tasks passed; 13 cached; API 993 tests executed              |
+| Root typecheck                              | 18 tasks passed; 16 cached                                            |
+| Root lint                                   | 16 tasks passed; 15 cached                                            |
+| Root build                                  | 9 tasks passed; 8 cached                                              |
+| Whole-workspace formatting                  | PASS                                                                  |
+| API E2E                                     | 6/6 PASS                                                              |
+| P3 plus portfolio evidence offline tests    | 57/57 PASS; 55 P3 + 2 evidence                                        |
+| Production dependency audit, high threshold | exit 0; 3 moderate / 2 low, no high/critical                          |
+| API/worker runtime image                    | Built portfolio-final-audit-api:a06c489                               |
+| API readiness                               | PASS isolated DB/Redis, workers off, UID 100; smoke container stopped |
+| Migration image and execution               | Built; UID 100; 67 migrations, none pending                           |
+| Initial final broad integration             | DB 16/16; API 412/415, 3 failed across 43 files                       |
+| Full affected booking isolation rerun       | 31/31 PASS, no edits/timeout changes                                  |
+| Full sequential integration rerun           | PASS: API 415/415 across 43 files; DB 16/16 across 4 files; exit 0    |
+
+Evidence logs use audit-m08-* (ignored local diagnostic files, not committed
+release attestations). The initial broad run overlapped heavy verification:
+two V1 original/Hindi four-message cases exceeded the existing 20-second bound;
+one complete same-span FAQ/read case threw TURN_GROUP_INPUT_INVALID at
+grouping-policy.ts:48 through durable-turn-store and signed ingress. The
+isolated complete file passed without edits. Contention is not a proven root
+cause; no timestamp validation or test deadline was relaxed. A full sequential
+PostgreSQL rerun passed in audit-m08-integration-sequential.log (API 283.96 s). Preserve
+the initial failure as an unresolved intermittent-stability risk.
+
+Hosted CI on this SHA: run 46183769294 failed both admin-browser 141098977090
+and validate 141098977334; validate's explicit step query returned []. No source
+failure, account/billing cause or successful hosted validation is inferred.
+Existing M02 Portfolio Chromium 19/19 and both Compose checks remain the latest
+evidence for their unchanged scope; they were not counted as new M08 runs.
+Full inherited/cross-browser journeys, admin image, full chaos, live Meta,
+paid-model quality/cost and paired performance/rollback remain unverified.
+
+All eight requested root reports now exist or were reconciled with current
+findings. Critical self-review found no new runtime business facts, phrase
+workarounds, disabled verifier/security check, destructive migration or replay
+authority. This self-review does not substitute for independent human semantic
+review. M08 remains PARTIAL. Production remains BLOCKED.
+
 ### M07 corpus and acceptance-gate checkpoint — 29 November 2026
 
 Prepared 266 review IDs: preserved 36 original seeds plus 230 multi-turn cases
@@ -382,15 +429,15 @@ watermarks need trusted-ingress chronology review. Existing correction,
 objective scope, owner authorization and stale-delivery tests passed. No security
 or erasure checks were relaxed; no records were destructively purged.
 
-| Milestone | Required work                                                                                         | Status      |
-| --------- | ----------------------------------------------------------------------------------------------------- | ----------- |
-| M02       | Local workspace matrix passed as recorded above; hosted CI remains unverified                         | PARTIAL     |
-| M03       | Original and multilingual fixture traces passed; deployed engine and paid semantic quality unverified | PARTIAL     |
-| M04       | Exact visible offers verified; compound mutations and complete recovery remain open                   | PARTIAL     |
-| M05       | Expiry replacement and expired identity fixed; full erasure acceptance remains open                   | PARTIAL     |
-| M06       | Admitted post-commit crash verified; precise reason fixed; full reconstruction remains open           | PARTIAL     |
-| M07       | 266 review cases prepared and strict gate checked; full outcome execution/review remains unperformed  | PARTIAL     |
-| M08       | Authorized real-model evaluation; paired performance; Meta pilot; security and final release review   | NOT STARTED |
+| Milestone | Required work                                                                                         | Status  |
+| --------- | ----------------------------------------------------------------------------------------------------- | ------- |
+| M02       | Local workspace matrix passed as recorded above; hosted CI remains unverified                         | PARTIAL |
+| M03       | Original and multilingual fixture traces passed; deployed engine and paid semantic quality unverified | PARTIAL |
+| M04       | Exact visible offers verified; compound mutations and complete recovery remain open                   | PARTIAL |
+| M05       | Expiry replacement and expired identity fixed; full erasure acceptance remains open                   | PARTIAL |
+| M06       | Admitted post-commit crash verified; precise reason fixed; full reconstruction remains open           | PARTIAL |
+| M07       | 266 review cases prepared and strict gate checked; full outcome execution/review remains unperformed  | PARTIAL |
+| M08       | Final local matrix/reports executed; quality, pilot, CI and unresolved release blockers remain        | PARTIAL |
 
 M02's later local workspace evidence supersedes the initial M01 baseline.
 M03 replayed the original conversation using deterministic provider fixtures;
@@ -400,10 +447,10 @@ requirements remain unverified. P-001–P-008 retain incomplete acceptance statu
 
 ## Final report tracking
 
-The eight master-prompt deliverables remain pending their relevant audits:
+The eight master-prompt deliverables now contain scoped current findings:
 `FINAL_AI_ARCHITECTURE_AUDIT.md`, `FINAL_BUG_REPORT.md`,
-`FINAL_HARDCODING_AUDIT.md` (existing report requires fresh inventory),
+`FINAL_HARDCODING_AUDIT.md` (current checkpoint plus labeled historical inventory),
 `FINAL_250_SCENARIO_TEST_REPORT.md`, `FINAL_AI_BEHAVIOUR_EVALUATION.md`,
 `FINAL_SECURITY_AND_PRIVACY_REPORT.md`, `FINAL_PERFORMANCE_REPORT.md`, and
-`FINAL_PRODUCTION_READINESS_REPORT.md`. Existing similarly named reports are
-historical evidence, not current acceptance. No unexecuted scenario is a pass.
+`FINAL_PRODUCTION_READINESS_REPORT.md`. None certifies missing release evidence.
+Historical evidence is explicitly distinguished. No unexecuted scenario is a pass.

@@ -3,6 +3,25 @@
 29 November 2026. Production: **BLOCKED**. This report covers actual M02/M03
 execution in the isolated audit worktree, not production tenant inspection.
 
+M05/M06 follow-up: expired singleton facts now distinguish live conflicts from
+expired versions; a new verified post-expiry source supersedes expired singleton
+rows atomically while stale replay remains blocked. Model identity and its
+freshness hash cannot revive an expired customer name through patient.name.
+Complete memory/turn-store integration passed 37/37.
+
+An admitted post-booking worker crash was executed through actual recovery.
+One booking, one durable confirmation notice and one OPEN obligation remained,
+without another model call or fabricated reply. Its terminal reason now records
+ACTION_RECOVERY_REQUIRED. Complete booking/turn-store integration passed 65/65.
+Full reconstruction remains incomplete: executors journal committed results
+before the processor persists validated analysis/source mappings. A fresh
+analyzer plan cannot safely replay that stage. No new authorization or response
+bypass was introduced to hide this limitation.
+
+M07 expands the paired-review digest/gate to 266 cases; 55/55 offline policy
+checks passed. Actual model outcome execution and independent review are 0/266.
+See the scenario, security/privacy and performance reports for remaining risks.
+
 ## Active runtime selection
 
 `apps/api/src/whatsapp/processing/webhook-event-processor.service.ts` reads

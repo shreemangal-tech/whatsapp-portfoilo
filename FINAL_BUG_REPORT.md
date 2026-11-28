@@ -57,8 +57,6 @@ shape was preserved, the rejection test now checks actual early rejection and
 durable obligation behavior, and uncertainty uses schema-defined QUEUED plus
 UNCERTAIN. No assertion for booking safety or provider non-delivery was disabled.
 
-## Unresolved / not certified
-
 ## AUD-010 / AUD-011 — expired memory renewal and identity resurrection
 
 PostgreSQL regressions first failed twice because expired `customerName`
@@ -94,6 +92,17 @@ retention policy require further work before a full privacy claim. No booking,
 audit or raw message records were silently deleted to improve acceptance.
 
 ## Remaining release limitations
+
+Final M08 broad-run stability finding: API 412/415 passed, with two unchanged
+20-second V1 original/Hindi replay timeouts and one TURN_GROUP_INPUT_INVALID in
+the complete same-span FAQ/read case (`grouping-policy.ts:48`, via
+`durable-turn-store.ts` and signed ingress). The full affected booking file
+subsequently passed 31/31 without edits. Heavy concurrent verification is a
+possible contributor, not an established root cause. Keep the failed log
+audit-m08-integration.log and isolated audit-m08-booking-isolation.log; do not
+silently raise timeouts, relax timestamp validation or call intermittent behavior
+fixed. The full sequential rerun passed API 415/415 and DB 16/16 without changes;
+both runs remain recorded in the persistent progress report.
 
 AUD-012: an admitted turn reclaimed after a real booking commit was safely
 deferred with one notification fallback and one OPEN obligation, but recorded
