@@ -13,6 +13,13 @@ import { PortfolioTurnModelService } from '../src/portfolio/turns/portfolio-turn
 
 import { withTenantTransaction } from '../src/database/tenant-transaction-context.js';
 import { ContextBuilder } from '../src/portfolio/turns/context-builder.js';
+import {
+  customerRecallEvidence,
+  fitTurnModelContext,
+  projectTurnModelContext,
+  projectWorkflow,
+  turnContextEvidence,
+} from '../src/portfolio/turns/turn-model-context.js';
 import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
 import {
   persistVerifiedMemory,
@@ -247,6 +254,30 @@ describe('P1 durable turn and context staging integration', () => {
     if (current.status !== 'READY') throw new Error(current.reason);
     expect(current.customerFacts).toHaveLength(1);
     expect(current.revisions.memoryRevision).toBe(1);
+    const reference = `customer-memory:${fact.id}:${String(fact.revision)}`;
+    expect(turnContextEvidence(current).get(reference)).toBe(quote);
+    expect(customerRecallEvidence(current)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ evidenceId: reference, text: quote }),
+      ]),
+    );
+    expect(
+      turnContextEvidence({
+        ...current,
+        customerFacts: current.customerFacts.map((item) => ({
+          ...item,
+          revision: item.revision + 1,
+        })),
+      }).has(reference),
+    ).toBe(false);
+    const conflicting = {
+      ...current,
+      customerIdentity: { ...current.customerIdentity, name: 'Stale name' },
+      customerFacts: [],
+      memoryConflicts: current.customerFacts,
+    };
+    expect(customerRecallEvidence(conflicting)).toEqual([]);
+    expect(projectTurnModelContext(conflicting).customerIdentity.name).toBeNull();
     await retractStagedContactMemory(
       db,
       scope.clinicId,
@@ -429,6 +460,31 @@ describe('P1 durable turn and context staging integration', () => {
     expect(await db.conversationTurn.count({ where: first.scope })).toBe(0);
   });
 
+  it('projects only active V2 workflow fields, never private legacy context', () => {
+    const meetingTypeId = randomUUID();
+    const raw = {
+      flow: 'BUSINESS_WHATSAPP_V2',
+      stage: 'SELECT_DATE',
+      meetingTypeId,
+      updatedAt: '2026-11-28T20:00:00.000Z',
+      privateNote: 'do not send',
+      customerEmail: 'customer@example.test',
+    };
+    expect(projectWorkflow(raw, new Set([meetingTypeId]))).toEqual({
+      flow: raw.flow,
+      stage: raw.stage,
+      meetingTypeId,
+      updatedAt: raw.updatedAt,
+    });
+    expect(projectWorkflow(raw, new Set())).toBeNull();
+    expect(
+      projectWorkflow(
+        { ...raw, flow: 'BUSINESS_WHATSAPP_V1' },
+        new Set([meetingTypeId]),
+      ),
+    ).toBeNull();
+  });
+
   it('builds scoped historical evidence and fences later history changes', async () => {
     const { scope, addMessage } = await fixture();
     const other = await fixture();
@@ -476,6 +532,46 @@ describe('P1 durable turn and context staging integration', () => {
       before.historicalEvidence.status !== 'READY'
     )
       throw new Error('Expected history');
+    const projected = projectTurnModelContext({
+      ...before,
+      observedAt: new Date('2026-11-28T20:00:00.000Z'),
+      bookingConfiguration: {
+        ...before.bookingConfiguration,
+        timezone: 'Asia/Kolkata',
+      },
+    });
+    expect(projected.clock).toMatchObject({
+      localDate: '2026-11-29',
+      localTime: '01:30',
+      timezone: 'Asia/Kolkata',
+    });
+    expect(projected.currentInputs[0]?.receivedAt).toBe(
+      current.createdAt.toISOString(),
+    );
+    if (projected.historicalEvidence.status !== 'READY')
+      throw new Error('Expected projected history');
+    expect(
+      projected.historicalEvidence.matches.some((item) =>
+        projected.recentDialogue.some((recent) => recent.id === item.id),
+      ),
+    ).toBe(false);
+    const small = {
+      ...projected,
+      historicalEvidence: {
+        ...projected.historicalEvidence,
+        matches: before.historicalEvidence.matches.map((item) => ({
+          ...item,
+          text: 'x'.repeat(10000),
+        })),
+      },
+    };
+    const essential = {
+      ...small,
+      historicalEvidence: { ...small.historicalEvidence, matches: [] },
+    };
+    const essentialSize = Buffer.byteLength(JSON.stringify(essential), 'utf8');
+    expect(fitTurnModelContext(small, essentialSize)).toEqual(essential);
+    expect(fitTurnModelContext(small, 1)).toBeNull();
     const ids = before.historicalEvidence.matches.map((item) => item.id);
     expect(ids).toContain(old.id);
     expect(ids).toContain(delivered.id);

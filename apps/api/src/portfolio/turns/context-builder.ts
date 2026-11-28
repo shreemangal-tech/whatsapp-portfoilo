@@ -210,6 +210,7 @@ export class ContextBuilder {
     const inbound = turn.inputs.map(({ message }) => ({
       id: message.id,
       text: message.textBody ?? '',
+      receivedAt: message.createdAt.toISOString(),
     }));
     const spans = buildTurnSpans(inbound);
     const conversation = await tx.conversation.findFirstOrThrow({
@@ -598,8 +599,9 @@ export class ContextBuilder {
       inbound: spans,
       // Full-message redaction prevents a contact identifier split across
       // span boundaries from leaking. This block is not an external prompt.
-      redactedInbound: inbound.map(({ id, text }) => ({
+      redactedInbound: inbound.map(({ id, text, receivedAt }) => ({
         id,
+        receivedAt,
         text: redactConversationContacts(text),
       })),
       warnings: conflictKeys.size

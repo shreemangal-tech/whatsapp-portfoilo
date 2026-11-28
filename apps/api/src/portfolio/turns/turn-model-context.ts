@@ -27,9 +27,31 @@ export function projectWorkflow(
     : null;
 }
 
+// Do not present a stale contact label as settled identity when structured
+// memory contains a contradictory or unresolved customer name.
+function safeCustomerName(context: ReadyTurnContext): string | null {
+  const name = context.customerIdentity.name;
+  if (!name?.trim() || redactConversationContacts(name) !== name) return null;
+  if (context.memoryConflicts.some((fact) => fact.field === 'customerName'))
+    return null;
+  const statedNames = context.customerFacts.filter(
+    (fact) => fact.field === 'customerName',
+  );
+  if (
+    statedNames.some((fact) => {
+      const parsed = z.object({ text: z.string() }).safeParse(fact.value);
+      return !parsed.success || parsed.data.text !== name;
+    })
+  )
+    return null;
+  return name;
+}
+
 /** A customer assertion may be recalled, never used as a business claim. */
 export function customerRecallEvidence(context: ReadyTurnContext) {
   const facts = context.customerFacts.flatMap((fact) => {
+    if (fact.status !== 'ACTIVE' || fact.provenance !== 'CUSTOMER_STATED')
+      return [];
     const value = z
       .object({ kind: z.literal('CUSTOMER_STATED_TEXT'), text: z.string() })
       .safeParse(fact.value);
@@ -37,27 +59,31 @@ export function customerRecallEvidence(context: ReadyTurnContext) {
     const text = redactConversationContacts(value.data.text);
     // Do not authorize a partly redacted contact value for disclosure.
     if (!text.trim() || text !== value.data.text) return [];
-    return [{
-      evidenceId: `customer-memory:${fact.id}:${String(fact.revision)}`,
-      factId: fact.id,
-      inquiryId: fact.inquiryId,
-      field: fact.field,
-      text,
-      provenance: fact.provenance,
-    }];
+    return [
+      {
+        evidenceId: `customer-memory:${fact.id}:${String(fact.revision)}`,
+        factId: fact.id,
+        inquiryId: fact.inquiryId,
+        field: fact.field,
+        text,
+        provenance: fact.provenance,
+      },
+    ];
   });
-  const name = context.customerIdentity.name;
+  const name = safeCustomerName(context);
   return [
     ...facts,
-    ...(name && redactConversationContacts(name) === name
-      ? [{
-          evidenceId: 'customer-identity',
-          factId: null,
-          inquiryId: null,
-          field: 'customerName',
-          text: name,
-          provenance: 'CONTACT_RECORD',
-        }]
+    ...(name
+      ? [
+          {
+            evidenceId: 'customer-identity',
+            factId: null,
+            inquiryId: null,
+            field: 'customerName',
+            text: name,
+            provenance: 'CONTACT_RECORD',
+          },
+        ]
       : []),
   ];
 }
@@ -121,7 +147,6 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
     context.workflow,
     new Set(context.bookingConfiguration.meetingTypes.map((type) => type.id)),
   );
-  const name = context.customerIdentity.name;
   return {
     assistantIdentity: portfolioAssistantIdentity,
     businessIdentity: context.businessIdentity,
@@ -140,7 +165,7 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
     bookingConfiguration: context.bookingConfiguration,
     customerIdentity: {
       ...context.customerIdentity,
-      name: name && redactConversationContacts(name) === name ? name : null,
+      name: safeCustomerName(context),
     },
     customerMeetings: context.customerMeetings,
     offeredSlots: context.offeredSlots,
