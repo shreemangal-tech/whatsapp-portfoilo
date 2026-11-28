@@ -1,4 +1,4 @@
-import { portfolioAssistantIdentity } from '../portfolio-contact-introduction.js';
+import { turnContextEvidence } from './turn-model-context.js';
 import {
   bookingActionResultSchema,
   validateBookingActionResults,
@@ -261,9 +261,7 @@ export class PortfolioFrozenReplyService {
       ...current.obligations.map((item) => item.sourceSpanId),
     ]);
     const evidence = new Set([
-      ...current.publishedFacts.map((fact) => fact.id),
-      'business-profile',
-      portfolioAssistantIdentity.evidenceId,
+      ...turnContextEvidence(current).keys(),
       ...reads.map((read) => read.evidenceId),
       ...actions.map((action) => action.evidenceId),
       ...memoryActions.map((action) => action.evidenceId),

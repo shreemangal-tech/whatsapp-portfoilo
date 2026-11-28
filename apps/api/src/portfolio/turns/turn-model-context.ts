@@ -1,0 +1,194 @@
+import { z } from 'zod';
+import { portfolioAssistantIdentity } from '../portfolio-contact-introduction.js';
+import { redactConversationContacts } from '../portfolio-context-privacy.js';
+import type { ContextBuilder } from './context-builder.js';
+
+export type ReadyTurnContext = Extract<
+  Awaited<ReturnType<ContextBuilder['build']>>,
+  { status: 'READY' }
+>;
+
+// Only the server-owned V2 workflow fields are needed for continuation.
+// Legacy context JSON can contain stale facts and private intake details.
+const workflowSchema = z.object({
+  flow: z.literal('BUSINESS_WHATSAPP_V2'),
+  stage: z.literal('SELECT_DATE'),
+  meetingTypeId: z.uuid(),
+  updatedAt: z.iso.datetime(),
+});
+
+export function projectWorkflow(
+  raw: unknown,
+  activeMeetingTypes: ReadonlySet<string>,
+) {
+  const parsed = workflowSchema.safeParse(raw);
+  return parsed.success && activeMeetingTypes.has(parsed.data.meetingTypeId)
+    ? parsed.data
+    : null;
+}
+
+/** A customer assertion may be recalled, never used as a business claim. */
+export function customerRecallEvidence(context: ReadyTurnContext) {
+  const facts = context.customerFacts.flatMap((fact) => {
+    const value = z
+      .object({ kind: z.literal('CUSTOMER_STATED_TEXT'), text: z.string() })
+      .safeParse(fact.value);
+    if (!value.success) return [];
+    const text = redactConversationContacts(value.data.text);
+    // Do not authorize a partly redacted contact value for disclosure.
+    if (!text.trim() || text !== value.data.text) return [];
+    return [{
+      evidenceId: `customer-memory:${fact.id}:${String(fact.revision)}`,
+      factId: fact.id,
+      inquiryId: fact.inquiryId,
+      field: fact.field,
+      text,
+      provenance: fact.provenance,
+    }];
+  });
+  const name = context.customerIdentity.name;
+  return [
+    ...facts,
+    ...(name && redactConversationContacts(name) === name
+      ? [{
+          evidenceId: 'customer-identity',
+          factId: null,
+          inquiryId: null,
+          field: 'customerName',
+          text: name,
+          provenance: 'CONTACT_RECORD',
+        }]
+      : []),
+  ];
+}
+
+/** Shared evidence registry for analysis, literal checks and frozen delivery. */
+export function turnContextEvidence(context: ReadyTurnContext) {
+  const profile = context.businessIdentity.profile;
+  const evidence = new Map<string, string>(
+    context.publishedFacts.map((fact) => [
+      fact.id,
+      `${fact.question}\n${fact.answer}`,
+    ]),
+  );
+  evidence.set(
+    'business-profile',
+    [
+      context.businessIdentity.name,
+      profile?.ownerName,
+      profile?.category,
+      profile?.description,
+      profile?.website,
+      profile?.address,
+      context.businessIdentity.publishedPhone,
+      context.businessIdentity.publishedEmail,
+      context.businessIdentity.timezone,
+    ]
+      .filter((value) => typeof value === 'string')
+      .join('\n'),
+  );
+  evidence.set(
+    portfolioAssistantIdentity.evidenceId,
+    `${portfolioAssistantIdentity.name}\n${portfolioAssistantIdentity.role}`,
+  );
+  for (const fact of customerRecallEvidence(context)) {
+    evidence.set(fact.evidenceId, fact.text);
+  }
+  return evidence;
+}
+
+export function projectTurnModelContext(context: ReadyTurnContext) {
+  const timezone = context.bookingConfiguration.timezone;
+  const dateParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(context.observedAt);
+  const part = (type: string) =>
+    dateParts.find((entry) => entry.type === type)?.value ?? '';
+  const recentIds = new Set(context.recentDialogue.map((message) => message.id));
+  const historicalEvidence =
+    context.historicalEvidence.status === 'READY'
+      ? {
+          ...context.historicalEvidence,
+          matches: context.historicalEvidence.matches.filter(
+            (message) => !recentIds.has(message.id),
+          ),
+        }
+      : context.historicalEvidence;
+  const workflow = projectWorkflow(
+    context.workflow,
+    new Set(context.bookingConfiguration.meetingTypes.map((type) => type.id)),
+  );
+  const name = context.customerIdentity.name;
+  return {
+    assistantIdentity: portfolioAssistantIdentity,
+    businessIdentity: context.businessIdentity,
+    clock: {
+      observedAt: context.observedAt.toISOString(),
+      timezone,
+      localDate: `${part('year')}-${part('month')}-${part('day')}`,
+      localTime: new Intl.DateTimeFormat('en-GB', {
+        timeZone: timezone,
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).format(context.observedAt),
+    },
+    publishedFacts: context.publishedFacts,
+    bookingConfiguration: context.bookingConfiguration,
+    customerIdentity: {
+      ...context.customerIdentity,
+      name: name && redactConversationContacts(name) === name ? name : null,
+    },
+    customerMeetings: context.customerMeetings,
+    offeredSlots: context.offeredSlots,
+    behavioralRules: context.behavioralRules,
+    spans: context.inbound.map((span) => ({
+      id: span.id,
+      messageId: span.messageId,
+      startUtf16: span.startUtf16,
+      endUtf16: span.endUtf16,
+    })),
+    currentInputs: context.redactedInbound,
+    customerFacts: context.customerFacts.map((fact) => ({
+      id: fact.id,
+      inquiryId: fact.inquiryId,
+      field: fact.field,
+      provenance: fact.provenance,
+      valueText: redactConversationContacts(JSON.stringify(fact.value)),
+      sourceSpans: fact.sourceSpans,
+    })),
+    customerRecallEvidence: customerRecallEvidence(context),
+    memoryConflicts: context.memoryConflicts.map((fact) => ({
+      id: fact.id,
+      inquiryId: fact.inquiryId,
+      field: fact.field,
+      valueText: redactConversationContacts(JSON.stringify(fact.value)),
+    })),
+    objectives: context.objectives.map((objective) => ({
+      ...objective,
+      subject: redactConversationContacts(objective.subject),
+    })),
+    obligations: context.obligations,
+    recentDialogue: context.recentDialogue,
+    historicalEvidence,
+    workflowText: JSON.stringify(workflow),
+    warnings: context.warnings,
+  };
+}
+
+/** Drop only optional lexical matches, never current messages, facts or obligations. */
+export function fitTurnModelContext(
+  context: ReturnType<typeof projectTurnModelContext>,
+  maxBytes = 128_000,
+) {
+  const size = () => Buffer.byteLength(JSON.stringify(context), 'utf8');
+  if (context.historicalEvidence.status === 'READY') {
+    while (size() > maxBytes && context.historicalEvidence.matches.length) {
+      context.historicalEvidence.matches.pop();
+    }
+  }
+  return size() <= maxBytes ? context : null;
+}

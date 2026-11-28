@@ -289,7 +289,12 @@ export class ContextBuilder {
         throw new Error('OBLIGATION_SOURCE_CHANGED');
       return {
         ...row,
-        excerpt: redactConversationContacts(excerpt),
+        // Redact against the full source: a span may contain only part of a
+        // phone or email split across boundaries. Preserve the server span ID.
+        excerpt:
+          redactConversationContacts(text) === text
+            ? excerpt
+            : '[contact-redacted source]',
         messageType: sourceInput.message.messageType,
       };
     });
