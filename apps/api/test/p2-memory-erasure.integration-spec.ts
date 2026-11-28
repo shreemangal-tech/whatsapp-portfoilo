@@ -490,12 +490,14 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
         return Promise.resolve(openRouterJson(handlers.analyze(req)));
       }
       if (req.schemaName === 'portfolio_turn_action_verification') {
-        return Promise.resolve(openRouterJson({
-          decisions: req.proposedActions.map(({ id }) => ({
-            segmentId: id,
-            authorized: true,
-          })),
-        }));
+        return Promise.resolve(
+          openRouterJson({
+            decisions: req.proposedActions.map(({ id }) => ({
+              segmentId: id,
+              authorized: true,
+            })),
+          }),
+        );
       }
       if (req.schemaName === 'portfolio_turn_composition' && handlers.compose) {
         return Promise.resolve(openRouterJson(handlers.compose(req)));

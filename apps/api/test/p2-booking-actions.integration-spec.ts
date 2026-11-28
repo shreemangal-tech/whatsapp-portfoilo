@@ -1725,7 +1725,14 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     if (after.status !== 'READY') throw new Error('Expected READY');
     expect(after.hasCommittedActionResults).toBe(true);
     await expect(
-      executeTurnBookingActions(db, undefined, scope, lease, plan, after.revisions),
+      executeTurnBookingActions(
+        db,
+        undefined,
+        scope,
+        lease,
+        plan,
+        after.revisions,
+      ),
     ).rejects.toThrow('TURN_ACTION_RECOVERY_REQUIRED');
     expect(
       await db.client.portfolioMeeting.count({

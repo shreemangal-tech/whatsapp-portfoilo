@@ -11,7 +11,11 @@ type Segment = Analysis['segments'][number];
 // by a provider or persisted as a replayable authorization token.
 const authorizedPlans = new WeakMap<ValidatedAnalysis, string>();
 
-function receiptKey(analysis: ValidatedAnalysis, scope: TurnScope, lease: TurnLease): string {
+function receiptKey(
+  analysis: ValidatedAnalysis,
+  scope: TurnScope,
+  lease: TurnLease,
+): string {
   return JSON.stringify([
     scope.clinicId,
     scope.contactId,
