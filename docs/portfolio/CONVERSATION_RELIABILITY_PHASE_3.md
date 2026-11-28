@@ -1,0 +1,29 @@
+# Conversation reliability Phase 3 — dynamic intent orchestration
+
+Date: 2026-11-28. Branch: codex/conversation-reliability-simplification. Draft PR #15. Builds on reliability Phase 2 commit e1534e218684b89ea0c09e0e8c4214ee883fa472. This is the new reliability roadmap Phase 3, not the original architecture P3.
+
+## Implemented
+
+- V2 derives free-form intent topics from current customer meaning, the current tenant's published knowledge and scoped context. It does not require a precompiled business-intent catalog or exact business keywords. No tenant-specific intent names, customer-facing canned replies, prices, example services, typo dictionaries or business-specific routes were added to production code. Generic typed capabilities, schemas, safety limits and model instructions remain necessary.
+- Shared-span analysis: one indivisible source span/group may carry one consolidated informational intent plus one action, or distinct calendar reads. All group members must use identical source-span sets and unique segment IDs. Reject duplicate reads, duplicate informational segments, overlapping nonidentical groups, multiple mutations within the same group, and mixed mutation/read groups. Multiple separate source groups can still represent independent intents. Unsupported or ambiguous combinations remain unresolved; no automatic arbitrary side effects.
+- Shared-span delivery: one reply unit covering a shared group must cover all of its spans and cite server evidence for every action/read. An overly permissive verifier cannot waive missing result evidence. Semantic completeness and factual truth still require independent verification. A rejected group is not marked answered merely because a separate intent succeeded.
+- Current-source authorization: new action segments must use current inbound spans, not old response obligations. Old obligations remain available for informational resolution. Explicit confirmation/source references are checked against current spans. Memory proposals must match the original message ID, UTF-16 offsets and exact text within the referenced source span; incomplete, wrong-source or mismatched quotes are rejected.
+- Dependency handling: reject a memory proposal referencing an invalid inquiry proposal, and order a valid parent inquiry before dependent memory records even when the model emits them out of order.
+- Model context exposes the existing server-derived bookability state and active meeting types. Explicit date/type requests prefer actual availability reads; unknown dates/types lead to focused clarification rather than an invented reservation. Safe exact span text is projected when the full source was not redacted; raw substrings are withheld for redacted source messages to avoid offset-based leakage.
+- Analyzer, composer and verifier remain on the existing bounded call path; no additional classification model call or indexing dependency was introduced. No database migration, runtime activation, booking policy bypass, webhook change or V1 deletion.
+
+## Verification
+
+- Ran a focused JavaScript harness using the committed validator and coverage function logic with TypeScript annotations removed and Zod schema parsing stubbed: 19/19 passed. Cases: mixed informational/action groups, independent information despite invalid unrelated action, duplicate actions/IDs/reads, overlapping groups, missing evidence, old action rejection, retained informational obligations, distinct reads, exact source quotes, cross-message rejection, parent dependency order and group coverage. This is not a full schema, TypeScript, Vitest or database execution.
+- Added unit regression fixtures to analysis-contract.spec.ts and two mocked-provider PostgreSQL/WhatsApp ingress integration cases in p2-booking-actions.integration-spec.ts for a same-span fee question and calendar read, with complete versus missing tool-result evidence. These repository tests have not yet executed.
+- GitHub Actions run 46167240556 (bbfbbdbbd2845c88b241e32d89e5fefa457c9d6d) returned failure for validate and admin-browser, both with zero executed steps. The cause is not verified. Full lint, format, typecheck, unit, integration, build and live-model evaluation remain pending.
+
+## Limitations and next work
+
+- V1 catalog/indexer and legacy routing remain for existing tenants and other consumers. Do not disable globally until migration and rollback gates pass.
+- The source span ledger remains unchanged. Multiple state-changing intents inside one indivisible group are conservatively rejected; further safe semantic subspan/action design is future work. Multiple informational questions may be consolidated into one segment; semantic completeness still depends on real model verification. No guaranteed typo/language or model accuracy claim.
+- A model-generated action proposal is still processed by existing typed transactional executors, subject to their existing safety rules. Pre-execution semantic action authorization, action lifecycle/recovery and broader tool orchestration are Phase 4 work. Structural checks are not semantic confirmation.
+- The Phase 2 post-mutation context rebuilding and full privacy acceptance limitations remain. Production tenant pin, incident logs and configured model capabilities are unverified.
+- Before merge, run all Phase 1/2 release gates, real English/Hindi/Hinglish and multi-intent evaluations with the configured model, including same-span questions with missing knowledge, stale obligations, conflicting confirmations and malformed output. Confirm no duplicate side effects, accurate owner handoff, durable unresolved obligations and safe frozen-envelope dispatch. Measure model costs and latency rather than asserting savings.
+
+Status: initial Phase 3 V2 implementation, focused source-level checks and regression fixtures committed. Full production acceptance remains incomplete. Main branch and deployment unchanged.
