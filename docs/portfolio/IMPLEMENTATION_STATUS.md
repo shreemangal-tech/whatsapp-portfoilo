@@ -4,10 +4,12 @@
 
 Milestone progress and current failures are tracked in
 [FINAL_ENGINEERING_AUDIT_PROGRESS.md](FINAL_ENGINEERING_AUDIT_PROGRESS.md).
-M01 fixes a reproduced per-language false-rejection gap in the offline release
-gate: 53 standalone P3 checks pass. Full formatting currently fails on an existing
-model-runtime syntax error and formatting drift; whole-product acceptance remains
-incomplete. Test verdict fixtures are not live conversational acceptance.
+M01 (`ef3ee89`) fixes a reproduced per-language false-rejection gap in the offline
+release gate: 53 standalone P3 checks pass. M02 repairs an unescaped apostrophe
+that prevented API compilation. API build/typecheck, strict changed-file lint,
+985 API units, 31 PostgreSQL model-runtime integration tests and six API E2E
+checks pass. Whole-workspace formatting drift and broader acceptance remain open.
+Test verdict fixtures are not live conversational acceptance.
 
 ## V2 memory, objective, erasure, owner memory API & Portfolio PII purge — 2026-11-26
 

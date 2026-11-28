@@ -64,14 +64,63 @@ HEAD module and unchanged dependencies into a temporary directory with new tests
 
 `pnpm format:check` reports a TypeScript parser error at
 `apps/api/src/portfolio/turns/portfolio-turn-model.service.ts:229:3287`.
-Investigate and fix separately as M02; do not label whole-workspace verification
-green based on the isolated JavaScript tests.
+Fixed separately as M02 below. Whole-workspace verification remains incomplete.
+
+## M02 — model-runtime compilation
+
+**Implemented and locally verified for this subsystem.** M01 commit: `ef3ee89`.
+
+Root cause AUD-002: commit `662accb3` inserted `current tenant's published facts`
+inside a single-quoted analyzer instruction at original line 229 in
+`apps/api/src/portfolio/turns/portfolio-turn-model.service.ts`. The unescaped
+apostrophe terminates the literal. Actual API typecheck produced 112 parser
+diagnostics (first TS1005 at 229:3287). This prevents compilation of the model
+runtime and API. Extracted harness results did not detect it. This is not
+established as the cause of the original live fallback incident.
+
+Fix: escape the apostrophe, then apply repository formatting to this one file.
+Runtime instruction text, tool contracts, verification, quota and authorization
+are preserved. Compilation and real model integration tests provide regression
+coverage; no punctuation-mirroring test was added.
+
+| Executed check                                             | Actual result                        |
+| ---------------------------------------------------------- | ------------------------------------ |
+| Original API TypeScript compilation                        | RED: exit 2, 112 parser diagnostics  |
+| `pnpm db:generate`                                         | PASS; no database connection         |
+| `pnpm --filter @clinic/api... build`                       | PASS: API and workspace dependencies |
+| `pnpm --filter @clinic/api typecheck`                      | PASS                                 |
+| Strict ESLint on changed model service                     | PASS, zero warnings                  |
+| Focused analysis/authorization/recovery/verification units | PASS: 41 tests across 4 files        |
+| Complete API unit suite with one worker                    | PASS: 985 tests across 87 files      |
+| `pnpm db:deploy` on disposable audit database              | PASS                                 |
+| PostgreSQL `p1-turn-store.integration-spec.ts`             | PASS: 31 tests                       |
+| API E2E suite                                              | PASS: 6 tests                        |
+
+Independent disposable services use local `postgres:18.4-alpine` and
+`redis:8.8.0-alpine` images, named `portfolio-final-audit-postgres` and
+`portfolio-final-audit-redis`, on new loopback ports 55442 and 56442. Database:
+`portfolio_final_audit_test`; Redis database 14. Existing preview services,
+volumes and databases were untouched. Providers/models were deterministic
+fixtures. No paid or Meta call occurred.
+
+Local evidence: `.tmp/audit-m01/model-parser-red.log`,
+`audit-m02-{generate,build,typecheck,lint,unit,api-unit,migrations,model-integration,e2e}.log`.
+The 41 focused units are included within the 985, not additional unique coverage.
+The 31 PostgreSQL checks are not the entire integration suite. Final scoped
+formatting passed for all six files changed across both milestones; cumulative
+P3 rerun passed 53 tests with zero failures/skips (`audit-m02-p3-final.log`).
+
+Remaining risks: 25 previously reported formatting files outside this repaired
+service; whole-workspace checks and hosted CI pending; original conversation,
+real-model quality, exact visible-slot provenance, complete privacy erasure and
+live WhatsApp acceptance unverified. M02 establishes buildability, not release
+readiness. The whole-workspace baseline portion of M02 remains open.
 
 ## Remaining milestones and evidence
 
 | Milestone | Required work                                                                                         | Status      |
 | --------- | ----------------------------------------------------------------------------------------------------- | ----------- |
-| M02       | Model-runtime parser failure; toolchain/CI baseline; isolated DB/Redis; classify every check failure  | NEXT        |
+| M02       | Model-runtime parser failure fixed; whole-workspace/hosted CI baseline remains open                   | PARTIAL     |
 | M03       | Runtime selection/context; original four-message trace; published evidence; multilingual continuity   | NOT STARTED |
 | M04       | Tool/booking authorization; exact visible-slot tracking; concurrency; multi-mutation recovery         | NOT STARTED |
 | M05       | Memory/objectives; correction; expiry; legacy reconciliation; complete erasure/replay                 | NOT STARTED |
