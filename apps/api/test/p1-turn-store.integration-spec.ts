@@ -1090,6 +1090,90 @@ describe('P1 durable turn and context staging integration', () => {
     },
   );
 
+  it.each([true, false])(
+    'rechecks a partial informational envelope before returning candidates (%s)',
+    async (repairAccepted) => {
+      const { scope, addMessage } = await fixture();
+      const messages = await Promise.all([
+        addMessage('Published question'),
+        addMessage('Who are you?'),
+        addMessage('Unknown price?'),
+      ]);
+      await store.stage(scope, messages.map((message) => message.id));
+      const lease = await store.claim(scope, 'partial-fixture', 60_000);
+      if (!lease) throw new Error('Expected lease');
+      const snapshot = await context.build(scope, lease);
+      if (snapshot.status !== 'READY') throw new Error('Expected context');
+      const fact = snapshot.publishedFacts[0];
+      if (!fact || snapshot.inbound.length !== 3)
+        throw new Error('Expected three spans and published evidence');
+      const units = [
+        { id: 'supported', text: 'Published answer', evidenceId: fact.id },
+        { id: 'identity', text: 'I am Mishti, the AI assistant.', evidenceId: 'assistant-identity' },
+        { id: 'unsupported', text: 'Unsupported price', evidenceId: fact.id },
+      ].map((unit, index) => ({
+        id: unit.id,
+        text: unit.text,
+        evidenceIds: [unit.evidenceId],
+        spanIds: [snapshot.inbound[index]!.id],
+      }));
+      const response = (value: unknown) =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify(value) }, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 20, completion_tokens: 10, cost: 0.0001 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      const fetch = vi.spyOn(globalThis, 'fetch')
+        .mockRejectedValue(new Error('Unexpected provider call'))
+        .mockResolvedValueOnce(response({
+          analysis: {
+            segments: units.map((unit) => ({
+              id: 'segment-' + unit.id,
+              spanIds: unit.spanIds,
+              topic: unit.id,
+              kind: 'QUESTION',
+              evidenceRefs: unit.evidenceIds,
+              action: { capability: 'NO_ACTION', input: {} },
+            })),
+          },
+          units,
+        }))
+        .mockResolvedValueOnce(response({
+          replyAccepted: false,
+          units: units.map((unit) => ({ id: unit.id, accepted: unit.id !== 'unsupported' })),
+        }))
+        .mockResolvedValueOnce(response({
+          replyAccepted: repairAccepted,
+          units: units.slice(0, 2).map((unit) => ({ id: unit.id, accepted: repairAccepted })),
+        }));
+      try {
+        const models = new PortfolioTurnModelService(
+          { client: db } as never,
+          new ConfigService({
+            OPENROUTER_API_KEY: 'synthetic-model-test-key',
+            PORTFOLIO_ANALYZER_MODEL: 'fixture/analyzer',
+            PORTFOLIO_VERIFIER_MODEL: 'fixture/verifier',
+          }),
+        );
+        const result = await models.evaluate(scope, snapshot, lease);
+        expect(result?.deliveryAuthorized).toBe(false);
+        expect(result?.candidates).toEqual(repairAccepted ? units.slice(0, 2) : []);
+        expect(fetch).toHaveBeenCalledTimes(3);
+        const body = fetch.mock.calls[2]?.[1]?.body;
+        if (typeof body !== 'string') throw new Error('Expected repair request');
+        const payload = z.object({ messages: z.array(z.object({ content: z.string() })) }).parse(JSON.parse(body));
+        const content = payload.messages[1]?.content;
+        if (!content) throw new Error('Expected repair context');
+        expect(z.object({ composedText: z.string() }).parse(JSON.parse(content)).composedText)
+          .toBe(units.slice(0, 2).map((unit) => unit.text).join('\n\n'));
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
+
   it('assigns admitted input once and preserves the tenant purge path', async () => {
     const { scope, addMessage } = await fixture();
     const message = await addMessage('Persisted ownership fixture');

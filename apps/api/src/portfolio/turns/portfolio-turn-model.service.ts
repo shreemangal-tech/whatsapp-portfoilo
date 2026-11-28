@@ -15,7 +15,7 @@ import {
 } from './turn-availability.js';
 import { analysisSchema, validateAnalysis } from './analysis-contract.js';
 import { supportedLiteralTokens } from './reply-literal-policy.js';
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import { AuditService } from '../../audit/audit.service.js';
@@ -70,6 +70,7 @@ const verdictSchema = z.strictObject({
 /** Model proposals only: this service cannot commit actions or authorize delivery. */
 @Injectable()
 export class PortfolioTurnModelService {
+  private readonly logger = new Logger(PortfolioTurnModelService.name);
   constructor(
     private readonly database: DatabaseService,
     private readonly config: ConfigService,
@@ -88,7 +89,14 @@ export class PortfolioTurnModelService {
     const key = this.config.get<string>('OPENROUTER_API_KEY');
     const analyzer = this.config.get<string>('PORTFOLIO_ANALYZER_MODEL');
     const verifier = this.config.get<string>('PORTFOLIO_VERIFIER_MODEL');
-    if (!key || !analyzer || !verifier) return null;
+    if (!key || !analyzer || !verifier) {
+      this.logger.warn({
+        event: 'PORTFOLIO_V2_MODEL_UNAVAILABLE',
+        reason: 'configuration_unavailable',
+        turnId: lease.turnId,
+      });
+      return null;
+    }
     const inbound = context.inbound;
     const input = {
       assistantIdentity: portfolioAssistantIdentity,
@@ -131,7 +139,14 @@ export class PortfolioTurnModelService {
         JSON.stringify(context.workflow),
       ),
     };
-    if (Buffer.byteLength(JSON.stringify(input), 'utf8') > 128_000) return null;
+    if (Buffer.byteLength(JSON.stringify(input), 'utf8') > 128_000) {
+      this.logger.warn({
+        event: 'PORTFOLIO_V2_MODEL_UNAVAILABLE',
+        reason: 'context_limit',
+        turnId: lease.turnId,
+      });
+      return null;
+    }
     const reservation = await reservePortfolioAiAttempt(
       this.database.client,
       scope.clinicId,
@@ -139,7 +154,14 @@ export class PortfolioTurnModelService {
       'CUSTOMER_REPLY',
       6500,
     );
-    if (!reservation) return null;
+    if (!reservation) {
+      this.logger.warn({
+        event: 'PORTFOLIO_V2_MODEL_UNAVAILABLE',
+        reason: 'budget_unavailable',
+        turnId: lease.turnId,
+      });
+      return null;
+    }
     const usage: PortfolioAiUsage = {
       providerCalls: 0,
       meteredCalls: 0,
@@ -152,6 +174,15 @@ export class PortfolioTurnModelService {
       call,
     ) => {
       usage.providerCalls++;
+      if (call.stage.includes('verification')) {
+        usage.verificationOutcome = call.outcome;
+        usage.verificationDurationMs =
+          (usage.verificationDurationMs ?? 0) + call.durationMs;
+      } else {
+        usage.generationOutcome = call.outcome;
+        usage.generationDurationMs =
+          (usage.generationDurationMs ?? 0) + call.durationMs;
+      }
       if (!call.usage) return;
       usage.meteredCalls++;
       usage.promptTokens += call.usage.prompt_tokens;
@@ -491,7 +522,7 @@ export class PortfolioTurnModelService {
             {
               ...input,
               draft: { analysis: draft.analysis, units: accepted },
-              composedText: accepted.map((unit) => unit.text).join('\\n\\n'),
+              composedText: accepted.map((unit) => unit.text).join('\n\n'),
             },
             1500,
             report,
@@ -510,6 +541,16 @@ export class PortfolioTurnModelService {
           candidates = accepted;
         }
       }
+      usage.replyOutcome = candidates.length
+        ? 'verified'
+        : 'verification_rejected';
+      if (!candidates.length) {
+        this.logger.warn({
+          event: 'PORTFOLIO_V2_MODEL_UNAVAILABLE',
+          reason: 'verification_rejected',
+          turnId: lease.turnId,
+        });
+      }
       return {
         analysis,
         readResults,
@@ -519,6 +560,14 @@ export class PortfolioTurnModelService {
         candidates,
         deliveryAuthorized: false as const,
       };
+    } catch (error) {
+      usage.replyOutcome = signal.aborted ? 'deadline' : 'generation_unusable';
+      this.logger.warn({
+        event: 'PORTFOLIO_V2_MODEL_UNAVAILABLE',
+        reason: usage.replyOutcome,
+        turnId: lease.turnId,
+      });
+      throw error;
     } finally {
       await finishPortfolioAiAttempt(
         this.database.client,
