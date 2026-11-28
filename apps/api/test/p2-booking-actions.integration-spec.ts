@@ -614,6 +614,31 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     },
   );
 
+  it('uses existing server greeting without any provider call for a standalone identity question', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const provider = stubOpenRouter(() => {
+      throw new Error('Standalone greeting must not call the provider');
+    });
+    const { outbound } = await ingestAndProcessTurn(biz, 'whats your name ?');
+    const reply = outboundMessageContentSchema.parse(
+      must(outbound).structuredPayloadJson,
+    );
+    expect(reply.type === 'TEXT' && reply.text).toContain('Mishti');
+    expect(reply.type === 'TEXT' && reply.text).toContain('Booking Actions Studio');
+    expect(provider).not.toHaveBeenCalled();
+    expect(
+      await db.client.portfolioAiReplyAttempt.count({
+        where: { clinicId: biz.clinicId },
+      }),
+    ).toBe(0);
+    const turn = await db.client.conversationTurn.findFirstOrThrow({
+      where: { clinicId: biz.clinicId, status: 'COMMITTED' },
+    });
+    expect(turn.frozenReplyPlan).toMatchObject({
+      verificationMode: 'SERVER_GREETING',
+    });
+  });
+
   it('rejects a plausible but unauthorized booking proposal before any mutation', async () => {
     const biz = await setupBusiness({ mode: 'INSTANT' });
     stubOpenRouter((schemaName, input) => {

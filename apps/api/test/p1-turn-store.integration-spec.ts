@@ -1293,6 +1293,87 @@ describe('P1 durable turn and context staging integration', () => {
     },
   );
 
+  it('filters unsupported literal claims before the first verification call', async () => {
+    const { scope, addMessage } = await fixture();
+    const messages = await Promise.all([
+      addMessage('Published question'),
+      addMessage('Unknown price?'),
+    ]);
+    await store.stage(scope, messages.map((message) => message.id));
+    const lease = await store.claim(scope, 'pre-filter-fixture', 60_000);
+    if (!lease) throw new Error('Expected lease');
+    const snapshot = await context.build(scope, lease);
+    if (snapshot.status !== 'READY') throw new Error('Expected context');
+    const [first, second] = snapshot.inbound;
+    const fact = snapshot.publishedFacts[0];
+    if (!first || !second || !fact) throw new Error('Expected sources');
+    const supported = {
+      id: 'valid',
+      spanIds: [first.id],
+      evidenceIds: [fact.id],
+      text: 'Published answer',
+    };
+    const unsupported = {
+      id: 'invalid',
+      spanIds: [second.id],
+      evidenceIds: [fact.id],
+      text: 'It costs 98765 USD.',
+    };
+    const response = (value: unknown) =>
+      new Response(JSON.stringify({
+        choices: [{
+          message: { content: JSON.stringify(value) },
+          finish_reason: 'stop',
+        }],
+        usage: { prompt_tokens: 20, completion_tokens: 10, cost: 0.0001 },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(response({
+        analysis: {
+          segments: [supported, unsupported].map((unit) => ({
+            id: unit.id + '-intent',
+            spanIds: unit.spanIds,
+            topic: 'Customer question',
+            kind: 'QUESTION',
+            evidenceRefs: unit.evidenceIds,
+            action: { capability: 'NO_ACTION', input: {} },
+          })),
+        },
+        units: [supported, unsupported],
+      }))
+      .mockResolvedValueOnce(response({
+        replyAccepted: true,
+        units: [{ id: supported.id, accepted: true }],
+      }));
+    try {
+      const models = new PortfolioTurnModelService(
+        { client: db } as never,
+        new ConfigService({
+          OPENROUTER_API_KEY: 'synthetic-model-test-key',
+          PORTFOLIO_ANALYZER_MODEL: 'fixture/analyzer',
+          PORTFOLIO_VERIFIER_MODEL: 'fixture/verifier',
+        }),
+      );
+      const result = await models.evaluate(scope, snapshot, lease);
+      expect(result?.candidates).toEqual([supported]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const body = fetch.mock.calls[1]?.[1]?.body;
+      if (typeof body !== 'string') throw new Error('Expected verification request');
+      const wire = z.object({ messages: z.array(z.object({ content: z.string() })) })
+        .parse(JSON.parse(body));
+      const input = z.object({
+        composedText: z.string(),
+        omittedSpanIds: z.array(z.string()),
+        verificationRisk: z.string(),
+      }).parse(JSON.parse(wire.messages[1]?.content ?? '{}'));
+      expect(input.composedText).toBe(supported.text);
+      expect(input.omittedSpanIds).toContain(second.id);
+      expect(input.verificationRisk).toBe('GROUNDED_INFORMATION');
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it.each([true, false])(
     'rechecks a partial informational envelope before returning candidates (%s)',
     async (repairAccepted) => {

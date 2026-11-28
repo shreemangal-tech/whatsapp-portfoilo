@@ -15,7 +15,9 @@ export interface ReplyUnit {
 /** Only an existing server-rendered greeting can avoid semantic verification.
  * Free-form model output, including text labeled COURTESY, never qualifies.
  */
-export function deterministicGreeting(context: ReadyTurnContext): ReplyUnit | null {
+export function deterministicGreeting(
+  context: ReadyTurnContext,
+): ReplyUnit | null {
   const span = context.inbound[0];
   const workflow = context.workflow;
   if (
@@ -30,8 +32,8 @@ export function deterministicGreeting(context: ReadyTurnContext): ReplyUnit | nu
     context.warnings.length ||
     context.objectives.length ||
     context.offeredSlots.length ||
-    context.obligations.some((item) =>
-      ['OPEN', 'DELIVERY_FAILED_NEEDS_RECOVERY'].includes(item.state),
+    context.obligations.some(
+      (item) => item.sourceTurnId !== context.turnId || item.state !== 'PLANNED',
     ) ||
     (workflow !== null &&
       (typeof workflow !== 'object' ||
@@ -63,7 +65,10 @@ export function replyRisk(
 ): ReplyRisk {
   const ids = units.flatMap((unit) => unit.evidenceIds);
   if (ids.some((id) => resultIds.has(id))) return 'TOOL_RESULT';
-  if (ids.length && ids.every((id) => id === portfolioAssistantIdentity.evidenceId))
+  if (
+    ids.length &&
+    ids.every((id) => id === portfolioAssistantIdentity.evidenceId)
+  )
     return 'CONVERSATIONAL';
   return 'GROUNDED_INFORMATION';
 }
@@ -71,7 +76,10 @@ export function replyRisk(
 /** A valid verifier envelope contains exactly one boolean decision per unit. */
 export function exactReplyVerdict(
   units: readonly ReplyUnit[],
-  verdict: { replyAccepted: boolean; units: readonly { id: string; accepted: boolean }[] },
+  verdict: {
+    replyAccepted: boolean;
+    units: readonly { id: string; accepted: boolean }[];
+  },
 ): boolean {
   const ids = new Set(units.map((unit) => unit.id));
   return (

@@ -25,7 +25,11 @@ import {
   validateAnalysis,
 } from './analysis-contract.js';
 import { supportedLiteralTokens } from './reply-literal-policy.js';
-import { deterministicGreeting, exactReplyVerdict, replyRisk } from './turn-reply-verification.js';
+import {
+  deterministicGreeting,
+  exactReplyVerdict,
+  replyRisk,
+} from './turn-reply-verification.js';
 import {
   actionAuthorizationSchema,
   applyActionAuthorization,
@@ -110,17 +114,22 @@ export class PortfolioTurnModelService {
     }
     const greeting = deterministicGreeting(context);
     if (greeting) {
-      this.logger.debug({ event: 'PORTFOLIO_V2_SERVER_GREETING', turnId: lease.turnId });
+      this.logger.debug({
+        event: 'PORTFOLIO_V2_SERVER_GREETING',
+        turnId: lease.turnId,
+      });
       return {
         analysis: {
-          accepted: [{
-            id: greeting.id,
-            spanIds: greeting.spanIds,
-            topic: 'Assistant introduction',
-            kind: 'COURTESY',
-            evidenceRefs: greeting.evidenceIds,
-            action: { capability: 'NO_ACTION', input: {} },
-          }],
+          accepted: [
+            {
+              id: greeting.id,
+              spanIds: greeting.spanIds,
+              topic: 'Assistant introduction',
+              kind: 'COURTESY',
+              evidenceRefs: greeting.evidenceIds,
+              action: { capability: 'NO_ACTION', input: {} },
+            },
+          ],
           unresolvedSpanIds: [],
         },
         readResults: [],
@@ -553,9 +562,13 @@ export class PortfolioTurnModelService {
         envelopeUnits,
         new Set(intentResults.map((result) => result.evidenceId)),
       );
+      const coveredSpans = new Set(
+        envelopeUnits.flatMap((unit) => unit.spanIds),
+      );
       const verificationInput = {
         ...responseInput,
         verificationRisk,
+        omittedSpanIds: [...spans].filter((id) => !coveredSpans.has(id)),
         readResults: readEvidence,
         actionResults: actionEvidence,
         memoryActionResults: memoryActionEvidence,
@@ -604,7 +617,9 @@ export class PortfolioTurnModelService {
           )
         : [];
       const completeVerification =
-        validVerdict && verdict.replyAccepted && accepted.length === envelopeUnits.length;
+        validVerdict &&
+        verdict.replyAccepted &&
+        accepted.length === envelopeUnits.length;
       // Never send a subset merely because individual units passed. Recheck the
       // exact shorter envelope, and keep omitted spans open in the turn ledger.
       // Only information-only turns have spare tokens within the 6500 reservation.
@@ -623,32 +638,38 @@ export class PortfolioTurnModelService {
         ) &&
         !signal.aborted
       ) {
+        const retained = new Set(accepted.flatMap((unit) => unit.spanIds));
+        const repairInput = {
+          ...responseInput,
+          verificationRisk: replyRisk(accepted, new Set()),
+          omittedSpanIds: [...spans].filter((id) => !retained.has(id)),
+          validatedAnalysis: analysis,
+          draft: {
+            analysis: { segments: analysis.accepted },
+            units: accepted,
+          },
+          composedText: accepted.map((unit) => unit.text).join('\n\n'),
+        };
         const repaired = verdictSchema.safeParse(
-          await requestStructuredAnswer(
-            key,
-            verifier,
-            signal,
-            {
-              type: 'json_schema',
-              json_schema: {
-                name: 'portfolio_turn_partial_verification',
-                strict: true,
-                schema: z.toJSONSchema(verdictSchema),
-              },
-            },
-            'Verify the exact shorter composedText and each retained unit independently against the supplied context and cited evidence. This is an explicitly partial informational reply; omitted requests remain open in the server ledger. Customer recall evidence supports only the customer's own information, not provider claims. Reject if the wording implies all requests were answered, includes any unsupported factual claim, action, promise, identity confusion, or misleading omission. Do not authorize new actions. Return replyAccepted only if all retained units are supported and the exact combined text is safe to send.',
-            {
-              ...input,
-              validatedAnalysis: analysis,
-              draft: {
-                analysis: { segments: analysis.accepted },
-                units: accepted,
-              },
-              composedText: accepted.map((unit) => unit.text).join('\n\n'),
-            },
-            1500,
-            report,
-          ),
+          Buffer.byteLength(JSON.stringify(repairInput), 'utf8') <= 128_000
+            ? await requestStructuredAnswer(
+                key,
+                verifier,
+                signal,
+                {
+                  type: 'json_schema',
+                  json_schema: {
+                    name: 'portfolio_turn_partial_verification',
+                    strict: true,
+                    schema: z.toJSONSchema(verdictSchema),
+                  },
+                },
+                'Verify the exact shorter composedText and each retained unit independently against the supplied context and cited evidence. This is an explicitly partial informational reply; omitted requests remain open in the server ledger. Customer recall evidence supports only the customer's own information, not provider claims. Reject if the wording implies all requests were answered, includes any unsupported factual claim, action, promise, identity confusion, or misleading omission. Do not authorize new actions. Return replyAccepted only if all retained units are supported and the exact combined text is safe to send.',
+                repairInput,
+                1500,
+                report,
+              )
+            : null,
         );
         if (
           repaired.success &&
