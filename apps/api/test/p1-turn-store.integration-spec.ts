@@ -650,8 +650,43 @@ describe('P1 durable turn and context staging integration', () => {
       historicalEvidence: { ...small.historicalEvidence, matches: [] },
     };
     const essentialSize = Buffer.byteLength(JSON.stringify(essential), 'utf8');
+    const original = JSON.stringify(small);
     expect(fitTurnModelContext(small, essentialSize)).toEqual(essential);
     expect(fitTurnModelContext(small, 1)).toBeNull();
+    expect(JSON.stringify(small)).toBe(original);
+    const stage = {
+      ...small,
+      historicalEvidence: {
+        ...small.historicalEvidence,
+        matches: small.historicalEvidence.matches.map((item) => ({
+          ...item,
+          text: 'वेबसाइट🙂'.repeat(1000),
+        })),
+      },
+      proposedActions: [{ id: 'fixture-action' }],
+      composedText: 'कृपया अधिक जानकारी दें।',
+    };
+    const withPrefix = (length: number) => ({
+      ...stage,
+      historicalEvidence: {
+        ...stage.historicalEvidence,
+        matches: stage.historicalEvidence.matches.slice(0, length),
+      },
+    });
+    const byteSize = (value: object) =>
+      Buffer.byteLength(JSON.stringify(value), 'utf8');
+    const beforeFit = JSON.stringify(stage);
+    for (let n = 0; n <= stage.historicalEvidence.matches.length; n++) {
+      const expected = withPrefix(n);
+      expect(fitTurnModelContext(stage, byteSize(expected))).toEqual(expected);
+      expect(JSON.stringify(stage)).toBe(beforeFit);
+      if (n > 0) {
+        expect(fitTurnModelContext(stage, byteSize(expected) - 1)).toEqual(
+          withPrefix(n - 1),
+        );
+      }
+    }
+    expect(fitTurnModelContext(stage, byteSize(withPrefix(0)) - 1)).toBeNull();
     const ids = before.historicalEvidence.matches.map((item) => item.id);
     expect(ids).toContain(old.id);
     expect(ids).toContain(delivered.id);
