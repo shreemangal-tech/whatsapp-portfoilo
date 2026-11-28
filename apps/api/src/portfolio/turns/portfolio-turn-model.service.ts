@@ -268,12 +268,13 @@ export class PortfolioTurnModelService {
       let analysis = proposed;
       if (mutations.length) {
         const safe = mutations.every(safeActionProposal);
-        const authorizationInput = { ...input, proposedActions: mutations };
+        const authorizationInput = fitTurnModelContext({
+          ...input,
+          proposedActions: mutations,
+        });
         // Do not call the verifier with oversized or contact-bearing proposals.
         const verdict =
-          safe &&
-          Buffer.byteLength(JSON.stringify(authorizationInput), 'utf8') <=
-            128_000
+          safe && authorizationInput
             ? await requestStructuredAnswer(
                 key,
                 verifier,
@@ -428,17 +429,15 @@ export class PortfolioTurnModelService {
         actionResults.length ||
         memoryActionResults.length
       ) {
-        const compositionInput = {
+        const compositionInput = fitTurnModelContext({
           ...responseInput,
           analysis,
           readResults: readEvidence,
           actionResults: actionEvidence,
           memoryActionResults: memoryActionEvidence,
           informationalDraft: draft.units,
-        };
-        if (
-          Buffer.byteLength(JSON.stringify(compositionInput), 'utf8') > 128_000
-        )
+        });
+        if (!compositionInput)
           return {
             analysis,
             readResults,
@@ -523,12 +522,15 @@ export class PortfolioTurnModelService {
         ...memoryActionResults,
       ];
       const counts = new Map<string, number>();
-      for (const unit of draft.units)
+      const unitCounts = new Map<string, number>();
+      for (const unit of draft.units) {
+        unitCounts.set(unit.id, (unitCounts.get(unit.id) ?? 0) + 1);
         for (const id of unit.spanIds)
           counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
       const structurallyEligible = draft.units.filter(
         (unit) =>
-          draft.units.filter((other) => other.id === unit.id).length === 1 &&
+          unitCounts.get(unit.id) === 1 &&
           unit.spanIds.every((id) => counts.get(id) === 1) &&
           unitCoversIntentSegments(analysis.accepted, unit, intentResults) &&
           unit.evidenceIds.every(
@@ -576,7 +578,7 @@ export class PortfolioTurnModelService {
       const coveredSpans = new Set(
         envelopeUnits.flatMap((unit) => unit.spanIds),
       );
-      const verificationInput = {
+      const verificationInput = fitTurnModelContext({
         ...responseInput,
         verificationRisk,
         nonResolvingSpanIds: clarificationSpans(analysis.accepted, envelopeUnits),
@@ -585,13 +587,11 @@ export class PortfolioTurnModelService {
         actionResults: actionEvidence,
         memoryActionResults: memoryActionEvidence,
         validatedAnalysis: analysis,
-        draft: {
-          analysis: { segments: analysis.accepted },
-          units: envelopeUnits,
-        },
+        // validatedAnalysis is the single authoritative copy of the plan.
+        draft: { units: envelopeUnits },
         composedText: envelopeUnits.map((unit) => unit.text).join('\n\n'),
-      };
-      if (Buffer.byteLength(JSON.stringify(verificationInput), 'utf8') > 128_000) {
+      });
+      if (!verificationInput) {
         usage.replyOutcome = 'verification_rejected';
         return {
           analysis,
@@ -623,10 +623,11 @@ export class PortfolioTurnModelService {
         ),
       );
       const validVerdict = exactReplyVerdict(envelopeUnits, verdict);
+      const acceptedIds = new Set(
+        verdict.units.filter((entry) => entry.accepted).map((entry) => entry.id),
+      );
       const accepted = validVerdict
-        ? envelopeUnits.filter((unit) =>
-            verdict.units.some((entry) => entry.id === unit.id && entry.accepted),
-          )
+        ? envelopeUnits.filter((unit) => acceptedIds.has(unit.id))
         : [];
       const completeVerification =
         validVerdict &&
@@ -651,20 +652,17 @@ export class PortfolioTurnModelService {
         !signal.aborted
       ) {
         const retained = new Set(accepted.flatMap((unit) => unit.spanIds));
-        const repairInput = {
+        const repairInput = fitTurnModelContext({
           ...responseInput,
           verificationRisk: replyRisk(accepted, new Set()),
           nonResolvingSpanIds: clarificationSpans(analysis.accepted, accepted),
           omittedSpanIds: [...spans].filter((id) => !retained.has(id)),
           validatedAnalysis: analysis,
-          draft: {
-            analysis: { segments: analysis.accepted },
-            units: accepted,
-          },
+          draft: { units: accepted },
           composedText: accepted.map((unit) => unit.text).join('\n\n'),
-        };
+        });
         const repaired = verdictSchema.safeParse(
-          Buffer.byteLength(JSON.stringify(repairInput), 'utf8') <= 128_000
+          repairInput
             ? await requestStructuredAnswer(
                 key,
                 verifier,
