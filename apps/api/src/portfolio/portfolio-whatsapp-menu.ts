@@ -198,6 +198,16 @@ export function isAssistantIdentityQuestion(input: string): boolean {
   );
 }
 
+/** Shared narrow greeting recognition; no business intent or menu aliases. */
+export function isStandalonePortfolioGreeting(input: string): boolean {
+  if (input.length > 256) return false;
+  const command = normalizedQuestion(input);
+  return (
+    /^(?:h[iu]+|he+y+|he+l+o+|namaste|नमस्ते)$/iu.test(command) ||
+    assistantIdentity.test(command)
+  );
+}
+
 const standaloneAvailabilityCommands = new Set([
   'availability',
   'check availability',
@@ -223,9 +233,7 @@ export function classifyPortfolioMenuInput(
   // High-confidence greeting variants are the only natural-language forms
   // intentionally handled without an AI call. Do not treat arbitrary short
   // customer input as a greeting.
-  if (/^(?:h[iu]+|he+y+|he+l+o+|namaste|नमस्ते)$/iu.test(command))
-    return 'WELCOME';
-  if (assistantIdentity.test(command)) return 'WELCOME';
+  if (isStandalonePortfolioGreeting(input)) return 'WELCOME';
   if (standaloneAvailabilityCommands.has(command)) return 'BOOK';
   // A refusal to give examples can introduce a separate, explicit owner request.
   if (

@@ -1,4 +1,5 @@
 import { turnContextEvidence } from './turn-model-context.js';
+import { deterministicGreeting } from './turn-reply-verification.js';
 import {
   bookingActionResultSchema,
   validateBookingActionResults,
@@ -37,6 +38,7 @@ export const committedReplyPlanSchema = z.strictObject({
   actionResults: z.array(bookingActionResultSchema).optional(),
   memoryActionResults: z.array(memoryActionResultSchema).optional(),
   approvedRecoveryVersion: z.number().int().positive().optional(),
+  verificationMode: z.literal('SERVER_GREETING').optional(),
   envelopes: z
     .array(
       z.strictObject({
@@ -213,6 +215,23 @@ export class PortfolioFrozenReplyService {
       ))
     )
       return false;
+    if (parsed.data.verificationMode === 'SERVER_GREETING') {
+      const expected = deterministicGreeting(current);
+      const [envelope] = envelopes;
+      if (
+        !expected ||
+        parsed.data.approvedRecoveryVersion !== undefined ||
+        reads.length ||
+        actions.length ||
+        memoryActions.length ||
+        parsed.data.envelopes.length !== 1 ||
+        !envelope ||
+        envelope.text !== expected.text ||
+        JSON.stringify(envelope.spanIds) !== JSON.stringify(expected.spanIds) ||
+        JSON.stringify(envelope.evidenceIds) !== JSON.stringify(expected.evidenceIds)
+      )
+        return false;
+    }
     if (parsed.data.approvedRecoveryVersion !== undefined) {
       const recovery = current.approvedRecovery;
       if (

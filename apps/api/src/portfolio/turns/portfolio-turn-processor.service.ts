@@ -407,6 +407,9 @@ export class PortfolioTurnProcessorService {
               ? { memoryActionResults: citedMemoryActionResults }
               : {}),
             ...(recovery ? { approvedRecoveryVersion: recovery.version } : {}),
+            ...(proposal?.verificationMode === 'SERVER_GREETING' && !recovery
+              ? { verificationMode: proposal.verificationMode }
+              : {}),
             envelopes: [
               {
                 messageId: message.id,
