@@ -39,6 +39,14 @@ Context packing requires a calibrated model tokenizer, mandatory/optional classi
 
 ## Independent answer quality and release evidence
 
+The paired conversation review corpus contains 266 cases: 36 preserved original
+seeds and 230 additional multi-turn/state/fault workloads in audit-scenarios.mjs.
+See FINAL_250_SCENARIO_TEST_REPORT.md for category counts and execution limits.
+Corpus integrity and gate unit tests do not execute or certify model outcomes.
+All cases require real trace and independent review evidence before a complete
+paired bundle can qualify even for further review. No paid calls are authorized
+by running the offline tests, and the gate never authorizes deployment.
+
 Run all offline tests with `node --test infra/scripts/p3/*.test.mjs` (also added to existing CI). The fixture-only answer runner uses the existing compiled selectBusinessAnswer path. With a separately approved restricted key and provider-side cap, set P3_ALLOW_PAID_ANSWER_BENCHMARK=true, OPENROUTER_MODEL, OPENROUTER_API_KEY, P3_MAX_CALLS, P3_MAX_REPORTED_CREDITS and P3_ANSWER_OUTPUT (a new private file). Run `node infra/scripts/p3/answer-benchmark.mjs`. The runner cannot prove V2 quality, never sends WhatsApp messages, and captures synthetic outputs for independent review. No self-grading. Unmetered calls stop further requests. Repeat for separately configured models on the identical workload. The ten fixtures are smoke examples only.
 
 `node infra/scripts/p3/release-evidence.mjs bundle.json policy.json` evaluates sanitized label/ranking pairs, reviewed answer outcomes, complete logical turn traces, explicit cost components and exact-SHA attestation references. See the release-evidence.test.mjs fixture for the data shape. The fixture is not evidence and must never be used as a real release bundle. Evidence must be authenticated externally; the tool cannot validate an invoice, a reviewer's identity or an external CI artifact. This command never deploys. The additional proposed language gate requires an explicit requiredLanguages array (e.g. en, hi, hinglish), minLanguageQueries >=10 and minLanguageRecall >=0.85, and independently reviewed answer accuracy >= minAnswerAccuracy (minimum 0.90) per required language, plus ambiguous and unanswerable examples. These are conservative added checks. No language group can be hidden by the overall average.

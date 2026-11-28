@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { auditScenarios } from './audit-scenarios.mjs';
 
 // Synthetic review fixtures only. Never import into the production assistant.
 const groups = [
@@ -112,10 +113,11 @@ const groups = [
   ],
 ];
 const languages = ['en', 'hi', 'hinglish'];
-export const reliabilityScenarios = groups.flatMap(
+export const legacyReliabilityScenarios = groups.flatMap(
   ([pattern, setup, expected, messages]) =>
     languages.map((language, index) => ({
       id: `${pattern}-${language}`,
+      category: 'legacy-seed',
       language,
       pattern,
       setup,
@@ -123,6 +125,10 @@ export const reliabilityScenarios = groups.flatMap(
       expected,
     })),
 );
+export const reliabilityScenarios = [
+  ...legacyReliabilityScenarios,
+  ...auditScenarios,
+];
 
 export const fixtureDigest = createHash('sha256')
   .update(JSON.stringify(reliabilityScenarios))

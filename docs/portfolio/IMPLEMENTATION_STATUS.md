@@ -845,6 +845,12 @@ A customer can start a project conversation with a short English or Hinglish req
 
 ## Final audit M05 — 29 November 2026
 
+M07 checkpoint: 266 review cases now enter the mandatory corpus digest and
+paired acceptance gate. Offline policy/integrity checks passed 55/55; no actual
+model outcomes or independent reviews for this corpus are claimed. Paid calls
+remain unauthorized. M07 is PARTIAL, not accepted; see the root
+FINAL_250_SCENARIO_TEST_REPORT.md for category counts and execution limitations.
+
 M06 checkpoint: signed-admission post-booking worker crash recovery preserves
 one meeting, one durable notice and one OPEN request, without new AI calls or
 duplicate actions. The durable reason now explicitly identifies required action

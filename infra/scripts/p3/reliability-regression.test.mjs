@@ -4,6 +4,7 @@ import {
   assessPairedReliability,
   fixtureDigest,
   reliabilityScenarios,
+  legacyReliabilityScenarios,
 } from './reliability-regression.mjs';
 
 const run = (sha) => ({
@@ -19,14 +20,15 @@ const run = (sha) => ({
   })),
 });
 const pair = () => ({ baseline: run('a'), candidate: run('b') });
-test('36 unique synthetic cases cover each language and each pattern', () => {
-  assert.equal(reliabilityScenarios.length, 36);
-  assert.equal(new Set(reliabilityScenarios.map((item) => item.id)).size, 36);
+test('preserves 36 original seeds and requires all 266 uniquely identified review cases', () => {
+  assert.equal(reliabilityScenarios.length, 266);
+  assert.equal(new Set(reliabilityScenarios.map((item) => item.id)).size, 266);
+  assert.equal(legacyReliabilityScenarios.length, 36);
   for (const pattern of new Set(
-    reliabilityScenarios.map((item) => item.pattern),
+    legacyReliabilityScenarios.map((item) => item.pattern),
   )) {
     assert.deepEqual(
-      reliabilityScenarios
+      legacyReliabilityScenarios
         .filter((item) => item.pattern === pattern)
         .map((item) => item.language),
       ['en', 'hi', 'hinglish'],
@@ -38,7 +40,42 @@ test('complete synthetic review only qualifies for further review, never deploym
   assert.equal(result.eligibleForFurtherReview, true);
   assert.equal(result.deployAuthorized, false);
   assert.equal(result.externalEvidenceAuthenticationRequired, true);
-  assert.equal(result.byLanguage.hinglish.cases, 12);
+  assert.equal(result.byLanguage.hinglish.cases, 22);
+});
+test('meets every requested category minimum with multi-turn review workloads', () => {
+  const minima = {
+    natural: 35,
+    language: 30,
+    continuity: 30,
+    memory: 35,
+    knowledge: 25,
+    booking: 30,
+    provider: 20,
+    delivery: 15,
+    performance: 10,
+  };
+  for (const [category, minimum] of Object.entries(minima)) {
+    const rows = reliabilityScenarios.filter(
+      (item) => item.category === category,
+    );
+    assert.equal(rows.length, minimum);
+    for (const row of rows) {
+      assert.ok(row.messages.length >= 2);
+      assert.ok(row.setup && row.expected);
+      assert.deepEqual(row.executionRequirements, [
+        'isolated-tenant',
+        'actual-trace',
+        'independent-review',
+      ]);
+    }
+  }
+});
+test('original seed reviews alone cannot satisfy the expanded acceptance workload', () => {
+  const input = pair();
+  input.candidate.reviews = input.candidate.reviews.filter((row) =>
+    legacyReliabilityScenarios.some(({ id }) => id === row.id),
+  );
+  assert.throws(() => assessPairedReliability(input), /INCOMPLETE_CASE_REVIEW/);
 });
 for (const [name, update] of [
   ['failed case', { passed: false }],

@@ -322,6 +322,18 @@ those limits were not bypassed to finish the slot-provenance fix.
 
 ## Remaining milestones and evidence
 
+### M07 corpus and acceptance-gate checkpoint — 29 November 2026
+
+Prepared 266 review IDs: preserved 36 original seeds plus 230 multi-turn cases
+covering every requested category minimum (the category minima actually sum to
+230). All cases enter the same digest and mandatory complete paired-review gate.
+Added regressions for category/multi-turn coverage and rejection of an old
+36-review-only bundle. Offline P3 tests passed 55/55. These are policy/integrity
+tests, not model executions; real-model outcomes and independent reviews are
+0/266. FINAL_250_SCENARIO_TEST_REPORT.md documents the exact distinction.
+M07 remains PARTIAL; no generic automatic tenant/fault driver or paid run was
+fabricated. Changed JavaScript lint and fixture/report formatting passed.
+
 ### M06 crash recovery checkpoint — 29 November 2026
 
 Extended the actual PostgreSQL booking execution test through signed ingress,
@@ -377,7 +389,7 @@ or erasure checks were relaxed; no records were destructively purged.
 | M04       | Exact visible offers verified; compound mutations and complete recovery remain open                   | PARTIAL     |
 | M05       | Expiry replacement and expired identity fixed; full erasure acceptance remains open                   | PARTIAL     |
 | M06       | Admitted post-commit crash verified; precise reason fixed; full reconstruction remains open           | PARTIAL     |
-| M07       | At least 250 meaningful scenarios in requested categories with independently reviewed actual outcomes | NOT STARTED |
+| M07       | 266 review cases prepared and strict gate checked; full outcome execution/review remains unperformed  | PARTIAL     |
 | M08       | Authorized real-model evaluation; paired performance; Meta pilot; security and final release review   | NOT STARTED |
 
 M02's later local workspace evidence supersedes the initial M01 baseline.
