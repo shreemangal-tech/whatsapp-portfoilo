@@ -73,6 +73,10 @@ export async function persistVerifiedMemory(
       : [],
   );
   const proposal = validateMemorySource(verifiedProposal, messages);
+  const [clock] = await tx.$queryRaw<
+    { now: Date }[]
+  >`SELECT clock_timestamp() AS now`;
+  if (!clock) throw new Error('MEMORY_CLOCK_UNAVAILABLE');
   const proposalSource = messages.find(({ id }) => id === proposal.messageId);
   if (
     proposalSource &&
@@ -110,7 +114,7 @@ export async function persistVerifiedMemory(
     if (
       existing.memoryEpoch !== observed.memoryEpoch ||
       !['ACTIVE', 'CONFLICT'].includes(existing.status) ||
-      (existing.validUntil && existing.validUntil <= new Date())
+      (existing.validUntil && existing.validUntil <= clock.now)
     )
       throw new Error('MEMORY_SOURCE_REPLAY_STALE');
     return existing;
@@ -138,7 +142,7 @@ export async function persistVerifiedMemory(
     );
   });
   if (mutation.kind === 'ASSERTION' && same) {
-    if (same.validUntil && same.validUntil <= new Date())
+    if (same.validUntil && same.validUntil <= clock.now)
       throw new Error('MEMORY_SOURCE_REPLAY_STALE');
     return same;
   }
@@ -277,7 +281,9 @@ export async function eraseContactMemoryInTransaction(
       throw new Error('MEMORY_ERASURE_SCOPE_INVALID');
   }
 
-  if (options.inquiryId && !options.field && !targetFact)
+  if (
+    options.inquiryId && (!options.field || options.field === '*') && !targetFact
+  )
     throw new Error('MEMORY_ERASURE_SCOPE_INVALID');
   const effectiveField = options.legacyFullRetraction
     ? null
@@ -287,6 +293,14 @@ export async function eraseContactMemoryInTransaction(
     : targetFact
       ? targetFact.inquiryId
       : (options.inquiryId ?? null);
+  if (
+    effectiveInquiryId &&
+    !(await tx.portfolioInquiry.findFirst({
+      where: { clinicId, contactId, id: effectiveInquiryId },
+      select: { id: true },
+    }))
+  )
+    throw new Error('MEMORY_ERASURE_SCOPE_INVALID');
   const fullContactErase = effectiveField === null || effectiveField === '*';
   const clearsCustomerName =
     fullContactErase || effectiveField === 'customerName';

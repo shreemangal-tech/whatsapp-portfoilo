@@ -23,6 +23,7 @@ import {
 import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
 import {
   persistVerifiedMemory,
+  eraseContactMemory,
   retractStagedContactMemory,
 } from '../src/portfolio/turns/memory-store.js';
 import { deferTurnWithObligations } from '../src/portfolio/turns/response-obligation-store.js';
@@ -319,6 +320,74 @@ describe('P1 durable turn and context staging integration', () => {
       status: 'BLOCKED',
       reason: 'MEMORY_REDACTION_REQUIRED',
     });
+  });
+
+  it('keeps memory conflicts unsettled and fences stale erasure targets', async () => {
+    const { scope, addMessage } = await fixture();
+    const text = 'Asha; Ravi; Rohan';
+    const message = await addMessage(text);
+    await store.stage(scope, [message.id]);
+    const lease = await store.claim(scope, 'memory-conflict-worker', 60_000);
+    if (!lease) throw new Error('Expected lease');
+    const proposal = (quote: string) => ({
+      field: 'customerName',
+      inquiryId: null,
+      messageId: message.id,
+      startUtf16: text.indexOf(quote),
+      endUtf16: text.indexOf(quote) + quote.length,
+      quote,
+    });
+    const persist = (quote: string, revision: number, priorFactId?: string) =>
+      withTenantTransaction(db, scope.clinicId, (tx) =>
+        persistVerifiedMemory(
+          tx, scope, lease,
+          { memoryEpoch: 0, memoryRevision: revision },
+          proposal(quote),
+          priorFactId ? { kind: 'EXPLICIT_CORRECTION', priorFactId } : { kind: 'ASSERTION' },
+        ),
+      );
+    const first = await persist('Asha', 0);
+    const conflicting = await persist('Ravi', 1);
+    expect(conflicting.status).toBe('CONFLICT');
+    const before = await context.build(scope, lease);
+    if (before.status !== 'READY') throw new Error(before.reason);
+    expect(before.customerFacts).toHaveLength(0);
+    expect(before.memoryConflicts).toHaveLength(2);
+    expect(before.customerIdentity.name).toBeNull();
+    expect(customerRecallEvidence(before)).toEqual([]);
+    const corrected = await persist('Rohan', 2, conflicting.id);
+    const after = await context.build(scope, lease);
+    if (after.status !== 'READY') throw new Error(after.reason);
+    expect(after.memoryConflicts).toHaveLength(0);
+    expect(customerRecallEvidence(after)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ factId: corrected.id, text: 'Rohan' }),
+    ]));
+    const ownerCorrected = {
+      ...after,
+      customerFacts: after.customerFacts.map((fact) => ({
+        ...fact,
+        provenance: 'OWNER_CONFIRMED',
+        value: { kind: 'OWNER_CORRECTED_TEXT', text: 'Rohan' },
+      })),
+    };
+    expect(customerRecallEvidence(ownerCorrected)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ factId: corrected.id, provenance: 'OWNER_CONFIRMED' }),
+    ]));
+    await expect(persist('Asha', 3)).rejects.toThrow('MEMORY_SOURCE_REPLAY_STALE');
+    await expect(eraseContactMemory(db, scope.clinicId, scope.contactId, 'OWNER', {
+      factId: first.id,
+    })).rejects.toThrow('MEMORY_ERASURE_TARGET_STALE');
+    const stillCurrent = await db.patient.findUniqueOrThrow({ where: { id: scope.contactId } });
+    expect(stillCurrent.memoryEpoch).toBe(0);
+    expect(stillCurrent.name).toBe('Rohan');
+    await eraseContactMemory(db, scope.clinicId, scope.contactId, 'OWNER', {
+      factId: corrected.id,
+    });
+    const rows = await db.customerMemoryFact.findMany({
+      where: { clinicId: scope.clinicId, contactId: scope.contactId },
+    });
+    expect(rows).toHaveLength(3);
+    expect(rows.every((fact) => fact.status === 'RETRACTED' && fact.value === null)).toBe(true);
   });
 
   it('atomically seals a verified subset but keeps all undelivered spans open', async () => {

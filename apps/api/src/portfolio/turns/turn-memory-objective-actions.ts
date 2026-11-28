@@ -377,6 +377,19 @@ export async function executeTurnMemoryAndObjectiveActions(
               ),
           );
           await syncPatientMemoryCounters();
+          const hasConflict = saved.status === 'CONFLICT' || Boolean(
+            await tx.customerMemoryFact.findFirst({
+              where: {
+                clinicId: scope.clinicId,
+                contactId: scope.contactId,
+                inquiryId: saved.inquiryId,
+                field: saved.field,
+                memoryEpoch: liveEpoch,
+                status: 'CONFLICT',
+              },
+              select: { id: true },
+            }),
+          );
           if (audit) {
             await audit.record(tx, {
               action: 'CUSTOMER_MEMORY_V2_RECORDED',
@@ -399,10 +412,10 @@ export async function executeTurnMemoryAndObjectiveActions(
               turnId: lease.turnId,
               segmentId: segment.id,
               capability: 'RECORD_MEMORY',
-              status: saved.status === 'ACTIVE' ? 'RECORDED' : 'MEMORY_CONFLICT',
+              status: hasConflict ? 'MEMORY_CONFLICT' : 'RECORDED',
               factId: saved.id,
               field: action.input.field,
-              ...(saved.status === 'ACTIVE' ? { valueText: action.input.quote } : {}),
+              ...(!hasConflict ? { valueText: action.input.quote } : {}),
               ...(resolvedInquiryId ? { inquiryId: resolvedInquiryId } : {}),
             }),
           );
@@ -742,6 +755,16 @@ export async function validateMemoryActionResults(
   results: readonly MemoryActionResult[],
 ): Promise<boolean> {
   if (!results.length) return true;
+  const turn = await tx.conversationTurn.findFirst({
+    where: { clinicId, id: turnId },
+    select: { contactId: true },
+  });
+  if (!turn) return false;
+  const contact = await tx.patient.findFirst({
+    where: { clinicId, id: turn.contactId, deletedAt: null },
+    select: { memoryEpoch: true },
+  });
+  if (!contact) return false;
   const seen = new Set<string>();
   for (const raw of results) {
     const parsed = memoryActionResultSchema.safeParse(raw);
@@ -754,26 +777,46 @@ export async function validateMemoryActionResults(
     )
       return false;
     seen.add(evidenceId);
-    if (
-      (rest.status === 'RECORDED' || rest.status === 'CORRECTED') &&
-      rest.factId
-    ) {
+    if (['RECORDED', 'CORRECTED', 'MEMORY_CONFLICT'].includes(rest.status)) {
+      if (!rest.factId || !rest.field) return false;
       const liveFact = await tx.customerMemoryFact.findFirst({
         where: {
           clinicId,
+          contactId: turn.contactId,
           id: rest.factId,
+          memoryEpoch: contact.memoryEpoch,
+          field: rest.field,
+          inquiryId: rest.inquiryId ?? null,
           status: { in: ['ACTIVE', 'CONFLICT'] },
+        },
+        select: { id: true, value: true, status: true },
+      });
+      if (!liveFact) return false;
+      const conflict = await tx.customerMemoryFact.findFirst({
+        where: {
+          clinicId,
+          contactId: turn.contactId,
+          memoryEpoch: contact.memoryEpoch,
+          field: rest.field,
+          inquiryId: rest.inquiryId ?? null,
+          status: 'CONFLICT',
         },
         select: { id: true },
       });
-      if (!liveFact) return false;
+      if (rest.status === 'MEMORY_CONFLICT') {
+        if (!conflict || rest.valueText !== undefined) return false;
+      } else {
+        const value = z.object({ text: z.string() }).safeParse(liveFact.value);
+        if (conflict || liveFact.status !== 'ACTIVE' || !value.success ||
+          value.data.text !== rest.valueText?.trim()) return false;
+      }
     }
     if (
       (rest.status === 'CREATED' || rest.status === 'UPDATED') &&
       rest.inquiryId
     ) {
       const inquiry = await tx.portfolioInquiry.findFirst({
-        where: { clinicId, id: rest.inquiryId },
+        where: { clinicId, contactId: turn.contactId, id: rest.inquiryId },
         select: { id: true },
       });
       if (!inquiry) return false;
@@ -783,7 +826,7 @@ export async function validateMemoryActionResults(
       rest.erasedEpoch !== undefined
     ) {
       const tombstone = await tx.customerMemoryTombstone.findFirst({
-        where: { clinicId, memoryEpoch: { gte: rest.erasedEpoch } },
+        where: { clinicId, contactId: turn.contactId, memoryEpoch: rest.erasedEpoch, field: rest.status === 'CONTACT_ERASED' ? '*' : rest.field ?? null },
         select: { id: true },
       });
       if (!tombstone) return false;
@@ -797,6 +840,7 @@ export function memoryActionProjection(result: MemoryActionResult) {
     ...result,
     erased: result.status === 'ERASED' || result.status === 'CONTACT_ERASED',
     recorded: result.status === 'RECORDED' || result.status === 'CORRECTED',
+    conflict: result.status === 'MEMORY_CONFLICT',
     ownerRequested: result.status === 'OWNER_NOTIFIED',
   };
 }

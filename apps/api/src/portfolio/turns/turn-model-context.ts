@@ -51,7 +51,11 @@ function safeCustomerName(context: ReadyTurnContext): string | null {
 export function customerRecallEvidence(context: ReadyTurnContext) {
   const facts = context.customerFacts.flatMap((fact) => {
     if (fact.status !== 'ACTIVE') return [];
-    if (fact.inquiryId && !context.objectives.some((item) => item.id === fact.inquiryId)) return [];
+    if (
+      fact.inquiryId &&
+      !context.objectives.some((item) => item.id === fact.inquiryId)
+    ) return [];
+    if (context.memoryConflicts.some((item) => item.inquiryId === fact.inquiryId && item.field === fact.field)) return [];
     const expectedKind = fact.provenance === 'CUSTOMER_STATED'
       ? 'CUSTOMER_STATED_TEXT'
       : fact.provenance === 'OWNER_CONFIRMED'

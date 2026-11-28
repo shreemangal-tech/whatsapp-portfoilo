@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeHistoryTerms } from './history-terms.js';
+import { boundedHistoryTerms, normalizeHistoryTerms } from './history-terms.js';
 
 describe('P2 Unicode history terms', () => {
   it('normalizes compatibility forms and deduplicates case variants', () => {
@@ -30,5 +30,20 @@ describe('P2 Unicode history terms', () => {
         Array.from({ length: 33 }, (_, i) => 'term' + String(i)).join(' '),
       ),
     ).toThrow('HISTORY_QUERY_REQUIRES_CHUNKING');
+  });
+});
+
+describe('Bounded optional retrieval', () => {
+  it('keeps ordinary Unicode terms unchanged', () => {
+    expect(boundedHistoryTerms('वेबसाइट café WEBSITE website')).toEqual([
+      'वेबसाइट', 'café', 'website',
+    ]);
+  });
+  it('bounds long grouped messages without introducing vocabulary', () => {
+    const input = Array.from({ length: 80 }, (_, i) => 'term' + String(i));
+    const result = boundedHistoryTerms(input.join(' ') + ' ' + 'x'.repeat(5000));
+    expect(result).toHaveLength(32);
+    expect(result.every((term) => input.includes(term))).toBe(true);
+    expect(boundedHistoryTerms('🙂 !')).toEqual([]);
   });
 });
