@@ -67,7 +67,11 @@ function setup() {
     $queryRaw: vi
       .fn()
       .mockResolvedValue([
-        { providerMessageId: 'wamid.prior', verified: true },
+        {
+          providerMessageId: 'wamid.prior',
+          verified: true,
+          createdAt: occurredAt,
+        },
       ]),
   };
   return {
@@ -262,7 +266,11 @@ describe('AI contextual understanding outside webhook transactions', () => {
   it('skips a previously persisted inbound source before spending AI quota', async () => {
     const { service, client } = setup();
     client.$queryRaw.mockResolvedValueOnce([
-      { providerMessageId: input.sourceMessageId, verified: true },
+      {
+        providerMessageId: input.sourceMessageId,
+        verified: true,
+        createdAt: occurredAt,
+      },
     ]);
     expect(await service.prepare(input)).toBeNull();
     expect(reservePortfolioAiAttempt).not.toHaveBeenCalled();

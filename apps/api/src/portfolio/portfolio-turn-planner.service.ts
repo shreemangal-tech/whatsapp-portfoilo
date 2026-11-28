@@ -387,19 +387,6 @@ export class PortfolioTurnPlannerService {
         })
       : null;
     if (conversation?.mode === 'HUMAN') return null;
-    // The transaction still enforces ordering; this early exit only avoids
-    // paying for a plan that the existing ingress will discard.
-    if (
-      input.occurredAt &&
-      conversation?.lastInboundAt &&
-      Date.parse(input.occurredAt) < conversation.lastInboundAt.getTime()
-    ) {
-      logger.debug({
-        event: 'PORTFOLIO_TURN_PLAN_SKIPPED',
-        reason: 'out_of_order_input',
-      });
-      return null;
-    }
     const latestInbound = conversation
       ? await latestPortfolioInbound(
           this.database.client,
@@ -408,6 +395,21 @@ export class PortfolioTurnPlannerService {
         )
       : undefined;
 
+    // Match the transaction's persisted-inbound ordering, not a potentially
+    // stale conversation projection. Timestamps that tie still need planning.
+    const latestStateDrivingAt =
+      latestInbound?.createdAt ?? conversation?.lastInboundAt;
+    if (
+      input.occurredAt &&
+      latestStateDrivingAt &&
+      Date.parse(input.occurredAt) < latestStateDrivingAt.getTime()
+    ) {
+      logger.debug({
+        event: 'PORTFOLIO_TURN_PLAN_SKIPPED',
+        reason: 'out_of_order_input',
+      });
+      return null;
+    }
     if (latestInbound?.providerMessageId === sourceMessageId) {
       logger.debug({
         event: 'PORTFOLIO_TURN_PLAN_SKIPPED',

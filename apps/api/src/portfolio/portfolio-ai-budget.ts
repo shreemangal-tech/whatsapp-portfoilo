@@ -84,13 +84,15 @@ export async function reservePortfolioAiAttempt(
   callCompletionTokens = reservedCompletionTokens,
 ): Promise<string | null> {
   const deny = (reason: string): null => {
-    budgetLogger.debug({
+    const diagnostic = {
       event: 'PORTFOLIO_AI_RESERVATION_DENIED',
       clinicId,
       conversationId,
       purpose,
       reason,
-    });
+    };
+    if (purpose === 'CUSTOMER_REPLY') budgetLogger.warn(diagnostic);
+    else budgetLogger.debug(diagnostic);
     return null;
   };
   // Every catalog batch reserves its own provider call and output capacity.

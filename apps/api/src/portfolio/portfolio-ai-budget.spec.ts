@@ -138,37 +138,52 @@ describe('Every model call receives its own accurate reservation', () => {
     ['prompt_threshold', { promptThresholdReached: true }],
     ['cost_threshold', { costThresholdReached: true }],
     ['completion_token_limit', { completion: 4900n }],
-  ] as const)('logs %s without changing quota authorization', async (reason, overrides) => {
-    vi.stubEnv('PORTFOLIO_AI_DAILY_ATTEMPTS', '100');
-    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '3');
-    vi.stubEnv('PORTFOLIO_AI_CONCURRENT_ATTEMPTS', '3');
-    const logger = vi.spyOn(Logger.prototype, 'debug').mockImplementation(() => {});
-    try {
-      const { client, tx } = setup();
-      tx.$queryRaw
-        .mockReset()
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([{
-          daily: 0,
-          burst: 0,
-          active: 0,
-          completion: 0n,
-          promptThresholdReached: false,
-          costThresholdReached: false,
-          ...overrides,
-        }]);
-      await expect(reservePortfolioAiAttempt(
-        client as never, clinicId, clinicId, 'CUSTOMER_REPLY',
-      )).resolves.toBeNull();
-      expect(logger).toHaveBeenCalledWith(expect.objectContaining({
-        event: 'PORTFOLIO_AI_RESERVATION_DENIED', reason,
-      }));
-      expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
-    } finally {
-      logger.mockRestore();
-      vi.unstubAllEnvs();
-    }
-  });
+  ] as const)(
+    'logs %s without changing quota authorization',
+    async (reason, overrides) => {
+      vi.stubEnv('PORTFOLIO_AI_DAILY_ATTEMPTS', '100');
+      vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '3');
+      vi.stubEnv('PORTFOLIO_AI_CONCURRENT_ATTEMPTS', '3');
+      const logger = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => {});
+      try {
+        const { client, tx } = setup();
+        tx.$queryRaw
+          .mockReset()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              daily: 0,
+              burst: 0,
+              active: 0,
+              completion: 0n,
+              promptThresholdReached: false,
+              costThresholdReached: false,
+              ...overrides,
+            },
+          ]);
+        await expect(
+          reservePortfolioAiAttempt(
+            client as never,
+            clinicId,
+            clinicId,
+            'CUSTOMER_REPLY',
+          ),
+        ).resolves.toBeNull();
+        expect(logger).toHaveBeenCalledWith(
+          expect.objectContaining({
+            event: 'PORTFOLIO_AI_RESERVATION_DENIED',
+            reason,
+          }),
+        );
+        expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+      } finally {
+        logger.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it('rejects invalid per-call reservations instead of silently undercounting', async () => {
     const { client } = setup();
