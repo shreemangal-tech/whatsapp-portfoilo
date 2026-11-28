@@ -1883,6 +1883,37 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     },
   );
 
+  it.each([
+    'I want a website can you build ?',
+    'I want a website like Amazon can you build it',
+  ])(
+    'routes the planned capability question to business evidence for %s',
+    async (text) => {
+      const { service, tx, meetings } = setup();
+      const source = 'wamid.capability';
+      const result = await service.process(
+        tx as never,
+        conversation,
+        { type: 'TEXT', text },
+        now,
+        source,
+        {
+          clinicId,
+          sourceMessageId: source,
+          conversationId: conversation.id,
+          observedLastInboundAt: null,
+          observedLastInboundSource: null,
+          observedAutomationRevision: 0,
+          intent: 'KNOWLEDGE',
+          facts: { requirement: { value: 'website', source } },
+        },
+      );
+      expect(result?.portfolioAiSource).toBe(source);
+      expect(result?.portfolioAiWorkflow).toBeFalsy();
+      expect(meetings.requestInTransaction).not.toHaveBeenCalled();
+    },
+  );
+
   it('reuses customer name, business and explicit time when starting a meeting', async () => {
     const { service, tx, meetings } = setup();
     tx.patient.findFirstOrThrow.mockResolvedValue({

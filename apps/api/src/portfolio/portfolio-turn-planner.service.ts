@@ -17,6 +17,8 @@ import { latestPortfolioInbound } from '../whatsapp/outbound/portfolio-latest-in
 import { isCustomerIdentityQuestion } from './portfolio-contact-introduction.js';
 import { cleanProjectRequirement } from './portfolio-turn-repair.js';
 
+const plannerCompletionTokens = 768;
+
 const factSchema = z
   .strictObject({
     value: z.string().trim().min(1).max(160),
@@ -184,7 +186,7 @@ const instructions = [
   'INQUIRY means user explicitly wants to send a business inquiry.',
   'PROVIDE_DETAILS means a customer supplies details or answers a prior question.',
   'RECALL_REQUIREMENT means the customer is asking what project or requirements they previously shared. Do not extract new facts from the question. If they ask a separate question in the same message, choose KNOWLEDGE so it receives a full answer.',
-  'KNOWLEDGE means the user asks a business/service/pricing question.',
+  'KNOWLEDGE covers questions about what the business can do. If a message both describes a goal and asks whether the business can deliver it, extract the stated goal and route the question to published business evidence.',
   'ACKNOWLEDGE means a short courtesy close such as thanks or okay thanks, with no new task.',
   'Interpret Hindi, Hinglish, and transliterated customer messages equally (e.g., meeting karwa dijiye / fix karni hai / appointment milne ka book kar do = BOOK; sirf owner se baat karni hai = OWNER).',
   'The primary intent must be BOOK if the user wants an appointment even when',
@@ -438,6 +440,7 @@ export class PortfolioTurnPlannerService {
       conversation?.id ??
         firstContactBudgetId(clinicId, input.fromE164, input.phoneNumberId),
       'CONTEXT_PLANNING',
+      plannerCompletionTokens,
     );
     if (!attempt) return null;
 
@@ -489,7 +492,7 @@ export class PortfolioTurnPlannerService {
               )
             : {},
         },
-        250,
+        plannerCompletionTokens,
         (call) => {
           usage.providerCalls += 1;
           usage.generationOutcome = call.outcome;
@@ -505,7 +508,17 @@ export class PortfolioTurnPlannerService {
         },
       );
       const parsed = modelPlanSchema.safeParse(output);
-      if (!parsed.success) return null;
+      if (!parsed.success) {
+        logger.warn({
+          event: 'PORTFOLIO_TURN_PLAN_UNAVAILABLE',
+          outcome: output == null ? usage.generationOutcome : 'invalid_plan',
+        });
+        return null;
+      }
+      logger.debug({
+        event: 'PORTFOLIO_TURN_PLANNED',
+        intent: parsed.data.intent,
+      });
       return {
         clinicId,
         sourceMessageId,

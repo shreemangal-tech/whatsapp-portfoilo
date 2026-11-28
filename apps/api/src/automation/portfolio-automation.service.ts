@@ -576,8 +576,11 @@ export class PortfolioAutomationService {
       (asksSavedRequirement ||
         (suppliedFacts !== undefined &&
           turnPlan?.intent === 'RECALL_REQUIREMENT'));
+    const plannedBusinessQuestion =
+      suppliedFacts !== undefined && turnPlan?.intent === 'KNOWLEDGE';
     const customerDetailsTurn =
       isMenu &&
+      !plannedBusinessQuestion &&
       intent === 'UNKNOWN' &&
       (Boolean(explicitFacts.businessName ?? explicitFacts.requirement) ||
         (turnPlan?.intent === 'PROVIDE_DETAILS' &&
@@ -1355,7 +1358,7 @@ export class PortfolioAutomationService {
       aiForQuestion &&
       intent === 'UNKNOWN' &&
       (isMenu
-        ? menu.useMenuAi
+        ? menu.useMenuAi || plannedBusinessQuestion
         : (!['DATE', 'SLOT'].includes(next.stage) || preference === null) &&
           looksLikeQuestion(incoming))
     ) {
