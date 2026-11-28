@@ -190,7 +190,7 @@ const intents: Readonly<Record<string, PortfolioMenuIntent>> = {
 };
 
 const assistantIdentity =
-  /^(?:(?:hi|hello|hey)[, ]+)?(?:who are you|what is your name|what's your name|are you (?:a bot|an ai|human))$/u;
+  /^(?:(?:hi|hello|hey)[, ]+)?(?:who are you|what is your name|what'?s your name|are you (?:a bot|an ai|human))$/u;
 
 export function isAssistantIdentityQuestion(input: string): boolean {
   return (

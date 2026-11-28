@@ -1,3 +1,4 @@
+import { portfolioAssistantIdentity } from '../portfolio-contact-introduction.js';
 import {
   bookingActionResultSchema,
   validateBookingActionResults,
@@ -262,6 +263,7 @@ export class PortfolioFrozenReplyService {
     const evidence = new Set([
       ...current.publishedFacts.map((fact) => fact.id),
       'business-profile',
+      portfolioAssistantIdentity.evidenceId,
       ...reads.map((read) => read.evidenceId),
       ...actions.map((action) => action.evidenceId),
       ...memoryActions.map((action) => action.evidenceId),

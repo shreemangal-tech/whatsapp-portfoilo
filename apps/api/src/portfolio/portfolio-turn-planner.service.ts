@@ -176,6 +176,8 @@ const instructions = [
   'You are a language understanding component, NOT a customer reply writer.',
   'Interpret the latest customer message in the context of recent messages and',
   'the last assistant question. Extract customer-provided details, never infer them.',
+  'Interpret ordinary spelling mistakes and informal grammar by meaning, not exact keywords. Preserve the original wording in every evidence quote.',
+  'An explicit request to schedule a meeting remains BOOK even when the customer is answering a previous project question; never require the customer to restate the same request using a menu command.',
   'When pendingOffer is MEETING_REQUEST and the customer accepts, choose BOOK.',
   'A bare yes without a pending offer must NOT start a booking.',
   'Return actions for all explicit requests in the same turn; BOOK remains',

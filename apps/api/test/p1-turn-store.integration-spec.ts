@@ -1063,6 +1063,8 @@ describe('P1 durable turn and context staging integration', () => {
           throw new Error('Expected provider request body');
         expect(body).toContain('+15551234567');
         expect(body).toContain(span.id);
+        expect(body).toContain('assistant-identity');
+        expect(body).toContain('Mishti');
         expect(body).not.toContain('author@example.test');
 
         const attempt = await db.portfolioAiReplyAttempt.findFirstOrThrow({

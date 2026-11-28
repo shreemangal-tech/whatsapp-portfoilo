@@ -1,10 +1,16 @@
 /** Product identity, never a substitute for tenant-published business facts. */
+export const portfolioAssistantIdentity = {
+  evidenceId: 'assistant-identity',
+  name: 'Mishti',
+  role: 'AI assistant',
+} as const;
+
 export function assistantIntroduction(businessName: string): string {
   return `${assistantGreeting(businessName)} What is your name, and how can I assist you? You can reply SKIP to continue without sharing your name.`;
 }
 
 export function assistantGreeting(businessName: string): string {
-  return `Hi! I’m Mishti, the AI assistant for ${businessName}.`;
+  return `Hi! I’m ${portfolioAssistantIdentity.name}, the ${portfolioAssistantIdentity.role} for ${businessName}.`;
 }
 
 export function assistantWelcome(businessName: string): string {
