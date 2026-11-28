@@ -417,6 +417,25 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     return { conversationId: inboundMsg.conversationId, outbound };
   }
 
+  async function sendAvailabilityOffer(
+    business: Awaited<ReturnType<typeof setupBusiness>>,
+    text: string,
+  ) {
+    const turn = await ingestAndProcessTurn(business, text);
+    const message = must(turn.outbound);
+    await app.get(OutboundMessageProcessor).process({
+      clinicId: business.clinicId,
+      messageId: message.id,
+      whatsappConnectionId: business.connectionId,
+    });
+    const sent = await db.client.message.findUniqueOrThrow({
+      where: { id: message.id },
+    });
+    expect(sent.status).toBe('SENT');
+    expect(sent.providerMessageId).not.toBeNull();
+    return turn;
+  }
+
   function stubOpenRouter(
     handler: (schemaName: string, input: AnalyzerTurnInput) => unknown,
     authorize = true,
@@ -834,6 +853,40 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     ).toBe(0);
   });
 
+  it('does not treat an unsent calendar response as an offered slot', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const day = futureDayIso(3);
+    let initial = true;
+    stubOpenRouter((schemaName, input) => {
+      if (initial) return buildReadAvailabilityReply(schemaName, input, biz.typeId, day);
+      expect(input.offeredSlots).toEqual([]);
+      const span = must(input.spans[0]);
+      if (schemaName === 'portfolio_turn_analysis') {
+        return {
+          analysis: {
+            segments: [{
+              id: 'clarify', spanIds: [span.id], topic: 'No visible prior offer',
+              kind: 'CLARIFICATION', evidenceRefs: ['assistant-identity'],
+              action: { capability: 'NO_ACTION', input: {} },
+            }],
+          },
+          units: [{
+            id: 'question', spanIds: [span.id],
+            evidenceIds: ['assistant-identity'], text: 'Which time would you prefer?',
+          }],
+        };
+      }
+      return { replyAccepted: true, units: [{ id: 'question', accepted: true }] };
+    });
+    const offer = await ingestAndProcessTurn(biz, `Slots on ${day}?`);
+    expect(must(offer.outbound).providerMessageId).toBeNull();
+    initial = false;
+    await ingestAndProcessTurn(biz, 'Yes, confirm that slot.');
+    expect(await db.client.portfolioMeeting.count({
+      where: { clinicId: biz.clinicId },
+    })).toBe(0);
+  });
+
   it('completes 2-turn READ_AVAILABILITY -> CONFIRM_BOOKING (INSTANT) with reminders, audit and zero duplicate notice', async () => {
     const biz = await setupBusiness({ mode: 'INSTANT' });
     const day = futureDayIso(3);
@@ -1004,7 +1057,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       };
     });
 
-    await ingestAndProcessTurn(biz, `Slots on ${day}?`);
+    await sendAvailabilityOffer(biz, `Slots on ${day}?`);
     const turn2Blocked = await ingestAndProcessTurn(biz, 'Book first slot');
     expect(turn2Blocked.outbound).toBeNull();
     const pendingMeetings = await db.client.portfolioMeeting.findMany({
@@ -1085,7 +1138,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
     });
 
-    await ingestAndProcessTurn(biz, `Availability on ${day}?`);
+    await sendAvailabilityOffer(biz, `Availability on ${day}?`);
     const turn2 = await ingestAndProcessTurn(biz, 'Confirm the first slot');
     expect(turn2.outbound).not.toBeNull();
     expect(
@@ -1209,7 +1262,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       };
     });
 
-    await ingestAndProcessTurn(biz, `Slots on ${day}?`);
+    await sendAvailabilityOffer(biz, `Slots on ${day}?`);
     await app.get(PortfolioMeetingsService).request(biz.clinicId, {
       meetingTypeId: biz.typeId,
       customerName: 'Other Customer',
@@ -1417,7 +1470,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
     });
 
-    await ingestAndProcessTurn(biz, `Slots on ${day}?`);
+    await sendAvailabilityOffer(biz, `Slots on ${day}?`);
     expect(
       await db.client.portfolioMeeting.count({
         where: { clinicId: biz.clinicId },
@@ -1571,7 +1624,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
     });
 
-    await ingestAndProcessTurn(biz, `Slots on ${day}?`);
+    await sendAvailabilityOffer(biz, `Slots on ${day}?`);
     step = 'CONFIRM';
     const turn2 = await ingestAndProcessTurn(biz, 'Yes, confirm slot 1');
     const turn2Outbound = must(turn2.outbound);
@@ -1588,7 +1641,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       messageId: turn2Outbound.id,
       whatsappConnectionId: biz.connectionId,
     });
-    expect(metaHttp.requests).toHaveLength(0);
+    expect(metaHttp.requests).toHaveLength(1); // prior offer only; no stale confirmation
     const failed = await db.client.message.findUniqueOrThrow({
       where: { id: turn2Outbound.id },
       select: { status: true, failureCode: true },
@@ -1661,7 +1714,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       return { replyAccepted: false, units: [{ id: 'u1', accepted: false }] };
     });
 
-    await ingestAndProcessTurn(biz, `Slots on ${day}?`);
+    await sendAvailabilityOffer(biz, `Slots on ${day}?`);
 
     await app.get(PortfolioApprovedRecoveryService).approve(
       {

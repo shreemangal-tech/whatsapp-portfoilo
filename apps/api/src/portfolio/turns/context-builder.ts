@@ -27,9 +27,11 @@ function hash(value: unknown): string {
 }
 
 const storedReadResultsSchema = z.object({
+  envelopes: z.array(z.object({ messageId: z.uuid(), evidenceIds: z.array(z.string()) })),
   readResults: z
     .array(
       z.object({
+        evidenceId: z.string(),
         meetingTypeId: z.uuid(),
         timezone: z.string().min(1),
         slots: z.array(z.iso.datetime()),
@@ -363,6 +365,19 @@ export class ContextBuilder {
       select: {
         status: true,
         frozenReplyPlan: true,
+        envelopes: {
+          select: {
+            message: {
+              select: {
+                id: true,
+                status: true,
+                providerMessageId: true,
+                outboundSendStartedAt: true,
+                createdAt: true,
+              },
+            },
+          },
+        },
         inputs: {
           select: { message: { select: { createdAt: true } } },
           orderBy: { position: 'asc' },
@@ -404,6 +419,8 @@ export class ContextBuilder {
         localEnd: endLocal.localTime,
       };
     });
+    const firstCurrent = turn.inputs[0]?.message.createdAt;
+    if (!firstCurrent) throw new Error('TURN_INPUT_NOT_AVAILABLE');
     const offeredSlotMap = new Map<
       string,
       {
@@ -432,6 +449,20 @@ export class ContextBuilder {
         if (!parsedPlan.success || !parsedPlan.data.readResults) continue;
         for (const read of parsedPlan.data.readResults) {
           if (!activeMeetingTypes.has(read.meetingTypeId)) continue;
+          // A staged or uncertain offer is not a prior customer-visible offer.
+          // A successful provider send must have begun before the new input,
+          // and its exact frozen envelope must cite this availability result.
+          const acknowledged = priorTurn.envelopes.some(({ message }) =>
+            message.providerMessageId !== null &&
+            ['SENT', 'DELIVERED', 'READ'].includes(message.status) &&
+            message.outboundSendStartedAt !== null &&
+            message.outboundSendStartedAt <= firstCurrent &&
+            (!tombstoneWatermark || message.createdAt > tombstoneWatermark) &&
+            parsedPlan.data.envelopes.some((envelope) =>
+              envelope.messageId === message.id && envelope.evidenceIds.includes(read.evidenceId),
+            ),
+          );
+          if (!acknowledged) continue;
           for (const slotIso of read.slots) {
             const instant = new Date(slotIso);
             if (Number.isNaN(instant.getTime()) || instant <= now) continue;
@@ -457,8 +488,6 @@ export class ContextBuilder {
       }
     }
     const offeredSlots = [...offeredSlotMap.values()];
-    const firstCurrent = turn.inputs[0]?.message.createdAt;
-    if (!firstCurrent) throw new Error('TURN_INPUT_NOT_AVAILABLE');
     const earliest = prior
       .flatMap(({ inputs }) => inputs.map(({ message }) => message.createdAt))
       .reduce((oldest, date) => (date < oldest ? date : oldest), firstCurrent);
