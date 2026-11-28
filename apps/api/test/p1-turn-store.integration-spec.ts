@@ -1099,7 +1099,10 @@ describe('P1 durable turn and context staging integration', () => {
         addMessage('Who are you?'),
         addMessage('Unknown price?'),
       ]);
-      await store.stage(scope, messages.map((message) => message.id));
+      await store.stage(
+        scope,
+        messages.map((message) => message.id),
+      );
       const lease = await store.claim(scope, 'partial-fixture', 60_000);
       if (!lease) throw new Error('Expected lease');
       const snapshot = await context.build(scope, lease);
@@ -1109,45 +1112,71 @@ describe('P1 durable turn and context staging integration', () => {
         throw new Error('Expected three spans and published evidence');
       const units = [
         { id: 'supported', text: 'Published answer', evidenceId: fact.id },
-        { id: 'identity', text: 'I am Mishti, the AI assistant.', evidenceId: 'assistant-identity' },
+        {
+          id: 'identity',
+          text: 'I am Mishti, the AI assistant.',
+          evidenceId: 'assistant-identity',
+        },
         { id: 'unsupported', text: 'Unsupported price', evidenceId: fact.id },
-      ].map((unit, index) => ({
-        id: unit.id,
-        text: unit.text,
-        evidenceIds: [unit.evidenceId],
-        spanIds: [snapshot.inbound[index]!.id],
-      }));
+      ].map((unit, index) => {
+        const span = snapshot.inbound[index];
+        if (!span) throw new Error('Missing span');
+        return {
+          id: unit.id,
+          text: unit.text,
+          evidenceIds: [unit.evidenceId],
+          spanIds: [span.id],
+        };
+      });
       const response = (value: unknown) =>
         new Response(
           JSON.stringify({
-            choices: [{ message: { content: JSON.stringify(value) }, finish_reason: 'stop' }],
+            choices: [
+              {
+                message: { content: JSON.stringify(value) },
+                finish_reason: 'stop',
+              },
+            ],
             usage: { prompt_tokens: 20, completion_tokens: 10, cost: 0.0001 },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
-      const fetch = vi.spyOn(globalThis, 'fetch')
+      const fetch = vi
+        .spyOn(globalThis, 'fetch')
         .mockRejectedValue(new Error('Unexpected provider call'))
-        .mockResolvedValueOnce(response({
-          analysis: {
-            segments: units.map((unit) => ({
-              id: 'segment-' + unit.id,
-              spanIds: unit.spanIds,
-              topic: unit.id,
-              kind: 'QUESTION',
-              evidenceRefs: unit.evidenceIds,
-              action: { capability: 'NO_ACTION', input: {} },
+        .mockResolvedValueOnce(
+          response({
+            analysis: {
+              segments: units.map((unit) => ({
+                id: 'segment-' + unit.id,
+                spanIds: unit.spanIds,
+                topic: unit.id,
+                kind: 'QUESTION',
+                evidenceRefs: unit.evidenceIds,
+                action: { capability: 'NO_ACTION', input: {} },
+              })),
+            },
+            units,
+          }),
+        )
+        .mockResolvedValueOnce(
+          response({
+            replyAccepted: false,
+            units: units.map((unit) => ({
+              id: unit.id,
+              accepted: unit.id !== 'unsupported',
             })),
-          },
-          units,
-        }))
-        .mockResolvedValueOnce(response({
-          replyAccepted: false,
-          units: units.map((unit) => ({ id: unit.id, accepted: unit.id !== 'unsupported' })),
-        }))
-        .mockResolvedValueOnce(response({
-          replyAccepted: repairAccepted,
-          units: units.slice(0, 2).map((unit) => ({ id: unit.id, accepted: repairAccepted })),
-        }));
+          }),
+        )
+        .mockResolvedValueOnce(
+          response({
+            replyAccepted: repairAccepted,
+            units: units.slice(0, 2).map((unit) => ({
+              id: unit.id,
+              accepted: repairAccepted,
+            })),
+          }),
+        );
       try {
         const models = new PortfolioTurnModelService(
           { client: db } as never,
@@ -1159,15 +1188,22 @@ describe('P1 durable turn and context staging integration', () => {
         );
         const result = await models.evaluate(scope, snapshot, lease);
         expect(result?.deliveryAuthorized).toBe(false);
-        expect(result?.candidates).toEqual(repairAccepted ? units.slice(0, 2) : []);
+        expect(result?.candidates).toEqual(
+          repairAccepted ? units.slice(0, 2) : [],
+        );
         expect(fetch).toHaveBeenCalledTimes(3);
         const body = fetch.mock.calls[2]?.[1]?.body;
-        if (typeof body !== 'string') throw new Error('Expected repair request');
-        const payload = z.object({ messages: z.array(z.object({ content: z.string() })) }).parse(JSON.parse(body));
+        if (typeof body !== 'string')
+          throw new Error('Expected repair request');
+        const payload = z
+          .object({ messages: z.array(z.object({ content: z.string() })) })
+          .parse(JSON.parse(body));
         const content = payload.messages[1]?.content;
         if (!content) throw new Error('Expected repair context');
-        expect(z.object({ composedText: z.string() }).parse(JSON.parse(content)).composedText)
-          .toBe(units.slice(0, 2).map((unit) => unit.text).join('\n\n'));
+        expect(
+          z.object({ composedText: z.string() }).parse(JSON.parse(content))
+            .composedText,
+        ).toBe(units.slice(0, 2).map((unit) => unit.text).join('\n\n'));
       } finally {
         fetch.mockRestore();
       }
