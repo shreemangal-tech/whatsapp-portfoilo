@@ -27,6 +27,7 @@ import {
 } from '../src/portfolio/turns/context-builder.js';
 import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
 import { PortfolioTurnGroupingService } from '../src/portfolio/turns/portfolio-turn-grouping.service.js';
+import { PortfolioTurnProcessorService } from '../src/portfolio/turns/portfolio-turn-processor.service.js';
 import {
   executeTurnBookingActions,
   type BookingActionResult,
@@ -2467,11 +2468,11 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     ).toBe(1);
   });
 
-  it('commits executeTurnBookingActions atomically under a valid lease', async () => {
+  it('commits booking atomically and preserves recovery accountability after a worker crash', async () => {
     const biz = await setupBusiness({ mode: 'INSTANT' });
     const day = futureDayIso(5);
     const startsAt = `${day}T09:00:00.000Z`;
-    stubOpenRouter((schemaName, input) =>
+    const modelCalls = stubOpenRouter((schemaName, input) =>
       buildReadAvailabilityReply(schemaName, input, biz.typeId, day),
     );
     const offer = await sendAvailabilityOffer(biz, `Availability on ${day}?`);
@@ -2481,16 +2482,21 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       biz.typeId,
       startsAt,
     );
-    const setupMsg = await db.client.message.create({
-      data: {
-        clinicId: biz.clinicId,
-        conversationId: offer.conversationId,
-        direction: 'INBOUND',
-        senderType: 'PATIENT',
-        messageType: 'TEXT',
-        status: 'RECEIVED',
-        textBody: 'Book 09:00 UTC',
-      },
+    // Stop only the worker at its boundary; preserve signed ingress, durable
+    // admission and grouping before simulating a crash after the real commit.
+    const processor = app.get(PortfolioTurnProcessorService);
+    const pausedWorker = vi
+      .spyOn(processor, 'processNext')
+      .mockResolvedValue(undefined);
+    let sourceEventId: string;
+    try {
+      sourceEventId = (await ingestAndProcessTurn(biz, 'Book 09:00 UTC'))
+        .eventId;
+    } finally {
+      pausedWorker.mockRestore();
+    }
+    const setupMsg = await db.client.message.findFirstOrThrow({
+      where: { clinicId: biz.clinicId, providerMessageId: sourceEventId },
     });
     const scope = {
       clinicId: biz.clinicId,
@@ -2560,5 +2566,47 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         where: { clinicId: biz.clinicId },
       }),
     ).toBe(1);
+    const callsBeforeRecovery = modelCalls.mock.calls.length;
+    await db.client.conversationTurn.update({
+      where: { id: lease.turnId },
+      data: {
+        leaseClaimedAt: new Date(Date.now() - 60_000),
+        leaseExpiresAt: new Date(Date.now() - 1000),
+      },
+    });
+    await processor.processNext(scope);
+    await processor.processNext(scope);
+    expect(modelCalls.mock.calls).toHaveLength(callsBeforeRecovery);
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId },
+      }),
+    ).toBe(1);
+    expect(
+      await db.client.portfolioMeetingNotice.count({
+        where: { clinicId: biz.clinicId, kind: 'CONFIRMED' },
+      }),
+    ).toBe(1);
+    expect(
+      await db.client.conversationTurn.findUniqueOrThrow({
+        where: { id: lease.turnId },
+      }),
+    ).toMatchObject({
+      status: 'DEFERRED',
+      terminalReason: 'ACTION_RECOVERY_REQUIRED',
+      leaseOwner: null,
+    });
+    expect(
+      await db.client.responseObligation.findMany({
+        where: { sourceTurnId: lease.turnId },
+      }),
+    ).toEqual([
+      expect.objectContaining({ sourceMessageId: setupMsg.id, state: 'OPEN' }),
+    ]);
+    expect(
+      await db.client.portfolioTurnEnvelope.count({
+        where: { turnId: lease.turnId },
+      }),
+    ).toBe(0);
   });
 });

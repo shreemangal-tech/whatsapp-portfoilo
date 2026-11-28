@@ -95,6 +95,15 @@ audit or raw message records were silently deleted to improve acceptance.
 
 ## Remaining release limitations
 
+AUD-012: an admitted turn reclaimed after a real booking commit was safely
+deferred with one notification fallback and one OPEN obligation, but recorded
+MODEL_UNAVAILABLE. The processor and obligation store now persist the precise
+ACTION_RECOVERY_REQUIRED reason. The red admitted crash regression and final
+65/65 affected integration tests are recorded in the persistent progress report.
+Full recovery remains unresolved because executor commits precede persistence
+of validated analysis/source mappings. No automatic fresh action plan is allowed
+to replay that committed stage. The change improves diagnosis, not completion.
+
 - The original live fallback's deployed SHA, tenant engine, provider outcome and
   exact cause remain unavailable; local fixes are not proof of its live cause.
 - Provider-second timestamps do not establish total causal order; do not round

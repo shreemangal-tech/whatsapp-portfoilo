@@ -518,13 +518,19 @@ export class PortfolioTurnProcessorService {
           new Set(),
         );
         // Unsupported, unavailable or stale proposals retain durable obligations.
+        const actionRecoveryRequired =
+          !proposal &&
+          current.status === 'READY' &&
+          current.hasCommittedActionResults;
         this.logger.warn({
           event: 'PORTFOLIO_V2_TURN_DEFERRED',
           turnId: lease.turnId,
           reason: !fresh
             ? 'context_blocked'
-            : (failure?.reason ??
-              (proposal ? 'verification_rejected' : 'model_unavailable')),
+            : actionRecoveryRequired
+              ? 'action_recovery_required'
+              : (failure?.reason ??
+                (proposal ? 'verification_rejected' : 'model_unavailable')),
         });
         await deferTurnWithObligations(
           tx,
@@ -532,9 +538,11 @@ export class PortfolioTurnProcessorService {
           lease,
           !fresh
             ? 'CONTEXT_BLOCKED'
-            : proposal
-              ? 'VERIFICATION_FAILED'
-              : 'MODEL_UNAVAILABLE',
+            : actionRecoveryRequired
+              ? 'ACTION_RECOVERY_REQUIRED'
+              : proposal
+                ? 'VERIFICATION_FAILED'
+                : 'MODEL_UNAVAILABLE',
         );
         if (ownerRequest) {
           const [{ now }] = await tx.$queryRaw<[{ now: Date }]>`

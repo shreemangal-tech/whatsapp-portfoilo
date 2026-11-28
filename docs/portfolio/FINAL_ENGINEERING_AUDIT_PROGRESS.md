@@ -322,6 +322,38 @@ those limits were not bypassed to finish the slot-provenance fix.
 
 ## Remaining milestones and evidence
 
+### M06 crash recovery checkpoint — 29 November 2026
+
+Extended the actual PostgreSQL booking execution test through signed ingress,
+durable admission/grouping, real transactional booking, expired worker lease,
+two processor recovery attempts and persisted final state. It verifies one
+meeting, one durable confirmation notice, zero extra model calls, no fabricated
+reply envelope and one OPEN source obligation. A first invalid fixture omitted
+the required lease origin; a second staged-only fixture correctly was not
+admitted for runtime processing. Both were corrected to use signed admission,
+without weakening runtime checks. The admitted regression then failed because
+terminalReason was MODEL_UNAVAILABLE, concealing required action recovery.
+
+AUD-012: the processor now records ACTION_RECOVERY_REQUIRED for that actual
+state, including its durable obligation terminal reason. No model retry,
+execution receipt, verifier or messaging authorization changed. Complete
+booking/turn-store integration passed 65/65; focused authorization/recovery
+units passed 15/15; API typecheck passed. See audit-m06-admitted-crash-red.log
+and audit-m06-integration.log. API lint, build and changed-file formatting passed.
+
+Complex issue escalated (M06 remains PARTIAL): booking and memory executors
+persist actionResults/memoryActionResults in segments, but the processor writes
+validated analysis/candidates only after evaluate returns. A crash between
+mutation commit and that return loses the validated source-to-intent mapping.
+portfolio-turn-model.service.ts therefore refuses fresh planning for committed
+results. turn-booking-actions.ts, turn-memory-objective-actions.ts,
+portfolio-turn-model.service.ts and portfolio-turn-processor.service.ts need a
+coherent journal/reconstruction design before complete reply recovery or
+compound mutations can be accepted. The regression proves safe deferral and
+notification fallback, NOT completed natural response reconstruction. Old
+journals, partial memory/booking stages, takeover, erasure and changed entities
+remain risks; blindly re-running the analyzer or synthesizing success is unsafe.
+
 ### M05 verified expiry checkpoint — 29 November 2026
 
 AUD-010/AUD-011 root causes and paths are documented in the root
@@ -344,7 +376,7 @@ or erasure checks were relaxed; no records were destructively purged.
 | M03       | Original and multilingual fixture traces passed; deployed engine and paid semantic quality unverified | PARTIAL     |
 | M04       | Exact visible offers verified; compound mutations and complete recovery remain open                   | PARTIAL     |
 | M05       | Expiry replacement and expired identity fixed; full erasure acceptance remains open                   | PARTIAL     |
-| M06       | Verification/recovery/delivery; budgets; bounded retries; unresolved obligations; uncertain sends     | NOT STARTED |
+| M06       | Admitted post-commit crash verified; precise reason fixed; full reconstruction remains open           | PARTIAL     |
 | M07       | At least 250 meaningful scenarios in requested categories with independently reviewed actual outcomes | NOT STARTED |
 | M08       | Authorized real-model evaluation; paired performance; Meta pilot; security and final release review   | NOT STARTED |
 

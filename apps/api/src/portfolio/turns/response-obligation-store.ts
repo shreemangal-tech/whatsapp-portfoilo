@@ -17,6 +17,7 @@ export async function deferTurnWithObligations(
     | 'VERIFICATION_FAILED'
     | 'CONTEXT_BLOCKED'
     | 'MODEL_UNAVAILABLE'
+    | 'ACTION_RECOVERY_REQUIRED'
     | 'REHEARSAL_NOT_AUTHORIZED',
 ): Promise<void> {
   if (
@@ -24,6 +25,7 @@ export async function deferTurnWithObligations(
       'VERIFICATION_FAILED',
       'CONTEXT_BLOCKED',
       'MODEL_UNAVAILABLE',
+      'ACTION_RECOVERY_REQUIRED',
       'REHEARSAL_NOT_AUTHORIZED',
     ].includes(reason)
   )

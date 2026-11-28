@@ -845,6 +845,13 @@ A customer can start a project conversation with a short English or Hinglish req
 
 ## Final audit M05 — 29 November 2026
 
+M06 checkpoint: signed-admission post-booking worker crash recovery preserves
+one meeting, one durable notice and one OPEN request, without new AI calls or
+duplicate actions. The durable reason now explicitly identifies required action
+recovery. Affected integration 65/65 and focused recovery/authorization units
+15/15 passed. Full response reconstruction remains incomplete and production
+BLOCKED; see the persistent audit report for the journal root cause and risks.
+
 Expired singleton memory can now be replaced atomically by a new verified
 post-expiry customer statement. Expired name memory cannot reappear through the
 contact label. Historical source replay, live conflicts, correction authority,
