@@ -283,8 +283,11 @@ export class PortfolioFrozenReplyService {
         parsed.data.approvedRecoveryVersion !== undefined ||
         parsed.data.verificationMode !== undefined ||
         new Set(nonResolving).size !== nonResolving.length ||
-        nonResolving.some((id) => !envelopes.some((item) => item.spanIds.includes(id)))
-      ) return false;
+        nonResolving.some(
+          (id) => !envelopes.some((item) => item.spanIds.includes(id)),
+        )
+      )
+        return false;
       const pending = await tx.responseObligation.findMany({
         where: {
           clinicId,
@@ -295,10 +298,19 @@ export class PortfolioFrozenReplyService {
         },
         select: { sourceSpanId: true },
       });
-      if (nonResolving.some((id) => !pending.some((item) => item.sourceSpanId === id))) return false;
-      if (await tx.portfolioObligationEnvelope.count({
-        where: { clinicId, messageId, obligation: { sourceSpanId: { in: nonResolving } } },
-      })) return false;
+      if (
+        nonResolving.some((id) => !pending.some((item) => item.sourceSpanId === id))
+      )
+        return false;
+      if (
+        await tx.portfolioObligationEnvelope.count({
+          where: {
+            clinicId, messageId,
+            obligation: { sourceSpanId: { in: nonResolving } },
+          },
+        })
+      )
+        return false;
     }
     const source = new Set([
       ...current.inbound.map((span) => span.id),

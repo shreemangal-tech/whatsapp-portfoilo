@@ -146,8 +146,13 @@ export function clarificationSpans(
 ): string[] {
   return [...new Set(units.flatMap((unit) => unit.spanIds))].filter((span) => {
     const related = segments.filter((segment) => segment.spanIds.includes(span));
-    return related.length > 0 && related.every(
-      (segment) => segment.kind === 'CLARIFICATION' && segment.action.capability === 'NO_ACTION',
+    return (
+      related.length > 0 &&
+      related.every(
+        (segment) =>
+          segment.kind === 'CLARIFICATION' &&
+          segment.action.capability === 'NO_ACTION',
+      )
     );
   });
 }

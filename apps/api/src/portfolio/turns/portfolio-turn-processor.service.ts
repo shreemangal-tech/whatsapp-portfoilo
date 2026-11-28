@@ -154,16 +154,19 @@ export class PortfolioTurnProcessorService {
       scope,
       lease,
     );
-    let failure: TurnModelFailure | undefined;
-    const proposal =
+    const evaluation =
       context.status === 'READY'
-        ? await this.models.evaluate(scope, context, lease).catch((error: unknown) => {
-            failure = error instanceof TurnModelFailure
-              ? error
-              : new TurnModelFailure('internal_error', false);
-            return null;
-          })
-        : null;
+        ? await this.models.evaluate(scope, context, lease).then(
+            (proposal) => ({ proposal, failure: null }),
+            (error: unknown) => ({
+              proposal: null,
+              failure: error instanceof TurnModelFailure
+                ? error
+                : new TurnModelFailure('internal_error', false),
+            }),
+          )
+        : { proposal: null, failure: null };
+    const { proposal, failure } = evaluation;
     const readResults = proposal
       ? proposal.readResults.filter((read) =>
           proposal.candidates.some((unit) =>
@@ -287,7 +290,10 @@ export class PortfolioTurnProcessorService {
             ? current.approvedRecovery
             : null;
         const recovery =
-          approved && !(await alreadyAcknowledgedRecovery(tx, scope, lease.turnId, approved.version))
+          approved &&
+          !(await alreadyAcknowledgedRecovery(
+            tx, scope, lease.turnId, approved.version,
+          ))
             ? approved
             : null;
         if (approved && !recovery)
@@ -297,9 +303,10 @@ export class PortfolioTurnProcessorService {
           });
         if (fresh && (candidates.length > 0 || recovery)) {
           const covered = new Set(candidates.flatMap((unit) => unit.spanIds));
-          const nonResolving = proposal && !recovery
-            ? clarificationSpans(proposal.analysis.accepted, candidates)
-            : [];
+          const nonResolving =
+            proposal && !recovery
+              ? clarificationSpans(proposal.analysis.accepted, candidates)
+              : [];
           const pending = new Set(nonResolving);
           const answered = new Set([...covered].filter((id) => !pending.has(id)));
           await tx.responseObligation.createMany({

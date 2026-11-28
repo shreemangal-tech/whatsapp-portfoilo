@@ -29,6 +29,7 @@ import {
   type BookingActionResult,
 } from '../src/portfolio/turns/turn-booking-actions.js';
 import { buildTurnSpans } from '../src/portfolio/turns/turn-foundation.js';
+import { alreadyAcknowledgedRecovery } from '../src/portfolio/turns/turn-recovery-policy.js';
 import { CredentialCipher } from '../src/whatsapp/credentials/credential-cipher.js';
 import {
   META_HTTP_CLIENT,
@@ -613,6 +614,89 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       ).toBe(0);
     },
   );
+
+  it.each([503, 429])(
+    'bounds pre-analysis provider recovery for HTTP %s',
+    async (status) => {
+      const biz = await setupBusiness({ mode: 'INSTANT' });
+      const provider = stubOpenRouter((schemaName, input) => {
+        const span = must(input.spans[0]);
+        if (schemaName === 'portfolio_turn_analysis') {
+          return {
+            analysis: {
+              segments: [{
+                id: 'info', spanIds: [span.id], topic: 'Business identity',
+                kind: 'QUESTION', evidenceRefs: ['business-profile'],
+                action: { capability: 'NO_ACTION', input: {} },
+              }],
+            },
+            units: [{
+              id: 'reply', spanIds: [span.id],
+              evidenceIds: ['business-profile'], text: 'Booking Actions Studio.',
+            }],
+          };
+        }
+        return { replyAccepted: true, units: [{ id: 'reply', accepted: true }] };
+      });
+      provider.mockResolvedValueOnce(new Response('{}', { status }));
+      const first = await ingestAndProcessTurn(biz, 'What is the business called?');
+      expect(first.outbound).toBeNull();
+      const turn = await db.client.conversationTurn.findFirstOrThrow({
+        where: { clinicId: biz.clinicId, conversationId: first.conversationId },
+      });
+      expect(turn.status).toBe(status === 503 ? 'PENDING' : 'DEFERRED');
+      expect(turn.replanCount).toBe(status === 503 ? 1 : 0);
+      await app.get(PortfolioTurnGroupingService).reconcile();
+      const after = await db.client.conversationTurn.findUniqueOrThrow({
+        where: { id: turn.id },
+      });
+      expect(after.status).toBe(status === 503 ? 'COMMITTED' : 'DEFERRED');
+      expect(provider).toHaveBeenCalledTimes(status === 503 ? 3 : 1);
+      expect(await db.client.portfolioAiReplyAttempt.count({
+        where: { clinicId: biz.clinicId },
+      })).toBe(status === 503 ? 2 : 1);
+    },
+  );
+
+  it('does not mark a verified natural clarification as a resolved request', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const provider = stubOpenRouter((schemaName, input) => {
+      const span = must(input.spans[0]);
+      if (schemaName === 'portfolio_turn_analysis') {
+        return {
+          analysis: {
+            segments: [{
+              id: 'clarify', spanIds: [span.id], topic: 'Unspecified service',
+              kind: 'CLARIFICATION', evidenceRefs: ['assistant-identity'],
+              action: { capability: 'NO_ACTION', input: {} },
+            }],
+          },
+          units: [{
+            id: 'question', spanIds: [span.id],
+            evidenceIds: ['assistant-identity'], text: 'Which service are you interested in?',
+          }],
+        };
+      }
+      return { replyAccepted: true, units: [{ id: 'question', accepted: true }] };
+    });
+    const { outbound, conversationId } = await ingestAndProcessTurn(biz, 'What does it cost?');
+    const message = must(outbound);
+    const turn = await db.client.conversationTurn.findFirstOrThrow({
+      where: { clinicId: biz.clinicId, conversationId },
+    });
+    const obligations = await db.client.responseObligation.findMany({
+      where: { clinicId: biz.clinicId, sourceTurnId: turn.id },
+    });
+    expect(obligations).toHaveLength(1);
+    expect(obligations[0]?.state).toBe('OPEN');
+    expect(turn.frozenReplyPlan).toMatchObject({
+      nonResolvingSpanIds: [obligations[0]?.sourceSpanId],
+    });
+    expect(await db.client.portfolioObligationEnvelope.count({
+      where: { clinicId: biz.clinicId, messageId: message.id },
+    })).toBe(0);
+    expect(provider).toHaveBeenCalledTimes(2);
+  });
 
   it('uses existing server greeting without any provider call for a standalone identity question', async () => {
     const biz = await setupBusiness({ mode: 'INSTANT' });
@@ -1603,6 +1687,29 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       'Confirm slot 1 please',
     );
     expect(recoveryTurn.outbound).not.toBeNull();
+    const recoveryMessage = must(recoveryTurn.outbound);
+    const recoveryEnvelope = await db.client.portfolioTurnEnvelope.findUniqueOrThrow({
+      where: { clinicId_messageId: { clinicId: biz.clinicId, messageId: recoveryMessage.id } },
+    });
+    const scopeForRecovery = {
+      clinicId: biz.clinicId,
+      contactId: biz.patientId,
+      conversationId: recoveryTurn.conversationId,
+    };
+    const suppress = () => db.client.$transaction((tx) =>
+      alreadyAcknowledgedRecovery(tx, scopeForRecovery, randomUUID(), 1),
+    );
+    expect(await suppress()).toBe(false);
+    await db.client.message.update({
+      where: { id: recoveryMessage.id },
+      data: { outboundSendState: 'UNCERTAIN' },
+    });
+    expect(await suppress()).toBe(true);
+    await db.client.message.update({
+      where: { id: recoveryMessage.id },
+      data: { outboundSendState: recoveryMessage.outboundSendState },
+    });
+    expect(recoveryEnvelope.turnId).toBeTruthy();
     const meetingA = await db.client.portfolioMeeting.findFirstOrThrow({
       where: { clinicId: biz.clinicId, status: 'CONFIRMED' },
     });
