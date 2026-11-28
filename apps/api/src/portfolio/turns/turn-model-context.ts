@@ -247,16 +247,39 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
   };
 }
 
-/** Drop only optional lexical matches, never current messages, facts or obligations. */
-export function fitTurnModelContext(
-  context: ReturnType<typeof projectTurnModelContext>,
-  maxBytes = 128_000,
-) {
-  const size = () => Buffer.byteLength(JSON.stringify(context), 'utf8');
-  if (context.historicalEvidence.status === 'READY') {
-    while (size() > maxBytes && context.historicalEvidence.matches.length) {
-      context.historicalEvidence.matches.pop();
+export const TURN_MODEL_CONTEXT_MAX_BYTES = 128_000;
+
+type ProjectedContext = ReturnType<typeof projectTurnModelContext>;
+
+/** Fit complete stage payloads while preserving all mandatory fields and
+ * the ranked prefix of optional history. Never mutate the input snapshot.
+ */
+export function fitTurnModelContext<T extends ProjectedContext>(
+  context: T,
+  maxBytes = TURN_MODEL_CONTEXT_MAX_BYTES,
+): T | null {
+  const size = (value: T) => Buffer.byteLength(JSON.stringify(value), 'utf8');
+  if (size(context) <= maxBytes) return context;
+  const history = context.historicalEvidence;
+  if (history.status !== 'READY' || !history.matches.length) return null;
+  const prefix = (length: number): T => ({
+    ...context,
+    historicalEvidence: { ...history, matches: history.matches.slice(0, length) },
+  });
+  const essential = prefix(0);
+  if (size(essential) > maxBytes) return null;
+  let best = essential;
+  let low = 1;
+  let high = history.matches.length - 1;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const candidate = prefix(middle);
+    if (size(candidate) <= maxBytes) {
+      best = candidate;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
     }
   }
-  return size() <= maxBytes ? context : null;
+  return best;
 }
