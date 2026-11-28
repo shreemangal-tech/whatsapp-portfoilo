@@ -1,4 +1,7 @@
-import { hasStoredActionResults } from './turn-action-authorization.js';
+import {
+  assertAuthorizedActionPlan,
+  hasStoredActionResults,
+} from './turn-action-authorization.js';
 import { createHash } from 'node:crypto';
 import { hasBookableTimings } from '@clinic/contracts';
 import {
@@ -162,6 +165,7 @@ export async function executeTurnBookingActions(
   actionResults: BookingActionResult[];
   postActionRevisions: TurnRevision | null;
 } | null> {
+  assertAuthorizedActionPlan(analysis);
   const segments = analysis.accepted.filter((segment) =>
     bookingCapabilities.has(segment.action.capability),
   );

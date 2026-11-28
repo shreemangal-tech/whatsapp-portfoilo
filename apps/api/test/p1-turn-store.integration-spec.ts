@@ -1133,10 +1133,11 @@ describe('P1 durable turn and context staging integration', () => {
           }),
         )
         .mockResolvedValueOnce(
-          response({
-            replyAccepted: accepted,
-            units: [{ id: 'unit-one', accepted }],
-          }),
+          response(
+            capability === 'REQUEST_OWNER'
+              ? { decisions: [{ segmentId: 'segment-one', authorized: false }] }
+              : { replyAccepted: accepted, units: [{ id: 'unit-one', accepted }] },
+          ),
         );
       try {
         const models = new PortfolioTurnModelService(
@@ -1152,7 +1153,9 @@ describe('P1 durable turn and context staging integration', () => {
         expect(result?.candidates).toHaveLength(
           accepted && capability === 'NO_ACTION' && !unknownSpan ? 1 : 0,
         );
-        expect(result?.analysis.accepted).toHaveLength(unknownSpan ? 0 : 1);
+        expect(result?.analysis.accepted).toHaveLength(
+          unknownSpan || capability === 'REQUEST_OWNER' ? 0 : 1,
+        );
         expect(
           await db.conversation.findUniqueOrThrow({
             where: { id: scope.conversationId },
@@ -1163,7 +1166,7 @@ describe('P1 durable turn and context staging integration', () => {
             where: { clinicId: scope.clinicId },
           }),
         ).toBe(0);
-        const expectedCalls = capability === 'REQUEST_OWNER' ? 1 : 2;
+        const expectedCalls = unknownSpan ? 1 : 2;
         expect(fetch).toHaveBeenCalledTimes(expectedCalls);
         const body = fetch.mock.calls[0]?.[1]?.body;
         if (typeof body !== 'string')

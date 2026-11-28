@@ -1,3 +1,4 @@
+import { applyActionAuthorization } from '../src/portfolio/turns/turn-action-authorization.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -120,6 +121,7 @@ class RecordingMetaHttpClient implements MetaHttpClient {
 }
 
 interface AnalyzerTurnInput {
+  proposedActions?: { id: string }[];
   spans: {
     id: string;
     messageId: string;
@@ -416,6 +418,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
 
   function stubOpenRouter(
     handler: (schemaName: string, input: AnalyzerTurnInput) => unknown,
+    authorize = true,
   ) {
     const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
       if (typeof init?.body !== 'string') {
@@ -429,7 +432,15 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       const input = JSON.parse(
         parsed.messages[1]?.content ?? '{}',
       ) as AnalyzerTurnInput;
-      const result = await Promise.resolve(handler(schemaName, input));
+      const result =
+        schemaName === 'portfolio_turn_action_verification'
+          ? {
+              decisions: (input.proposedActions ?? []).map(({ id }) => ({
+                segmentId: id,
+                authorized: authorize,
+              })),
+            }
+          : await Promise.resolve(handler(schemaName, input));
       return new Response(
         JSON.stringify({
           choices: [
@@ -602,6 +613,49 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       ).toBe(0);
     },
   );
+
+  it('rejects a plausible but unauthorized booking proposal before any mutation', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    stubOpenRouter((schemaName, input) => {
+      if (schemaName !== 'portfolio_turn_analysis')
+        throw new Error('Rejected proposal must not reach composition');
+      const span = must(input.spans[0]);
+      return {
+        analysis: {
+          segments: [{
+            id: 'unrequested-start',
+            spanIds: [span.id],
+            topic: 'Start booking',
+            kind: 'ACTION',
+            evidenceRefs: [],
+            action: {
+              capability: 'START_BOOKING',
+              input: { meetingTypeRef: biz.typeId },
+            },
+          }],
+        },
+        units: [],
+      };
+    }, false);
+    const { conversationId, outbound } = await ingestAndProcessTurn(
+      biz,
+      'I do not want to book a meeting.',
+    );
+    expect(outbound).toBeNull();
+    const conv = await db.client.conversation.findUniqueOrThrow({
+      where: { id: conversationId },
+      select: { botContextJson: true },
+    });
+    expect(conv.botContextJson).not.toMatchObject({
+      flow: 'BUSINESS_WHATSAPP_V2',
+      stage: 'SELECT_DATE',
+    });
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId },
+      }),
+    ).toBe(0);
+  });
 
   it('START_BOOKING updates botContextJson without creating a meeting', async () => {
     const biz = await setupBusiness({ mode: 'INSTANT' });
@@ -1637,11 +1691,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     const span = must(
       buildTurnSpans([{ id: setupMsg.id, text: 'Book 10:00 UTC' }])[0],
     );
-    const res1 = await executeTurnBookingActions(
-      db,
-      undefined,
-      scope,
-      lease,
+    const plan = applyActionAuthorization(
       {
         accepted: [
           {
@@ -1658,8 +1708,27 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         ],
         unresolvedSpanIds: [],
       },
+      { decisions: [{ segmentId: 'seg-1', authorized: true }] },
+    );
+    const res1 = await executeTurnBookingActions(
+      db,
+      undefined,
+      scope,
+      lease,
+      plan,
       refreshed.revisions,
     );
     expect(res1?.actionResults[0]?.status).toBe('CONFIRMED');
+    const after = await new ContextBuilder(db.client).build(scope, lease);
+    if (after.status !== 'READY') throw new Error('Expected READY');
+    expect(after.hasCommittedActionResults).toBe(true);
+    await expect(
+      executeTurnBookingActions(db, undefined, scope, lease, plan, after.revisions),
+    ).rejects.toThrow('TURN_ACTION_RECOVERY_REQUIRED');
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId },
+      }),
+    ).toBe(1);
   });
 });

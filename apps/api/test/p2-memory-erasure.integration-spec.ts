@@ -54,6 +54,7 @@ function openRouterJson(content: unknown): Response {
 
 interface ParsedTurnRequest {
   schemaName?: string;
+  proposedActions: { id: string }[];
   spans: { id: string; messageId: string }[];
   memoryActionResults: {
     evidenceId: string;
@@ -79,6 +80,7 @@ function parseTurnRequest(bodyText: string): ParsedTurnRequest {
   };
   const userJson = JSON.parse(body.messages?.[1]?.content ?? '{}') as {
     spans?: { id: string; messageId: string }[];
+    proposedActions?: { id: string }[];
     memoryActionResults?: {
       evidenceId: string;
       segmentId: string;
@@ -90,6 +92,7 @@ function parseTurnRequest(bodyText: string): ParsedTurnRequest {
       ? { schemaName: body.response_format.json_schema.name }
       : {}),
     spans: userJson.spans ?? [],
+    proposedActions: userJson.proposedActions ?? [],
     memoryActionResults: userJson.memoryActionResults ?? [],
   };
 }
@@ -485,6 +488,14 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
       const req = parseTurnRequest(bodyText);
       if (req.schemaName === 'portfolio_turn_analysis') {
         return Promise.resolve(openRouterJson(handlers.analyze(req)));
+      }
+      if (req.schemaName === 'portfolio_turn_action_verification') {
+        return Promise.resolve(openRouterJson({
+          decisions: req.proposedActions.map(({ id }) => ({
+            segmentId: id,
+            authorized: true,
+          })),
+        }));
       }
       if (req.schemaName === 'portfolio_turn_composition' && handlers.compose) {
         return Promise.resolve(openRouterJson(handlers.compose(req)));

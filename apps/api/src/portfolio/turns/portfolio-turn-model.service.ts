@@ -297,7 +297,9 @@ export class PortfolioTurnModelService {
         };
       }
       const { memoryActionResults } = memoryOutcome;
-      const acceptedSpanIds = new Set(analysis.accepted.flatMap((item) => item.spanIds));
+      const acceptedSpanIds = new Set(
+        analysis.accepted.flatMap((item) => item.spanIds),
+      );
       draft.units = draft.units.filter((unit) =>
         unit.spanIds.every((id) => acceptedSpanIds.has(id)),
       );
@@ -422,7 +424,10 @@ export class PortfolioTurnModelService {
             actionResults: actionEvidence,
             memoryActionResults: memoryActionEvidence,
             validatedAnalysis: analysis,
-            draft: { analysis: { segments: analysis.accepted }, units: envelopeUnits },
+            draft: {
+              analysis: { segments: analysis.accepted },
+              units: envelopeUnits,
+            },
             composedText: envelopeUnits.map((unit) => unit.text).join('\n\n'),
           },
           1500,
@@ -548,7 +553,10 @@ export class PortfolioTurnModelService {
             {
               ...input,
               validatedAnalysis: analysis,
-              draft: { analysis: { segments: analysis.accepted }, units: accepted },
+              draft: {
+                analysis: { segments: analysis.accepted },
+                units: accepted,
+              },
               composedText: accepted.map((unit) => unit.text).join('\n\n'),
             },
             1500,

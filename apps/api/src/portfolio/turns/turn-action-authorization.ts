@@ -5,6 +5,10 @@ import { redactConversationContacts } from '../portfolio-context-privacy.js';
 type ValidatedAnalysis = ReturnType<typeof validateAnalysis>;
 type Segment = Analysis['segments'][number];
 
+// Process-local receipt for the exact validated, reviewed plan. Never supplied
+// by a provider or persisted as a replayable authorization token.
+const authorizedPlans = new WeakMap<ValidatedAnalysis, string>();
+
 export const actionAuthorizationSchema = z.strictObject({
   decisions: z.array(
     z.strictObject({
@@ -22,16 +26,16 @@ export function requiresActionAuthorization(segment: Segment): boolean {
  * a raw proposal that would reintroduce a redacted customer contact value.
  */
 export function safeActionProposal(segment: Segment): boolean {
-  const text = JSON.stringify(segment.action.input);
   // Only free text fields, not opaque reference IDs or dates.
   const input = segment.action.input;
   return [
+    segment.topic,
     'quote' in input ? input.quote : undefined,
     'subject' in input ? input.subject : undefined,
   ].every(
     (value) =>
       typeof value !== 'string' || redactConversationContacts(value) === value,
-  ) && text.length > 0;
+  );
 }
 
 /**
@@ -89,10 +93,21 @@ export function applyActionAuthorization(
       }
     }
   }
-  return {
+  const reviewed = {
     accepted: analysis.accepted.filter((segment) => !rejected.has(segment.id)),
     unresolvedSpanIds: [...unresolved],
   };
+  authorizedPlans.set(reviewed, JSON.stringify(reviewed));
+  return reviewed;
+}
+
+/** Internal executors must receive the exact reviewed plan, not a raw proposal. */
+export function assertAuthorizedActionPlan(analysis: ValidatedAnalysis): void {
+  if (
+    analysis.accepted.some(requiresActionAuthorization) &&
+    authorizedPlans.get(analysis) !== JSON.stringify(analysis)
+  )
+    throw new Error('TURN_ACTION_AUTHORIZATION_REQUIRED');
 }
 
 /** A completed mutation stage is never replayed with a newly generated plan.
