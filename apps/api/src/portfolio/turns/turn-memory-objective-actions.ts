@@ -1,3 +1,4 @@
+import { hasStoredActionResults } from './turn-action-authorization.js';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@clinic/database';
 import { z } from 'zod';
@@ -143,6 +144,8 @@ export async function executeTurnMemoryAndObjectiveActions(
         },
       },
     });
+    if (hasStoredActionResults(turnRecord.segments, 'memoryActionResults'))
+      throw new Error('TURN_ACTION_RECOVERY_REQUIRED');
     const turnMessages = turnRecord.inputs.flatMap(({ message }) =>
       message.messageType === 'TEXT' && message.textBody !== null
         ? [{ id: message.id, text: message.textBody }]
@@ -702,7 +705,7 @@ export async function executeTurnMemoryAndObjectiveActions(
       scope,
       lease,
     );
-    if (after.status !== 'READY') return null;
+    if (after.status !== 'READY') throw new Error('TURN_ACTION_CONTEXT_BLOCKED');
     const prevSegments =
       turnRecord.segments &&
       typeof turnRecord.segments === 'object' &&

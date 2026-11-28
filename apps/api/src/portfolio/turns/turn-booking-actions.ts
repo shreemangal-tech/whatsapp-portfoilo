@@ -1,3 +1,4 @@
+import { hasStoredActionResults } from './turn-action-authorization.js';
 import { createHash } from 'node:crypto';
 import { hasBookableTimings } from '@clinic/contracts';
 import {
@@ -179,6 +180,13 @@ export async function executeTurnBookingActions(
       !areTurnRevisionsEqual(expectedRevisions, current.revisions)
     )
       return null;
+
+    const existingTurn = await tx.conversationTurn.findUniqueOrThrow({
+      where: { id: lease.turnId },
+      select: { segments: true },
+    });
+    if (hasStoredActionResults(existingTurn.segments, 'actionResults'))
+      throw new Error('TURN_ACTION_RECOVERY_REQUIRED');
 
     const policy = current.bookingConfiguration.policy;
     const timezone = current.bookingConfiguration.timezone;
@@ -564,11 +572,7 @@ export async function executeTurnBookingActions(
       scope,
       lease,
     );
-    if (after.status !== 'READY') return null;
-    const existingTurn = await tx.conversationTurn.findUnique({
-      where: { id: lease.turnId },
-      select: { segments: true },
-    });
+    if (after.status !== 'READY') throw new Error('TURN_ACTION_CONTEXT_BLOCKED');
     const prevSegments =
       existingTurn?.segments &&
       typeof existingTurn.segments === 'object' &&

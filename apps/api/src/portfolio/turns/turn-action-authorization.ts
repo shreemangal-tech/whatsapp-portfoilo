@@ -1,0 +1,113 @@
+import { z } from 'zod';
+import type { Analysis, validateAnalysis } from './analysis-contract.js';
+import { redactConversationContacts } from '../portfolio-context-privacy.js';
+
+type ValidatedAnalysis = ReturnType<typeof validateAnalysis>;
+type Segment = Analysis['segments'][number];
+
+export const actionAuthorizationSchema = z.strictObject({
+  decisions: z.array(
+    z.strictObject({
+      segmentId: z.string().min(1).max(256),
+      authorized: z.boolean(),
+    }),
+  ),
+});
+
+export function requiresActionAuthorization(segment: Segment): boolean {
+  return !['NO_ACTION', 'READ_AVAILABILITY'].includes(segment.action.capability);
+}
+
+/** Model-generated quotes and subjects can contain identifiers. Do not send
+ * a raw proposal that would reintroduce a redacted customer contact value.
+ */
+export function safeActionProposal(segment: Segment): boolean {
+  const text = JSON.stringify(segment.action.input);
+  // Only free text fields, not opaque reference IDs or dates.
+  const input = segment.action.input;
+  return [
+    'quote' in input ? input.quote : undefined,
+    'subject' in input ? input.subject : undefined,
+  ].every(
+    (value) =>
+      typeof value !== 'string' || redactConversationContacts(value) === value,
+  ) && text.length > 0;
+}
+
+/**
+ * The verifier may approve only exact proposals supplied by the server.
+ * A missing/duplicate/unknown decision fails closed. Propagate rejection to
+ * shared source groups and dependent memory actions to retain their obligations.
+ */
+export function applyActionAuthorization(
+  analysis: ValidatedAnalysis,
+  raw: unknown,
+): ValidatedAnalysis {
+  const mutations = analysis.accepted.filter(requiresActionAuthorization);
+  if (!mutations.length) return analysis;
+  const ids = new Set(mutations.map((segment) => segment.id));
+  const verdict = actionAuthorizationSchema.safeParse(raw);
+  const decisions = new Map<string, boolean>();
+  let valid = verdict.success;
+  if (verdict.success) {
+    for (const decision of verdict.data.decisions) {
+      if (!ids.has(decision.segmentId) || decisions.has(decision.segmentId)) {
+        valid = false;
+        break;
+      }
+      decisions.set(decision.segmentId, decision.authorized);
+    }
+    if (decisions.size !== ids.size) valid = false;
+  }
+  const rejected = new Set(
+    mutations
+      .filter(
+        (segment) =>
+          !valid || !decisions.get(segment.id) || !safeActionProposal(segment),
+      )
+      .map((segment) => segment.id),
+  );
+  const unresolved = new Set(analysis.unresolvedSpanIds);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const segment of analysis.accepted) {
+      if (rejected.has(segment.id)) {
+        for (const span of segment.spanIds) unresolved.add(span);
+        continue;
+      }
+      const action = segment.action;
+      if (
+        segment.spanIds.some((span) => unresolved.has(span)) ||
+        (action.capability === 'RECORD_MEMORY' &&
+          action.input.objectiveSegmentRef !== undefined &&
+          rejected.has(action.input.objectiveSegmentRef))
+      ) {
+        rejected.add(segment.id);
+        for (const span of segment.spanIds) unresolved.add(span);
+        changed = true;
+      }
+    }
+  }
+  return {
+    accepted: analysis.accepted.filter((segment) => !rejected.has(segment.id)),
+    unresolvedSpanIds: [...unresolved],
+  };
+}
+
+/** A completed mutation stage is never replayed with a newly generated plan.
+ * The processor reconciles persisted results and keeps unfinished spans open.
+ */
+export function hasStoredActionResults(
+  raw: unknown,
+  stage?: 'actionResults' | 'memoryActionResults',
+): boolean {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return false;
+  const record = raw as Record<string, unknown>;
+  const keys = stage ? [stage] : ['actionResults', 'memoryActionResults'];
+  return keys.some((key) => {
+    if (!Object.hasOwn(record, key)) return false;
+    const value = record[key];
+    return !Array.isArray(value) || value.length > 0;
+  });
+}

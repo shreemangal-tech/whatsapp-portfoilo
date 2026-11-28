@@ -1,3 +1,4 @@
+import { hasStoredActionResults } from './turn-action-authorization.js';
 import { ObjectiveHistorySearch } from '../objectives/objective-history-search.js';
 import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@clinic/database';
@@ -180,6 +181,7 @@ export class ContextBuilder {
     const turn = await tx.conversationTurn.findFirstOrThrow({
       where: { ...scope, id: turnId },
       select: {
+        segments: true,
         inputs: {
           orderBy: { position: 'asc' },
           select: {
@@ -568,6 +570,7 @@ export class ContextBuilder {
     return {
       status: 'READY' as const,
       turnId: turnId,
+      hasCommittedActionResults: hasStoredActionResults(turn.segments),
       observedAt: now,
       runtimePin,
       revisions,
