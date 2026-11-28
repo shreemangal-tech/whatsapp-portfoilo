@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   validateAnalysis,
+  unitCoversIntentSegments,
   type AnalysisReferences,
 } from './analysis-contract.js';
 
@@ -51,6 +52,131 @@ describe('Generic analyzer proposal boundary', () => {
       ).accepted,
     ).toEqual([]);
   });
+  it('accepts a dynamic informational intent with one action on the same span', () => {
+    const info = {
+      ...segment,
+      id: 'information',
+      topic: 'Arbitrary tenant-specific question',
+      kind: 'QUESTION',
+      action: { capability: 'NO_ACTION', input: {} },
+    };
+    const analysis = validateAnalysis({ segments: [info, segment] }, known);
+    expect(analysis.accepted).toEqual([info, segment]);
+    expect(analysis.unresolvedSpanIds).toEqual(['s2']);
+    expect(
+      unitCoversIntentSegments(
+        analysis.accepted,
+        { spanIds: ['s1'], evidenceIds: ['e1'] },
+        [],
+      ),
+    ).toBe(false);
+    expect(
+      unitCoversIntentSegments(
+        analysis.accepted,
+        { spanIds: ['s1'], evidenceIds: ['e1', 'result'] },
+        [{ segmentId: segment.id, evidenceId: 'result' }],
+      ),
+    ).toBe(true);
+  });
+
+  it('rejects partially invalid shared groups and overlapping non-identical groups', () => {
+    const info = {
+      ...segment,
+      id: 'information',
+      action: { capability: 'NO_ACTION', input: {} },
+    };
+    for (const other of [
+      { ...info, evidenceRefs: ['foreign'] },
+      { ...info, spanIds: ['s1', 's2'] },
+    ]) {
+      expect(
+        validateAnalysis({ segments: [other, segment] }, known).accepted,
+      ).toEqual([]);
+    }
+  });
+
+  it('does not replay mutation proposals from old obligations', () => {
+    const old = { ...known, currentSpans: new Set(['s2']) };
+    expect(validateAnalysis({ segments: [segment] }, old).accepted).toEqual([]);
+    const info = {
+      ...segment,
+      action: { capability: 'NO_ACTION', input: {} },
+    };
+    expect(validateAnalysis({ segments: [info] }, old).accepted).toEqual([info]);
+  });
+
+  it('accepts distinct calendar reads but requires every result in the unit', () => {
+    const reads = ['2026-12-01', '2026-12-02'].map((date, index) => ({
+      ...segment,
+      id: `read-${String(index)}`,
+      action: {
+        capability: 'READ_AVAILABILITY',
+        input: { meetingTypeRef: 'type', date },
+      },
+    }));
+    const analysis = validateAnalysis({ segments: reads }, known);
+    expect(analysis.accepted).toHaveLength(2);
+    const evidence = [
+      { segmentId: 'read-0', evidenceId: 'first' },
+      { segmentId: 'read-1', evidenceId: 'second' },
+    ];
+    expect(
+      unitCoversIntentSegments(
+        analysis.accepted,
+        { spanIds: ['s1'], evidenceIds: ['first'] },
+        evidence,
+      ),
+    ).toBe(false);
+    expect(
+      unitCoversIntentSegments(
+        analysis.accepted,
+        { spanIds: ['s1'], evidenceIds: ['first', 'second'] },
+        evidence,
+      ),
+    ).toBe(true);
+    expect(
+      validateAnalysis({ segments: [...reads, segment] }, known).accepted,
+    ).toEqual([]);
+  });
+
+  it('rejects a dependent memory action if its inquiry proposal is invalid', () => {
+    const create = {
+      ...segment,
+      id: 'create',
+      evidenceRefs: ['foreign'],
+      action: {
+        capability: 'CREATE_INQUIRY',
+        input: { sourceSpanId: 's1', subject: 'New requirement' },
+      },
+    };
+    const memory = {
+      ...segment,
+      id: 'memory-action',
+      spanIds: ['s2'],
+      action: {
+        capability: 'RECORD_MEMORY',
+        input: {
+          field: 'requirement',
+          objectiveSegmentRef: 'create',
+          sourceSpanId: 's2',
+          messageId: 'message',
+          startUtf16: 0,
+          endUtf16: 4,
+          quote: 'test',
+        },
+      },
+    };
+    expect(
+      validateAnalysis({ segments: [create, memory] }, known).accepted,
+    ).toEqual([]);
+    expect(
+      validateAnalysis(
+        { segments: [memory, { ...create, evidenceRefs: ['e1'] }] },
+        known,
+      ).accepted.map((item) => item.id),
+    ).toEqual(['create', 'memory-action']);
+  });
+
   it('does not accept model-selected tenant or arbitrary action input', () => {
     expect(
       validateAnalysis(

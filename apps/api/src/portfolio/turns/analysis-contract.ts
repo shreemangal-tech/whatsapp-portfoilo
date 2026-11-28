@@ -114,6 +114,8 @@ export interface AnalysisReferences {
   objectives: ReadonlySet<string>;
   memoryFacts: ReadonlySet<string>;
   messages?: ReadonlySet<string>;
+  /** Only newly admitted source spans may authorize a new action. */
+  currentSpans?: ReadonlySet<string>;
 }
 
 /**
@@ -126,26 +128,36 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
   if (!parsed.success)
     return { accepted: [], unresolvedSpanIds: [...known.spans] };
   const segmentCounts = new Map<string, number>();
-  const spanCounts = new Map<string, number>();
+  const spanSegments = new Map<string, Analysis['segments']>();
   const createInquiryIds = new Set<string>();
   for (const segment of parsed.data.segments) {
     segmentCounts.set(segment.id, (segmentCounts.get(segment.id) ?? 0) + 1);
-    for (const spanId of segment.spanIds)
-      spanCounts.set(spanId, (spanCounts.get(spanId) ?? 0) + 1);
+    for (const spanId of new Set(segment.spanIds)) {
+      const group = spanSegments.get(spanId) ?? [];
+      group.push(segment);
+      spanSegments.set(spanId, group);
+    }
     if (segment.action.capability === 'CREATE_INQUIRY')
       createInquiryIds.add(segment.id);
   }
-  const accepted = parsed.data.segments.filter((segment) => {
+  const locallyValid = parsed.data.segments.filter((segment) => {
     if (
       segmentCounts.get(segment.id) !== 1 ||
-      segment.spanIds.some(
-        (id) => !known.spans.has(id) || spanCounts.get(id) !== 1,
-      ) ||
+      new Set(segment.spanIds).size !== segment.spanIds.length ||
+      segment.spanIds.some((id) => !known.spans.has(id)) ||
       segment.evidenceRefs.some((id) => !known.evidence.has(id))
     )
       return false;
     const action = segment.action;
-    const anchored = (id: string) => segment.spanIds.includes(id);
+    const anchored = (id: string) =>
+      segment.spanIds.includes(id) &&
+      (!known.currentSpans || known.currentSpans.has(id));
+    if (
+      action.capability !== 'NO_ACTION' &&
+      known.currentSpans &&
+      !segment.spanIds.some((id) => known.currentSpans?.has(id))
+    )
+      return false;
     switch (action.capability) {
       case 'READ_AVAILABILITY':
       case 'START_BOOKING':
@@ -213,9 +225,132 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
         return true;
     }
   });
-  const covered = new Set(accepted.flatMap(({ spanIds }) => spanIds));
+  // A model may identify several independent intents within one indivisible
+  // source span. The durable ledger still resolves that span only once.
+  // Shared groups must cover exactly the same span set. Allow one informational
+  // segment, distinct read requests, and at most one state-changing capability.
+  // Never use overlapping groups to execute multiple ambiguous mutations.
+  const validIds = new Set(locallyValid.map((segment) => segment.id));
+  for (const group of spanSegments.values()) {
+    if (group.length < 2) continue;
+    const first = group[0];
+    if (!first) continue;
+    const canonicalSpans = JSON.stringify([...first.spanIds].sort());
+    const reads = new Set<string>();
+    let informational = 0;
+    let mutations = 0;
+    let safe = group.every(
+      (segment) =>
+        validIds.has(segment.id) &&
+        JSON.stringify([...segment.spanIds].sort()) === canonicalSpans,
+    );
+    for (const segment of group) {
+      const action = segment.action;
+      if (action.capability === 'NO_ACTION') informational++;
+      else if (action.capability === 'READ_AVAILABILITY') {
+        const key = JSON.stringify([
+          action.input.meetingTypeRef,
+          action.input.date,
+        ]);
+        if (reads.has(key)) safe = false;
+        reads.add(key);
+      } else mutations++;
+    }
+    if (
+      !safe ||
+      informational > 1 ||
+      mutations > 1 ||
+      (mutations > 0 && reads.size > 0)
+    ) {
+      for (const segment of group) validIds.delete(segment.id);
+    }
+  }
+  // Reject dependent memory proposals if their parent inquiry was rejected.
+  // Propagate invalidation to the entire shared group until no changes remain.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const segment of locallyValid) {
+      if (!validIds.has(segment.id)) continue;
+      const action = segment.action;
+      const missingParent =
+        action.capability === 'RECORD_MEMORY' &&
+        action.input.objectiveSegmentRef !== undefined &&
+        !validIds.has(action.input.objectiveSegmentRef);
+      const incompleteGroup = segment.spanIds.some((id) =>
+        spanSegments.get(id)?.some((member) => !validIds.has(member.id)),
+      );
+      if (missingParent || incompleteGroup) {
+        validIds.delete(segment.id);
+        changed = true;
+      }
+    }
+  }
+  // Preserve source order for independent intents but create a referenced
+  // inquiry before a dependent memory action, even if the model reversed them.
+  const accepted = locallyValid.filter((segment) => validIds.has(segment.id));
+  const ordered = accepted.filter((segment) => {
+    const action = segment.action;
+    return !(
+      action.capability === 'RECORD_MEMORY' &&
+      action.input.objectiveSegmentRef !== undefined
+    );
+  });
+  for (const segment of accepted) {
+    const action = segment.action;
+    if (
+      action.capability === 'RECORD_MEMORY' &&
+      action.input.objectiveSegmentRef !== undefined
+    ) {
+      const parentIndex = ordered.findIndex(
+        (parent) => parent.id === action.input.objectiveSegmentRef,
+      );
+      // The validated dependency must exist. Insert after its parent and
+      // existing dependent records, preserving their original relative order.
+      let insertion = parentIndex + 1;
+      while (insertion < ordered.length) {
+        const next = ordered[insertion]?.action;
+        if (
+          next?.capability !== 'RECORD_MEMORY' ||
+          next.input.objectiveSegmentRef !== action.input.objectiveSegmentRef
+        )
+          break;
+        insertion++;
+      }
+      ordered.splice(insertion, 0, segment);
+    }
+  }
+  const covered = new Set(ordered.flatMap(({ spanIds }) => spanIds));
   return {
-    accepted,
+    accepted: ordered,
     unresolvedSpanIds: [...known.spans].filter((id) => !covered.has(id)),
   };
+}
+
+/** Every proposed intent touching a span must have a corresponding result
+ * before that span can be included in a deliverable unit. Informational
+ * claims still require the independent semantic verifier.
+ */
+export function unitCoversIntentSegments(
+  segments: readonly Analysis['segments'][number][],
+  unit: { spanIds: readonly string[]; evidenceIds: readonly string[] },
+  actionEvidence: readonly { segmentId: string; evidenceId: string }[],
+): boolean {
+  return unit.spanIds.every((spanId) => {
+    const related = segments.filter((segment) =>
+      segment.spanIds.includes(spanId),
+    );
+    return (
+      related.length > 0 &&
+      related.every(
+        (segment) =>
+          segment.action.capability === 'NO_ACTION' ||
+          actionEvidence.some(
+            (result) =>
+              result.segmentId === segment.id &&
+              unit.evidenceIds.includes(result.evidenceId),
+          ),
+      )
+    );
+  });
 }
