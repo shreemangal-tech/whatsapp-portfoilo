@@ -39,6 +39,14 @@ adversarial PostgreSQL cases passed, including post-composition lease loss and
 reclaim; stale/erased/takeover/rejected cases cannot send a false confirmation.
 Full memory/partial-stage/boundary recovery and Round 2 acceptance remain active.
 
+R2-J03 adds executed restart coverage for memory recording, contact-memory
+erasure, inquiry creation and owner requests. Superseded/expired/erased facts,
+takeover and rejected wording cannot authorize a new reply. The actual utility
+notice worker cancels a stale confirmation before staging. Complete affected
+booking/memory suites passed 53/53; this is fixture-model evidence and does not
+certify full privacy retention, all memory-action crashes or partial-stage
+dependency recovery. See the persistent progress report for final focused checks.
+
 `apps/api/src/whatsapp/processing/webhook-event-processor.service.ts` reads
 `portfolioAutomationRuntime` before planning and again inside the tenant-scoped
 ingress transaction. With no V2 pin, existing V1 planning/automation applies.

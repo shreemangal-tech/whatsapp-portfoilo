@@ -116,6 +116,55 @@ driver and final cumulative/report reconciliation remain part of the full goal.
 The crash matrix verifies frozen text dispatch; lifecycle of fallback utility
 notices, including stale meeting state, still needs direct worker evidence.
 
+### R2-J03 — memory/objective restart and stale notice worker evidence
+
+Starting HEAD 491dbe6 was verified clean. Previous goal turn made implementation
+and verification progress; full Round 2 scope remains active. This checkpoint
+closes additional verification gaps in the existing recovery implementation;
+it does not claim a new production defect or full Priority 1 acceptance.
+
+Added actual signed-admission/direct transactional executor/expired-lease/
+reclaimed-worker cases for RECORD_MEMORY, ERASE_CONTACT_MEMORY, CREATE_INQUIRY
+and REQUEST_OWNER. Composer receives the actual result evidence; no analysis or
+authorization is rerun. The fixture asserts actual inquiry/task creation and
+erasure tombstone/epoch, then compares facts, counters, tombstones, inquiry/task
+counts before/after recovery. Duplicate processor/outbound work creates no extra
+fact, inquiry, task, erasure, meeting or customer send. Owner-request pending
+handoff and an actual owner takeover preserve the existing HUMAN lane guard.
+
+Negative cases expire/supersede the committed fact, erase memory after commit,
+reject the reply with the verifier, or take over the conversation. Invalid or
+erased evidence makes zero AI calls; rejected exact wording never stages a
+customer reply. This is deterministic-provider architecture evidence, not
+real-model semantic evaluation. Raw messages/provider payloads and wider
+retention policies were not purged or changed.
+
+Also executed the real PortfolioMeetingNotificationService reconciliation on a
+CONFIRMED fallback notice whose meeting is now CANCELLED. Existing worker
+freshness checks cancel that notice before staging, with no message ID and zero
+new provider calls. No production worker change was needed.
+
+Initial seven-case memory run: 5 passed, 2 failed on the fixture's unnecessary
+owner HTTP login hitting the real five-per-minute guard. Customer-only fixtures
+now skip that unused session; authenticated owner fixtures still log in normally
+with the original throttle. No limit, authentication check or test was disabled.
+The corrected nine-case matrix passed. A combined name filter did not match the
+stale-notice booking case; it was then explicitly run and passed 1/1, not counted
+as executed by the earlier seven-case run.
+
+Whole affected booking + memory-erasure files passed 53/53, including the
+unchanged authenticated owner-control/erasure tests (74.35 s,
+audit-r2-memory-notice-integration.log). Strict API typecheck and changed fixture
+lint passed. Final nine-case run after stronger provider-call/row-integrity
+assertions passed 9/9 (18.40 s); logs use audit-r2-memory-recovery-final.log and
+audit-r2-stale-notice-worker.log. No production source changed from 491dbe6, so
+its 1005-unit/build evidence is retained as earlier evidence, not a new run.
+
+Remaining: correction/update/conflict-specific crash cases, persisted reads,
+partial stages and safe pending operation resumption/dependencies; then remaining
+Round 2 priorities and cumulative acceptance/report reconciliation. Do not mark
+the goal or production accepted on this checkpoint alone.
+
 ### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:

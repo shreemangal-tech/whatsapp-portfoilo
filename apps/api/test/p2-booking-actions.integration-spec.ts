@@ -20,6 +20,7 @@ import { configureApplication } from '../src/app.setup.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { PortfolioApprovedRecoveryService } from '../src/portfolio/portfolio-approved-recovery.service.js';
 import { PortfolioMeetingsService } from '../src/portfolio/portfolio-meetings.service.js';
+import { PortfolioMeetingNotificationService } from '../src/portfolio/portfolio-meeting-notification.service.js';
 import { PortfolioTurnPlannerService } from '../src/portfolio/portfolio-turn-planner.service.js';
 import { calendarOfferChoices } from '../src/portfolio/turns/turn-calendar-offers.js';
 import { committedReplyPlanSchema } from '../src/portfolio/turns/portfolio-frozen-reply.service.js';
@@ -2826,6 +2827,16 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           where: { clinicId: biz.clinicId, kind: 'CONFIRMED' },
         }),
       ).toBe(shouldRecover ? 0 : 1);
+      if (mode === 'stale-result') {
+        const sendsBeforeNotice = metaHttp.requests.length;
+        await app.get(PortfolioMeetingNotificationService).reconcile();
+        expect(
+          await db.client.portfolioMeetingNotice.findFirstOrThrow({
+            where: { clinicId: biz.clinicId, kind: 'CONFIRMED' },
+          }),
+        ).toMatchObject({ status: 'CANCELLED', messageId: null });
+        expect(metaHttp.requests).toHaveLength(sendsBeforeNotice);
+      }
       expect(
         await db.client.conversationTurn.findUniqueOrThrow({
           where: { id: lease.turnId },

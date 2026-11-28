@@ -20,6 +20,11 @@ import { ObjectiveHistorySearch } from '../src/portfolio/objectives/objective-hi
 import { PortfolioLeadIntelligenceService } from '../src/portfolio/portfolio-lead-intelligence.service.js';
 import { ContextBuilder } from '../src/portfolio/turns/context-builder.js';
 import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
+import { PortfolioTurnProcessorService } from '../src/portfolio/turns/portfolio-turn-processor.service.js';
+import { applyActionAuthorization } from '../src/portfolio/turns/turn-action-authorization.js';
+import { validateAnalysis } from '../src/portfolio/turns/analysis-contract.js';
+import { turnContextEvidence } from '../src/portfolio/turns/turn-model-context.js';
+import { executeTurnMemoryAndObjectiveActions } from '../src/portfolio/turns/turn-memory-objective-actions.js';
 import {
   eraseContactMemory,
   persistVerifiedMemory,
@@ -60,6 +65,7 @@ interface ParsedTurnRequest {
     evidenceId: string;
     segmentId: string;
     capability: string;
+    valueText?: string;
   }[];
 }
 
@@ -85,6 +91,7 @@ function parseTurnRequest(bodyText: string): ParsedTurnRequest {
       evidenceId: string;
       segmentId: string;
       capability: string;
+      valueText?: string;
     }[];
   };
   return {
@@ -234,7 +241,10 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
       prevEnv.PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE;
   });
 
-  async function seedV2Tenant(options?: { withAssistantFaq?: boolean }) {
+  async function seedV2Tenant(options?: {
+    withAssistantFaq?: boolean;
+    customerOnly?: boolean;
+  }) {
     const uniq = randomUUID().replace(/-/g, '').slice(0, 10);
     const digits =
       `${String(Date.now())}${String(Math.floor(Math.random() * 900 + 100))}`.slice(
@@ -331,21 +341,24 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
       },
     });
 
-    const loginRes = await request(app.getHttpServer() as Server)
-      .post('/api/v1/auth/login')
-      .send({ identifier: ownerEmail, password })
-      .expect(200);
-    const body = loginRes.body as { accessToken: string };
+    let ownerToken: string | undefined;
+    const headers: Record<string, string> = { 'X-Clinic-Id': clinic.id };
+    if (!options?.customerOnly) {
+      const loginRes = await request(app.getHttpServer() as Server)
+        .post('/api/v1/auth/login')
+        .send({ identifier: ownerEmail, password })
+        .expect(200);
+      const body = loginRes.body as { accessToken: string };
+      ownerToken = body.accessToken;
+      headers.Authorization = `Bearer ${ownerToken}`;
+    }
     return {
       clinic,
       connection,
       phoneNumberId,
       ownerUser,
-      ownerToken: body.accessToken,
-      headers: {
-        Authorization: `Bearer ${body.accessToken}`,
-        'X-Clinic-Id': clinic.id,
-      },
+      ownerToken,
+      headers,
     };
   }
 
@@ -505,6 +518,333 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
       return Promise.resolve(openRouterJson(handlers.verify(req)));
     });
   }
+
+  it.each([
+    'recorded',
+    'erase-action',
+    'inquiry',
+    'owner-request',
+    'erased-after-commit',
+    'expired',
+    'superseded',
+    'rejected',
+    'takeover',
+  ] as const)(
+    'recovers committed memory after a worker restart without replay (%s)',
+    async (mode) => {
+      const { clinic, connection, phoneNumberId } = await seedV2Tenant({
+        customerOnly: true,
+      });
+      const sent: string[] = [];
+      const calls: string[] = [];
+      const router = mockTurnRouter(sent, {
+        analyze() {
+          throw new Error('Committed memory must not be reanalyzed');
+        },
+        compose(req) {
+          calls.push('compose');
+          const result = req.memoryActionResults[0];
+          const span = req.spans[0];
+          if (!result || !span)
+            throw new Error('Expected actual committed memory evidence');
+          if (result.capability === 'RECORD_MEMORY')
+            expect(result.valueText).toBe('Orchid');
+          return {
+            units: [
+              {
+                id: 'memory-recovery',
+                spanIds: [span.id],
+                evidenceIds: [result.evidenceId],
+                text:
+                  mode === 'owner-request'
+                    ? 'Owner assistance requested.'
+                    : mode === 'inquiry'
+                      ? 'Inquiry recorded.'
+                      : mode === 'erase-action'
+                        ? 'Contact memory erased.'
+                        : `Recorded company ${result.valueText ?? ''}.`,
+              },
+            ],
+          };
+        },
+        verify() {
+          calls.push('verify');
+          return {
+            replyAccepted: mode !== 'rejected',
+            units: [{ id: 'memory-recovery', accepted: mode !== 'rejected' }],
+          };
+        },
+      });
+      const processor = app.get(PortfolioTurnProcessorService);
+      const pause = vi
+        .spyOn(processor, 'processNext')
+        .mockResolvedValue(undefined);
+      let inbound: Awaited<ReturnType<typeof ingestCustomerMessage>>;
+      const text =
+        mode === 'owner-request'
+          ? 'Please ask the owner to help me.'
+          : mode === 'inquiry'
+            ? 'Create a separate inquiry about my project.'
+            : mode === 'erase-action'
+              ? 'Forget my contact memory.'
+              : 'My company is Orchid.';
+      try {
+        inbound = await ingestCustomerMessage(
+          clinic.id,
+          connection.id,
+          phoneNumberId,
+          '+919876540123',
+          text,
+        );
+        await grouping.reconcile();
+      } finally {
+        pause.mockRestore();
+      }
+      const contactId = inbound.conversation.patientId;
+      if (!contactId) throw new Error('Expected stable contact');
+      const scope = {
+        clinicId: clinic.id,
+        contactId,
+        conversationId: inbound.conversation.id,
+      };
+      const store = new DurableTurnStore(db.client);
+      await store.stage(scope, [inbound.message.id]);
+      const lease = await store.claim(scope, 'memory-crash-worker', 60_000);
+      if (!lease) throw new Error('Expected initial lease');
+      const before = await new ContextBuilder(db.client).build(scope, lease);
+      if (before.status !== 'READY') throw new Error('Expected ready source');
+      const span = before.inbound[0];
+      if (!span) throw new Error('Expected source span');
+      const action =
+        mode === 'owner-request'
+          ? { capability: 'REQUEST_OWNER', input: {} }
+          : mode === 'inquiry'
+            ? {
+                capability: 'CREATE_INQUIRY',
+                input: { sourceSpanId: span.id, subject: 'Project discussion' },
+              }
+            : mode === 'erase-action'
+              ? {
+                  capability: 'ERASE_CONTACT_MEMORY',
+                  input: { confirmationSpanId: span.id },
+                }
+              : {
+                  capability: 'RECORD_MEMORY',
+                  input: {
+                    field: 'businessName',
+                    sourceSpanId: span.id,
+                    messageId: inbound.message.id,
+                    startUtf16: text.indexOf('Orchid'),
+                    endUtf16: text.indexOf('Orchid') + 'Orchid'.length,
+                    quote: 'Orchid',
+                  },
+                };
+      const proposed = validateAnalysis(
+        {
+          segments: [
+            {
+              id: 'memory-source',
+              spanIds: [span.id],
+              topic: 'Customer memory request',
+              kind: 'ACTION',
+              evidenceRefs: ['business-profile'],
+              action,
+            },
+          ],
+        },
+        {
+          spans: new Set(before.inbound.map(({ id }) => id)),
+          currentSpans: new Set(before.inbound.map(({ id }) => id)),
+          currentSourceRanges: new Map(
+            before.inbound.map((item) => [item.id, item]),
+          ),
+          messages: new Set([inbound.message.id]),
+          evidence: new Set(turnContextEvidence(before).keys()),
+          meetingTypes: new Set(),
+          meetings: new Set(),
+          slots: new Set(),
+          objectives: new Set(),
+          memoryFacts: new Set(),
+        },
+      );
+      expect(proposed.accepted).toHaveLength(1);
+      const plan = applyActionAuthorization(
+        proposed,
+        { decisions: [{ segmentId: 'memory-source', authorized: true }] },
+        scope,
+        lease,
+      );
+      const outcome = await executeTurnMemoryAndObjectiveActions(
+        db,
+        undefined,
+        scope,
+        lease,
+        plan,
+        before.revisions,
+      );
+      const result = outcome?.memoryActionResults[0];
+      if (!result) throw new Error('Expected actual committed result');
+      expect(result.status).toBe(
+        mode === 'owner-request'
+          ? 'OWNER_NOTIFIED'
+          : mode === 'inquiry'
+            ? 'CREATED'
+            : mode === 'erase-action'
+              ? 'CONTACT_ERASED'
+              : 'RECORDED',
+      );
+      const after = await new ContextBuilder(db.client).build(scope, lease);
+      if (after.status !== 'READY')
+        throw new Error('Expected post-action context');
+      await expect(
+        executeTurnMemoryAndObjectiveActions(
+          db,
+          undefined,
+          scope,
+          lease,
+          plan,
+          after.revisions,
+        ),
+      ).rejects.toThrow('TURN_ACTION_RECOVERY_REQUIRED');
+      const factsBefore = await db.client.customerMemoryFact.count({
+        where: { clinicId: clinic.id },
+      });
+      if (mode === 'erased-after-commit')
+        await eraseContactMemory(db.client, clinic.id, contactId, 'OWNER');
+      if (mode === 'expired')
+        await db.client.customerMemoryFact.updateMany({
+          where: { clinicId: clinic.id },
+          data: { validUntil: new Date(Date.now() - 1000) },
+        });
+      if (mode === 'superseded')
+        await db.client.customerMemoryFact.updateMany({
+          where: { clinicId: clinic.id },
+          data: { status: 'SUPERSEDED' },
+        });
+      if (mode === 'takeover')
+        await db.client.conversation.update({
+          where: { id: scope.conversationId },
+          data: {
+            mode: 'HUMAN',
+            takenOverAt: new Date(),
+            automationRevision: { increment: 1 },
+          },
+        });
+      await db.client.conversationTurn.update({
+        where: { id: lease.turnId },
+        data: {
+          leaseClaimedAt: new Date(Date.now() - 60_000),
+          leaseExpiresAt: new Date(Date.now() - 1000),
+        },
+      });
+      const countersBeforeRecovery = await db.client.patient.findUniqueOrThrow({
+        where: { id: contactId },
+        select: { memoryEpoch: true, memoryRevision: true },
+      });
+      const memoryBeforeRecovery = await db.client.customerMemoryFact.findMany({
+        where: { clinicId: clinic.id, contactId },
+        orderBy: { id: 'asc' },
+      });
+      const tombstonesBeforeRecovery =
+        await db.client.customerMemoryTombstone.count({
+          where: { clinicId: clinic.id, contactId },
+        });
+      const inquiriesBeforeRecovery = await db.client.portfolioInquiry.count({
+        where: { clinicId: clinic.id, contactId },
+      });
+      const tasksBeforeRecovery = await db.client.portfolioTask.count({
+        where: { clinicId: clinic.id },
+      });
+      if (mode === 'inquiry') expect(inquiriesBeforeRecovery).toBe(1);
+      if (mode === 'owner-request') expect(tasksBeforeRecovery).toBe(1);
+      if (mode === 'erase-action') {
+        expect(tombstonesBeforeRecovery).toBe(1);
+        expect(countersBeforeRecovery.memoryEpoch).toBe(1);
+      }
+      if (mode === 'takeover')
+        await expect(processor.processNext(scope)).rejects.toThrow(
+          'TURN_LANE_NOT_AVAILABLE',
+        );
+      else {
+        await processor.processNext(scope);
+        if (mode === 'owner-request')
+          await expect(processor.processNext(scope)).rejects.toThrow(
+            'TURN_LANE_NOT_AVAILABLE',
+          );
+        else await processor.processNext(scope);
+      }
+      const success =
+        mode === 'recorded' ||
+        mode === 'erase-action' ||
+        mode === 'inquiry' ||
+        mode === 'owner-request';
+      expect(
+        await db.client.portfolioInquiry.count({
+          where: { clinicId: clinic.id, contactId },
+        }),
+      ).toBe(inquiriesBeforeRecovery);
+      expect(
+        await db.client.portfolioTask.count({ where: { clinicId: clinic.id } }),
+      ).toBe(tasksBeforeRecovery);
+      expect(
+        await db.client.patient.findUniqueOrThrow({
+          where: { id: contactId },
+          select: { memoryEpoch: true, memoryRevision: true },
+        }),
+      ).toEqual(countersBeforeRecovery);
+      expect(
+        await db.client.customerMemoryFact.findMany({
+          where: { clinicId: clinic.id, contactId },
+          orderBy: { id: 'asc' },
+        }),
+      ).toEqual(memoryBeforeRecovery);
+      expect(
+        await db.client.customerMemoryTombstone.count({
+          where: { clinicId: clinic.id, contactId },
+        }),
+      ).toBe(tombstonesBeforeRecovery);
+      expect(calls).toEqual(
+        success || mode === 'rejected' ? ['compose', 'verify'] : [],
+      );
+      expect(
+        router.mock.calls.filter(
+          ([url]) => !parseUrlTarget(url).includes('graph.facebook.com'),
+        ),
+      ).toHaveLength(success || mode === 'rejected' ? 2 : 0);
+      expect(
+        await db.client.customerMemoryFact.count({
+          where: { clinicId: clinic.id },
+        }),
+      ).toBe(factsBefore);
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: clinic.id },
+        }),
+      ).toBe(0);
+      const envelope = await db.client.portfolioTurnEnvelope.findFirst({
+        where: { turnId: lease.turnId },
+      });
+      if (success) {
+        if (!envelope) throw new Error('Expected recovered envelope');
+        const job = {
+          clinicId: clinic.id,
+          whatsappConnectionId: connection.id,
+          messageId: envelope.messageId,
+        };
+        await outboundProcessor.process(job);
+        await outboundProcessor.process(job);
+        expect(sent).toHaveLength(1);
+        expect(
+          await db.client.message.findUniqueOrThrow({
+            where: { id: envelope.messageId },
+          }),
+        ).toMatchObject({ status: 'SENT', outboundSendState: 'ACKNOWLEDGED' });
+      } else {
+        expect(envelope).toBeNull();
+        expect(sent).toEqual([]);
+      }
+    },
+  );
 
   it('executes V2 CREATE_INQUIRY, RECORD_MEMORY (Indic/short names), CORRECT_MEMORY, ERASE_MEMORY (T050, T053, T054, T055), ERASE_CONTACT_MEMORY & REQUEST_OWNER E2E', async () => {
     const { clinic, connection, phoneNumberId } = await seedV2Tenant({
