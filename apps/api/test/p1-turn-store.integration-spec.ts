@@ -1198,6 +1198,99 @@ describe('P1 durable turn and context staging integration', () => {
   );
 
   it.each([true, false])(
+    'requires scoped recall evidence and independent verification (%s)',
+    async (accepted) => {
+      const { scope, addMessage } = await fixture();
+      const message = await addMessage('My name is Asha');
+      await store.stage(scope, [message.id]);
+      const lease = await store.claim(scope, 'recall-fixture', 60_000);
+      if (!lease) throw new Error('Expected lease');
+      const fact = await withTenantTransaction(db, scope.clinicId, (tx) =>
+        persistVerifiedMemory(
+          tx,
+          scope,
+          lease,
+          { memoryEpoch: 0, memoryRevision: 0 },
+          {
+            field: 'customerName',
+            inquiryId: null,
+            messageId: message.id,
+            startUtf16: 11,
+            endUtf16: 15,
+            quote: 'Asha',
+          },
+        ),
+      );
+      const snapshot = await context.build(scope, lease);
+      if (snapshot.status !== 'READY') throw new Error('Expected context');
+      const span = snapshot.inbound[0];
+      if (!span) throw new Error('Expected span');
+      const evidenceId = `customer-memory:${fact.id}:${String(fact.revision)}`;
+      const unit = {
+        id: 'recall',
+        spanIds: [span.id],
+        evidenceIds: [evidenceId],
+        text: 'You told me your name is Asha.',
+      };
+      const response = (value: unknown) =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: { content: JSON.stringify(value) },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 20, completion_tokens: 10, cost: 0.0001 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      const fetch = vi
+        .spyOn(globalThis, 'fetch')
+        .mockRejectedValue(new Error('Unexpected provider call'))
+        .mockResolvedValueOnce(
+          response({
+            analysis: {
+              segments: [
+                {
+                  id: 'recall-segment',
+                  spanIds: [span.id],
+                  topic: 'Customer identity',
+                  kind: 'OTHER',
+                  evidenceRefs: [evidenceId],
+                  action: { capability: 'NO_ACTION', input: {} },
+                },
+              ],
+            },
+            units: [unit],
+          }),
+        )
+        .mockResolvedValueOnce(
+          response({
+            replyAccepted: accepted,
+            units: [{ id: unit.id, accepted }],
+          }),
+        );
+      try {
+        const models = new PortfolioTurnModelService(
+          { client: db } as never,
+          new ConfigService({
+            OPENROUTER_API_KEY: 'synthetic-model-test-key',
+            PORTFOLIO_ANALYZER_MODEL: 'fixture/analyzer',
+            PORTFOLIO_VERIFIER_MODEL: 'fixture/verifier',
+          }),
+        );
+        const result = await models.evaluate(scope, snapshot, lease);
+        expect(result?.deliveryAuthorized).toBe(false);
+        expect(result?.candidates).toEqual(accepted ? [unit] : []);
+        expect(fetch).toHaveBeenCalledTimes(2);
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
+
+  it.each([true, false])(
     'rechecks a partial informational envelope before returning candidates (%s)',
     async (repairAccepted) => {
       const { scope, addMessage } = await fixture();
