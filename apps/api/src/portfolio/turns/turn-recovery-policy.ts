@@ -1,4 +1,5 @@
 import type { Prisma } from '@clinic/database';
+import type { Analysis } from './analysis-contract.js';
 import type { PortfolioAiCallOutcome } from '../portfolio-ai-budget.js';
 import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { hasStoredActionResults } from './turn-action-authorization.js';
@@ -31,15 +32,18 @@ export function classifyTurnFailure(
   aborted: boolean,
 ): TurnModelFailure {
   const verification = stage?.includes('verification') ?? false;
-  const reason = aborted || outcome === 'timeout'
-    ? 'deadline'
-    : outcome === 'rate_limited'
-      ? 'rate_limited'
-      : outcome === 'transport_error' || outcome === 'provider_rejected'
-        ? 'provider_error'
-        : outcome === 'invalid_response' || outcome === 'response_received'
-          ? verification ? 'verification_unusable' : 'generation_unusable'
-          : 'internal_error';
+  const reason: TurnFailureReason =
+    aborted || outcome === 'timeout'
+      ? 'deadline'
+      : outcome === 'rate_limited'
+        ? 'rate_limited'
+        : outcome === 'transport_error' || outcome === 'provider_rejected'
+          ? 'provider_error'
+          : outcome === 'invalid_response' || outcome === 'response_received'
+            ? verification
+              ? 'verification_unusable'
+              : 'generation_unusable'
+            : 'internal_error';
   return new TurnModelFailure(
     reason,
     !analysisReceived &&
@@ -54,7 +58,9 @@ export function mayRetryTurn(
   envelopeCount: number,
 ): boolean {
   // This operational bound is not a business rule or response template.
-  return replanCount === 0 && !hasStoredActionResults(segments) && envelopeCount === 0;
+  return (
+    replanCount === 0 && !hasStoredActionResults(segments) && envelopeCount === 0
+  );
 }
 
 /** Release only the current fenced turn. The normal scanner claims it again,
@@ -69,9 +75,14 @@ export async function requeueTransientTurn(
   await assertCurrentLease(tx, scope, lease);
   const turn = await tx.conversationTurn.findFirstOrThrow({
     where: { ...scope, id: lease.turnId },
-    select: { replanCount: true, segments: true, _count: { select: { envelopes: true } } },
+    select: {
+      replanCount: true,
+      segments: true,
+      _count: { select: { envelopes: true } },
+    },
   });
-  if (!mayRetryTurn(turn.replanCount, turn.segments, turn._count.envelopes)) return false;
+  if (!mayRetryTurn(turn.replanCount, turn.segments, turn._count.envelopes))
+    return false;
   // A pause is authoritative; a retry must never activate a runtime.
   const runtime = await tx.portfolioAutomationRuntime.findUnique({
     where: { clinicId: scope.clinicId },
@@ -116,11 +127,27 @@ export async function alreadyAcknowledgedRecovery(
       message: {
         OR: [
           { status: { in: ['SENT', 'DELIVERED', 'READ'] } },
-          { outboundSendState: { in: ['SENDING', 'ACKNOWLEDGED', 'UNCERTAIN'] } },
+          { outboundSendState: { in: ['SENDING', 'UNCERTAIN'] } },
+          { status: { not: 'FAILED' }, outboundSendState: 'ACKNOWLEDGED' },
         ],
       },
     },
     select: { messageId: true },
   });
   return previous !== null;
+}
+
+/** Clarification is progress, not a fulfilled request. The semantic verifier
+ * must still accept the exact text; a generator label grants no send bypass.
+ */
+export function clarificationSpans(
+  segments: readonly Analysis['segments'][number][],
+  units: readonly { spanIds: readonly string[] }[],
+): string[] {
+  return [...new Set(units.flatMap((unit) => unit.spanIds))].filter((span) => {
+    const related = segments.filter((segment) => segment.spanIds.includes(span));
+    return related.length > 0 && related.every(
+      (segment) => segment.kind === 'CLARIFICATION' && segment.action.capability === 'NO_ACTION',
+    );
+  });
 }

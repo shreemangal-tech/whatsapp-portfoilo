@@ -23,7 +23,12 @@ import { DurableTurnStore, assertCurrentLease } from './durable-turn-store.js';
 import { deferTurnWithObligations } from './response-obligation-store.js';
 import { lockTurnLane, type TurnScope } from './turn-scope.js';
 import { isTurnRevisionCurrent } from './turn-foundation.js';
-import { alreadyAcknowledgedRecovery, requeueTransientTurn, TurnModelFailure } from './turn-recovery-policy.js';
+import {
+  alreadyAcknowledgedRecovery,
+  clarificationSpans,
+  requeueTransientTurn,
+  TurnModelFailure,
+} from './turn-recovery-policy.js';
 
 /** Runtime preparation and accountable recovery; not answer authorization. */
 @Injectable()
@@ -153,7 +158,9 @@ export class PortfolioTurnProcessorService {
     const proposal =
       context.status === 'READY'
         ? await this.models.evaluate(scope, context, lease).catch((error: unknown) => {
-            failure = error instanceof TurnModelFailure ? error : new TurnModelFailure('internal_error', false);
+            failure = error instanceof TurnModelFailure
+              ? error
+              : new TurnModelFailure('internal_error', false);
             return null;
           })
         : null;
@@ -231,11 +238,17 @@ export class PortfolioTurnProcessorService {
             citedMemoryActionResults,
           ));
         if (
-          fresh && failure?.retryable && current.status === 'READY' &&
+          fresh &&
+          failure?.retryable &&
+          current.status === 'READY' &&
           !current.hasCommittedActionResults &&
-          await requeueTransientTurn(tx, scope, lease)
+          (await requeueTransientTurn(tx, scope, lease))
         ) {
-          this.logger.warn({ event: 'PORTFOLIO_V2_TRANSIENT_REQUEUED', turnId: lease.turnId, reason: failure.reason });
+          this.logger.warn({
+            event: 'PORTFOLIO_V2_TRANSIENT_REQUEUED',
+            turnId: lease.turnId,
+            reason: failure.reason,
+          });
           return null;
         }
         if (fresh) {
@@ -273,12 +286,22 @@ export class PortfolioTurnProcessorService {
           fresh && candidates.length === 0 && !ownerRequest
             ? current.approvedRecovery
             : null;
-        const recovery = approved && !(await alreadyAcknowledgedRecovery(tx, scope, lease.turnId, approved.version))
-          ? approved
-          : null;
-        if (approved && !recovery) this.logger.debug({ event: 'PORTFOLIO_V2_REPEAT_RECOVERY_SUPPRESSED', turnId: lease.turnId });
+        const recovery =
+          approved && !(await alreadyAcknowledgedRecovery(tx, scope, lease.turnId, approved.version))
+            ? approved
+            : null;
+        if (approved && !recovery)
+          this.logger.debug({
+            event: 'PORTFOLIO_V2_REPEAT_RECOVERY_SUPPRESSED',
+            turnId: lease.turnId,
+          });
         if (fresh && (candidates.length > 0 || recovery)) {
-          const answered = new Set(candidates.flatMap((unit) => unit.spanIds));
+          const covered = new Set(candidates.flatMap((unit) => unit.spanIds));
+          const nonResolving = proposal && !recovery
+            ? clarificationSpans(proposal.analysis.accepted, candidates)
+            : [];
+          const pending = new Set(nonResolving);
+          const answered = new Set([...covered].filter((id) => !pending.has(id)));
           await tx.responseObligation.createMany({
             data: context.inbound.map((span) => ({
               ...scope,
@@ -305,7 +328,7 @@ export class PortfolioTurnProcessorService {
             : candidates.map((unit) => unit.text).join('\n\n');
           const deliveredSpanIds = recovery
             ? context.inbound.map((span) => span.id)
-            : [...answered];
+            : [...covered];
           const evidenceIds = recovery
             ? [
                 `approved-recovery:${scope.clinicId}:${String(recovery.version)}`,
@@ -425,6 +448,7 @@ export class PortfolioTurnProcessorService {
               ? { memoryActionResults: citedMemoryActionResults }
               : {}),
             ...(recovery ? { approvedRecoveryVersion: recovery.version } : {}),
+            ...(nonResolving.length ? { nonResolvingSpanIds: nonResolving } : {}),
             ...(proposal?.verificationMode === 'SERVER_GREETING' && !recovery
               ? { verificationMode: proposal.verificationMode }
               : {}),
@@ -459,7 +483,13 @@ export class PortfolioTurnProcessorService {
           new Set(),
         );
         // Unsupported, unavailable or stale proposals retain durable obligations.
-        this.logger.warn({ event: 'PORTFOLIO_V2_TURN_DEFERRED', turnId: lease.turnId, reason: !fresh ? 'context_blocked' : failure?.reason ?? (proposal ? 'verification_rejected' : 'model_unavailable') });
+        this.logger.warn({
+          event: 'PORTFOLIO_V2_TURN_DEFERRED',
+          turnId: lease.turnId,
+          reason: !fresh
+            ? 'context_blocked'
+            : failure?.reason ?? (proposal ? 'verification_rejected' : 'model_unavailable'),
+        });
         await deferTurnWithObligations(
           tx,
           scope,

@@ -38,6 +38,7 @@ export const committedReplyPlanSchema = z.strictObject({
   actionResults: z.array(bookingActionResultSchema).optional(),
   memoryActionResults: z.array(memoryActionResultSchema).optional(),
   approvedRecoveryVersion: z.number().int().positive().optional(),
+  nonResolvingSpanIds: z.array(z.string()).min(1).optional(),
   verificationMode: z.literal('SERVER_GREETING').optional(),
   envelopes: z
     .array(
@@ -235,6 +236,7 @@ export class PortfolioFrozenReplyService {
     if (parsed.data.approvedRecoveryVersion !== undefined) {
       const recovery = current.approvedRecovery;
       if (
+        parsed.data.nonResolvingSpanIds !== undefined ||
         recovery?.version !== parsed.data.approvedRecoveryVersion ||
         recovery.text !== text ||
         parsed.data.envelopes.length !== 1 ||
@@ -274,6 +276,29 @@ export class PortfolioFrozenReplyService {
           where: { clinicId, messageId },
         })) === 0
       );
+    }
+    const nonResolving = parsed.data.nonResolvingSpanIds ?? [];
+    if (nonResolving.length) {
+      if (
+        parsed.data.approvedRecoveryVersion !== undefined ||
+        parsed.data.verificationMode !== undefined ||
+        new Set(nonResolving).size !== nonResolving.length ||
+        nonResolving.some((id) => !envelopes.some((item) => item.spanIds.includes(id)))
+      ) return false;
+      const pending = await tx.responseObligation.findMany({
+        where: {
+          clinicId,
+          conversationId: link.conversationId,
+          contactId: link.turn.contactId,
+          sourceSpanId: { in: nonResolving },
+          state: { in: ['OPEN', 'DELIVERY_FAILED_NEEDS_RECOVERY'] },
+        },
+        select: { sourceSpanId: true },
+      });
+      if (nonResolving.some((id) => !pending.some((item) => item.sourceSpanId === id))) return false;
+      if (await tx.portfolioObligationEnvelope.count({
+        where: { clinicId, messageId, obligation: { sourceSpanId: { in: nonResolving } } },
+      })) return false;
     }
     const source = new Set([
       ...current.inbound.map((span) => span.id),
