@@ -52,6 +52,7 @@ import type { TurnLease } from './durable-turn-store.js';
 import { areTurnRevisionsEqual, type TurnRevision } from './turn-foundation.js';
 import { ContextBuilder } from './context-builder.js';
 import type { TurnScope } from './turn-scope.js';
+import { classifyTurnFailure } from './turn-recovery-policy.js';
 
 export interface TurnModelProposal {
   analysis: ReturnType<typeof validateAnalysis>;
@@ -182,9 +183,12 @@ export class PortfolioTurnModelService {
       costReportedCalls: 0,
       providerCostCredits: 0,
     };
+    let lastCall: Parameters<NonNullable<Parameters<typeof requestStructuredAnswer>[7]>>[0] | undefined;
+    let analysisReceived = false;
     const report: NonNullable<Parameters<typeof requestStructuredAnswer>[7]> = (
       call,
     ) => {
+      lastCall = call;
       usage.providerCalls++;
       if (call.stage.includes('verification')) {
         usage.verificationOutcome = call.outcome;
@@ -225,6 +229,7 @@ export class PortfolioTurnModelService {
           report,
         ),
       );
+      analysisReceived = true;
       const spans = new Set([
         ...inbound.map((span) => span.id),
         ...context.obligations
@@ -706,14 +711,18 @@ export class PortfolioTurnModelService {
         candidates,
         deliveryAuthorized: false as const,
       };
-    } catch (error) {
-      usage.replyOutcome = signal.aborted ? 'deadline' : 'generation_unusable';
+    } catch {
+      const failure = classifyTurnFailure(lastCall?.stage, lastCall?.outcome, analysisReceived, signal.aborted);
+      usage.replyOutcome = failure.reason === 'rate_limited' || failure.reason === 'internal_error'
+        ? 'provider_error'
+        : failure.reason;
       this.logger.warn({
         event: 'PORTFOLIO_V2_MODEL_UNAVAILABLE',
-        reason: usage.replyOutcome,
+        reason: failure.reason,
+        retryable: failure.retryable,
         turnId: lease.turnId,
       });
-      throw error;
+      throw failure;
     } finally {
       await finishPortfolioAiAttempt(
         this.database.client,

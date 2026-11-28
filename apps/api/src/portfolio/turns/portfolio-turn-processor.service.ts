@@ -15,7 +15,7 @@ import { OutboundMessageService } from '../../whatsapp/outbound/outbound-message
 import { committedReplyPlanSchema } from './portfolio-frozen-reply.service.js';
 import { PortfolioTurnModelService } from './portfolio-turn-model.service.js';
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service.js';
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import { ContextBuilder } from './context-builder.js';
@@ -23,10 +23,12 @@ import { DurableTurnStore, assertCurrentLease } from './durable-turn-store.js';
 import { deferTurnWithObligations } from './response-obligation-store.js';
 import { lockTurnLane, type TurnScope } from './turn-scope.js';
 import { isTurnRevisionCurrent } from './turn-foundation.js';
+import { alreadyAcknowledgedRecovery, requeueTransientTurn, TurnModelFailure } from './turn-recovery-policy.js';
 
 /** Runtime preparation and accountable recovery; not answer authorization. */
 @Injectable()
 export class PortfolioTurnProcessorService {
+  private readonly logger = new Logger(PortfolioTurnProcessorService.name);
   private readonly workerId = `portfolio-turn-${randomUUID()}`;
   constructor(
     private readonly database: DatabaseService,
@@ -147,9 +149,13 @@ export class PortfolioTurnProcessorService {
       scope,
       lease,
     );
+    let failure: TurnModelFailure | undefined;
     const proposal =
       context.status === 'READY'
-        ? await this.models.evaluate(scope, context, lease).catch(() => null)
+        ? await this.models.evaluate(scope, context, lease).catch((error: unknown) => {
+            failure = error instanceof TurnModelFailure ? error : new TurnModelFailure('internal_error', false);
+            return null;
+          })
         : null;
     const readResults = proposal
       ? proposal.readResults.filter((read) =>
@@ -224,6 +230,14 @@ export class PortfolioTurnProcessorService {
             lease.turnId,
             citedMemoryActionResults,
           ));
+        if (
+          fresh && failure?.retryable && current.status === 'READY' &&
+          !current.hasCommittedActionResults &&
+          await requeueTransientTurn(tx, scope, lease)
+        ) {
+          this.logger.warn({ event: 'PORTFOLIO_V2_TRANSIENT_REQUEUED', turnId: lease.turnId, reason: failure.reason });
+          return null;
+        }
         if (fresh) {
           await tx.conversationTurn.update({
             where: { id: lease.turnId },
@@ -255,10 +269,14 @@ export class PortfolioTurnProcessorService {
           });
         }
         const candidates = proposal?.candidates ?? [];
-        const recovery =
+        const approved =
           fresh && candidates.length === 0 && !ownerRequest
             ? current.approvedRecovery
             : null;
+        const recovery = approved && !(await alreadyAcknowledgedRecovery(tx, scope, lease.turnId, approved.version))
+          ? approved
+          : null;
+        if (approved && !recovery) this.logger.debug({ event: 'PORTFOLIO_V2_REPEAT_RECOVERY_SUPPRESSED', turnId: lease.turnId });
         if (fresh && (candidates.length > 0 || recovery)) {
           const answered = new Set(candidates.flatMap((unit) => unit.spanIds));
           await tx.responseObligation.createMany({
@@ -441,6 +459,7 @@ export class PortfolioTurnProcessorService {
           new Set(),
         );
         // Unsupported, unavailable or stale proposals retain durable obligations.
+        this.logger.warn({ event: 'PORTFOLIO_V2_TURN_DEFERRED', turnId: lease.turnId, reason: !fresh ? 'context_blocked' : failure?.reason ?? (proposal ? 'verification_rejected' : 'model_unavailable') });
         await deferTurnWithObligations(
           tx,
           scope,
