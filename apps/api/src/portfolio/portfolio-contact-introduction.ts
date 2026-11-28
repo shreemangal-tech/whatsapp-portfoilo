@@ -62,6 +62,6 @@ export function savedCustomerIdentityOutcome(
   return saved &&
     saved.length <= 120 &&
     /^[\p{L}\p{M}]+(?:[ .’'-][\p{L}\p{M}]+)*$/u.test(saved)
-    ? `Your saved name is ${saved}.`
+    ? `I have your name as ${saved}.`
     : 'I don’t have your name saved yet. You can reply with ‘My name is …’ if you’d like.';
 }

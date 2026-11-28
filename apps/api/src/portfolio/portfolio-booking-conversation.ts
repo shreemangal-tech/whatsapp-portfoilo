@@ -120,6 +120,8 @@ export const invalidMeetingPurpose =
   'Enter a short meeting reason (3–500 characters), or reply MENU.';
 export const requestMeetingEmail =
   'What email address should the owner use for this meeting? Reply MENU to exit.';
+export const requestMeetingPurposeWithCompany =
+  'What would you like to discuss? Reply MENU to go back.';
 export const requestMeetingPurpose =
   'What would you like to discuss? If this is for a company, please include its name. Reply MENU to go back.';
 export const bookingSlotUnavailable =
@@ -154,7 +156,7 @@ export const bookingSideQuestionFallback =
   'I could not answer that from the published business information. Reply OWNER to ask the business, or continue with your selection.';
 
 export function noMatchingBookingSlotsReply(isoDate: string): string {
-  return `No open times match ${formatFriendlyIsoDate(isoDate)}. Send another date (like "tomorrow" or "Dec 5") or try "morning" or "afternoon".`;
+  return `No open times match ${formatFriendlyIsoDate(isoDate)}. Please send a different date.`;
 }
 
 export function closestBookingSlotsReply(
@@ -239,11 +241,11 @@ export async function bookingTypeSelected(
   slots: (meetingTypeId: string, date: string) => Promise<string[]>,
 ) {
   if (preference && preference !== 'AMBIGUOUS') {
-    const entry = bookingDateOptions(
+    const entry = await bookingAvailabilityForDate(
       type.id,
-      await slots(type.id, preference.date),
       timezone,
       preference,
+      slots,
     );
     return { ...entry, reply: `${type.name}\n${entry.reply}` };
   }
@@ -254,6 +256,61 @@ export async function bookingTypeSelected(
         ? ambiguousBookingDatePrompt
         : selectedMeetingTypePrompt(type.name, timezone),
   };
+}
+
+export async function bookingAvailabilityForDate(
+  meetingTypeId: string,
+  timezone: string,
+  preference: BookingPreference,
+  slots: (meetingTypeId: string, date: string) => Promise<string[]>,
+  requestedDaySlots?: string[],
+) {
+  const daySlots =
+    requestedDaySlots ?? (await slots(meetingTypeId, preference.date));
+  const requested = bookingDateOptions(
+    meetingTypeId,
+    daySlots,
+    timezone,
+    preference,
+  );
+  // A broad time preference can miss even when the date has openings.
+  const date = new Date(`${preference.date}T00:00:00Z`);
+  if (requested.state.stage === 'SLOT' || !Number.isFinite(date.getTime()))
+    return requested;
+  if (daySlots.length) {
+    const otherTimes = bookingDateOptions(meetingTypeId, daySlots, timezone, {
+      date: preference.date,
+    });
+    return {
+      ...otherTimes,
+      reply: `No open times match your preferred time on ${formatFriendlyIsoDate(preference.date)}. Other openings that day:
+${otherTimes.reply}`,
+    };
+  }
+  // Search a bounded number of calendar dates. The existing slot query
+  // applies local hours, closures, booking limits and occupied time.
+  for (let offset = 0; offset < 7; offset += 1) {
+    date.setUTCDate(date.getUTCDate() + 1);
+    const nextDate = date.toISOString().slice(0, 10);
+    const openings = await slots(meetingTypeId, nextDate);
+    if (!openings.length) continue;
+    const alternative = bookingDateOptions(meetingTypeId, openings, timezone, {
+      ...preference,
+      date: nextDate,
+    });
+    const available =
+      alternative.state.stage === 'SLOT'
+        ? alternative
+        : bookingDateOptions(meetingTypeId, openings, timezone, {
+            date: nextDate,
+          });
+    return {
+      ...available,
+      reply: `No openings on ${formatFriendlyIsoDate(preference.date)}. Here are the next available options:
+${available.reply}`,
+    };
+  }
+  return requested;
 }
 
 export function bookingDateOptions(
@@ -299,14 +356,16 @@ export function selectedMeetingTypePrompt(
 ): string {
   return preference
     ? `Got it — ${name}. Check open times for ${formatFriendlyIsoDate(preference.date)}? Reply YES, or send another day (like "tomorrow" or "Dec 5").`
-    : `Got it — ${name}. Which day would you like to meet? Try "tomorrow", "Monday afternoon", or "Dec 5 at 3 PM".`;
+    : `Let’s find a time for ${name}. Which day would you like to meet? You can say “tomorrow”, “Monday afternoon”, or “Dec 5 at 3 PM”.`;
 }
 
 export function selectedMeetingSlotPrompt(
   slot: string,
   timezone: string,
+  knownName?: string,
 ): string {
-  return `You picked ${portfolioBookingTime(new Date(slot), timezone)}. What is your name?`;
+  const detail = knownName ? requestMeetingEmail : 'What is your name?';
+  return `You’ve selected ${portfolioBookingTime(new Date(slot), timezone)}. ${detail}`;
 }
 
 export function meetingClockOnly(instant: string, timezone: string): string {

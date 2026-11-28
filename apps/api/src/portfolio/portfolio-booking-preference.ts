@@ -38,16 +38,16 @@ const monthIndexByToken: Record<string, number> = {
   december: 12,
 };
 
-const monthTokenPattern =
-  '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
-const dayFirstMonthRegex = new RegExp(
-  `(?:^|\\s)(\\d{1,2})(?:st|nd|rd|th)?\\s+(${monthTokenPattern})(?:,?\\s+(\\d{4}))?(?=\\s|[,.!?]|$)`,
-  'gu',
-);
-const monthFirstDayRegex = new RegExp(
-  `(?:^|\\s)(${monthTokenPattern})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?(?=\\s|[,.!?]|$)`,
-  'gu',
-);
+// Accept unambiguous month prefixes in chat, including partially typed names.
+const monthPrefixes = new Map<string, number>();
+for (const [name, month] of Object.entries(monthIndexByToken)) {
+  for (let length = 3; length <= name.length; length++) {
+    monthPrefixes.set(name.slice(0, length), month);
+  }
+}
+const monthTokenPattern = Array.from(monthPrefixes.keys()).join('|');
+const dayToken = String.raw`(\d{1,2})(?:st|nd|rd|th)?`;
+const namedDatePattern = String.raw`(?:^|\s)(?:${dayToken}\s+(${monthTokenPattern})|(${monthTokenPattern})\s+${dayToken})(?:,?\s+(\d{4}))?(?=\s|[,.!?]|$)`;
 
 function parseCalendarDate(
   dayNumber: number,
@@ -91,49 +91,25 @@ function parseCalendarDate(
   return candidate;
 }
 
-function parseNamedMonthDate(
-  dayNumber: number,
-  monthToken: string,
-  explicitYear: number | undefined,
-  today: DateTime,
-  timezone: string,
-): DateTime | null {
-  const month = monthIndexByToken[monthToken];
-  if (!month) return null;
-  return parseCalendarDate(dayNumber, month, explicitYear, today, timezone);
-}
-
 function extractNamedMonthDates(
   input: string,
   today: DateTime,
   timezone: string,
 ): DateTime[] {
-  const results: DateTime[] = [];
-  for (const match of input.matchAll(
-    new RegExp(dayFirstMonthRegex.source, 'gu'),
-  )) {
-    const parsed = parseNamedMonthDate(
-      Number(match[1]),
-      match[2] ?? '',
-      match[3] ? Number(match[3]) : undefined,
+  const dates: DateTime[] = [];
+  for (const match of input.matchAll(new RegExp(namedDatePattern, 'gu'))) {
+    const month = monthPrefixes.get(match[2] ?? match[3] ?? '');
+    if (!month) continue;
+    const date = parseCalendarDate(
+      Number(match[1] ?? match[4]),
+      month,
+      match[5] ? Number(match[5]) : undefined,
       today,
       timezone,
     );
-    if (parsed) results.push(parsed);
+    if (date) dates.push(date);
   }
-  for (const match of input.matchAll(
-    new RegExp(monthFirstDayRegex.source, 'gu'),
-  )) {
-    const parsed = parseNamedMonthDate(
-      Number(match[2]),
-      match[1] ?? '',
-      match[3] ? Number(match[3]) : undefined,
-      today,
-      timezone,
-    );
-    if (parsed) results.push(parsed);
-  }
-  return results;
+  return dates;
 }
 
 export {

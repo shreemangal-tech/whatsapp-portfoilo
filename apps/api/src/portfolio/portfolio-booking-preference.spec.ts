@@ -68,6 +68,17 @@ describe('Portfolio booking preferences', () => {
     },
   );
 
+  it.each(['30 nove 1 pm', '30 Nov 1 pm', 'Nove 30 at 1 pm'])(
+    'keeps the requested time in %s',
+    (text) => {
+      expect(parseBookingPreference(text, now, 'Asia/Kolkata')).toEqual({
+        date: '2026-11-30',
+        from: 780,
+        until: 781,
+      });
+    },
+  );
+
   it('accepts explicit bookings with an affirmative lead-in', () => {
     expect(isNaturalBookingRequest('Yes I want a meeting')).toBe(true);
     expect(isNaturalBookingRequest('Yes please request a meeting')).toBe(true);

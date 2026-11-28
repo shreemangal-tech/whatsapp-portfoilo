@@ -2569,15 +2569,19 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           'What would you like to build?',
           0,
         ],
-        ['Ok i want website of ecommerce', 'website of ecommerce', 1],
+        [
+          'Ok i want website of ecommerce',
+          'What would you like the project to achieve?',
+          1,
+        ],
         [
           'Do you know which type of site i want ?',
-          'Your saved project requirement is: website of ecommerce.',
+          'You mentioned “website of ecommerce”.',
           0,
         ],
         [
           "No I don't have any examples I just want talk to your owner",
-          'Your request to speak with the owner has been saved.',
+          'I’ve passed your request to the owner.',
           1,
         ],
         [
@@ -2827,7 +2831,8 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         deliver
           ? {
               status: 'SENT',
-              textBody: expect.stringContaining('saved') as unknown,
+              textBody:
+                'I’ve passed your request to the owner. They can reply here.',
             }
           : {
               status: 'FAILED',
@@ -3329,6 +3334,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           question: string;
           priorConversation?: { role: string; text: string }[];
           ownerFollowUpRequired?: boolean;
+          customerContext?: { requirement?: string };
           facts?: { id: number; answer: string }[];
         };
         const verification =
@@ -3337,13 +3343,9 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         const isFollowUp = input.question === followUp;
         if (isFollowUp) {
           if (reference) {
-            expect(input.facts).toEqual(
-              expect.arrayContaining([
-                expect.objectContaining({
-                  id: 1,
-                  answer: expect.stringContaining(reference) as unknown,
-                }),
-              ]),
+            expect(input.customerContext?.requirement).toBe(reference);
+            expect(input.facts?.find(({ id }) => id === 1)?.answer).toContain(
+              'What would you like the project to achieve?',
             );
           }
           expect(input.priorConversation).toEqual(
@@ -4471,7 +4473,20 @@ describe('outbound WhatsApp persistence and dispatch', () => {
 
       await database.client.conversation.update({
         where: { id: conversationId },
-        data: { botState: 'PORTFOLIO_MENU', botContextJson: {} },
+        data: {
+          botState: 'PORTFOLIO_MENU',
+          botContextJson: {
+            flow: 'BUSINESS_WHATSAPP_V1',
+            stage: 'MENU',
+            updatedAt: new Date().toISOString(),
+            customerMemory: {
+              businessName: {
+                value: 'DMT',
+                source: 'wamid.saved-customer-company',
+              },
+            },
+          },
+        },
       });
       const direct = await receiveContactText(
         'Please schedule meeting Tommorow at 3 pm',
@@ -4492,31 +4507,78 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           where: { clinicId, meetingTypeId: typeId },
         }),
       ).toBe(0);
+      const unavailableDate = new Date(direct.occurredAt);
+      unavailableDate.setUTCDate(unavailableDate.getUTCDate() + 1);
+      const unavailableDay = unavailableDate.toISOString().slice(0, 10);
+      await database.client.portfolioCalendar.update({
+        where: { clinicId },
+        data: {
+          policyJson: { ...openCalendarPolicy, closedDates: [unavailableDay] },
+        },
+      });
+      const nextDay = new Date(unavailableDate);
+      nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      const alternativeInstant = `${nextDay.toISOString().slice(0, 10)}T15:00:00.000Z`;
+      const unavailable = await receiveContactText('Tommorow at 3pm');
+      if (!unavailable.job) throw new Error('Expected next-day alternatives.');
+      await processor.process(unavailable.job);
+      await expect(
+        database.client.message.findUniqueOrThrow({
+          where: { id: unavailable.job.messageId },
+        }),
+      ).resolves.toMatchObject({
+        status: 'SENT',
+        textBody: expect.stringMatching(
+          /No openings on[\s\S]*next available options[\s\S]*1\. 3:00 PM/,
+        ) as unknown,
+      });
+      await expect(
+        database.client.conversation.findUniqueOrThrow({
+          where: { id: conversationId },
+        }),
+      ).resolves.toMatchObject({
+        botContextJson: {
+          stage: 'SLOT',
+          date: alternativeInstant.slice(0, 10),
+          slotChoices: [alternativeInstant],
+        },
+      });
       for (const [message, nextPrompt] of [
-        ['1', 'What is your name?'],
-        ['Customer A', 'What email address'],
+        ['1', 'What email address'],
         ['customer@example.com', 'What would you like to discuss?'],
         ['Website discussion', 'until the business owner approves it'],
       ] as const) {
         const turn = await receiveContactText(message);
         if (!turn.job) throw new Error('Expected a booking intake reply.');
         await processor.process(turn.job);
-        await expect(
-          database.client.message.findUniqueOrThrow({
-            where: { id: turn.job.messageId },
-          }),
-        ).resolves.toMatchObject({
+        await processor.process(turn.job);
+        const delivered = await database.client.message.findUniqueOrThrow({
+          where: { id: turn.job.messageId },
+        });
+        expect(delivered).toMatchObject({
           status: 'SENT',
           textBody: expect.stringContaining(nextPrompt) as unknown,
         });
+        if (message === 'customer@example.com')
+          expect(delivered.textBody).not.toContain('include its name');
       }
       await expect(
         database.client.portfolioMeeting.findMany({
           where: { clinicId, meetingTypeId: typeId },
-          select: { status: true, purpose: true },
+          select: {
+            status: true,
+            purpose: true,
+            customerName: true,
+            startsAt: true,
+          },
         }),
       ).resolves.toEqual([
-        { status: 'PENDING', purpose: 'Website discussion' },
+        {
+          status: 'PENDING',
+          purpose: 'Website discussion',
+          customerName: 'Customer A',
+          startsAt: new Date(alternativeInstant),
+        },
       ]);
 
       await database.client.conversation.update({
@@ -4603,7 +4665,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
           }),
         ).resolves.toMatchObject({
           status: 'SENT',
-          textBody: 'Your saved name is Customer A.',
+          textBody: 'I have your name as Customer A.',
         });
         expect(
           await database.client.portfolioInquiryEvent.count({
@@ -4619,7 +4681,7 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       expect(namePrompt?.facts).toEqual([
         expect.objectContaining({
           id: 1,
-          answer: 'Your saved name is Customer A.',
+          answer: 'I have your name as Customer A.',
         }),
       ]);
       expect(namePrompt).not.toHaveProperty('providerBusiness');

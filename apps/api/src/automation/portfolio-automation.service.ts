@@ -47,7 +47,7 @@ import { PortfolioMeetingsService } from '../portfolio/portfolio-meetings.servic
 import {
   ambiguousBookingDatePrompt,
   ambiguousBookingSlotPrompt,
-  bookingDateOptions,
+  bookingAvailabilityForDate,
   bookingDatePrompt,
   bookingEntry,
   bookingActionPrompt,
@@ -79,6 +79,7 @@ import {
   portfolioMoveBookingPrompt,
   requestMeetingEmail,
   requestMeetingPurpose,
+  requestMeetingPurposeWithCompany,
   selectedMeetingSlotPrompt,
   bookingTypeSelected,
 } from '../portfolio/portfolio-booking-conversation.js';
@@ -388,10 +389,24 @@ export class PortfolioAutomationService {
         incoming = pendingQuestion ?? 'menu';
       }
     }
+    const preference =
+      content.type === 'TEXT'
+        ? parseBookingPreference(incoming, occurredAt, timezone)
+        : null;
+    const stateAgeMs = previous.success
+      ? occurredAt.getTime() - Date.parse(previous.data.updatedAt)
+      : Infinity;
+    // A delayed date reply only resumes an availability lookup. Slot picks
+    // and confirmation actions still use the shorter interactive session.
+    const resumesDateQuestion =
+      previous.success &&
+      previous.data.stage === 'DATE' &&
+      preference !== null &&
+      stateAgeMs < 24 * 60 * 60_000;
     const activeState =
       previous.success &&
-      occurredAt.getTime() - Date.parse(previous.data.updatedAt) < SESSION_MS &&
-      occurredAt.getTime() >= Date.parse(previous.data.updatedAt)
+      stateAgeMs >= 0 &&
+      (stateAgeMs < SESSION_MS || resumesDateQuestion)
         ? previous.data
         : null;
     const initial: State = {
@@ -402,10 +417,6 @@ export class PortfolioAutomationService {
     const skipName =
       awaitingName && /^(?:skip|no thanks|prefer not to say)$/iu.test(incoming);
     if (skipName) incoming = previous.data.pendingQuestion ?? 'menu';
-    const preference =
-      content.type === 'TEXT'
-        ? parseBookingPreference(incoming, occurredAt, timezone)
-        : null;
     const normalized = incoming.toLowerCase();
     const numberReply = /^(\d+)[.)]?$/.exec(incoming)?.[1];
     let next = contact || skipName ? initial : (activeState ?? initial);
@@ -680,8 +691,8 @@ export class PortfolioAutomationService {
           previous.data.customerMemory?.serviceInterest?.value)
         : undefined;
       reply = savedRequirement
-        ? `Your saved project requirement is: ${savedRequirement}.`
-        : 'I do not have your project requirement saved yet. What would you like to build?';
+        ? `You mentioned “${savedRequirement}”.`
+        : 'I don’t have the project details yet. What would you like to build?';
       portfolioAiSource = sourceMessageId;
       portfolioAiWorkflow = true;
     } else if (isAssistantIdentityQuestion(incoming)) {
@@ -773,10 +784,10 @@ export class PortfolioAutomationService {
       const company = remembered.businessName?.value;
       const companyContext = company ? ` for ${company}` : '';
       reply = requirement
-        ? `I've saved what you want to build${companyContext} (${requirement}). What would you like it to do? You can also request a meeting.`
+        ? `Thanks for sharing the project details${companyContext}. What would you like the project to achieve? You can also request a meeting.`
         : company
-          ? `I've saved the details you shared for ${company}. Would you like to request a meeting or add anything else?`
-          : 'I have noted your requirements. Would you like to discuss them here or request a meeting?';
+          ? `Thanks for sharing the details for ${company}. Is there anything else you’d like us to know? You can also request a meeting.`
+          : 'Thanks for sharing those details. What would you like help with next? You can also request a meeting.';
       portfolioAiSource = sourceMessageId;
       portfolioAiWorkflow = true;
     } else if (intent === 'TALK_TO_OWNER' && sourceMessageId) {
@@ -797,8 +808,7 @@ export class PortfolioAutomationService {
         incoming,
       );
       next = initial;
-      reply =
-        'Your request to speak with the owner has been saved. The owner can reply to you here. You can also request a meeting in this chat.';
+      reply = 'I’ve passed your request to the owner. They can reply here.';
       portfolioAiSource = sourceMessageId;
       portfolioAiWorkflow = true;
     } else if (intent === 'WELCOME' || intent === 'TALK_TO_OWNER') {
@@ -1274,7 +1284,9 @@ export class PortfolioAutomationService {
             stage: 'MEETING_PURPOSE',
             meetingCustomerEmail: email.data,
           };
-          reply = requestMeetingPurpose;
+          reply = knownCompany
+            ? requestMeetingPurposeWithCompany
+            : requestMeetingPurpose;
         }
       } else if (!next.meetingCustomerName || !next.meetingCustomerEmail) {
         next = initial;
@@ -1393,11 +1405,11 @@ export class PortfolioAutomationService {
       } else if (!requested) {
         reply = bookingDatePrompt;
       } else {
-        const entry = bookingDateOptions(
+        const entry = await bookingAvailabilityForDate(
           type.id,
-          await findBookingSlots(type.id, requested.date),
           policy.timezone,
           requested,
+          findBookingSlots,
         );
         delete next.preference;
         next = { ...next, ...entry.state };
@@ -1425,8 +1437,20 @@ export class PortfolioAutomationService {
             next = { ...next, stage: 'CHANGE_CONFIRM', slot: selected };
             reply = portfolioMoveBookingPrompt(new Date(selected), timezone);
           } else {
-            next = { ...next, stage: 'NAME', slot: selected };
-            reply = selectedMeetingSlotPrompt(selected, policy.timezone);
+            const savedName = meetingNameSchema.safeParse(knownCustomerName);
+            next = savedName.success
+              ? {
+                  ...next,
+                  stage: 'MEETING_EMAIL',
+                  slot: selected,
+                  meetingCustomerName: savedName.data,
+                }
+              : { ...next, stage: 'NAME', slot: selected };
+            reply = selectedMeetingSlotPrompt(
+              selected,
+              policy.timezone,
+              savedName.data,
+            );
           }
         } else if (preference === 'AMBIGUOUS') {
           reply =
@@ -1475,24 +1499,29 @@ export class PortfolioAutomationService {
               : (next.page ?? 0) + direction,
             date,
           );
-          next = listing.choices.length
-            ? {
-                ...next,
-                date,
-                ...(requested ? { preference: requested } : {}),
-                page: listing.page,
-                slotChoices: listing.choices,
-              }
-            : {
-                ...next,
-                stage: 'DATE',
-                meetingTypeId: type.id,
-                slotChoices: [],
-              };
-          if (!listing.choices.length) delete next.preference;
-          reply = usedClosest
-            ? closestBookingSlotsReply(date, listing.text)
-            : listing.text;
+          if (listing.choices.length) {
+            next = {
+              ...next,
+              date,
+              ...(requested ? { preference: requested } : {}),
+              page: listing.page,
+              slotChoices: listing.choices,
+            };
+            reply = usedClosest
+              ? closestBookingSlotsReply(date, listing.text)
+              : listing.text;
+          } else {
+            const entry = await bookingAvailabilityForDate(
+              type.id,
+              policy.timezone,
+              requested ?? { date },
+              findBookingSlots,
+              slots,
+            );
+            delete next.preference;
+            next = { ...next, slotChoices: [], ...entry.state };
+            reply = entry.reply;
+          }
         }
       }
     } else {

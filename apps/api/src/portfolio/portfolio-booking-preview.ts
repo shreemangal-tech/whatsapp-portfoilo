@@ -26,7 +26,7 @@ import {
   meetingEmailSchema,
   meetingNameSchema,
   meetingPurposeSchema,
-  noMatchingBookingSlotsReply,
+  bookingAvailabilityForDate,
   onlineBookingUnavailable,
   portfolioSlotList,
   portfolioCancelBookingPrompt,
@@ -304,12 +304,34 @@ export async function previewBookingTurn({
   const candidateSlots = usedClosest
     ? closestPreferredSlots(daySlots, timezone, requested)
     : matching;
-  if (candidateSlots.length === 0 && booking.stage === 'DATE') {
+  if (candidateSlots.length === 0) {
+    const entry = await bookingAvailabilityForDate(
+      booking.meetingTypeId,
+      timezone,
+      requested,
+      slots,
+      daySlots,
+    );
+    if (entry.state.stage === 'DATE') {
+      return {
+        reply: entry.reply,
+        booking: {
+          stage: 'DATE',
+          meetingTypeId: booking.meetingTypeId,
+          ...(booking.sampleMeeting
+            ? { sampleMeeting: booking.sampleMeeting }
+            : {}),
+        },
+      };
+    }
     return {
-      reply: noMatchingBookingSlotsReply(requested.date),
+      reply: entry.reply,
       booking: {
-        stage: 'DATE',
-        meetingTypeId: booking.meetingTypeId,
+        stage: 'SLOT',
+        meetingTypeId: entry.state.meetingTypeId,
+        preference: entry.state.preference,
+        slotChoices: entry.state.slotChoices,
+        page: entry.state.page,
         ...(booking.sampleMeeting
           ? { sampleMeeting: booking.sampleMeeting }
           : {}),

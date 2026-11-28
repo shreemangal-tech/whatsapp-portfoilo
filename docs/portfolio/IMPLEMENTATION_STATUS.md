@@ -791,3 +791,13 @@ Verification passed for 917 API unit tests, 121 PostgreSQL integration tests, si
 The signed inbound workflow can authorize recovery for a saved requirement, customer-specific recall, owner request, or booking and inquiry step. If OpenRouter is unavailable or its wording fails verification, the outbound worker can send that exact application result after the existing freshness, tenant, configuration and messaging checks. Unanswered business questions stay on the owner fallback path. A preferred or offered time still requires the existing booking workflow to complete and recheck availability. The local outage replay uses the reported ecommerce, project recall, owner-request and appointment messages. Production WhatsApp delivery remains unverified.
 
 Verification passed for 920 API unit tests, 122 PostgreSQL integration tests, six API end-to-end checks, and two Chromium owner-preview journeys. API formatting, lint, type checking, and build passed.
+
+## Booking follow-up and saved contact details
+
+When the preferred day has no openings, WhatsApp and the owner preview check up to seven later calendar dates and offer the first day with real bookable slots. When all checked dates are unavailable, the reply asks for a different date. In WhatsApp, slot selection uses a valid saved customer name and asks for email next. The purpose prompt omits the company-name question when the customer already shared it. Owner-approval bookings still send a pending receipt after the purpose is supplied. Instant-booking confirmations use the separate Meta utility template outbox, which requires an approved, configured status template.
+
+Local checks passed for 920 unit tests, 122 PostgreSQL integration tests, six API end-to-end checks and two Chromium owner-preview journeys. The booking replay verified the later offered date, name reuse and one pending receipt. Live delivery for the screenshot remains unverified.
+
+Customer-facing acknowledgements now thank customers for the project details and ask one clear follow-up. The AI composer can still see the saved requirements, and the WhatsApp reply does not need to repeat the customer’s raw wording.
+
+WhatsApp accepts partial month names in booking dates, including “30 nove 1 pm”. A customer answering a pending booking date question within 24 hours can resume a fresh availability lookup. Existing slot selections and confirmations retain their interactive expiry. Local routing tests replay the 1 PM request and a date-only answer after 183 minutes. Live WhatsApp delivery for these messages remains unverified.
