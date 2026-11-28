@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { PrismaClient } from '@clinic/database';
+import type { DatabaseService } from '../../database/database.service.js';
+import { readAvailabilityRequests } from './turn-availability.js';
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import {
   actionJournalSchema,
@@ -26,15 +27,17 @@ const storedSchema = z.object({
   memoryActionResults: z.array(memoryActionResultSchema).optional().default([]),
 });
 
-/** Read-only recovery evidence. This never restores a mutation authorization
- * receipt or invokes an executor. Stale/legacy/incomplete bindings fail closed.
+/** Reconstruct response evidence without restoring a mutation authorization
+ * receipt or invoking a mutation executor. Only public calendar reads and their
+ * turn snapshots may be refreshed. Stale/invalid bindings fail closed.
  */
 export async function loadTurnActionRecovery(
-  db: PrismaClient,
+  database: DatabaseService,
   scope: TurnScope,
   lease: TurnLease,
   expected: ReadyTurnContext,
 ) {
+  const db = database.client;
   return withTenantTransaction(db, scope.clinicId, async (tx) => {
     const current = await new ContextBuilder(db).buildInTransaction(
       tx,
@@ -163,6 +166,35 @@ export async function loadTurnActionRecovery(
       ))
     )
       return null;
-    return { analysis, actionResults, memoryActionResults };
+    const requests = journal.availabilityRequests ?? [];
+    const readIds = new Set<string>();
+    for (const request of requests) {
+      const segment = journal.accepted.find(
+        ({ id }) => id === request.segmentId,
+      );
+      if (!segment) return null;
+      const action = {
+        capability: 'READ_AVAILABILITY',
+        input: { meetingTypeRef: request.meetingTypeId, date: request.date },
+      };
+      if (
+        readIds.has(request.segmentId) ||
+        segment.capability !== 'READ_AVAILABILITY' ||
+        segment.proposalDigest !== actionJournalDigest(action)
+      )
+        return null;
+      readIds.add(request.segmentId);
+    }
+    // Never replay stored slot lists, including a formerly fresh read. Fetch
+    // current public availability for the exact source-bound read arguments.
+    const readResults = await readAvailabilityRequests(
+      database,
+      tx,
+      scope,
+      lease,
+      current,
+      requests,
+    );
+    return { analysis, actionResults, memoryActionResults, readResults };
   });
 }

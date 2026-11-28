@@ -14,6 +14,13 @@ import { areTurnRevisionsEqual, type TurnRevision } from './turn-foundation.js';
 import type { TurnScope } from './turn-scope.js';
 import type { validateAnalysis } from './analysis-contract.js';
 import { calendarOfferChoices } from './turn-calendar-offers.js';
+import type { ReadyTurnContext } from './turn-model-context.js';
+
+interface AvailabilityRequest {
+  segmentId: string;
+  meetingTypeId: string;
+  date: string;
+}
 
 export const availabilityReadSchema = z.strictObject({
   evidenceId: z.string(),
@@ -66,45 +73,109 @@ export async function readTurnAvailability(
       !hasBookableTimings(context.bookingConfiguration.policy)
     )
       return [];
-    const clock = await tx.$queryRaw<
-      { now: Date }[]
-    >`SELECT clock_timestamp() AS now`;
-    const now = clock[0]?.now;
-    if (!now) throw new Error('CONTEXT_CLOCK_UNAVAILABLE');
-    const result: AvailabilityRead[] = [];
-    for (const segment of requests) {
-      if (segment.action.capability !== 'READ_AVAILABILITY') continue;
-      const input = segment.action.input;
-      const slots = await new PortfolioMeetingsService(database).slots(
-        scope.clinicId,
-        { meetingTypeId: input.meetingTypeRef, date: input.date },
-        tx,
-        now,
-      );
-      const value: Omit<AvailabilityRead, 'evidenceId'> = {
-        turnId: lease.turnId,
-        segmentId: segment.id,
-        capability: 'READ_AVAILABILITY',
-        meetingTypeId: input.meetingTypeRef,
-        meetingTypeName: context.bookingConfiguration.meetingTypes.find(
-          (type) => type.id === input.meetingTypeRef,
-        )?.name,
-        date: input.date,
-        timezone: context.bookingConfiguration.timezone,
-        slots,
-        observedAt: now.toISOString(),
-        expiresAt: new Date(now.getTime() + 30_000).toISOString(),
-      };
-      result.push(
-        availabilityReadSchema.parse({
-          evidenceId: evidenceId(scope.clinicId, value),
-          ...value,
-        }),
-      );
-    }
-    await assertCurrentLease(tx, scope, lease);
-    return result;
+    return readAvailabilityRequests(
+      database,
+      tx,
+      scope,
+      lease,
+      context,
+      requests.flatMap((segment) =>
+        segment.action.capability === 'READ_AVAILABILITY'
+          ? [
+              {
+                segmentId: segment.id,
+                meetingTypeId: segment.action.input.meetingTypeRef,
+                date: segment.action.input.date,
+              },
+            ]
+          : [],
+      ),
+    );
   });
+}
+
+/** Internal non-mutating calendar operation; never restores an action receipt.
+ * Recovery passes only source-bound requests from the authorized journal.
+ */
+export async function readAvailabilityRequests(
+  database: DatabaseService,
+  tx: Prisma.TransactionClient,
+  scope: TurnScope,
+  lease: TurnLease,
+  context: ReadyTurnContext,
+  requests: readonly AvailabilityRequest[],
+): Promise<AvailabilityRead[]> {
+  if (
+    context.turnId !== lease.turnId ||
+    context.revisions.leaseFence !== lease.fence.toString()
+  )
+    throw new Error('TURN_READ_SCOPE_MISMATCH');
+  if (
+    !requests.length ||
+    !context.bookingConfiguration.policy ||
+    !hasBookableTimings(context.bookingConfiguration.policy)
+  )
+    return [];
+  if (
+    requests.some(
+      (request) =>
+        !context.bookingConfiguration.meetingTypes.some(
+          (type) => type.id === request.meetingTypeId,
+        ),
+    )
+  )
+    return [];
+  await assertCurrentLease(tx, scope, lease);
+  const [clock] = await tx.$queryRaw<
+    { now: Date }[]
+  >`SELECT clock_timestamp() AS now`;
+  if (!clock) throw new Error('CONTEXT_CLOCK_UNAVAILABLE');
+  const now = clock.now;
+  const result: AvailabilityRead[] = [];
+  for (const request of requests) {
+    const slots = await new PortfolioMeetingsService(database).slots(
+      scope.clinicId,
+      { meetingTypeId: request.meetingTypeId, date: request.date },
+      tx,
+      now,
+    );
+    const value: Omit<AvailabilityRead, 'evidenceId'> = {
+      turnId: lease.turnId,
+      segmentId: request.segmentId,
+      capability: 'READ_AVAILABILITY',
+      meetingTypeId: request.meetingTypeId,
+      meetingTypeName: context.bookingConfiguration.meetingTypes.find(
+        (type) => type.id === request.meetingTypeId,
+      )?.name,
+      date: request.date,
+      timezone: context.bookingConfiguration.timezone,
+      slots,
+      observedAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + 30_000).toISOString(),
+    };
+    result.push(
+      availabilityReadSchema.parse({
+        evidenceId: evidenceId(scope.clinicId, value),
+        ...value,
+      }),
+    );
+  }
+  const turn = await tx.conversationTurn.findFirstOrThrow({
+    where: { ...scope, id: lease.turnId },
+    select: { segments: true },
+  });
+  const prior =
+    turn.segments &&
+    typeof turn.segments === 'object' &&
+    !Array.isArray(turn.segments)
+      ? turn.segments
+      : {};
+  await tx.conversationTurn.update({
+    where: { id: lease.turnId },
+    data: { segments: { ...prior, readResults: result } },
+  });
+  await assertCurrentLease(tx, scope, lease);
+  return result;
 }
 
 /** Re-read under the caller's commit/send transaction; stored digests alone grant nothing. */

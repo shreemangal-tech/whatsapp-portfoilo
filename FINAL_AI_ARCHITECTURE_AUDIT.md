@@ -71,6 +71,16 @@ model text. Both engines reuse the same Meta webhook and provider adapter.
 
 ## Original incident replay
 
+R2-J04 persists actual public calendar read snapshots and journals the exact
+validated type/date arguments alongside mutation results. Recovery re-reads the
+real calendar for those digest-bound requests; it never promotes an old slot
+array, including expired or forged stored data. Existing 30-second freshness,
+independent verification and frozen dispatch checks remain mandatory. Thirteen
+focused PostgreSQL cases passed. Coverage is for independent source groups;
+the shared-span mixed-action limitation is still Priority 2 work. Legacy read
+arguments, rollout compatibility and policy-blocked read outcomes remain open;
+see the persistent report before interpreting this as full recovery acceptance.
+
 The exact inputs were executed as separate signed webhook events:
 
 1. `whats your name ?`

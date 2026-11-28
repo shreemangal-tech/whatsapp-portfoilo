@@ -1106,6 +1106,11 @@ describe('P1 durable turn and context staging integration', () => {
       const read = reads[0];
       if (!read?.slots[0]) throw new Error('Expected actual available slots');
       expect(reads).toHaveLength(1);
+      expect(
+        await db.conversationTurn.findUniqueOrThrow({
+          where: { id: lease.turnId },
+        }),
+      ).toMatchObject({ segments: { readResults: reads } });
       const projection = availabilityReadProjection(read);
       expect(
         projection.localSlots.every((slot) => slot.localDate === date),

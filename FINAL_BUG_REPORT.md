@@ -93,6 +93,16 @@ audit or raw message records were silently deleted to improve acceptance.
 
 ## Remaining release limitations
 
+R2-J04: real public availability reads returned successfully but left no durable
+turn snapshot (7/7 new persistence assertions failed). Actual reads now persist
+under the scoped lease transaction; authorized journals retain public read
+arguments for recovery. Recovery fetches current slots from those digest-bound
+arguments instead of trusting old JSON or extending its expiry. Seven existing
+validation scenarios and six new independent-span recovery scenarios passed,
+including intervening booking, expired/forged snapshots and altered arguments.
+The period-only compound message still triggers the separate single-span rule;
+that production limitation was reproduced and not bypassed in this checkpoint.
+
 Round 2 R2-J01/R2-J02 addresses the unconditional committed-action refusal in
 the V2 model service. Journaled booking outcomes can now be recomposed and
 independently verified from current context and actual committed results,

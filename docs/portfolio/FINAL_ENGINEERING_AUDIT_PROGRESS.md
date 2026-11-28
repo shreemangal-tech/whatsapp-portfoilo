@@ -165,6 +165,64 @@ partial stages and safe pending operation resumption/dependencies; then remainin
 Round 2 priorities and cumulative acceptance/report reconciliation. Do not mark
 the goal or production accepted on this checkpoint alone.
 
+### R2-J04 — durable reads and fresh read recovery (in progress)
+
+Verified starting HEAD 705b98b and clean worktree. Previous goal turn made
+verification progress; the complete Round 2 objective remains active.
+
+Actual RED: all seven PostgreSQL availability cases returned real slots but
+stored turn.segments remained null (audit-r2-read-durability-red.log). Before
+this change, a crash after a memory commit could lose both the executed read
+snapshot and the arguments needed to perform a pending public read. Recovery
+had no authoritative read result and could only leave that intent open.
+
+The authorized source journal now includes optional typed public read arguments
+(segment/type/date), bound to each existing proposal digest. No raw customer
+quotes/subjects are added. Public reads persist their actual result snapshot in
+the same leased transaction. Mutation and read result persistence preserve the
+existing journal and each other. Recovery validates descriptor source/segment/
+capability/digest bindings and uses the normal calendar service to fetch current
+availability, even if the earlier read never ran. It never promotes stored slot
+arrays or restores a mutation receipt. Thirty-second expiry and exact live slot
+revalidation remain unchanged at commit and dispatch; refreshed reads are newly
+observed evidence, not renewal of an old snapshot's authority. No LLM/provider
+call occurs under the transaction locks.
+
+Six recovery cases passed: crash before/after the read, intervening booked slot,
+forged stored read, recomputed-but-expired stored evidence and tampered request
+arguments. The expired evidence first fails the original validator; the fresh
+recovery then succeeds. The forged slot list never reaches composition. Altered
+arguments fail before AI calls. Successful cases compose/independently verify
+both memory and read results and send exactly once; memory stays at one fact/
+revision and recovery creates no appointment. Tests are fixture-provider
+engineering evidence, not semantic intelligence measurements.
+
+Initial combined period-separated message failed all five early cases at the
+existing single-span mixed-read/mutation guard. That is the still-open Priority 2
+root, not a read recovery fix. The Priority 1 matrix explicitly uses independent
+source spans and asserts their distinction; no production parser or guard was
+changed to force the fixture through. Shared-span orchestration still must be
+implemented before full acceptance. Those failed runs remain in
+audit-r2-read-recovery.log; independent-span results are recorded separately.
+
+Focused final read/availability checks: 13/13 (7 existing validation cases + 6
+recovery cases), audit-r2-read-checkpoint.log. API units 1005/1005, strict
+typecheck, full API lint and build passed. Full affected integration passed
+136/136 across turn-store, booking, memory-erasure and webhook files (93.39 s,
+audit-r2-read-integration.log). The 13 focused checks are included in that scope,
+not additional unique scenarios. Changed-file formatting and whitespace checks
+passed before commit.
+The initial Python edit failed in the sandbox before touching files; authorized
+execution completed the edit. No verification or permission boundary was bypassed.
+
+Compatibility/risk: legacy journals missing typed read arguments cannot recover
+the missing request from a digest alone; they remain safely partial/deferred.
+Older strict readers reject the new metadata, requiring drain/rollback evidence
+before any rollout. Disabled/request-only calendars currently leave the read
+intent open; supported independent action receipts can still be composed.
+Pending mutation stages, dynamic dependencies and remaining Priority 1–6 work
+remain active. No production access, paid call, live send, merge or deployment.
+
 ### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:

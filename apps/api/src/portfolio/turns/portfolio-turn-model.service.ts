@@ -132,12 +132,7 @@ export class PortfolioTurnModelService {
     // A reclaimed turn with committed side effects is recovery work, not a
     // fresh instruction to execute a second model-generated plan.
     const recovery = context.hasCommittedActionResults
-      ? await loadTurnActionRecovery(
-          this.database.client,
-          scope,
-          lease,
-          context,
-        )
+      ? await loadTurnActionRecovery(this.database, scope, lease, context)
       : null;
     if (context.hasCommittedActionResults && !recovery) {
       this.logger.warn({
@@ -265,7 +260,7 @@ export class PortfolioTurnModelService {
             prepared: true as const,
             draft: recoveryDraft,
             analysis: recovery.analysis,
-            readResults: [],
+            readResults: recovery.readResults,
             memoryActionResults: recovery.memoryActionResults,
             actionResults: recovery.actionResults,
             postActionRevisions: context.revisions,

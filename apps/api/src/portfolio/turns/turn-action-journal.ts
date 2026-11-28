@@ -41,6 +41,15 @@ export const actionJournalSchema = z.strictObject({
     }),
   ),
   unresolvedSpanIds: z.array(z.string()),
+  availabilityRequests: z
+    .array(
+      z.strictObject({
+        segmentId: z.string(),
+        meetingTypeId: z.uuid(),
+        date: z.iso.date(),
+      }),
+    )
+    .optional(),
   stages: z.strictObject({
     booking: stageSchema.optional(),
     memory: stageSchema.optional(),
@@ -168,6 +177,17 @@ export function journalActionStage(
         proposalDigest: digest(segment.action),
       })),
       unresolvedSpanIds: analysis.unresolvedSpanIds,
+      availabilityRequests: analysis.accepted.flatMap((segment) =>
+        segment.action.capability === 'READ_AVAILABILITY'
+          ? [
+              {
+                segmentId: segment.id,
+                meetingTypeId: segment.action.input.meetingTypeRef,
+                date: segment.action.input.date,
+              },
+            ]
+          : [],
+      ),
     }),
     stages: {
       ...prior?.stages,

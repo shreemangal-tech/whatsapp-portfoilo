@@ -1,7 +1,15 @@
 import { eraseContactMemory } from '../src/portfolio/turns/memory-store.js';
 import { actionJournalSchema } from '../src/portfolio/turns/turn-action-journal.js';
+import { validateAnalysis } from '../src/portfolio/turns/analysis-contract.js';
+import { turnContextEvidence } from '../src/portfolio/turns/turn-model-context.js';
+import {
+  availabilityReadSchema,
+  readTurnAvailability,
+  validateAvailabilityReads,
+} from '../src/portfolio/turns/turn-availability.js';
+import { executeTurnMemoryAndObjectiveActions } from '../src/portfolio/turns/turn-memory-objective-actions.js';
 import { applyActionAuthorization } from '../src/portfolio/turns/turn-action-authorization.js';
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -151,6 +159,7 @@ interface AnalyzerTurnInput {
     }[];
   }[];
   actionResults?: (BookingActionResult & { confirmed?: boolean })[];
+  memoryActionResults?: { evidenceId: string; segmentId: string }[];
 }
 
 function futureDayIso(daysAhead = 3): string {
@@ -2493,6 +2502,302 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       }),
     ).toBe(1);
   });
+
+  it.each([
+    'before-read',
+    'after-read',
+    'busy',
+    'forged-stored',
+    'expired-stored',
+    'tampered-request',
+  ] as const)(
+    'recovers a committed memory action and fresh calendar evidence (%s)',
+    async (mode) => {
+      const biz = await setupBusiness({ mode: 'INSTANT' });
+      const day = futureDayIso(4);
+      const processor = app.get(PortfolioTurnProcessorService);
+      const paused = vi
+        .spyOn(processor, 'processNext')
+        .mockResolvedValue(undefined);
+      let inbound: Awaited<ReturnType<typeof ingestAndProcessTurn>>;
+      try {
+        inbound = await ingestAndProcessTurn(
+          biz,
+          `My company is Orchid.
+Check times on ${day}.`,
+        );
+      } finally {
+        paused.mockRestore();
+      }
+      const message = await db.client.message.findFirstOrThrow({
+        where: { clinicId: biz.clinicId, providerMessageId: inbound.eventId },
+      });
+      const scope = {
+        clinicId: biz.clinicId,
+        contactId: biz.patientId,
+        conversationId: inbound.conversationId,
+      };
+      const store = new DurableTurnStore(db.client);
+      const lease = must(await store.claim(scope, 'mixed-read-crash', 60_000));
+      const before = await new ContextBuilder(db.client).build(scope, lease);
+      if (before.status !== 'READY') throw new Error('Expected ready context');
+      const memorySpan = must(
+        before.inbound.find((span) => span.rawText.includes('Orchid')),
+      );
+      const readSpan = must(
+        before.inbound.find((span) => span.rawText.includes('Check times')),
+      );
+      // This checkpoint exercises independently grouped sources. Period-only
+      // compound spans remain the separate dynamic-orchestration requirement.
+      expect(readSpan.id).not.toBe(memorySpan.id);
+      const quoteStart = must(message.textBody).indexOf('Orchid');
+      const proposed = validateAnalysis(
+        {
+          segments: [
+            {
+              id: 'memory',
+              spanIds: [memorySpan.id],
+              topic: 'Customer company',
+              kind: 'ACTION',
+              evidenceRefs: ['business-profile'],
+              action: {
+                capability: 'RECORD_MEMORY',
+                input: {
+                  field: 'businessName',
+                  sourceSpanId: memorySpan.id,
+                  messageId: message.id,
+                  startUtf16: quoteStart,
+                  endUtf16: quoteStart + 6,
+                  quote: 'Orchid',
+                },
+              },
+            },
+            {
+              id: 'read',
+              spanIds: [readSpan.id],
+              topic: 'Availability',
+              kind: 'ACTION',
+              evidenceRefs: ['business-profile'],
+              action: {
+                capability: 'READ_AVAILABILITY',
+                input: { meetingTypeRef: biz.typeId, date: day },
+              },
+            },
+          ],
+        },
+        {
+          spans: new Set(before.inbound.map(({ id }) => id)),
+          currentSpans: new Set(before.inbound.map(({ id }) => id)),
+          currentSourceRanges: new Map(
+            before.inbound.map((span) => [span.id, span]),
+          ),
+          messages: new Set([message.id]),
+          evidence: new Set(turnContextEvidence(before).keys()),
+          meetingTypes: new Set([biz.typeId]),
+          meetings: new Set(),
+          slots: new Set(),
+          objectives: new Set(),
+          memoryFacts: new Set(),
+        },
+      );
+      expect(proposed.accepted).toHaveLength(2);
+      const plan = applyActionAuthorization(
+        proposed,
+        { decisions: [{ segmentId: 'memory', authorized: true }] },
+        scope,
+        lease,
+      );
+      const outcome = await executeTurnMemoryAndObjectiveActions(
+        db,
+        undefined,
+        scope,
+        lease,
+        plan,
+        before.revisions,
+      );
+      expect(outcome?.memoryActionResults[0]?.status).toBe('RECORDED');
+      const after = await new ContextBuilder(db.client).build(scope, lease);
+      if (after.status !== 'READY')
+        throw new Error('Expected post-memory context');
+      if (mode !== 'before-read') {
+        const initial = await readTurnAvailability(
+          db,
+          scope,
+          lease,
+          plan,
+          after.revisions,
+        );
+        expect(initial).toHaveLength(1);
+      }
+      if (mode === 'busy') {
+        const startsAt = new Date(`${day}T09:00:00.000Z`);
+        const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
+        const calendar = await db.client.portfolioCalendar.findUniqueOrThrow({
+          where: { clinicId: biz.clinicId },
+        });
+        await db.client.portfolioMeeting.create({
+          data: {
+            clinicId: biz.clinicId,
+            calendarId: calendar.id,
+            meetingTypeId: biz.typeId,
+            customerName: 'Collision fixture',
+            customerPhone: '+15559999999',
+            startsAt,
+            endsAt,
+            reservedStartsAt: startsAt,
+            reservedEndsAt: endsAt,
+            status: 'CONFIRMED',
+            idempotencyKey: randomUUID(),
+          },
+        });
+      }
+      if (
+        mode === 'forged-stored' ||
+        mode === 'tampered-request' ||
+        mode === 'expired-stored'
+      ) {
+        const turn = await db.client.conversationTurn.findUniqueOrThrow({
+          where: { id: lease.turnId },
+        });
+        const raw = turn.segments;
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+          throw new Error('Expected journal');
+        const journal = actionJournalSchema.parse(raw.actionJournal);
+        if (mode === 'tampered-request') {
+          const request = must(journal.availabilityRequests?.[0]);
+          request.date = futureDayIso(5);
+        }
+        let expiredRead:
+          ReturnType<typeof availabilityReadSchema.parse> | undefined;
+        if (mode === 'expired-stored') {
+          const read = availabilityReadSchema.parse(
+            Array.isArray(raw.readResults) ? raw.readResults[0] : undefined,
+          );
+          read.observedAt = new Date(
+            Date.parse(read.observedAt) - 60_000,
+          ).toISOString();
+          read.expiresAt = new Date(
+            Date.parse(read.expiresAt) - 60_000,
+          ).toISOString();
+          const { evidenceId: priorId, ...value } = read;
+          expect(priorId).toBeTruthy();
+          read.evidenceId =
+            'availability:' +
+            createHash('sha256')
+              .update(JSON.stringify([biz.clinicId, value]))
+              .digest('hex');
+          expiredRead = read;
+          expect(
+            await db.client.$transaction((tx) =>
+              validateAvailabilityReads(db, tx, biz.clinicId, lease.turnId, [
+                read,
+              ]),
+            ),
+          ).toBe(false);
+        }
+        await db.client.conversationTurn.update({
+          where: { id: lease.turnId },
+          data: {
+            segments: {
+              ...raw,
+              actionJournal: journal,
+              ...(mode === 'forged-stored'
+                ? { readResults: [{ slots: ['2099-01-01T00:00:00.000Z'] }] }
+                : {}),
+              ...(expiredRead ? { readResults: [expiredRead] } : {}),
+            },
+          },
+        });
+      }
+      const calls = stubOpenRouter((schema, input) => {
+        if (schema === 'portfolio_turn_composition') {
+          const read = must(input.readResults?.[0]);
+          const memory = must(input.memoryActionResults?.[0]);
+          if (mode === 'busy')
+            expect(read.slots).not.toContain(`${day}T09:00:00.000Z`);
+          expect(read.slots.every((slot) => slot.startsWith(day))).toBe(true);
+          const slot = must(read.localSlots[0]);
+          return {
+            units: [
+              {
+                id: 'memory-unit',
+                spanIds: [memorySpan.id],
+                evidenceIds: [memory.evidenceId],
+                text: 'Company recorded.',
+              },
+              {
+                id: 'read-unit',
+                spanIds: [readSpan.id],
+                evidenceIds: [read.evidenceId],
+                offeredSlotRefs: [must(slot.slotRef)],
+                text: 'Available option:',
+              },
+            ],
+          };
+        }
+        if (schema === 'portfolio_turn_verification')
+          return {
+            replyAccepted: true,
+            units: [
+              { id: 'memory-unit', accepted: true },
+              { id: 'read-unit', accepted: true },
+            ],
+          };
+        throw new Error(
+          'Recovery must never reanalyze or reauthorize committed memory',
+        );
+      });
+      await db.client.conversationTurn.update({
+        where: { id: lease.turnId },
+        data: {
+          leaseClaimedAt: new Date(Date.now() - 60_000),
+          leaseExpiresAt: new Date(Date.now() - 1000),
+        },
+      });
+      await processor.processNext(scope);
+      await processor.processNext(scope);
+      expect(calls.mock.calls).toHaveLength(
+        mode === 'tampered-request' ? 0 : 2,
+      );
+      expect(
+        await db.client.customerMemoryFact.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(1);
+      expect(
+        await db.client.patient.findUniqueOrThrow({
+          where: { id: biz.patientId },
+        }),
+      ).toMatchObject({ memoryEpoch: 0, memoryRevision: 1 });
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(mode === 'busy' ? 1 : 0);
+      const envelope = await db.client.portfolioTurnEnvelope.findFirst({
+        where: { turnId: lease.turnId },
+      });
+      if (mode === 'tampered-request') {
+        expect(envelope).toBeNull();
+        return;
+      }
+      if (!envelope)
+        throw new Error('Expected recovered memory and availability envelope');
+      const job = {
+        clinicId: biz.clinicId,
+        messageId: envelope.messageId,
+        whatsappConnectionId: biz.connectionId,
+      };
+      await app.get(OutboundMessageProcessor).process(job);
+      await app.get(OutboundMessageProcessor).process(job);
+      expect(metaHttp.requests).toHaveLength(1);
+      expect(
+        await db.client.message.findUniqueOrThrow({
+          where: { id: envelope.messageId },
+        }),
+      ).toMatchObject({ status: 'SENT', outboundSendState: 'ACKNOWLEDGED' });
+    },
+  );
 
   it.each([
     'legacy',
