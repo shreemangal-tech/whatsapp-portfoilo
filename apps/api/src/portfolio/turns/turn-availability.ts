@@ -13,6 +13,7 @@ import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { areTurnRevisionsEqual, type TurnRevision } from './turn-foundation.js';
 import type { TurnScope } from './turn-scope.js';
 import type { validateAnalysis } from './analysis-contract.js';
+import { calendarOfferChoices } from './turn-calendar-offers.js';
 
 export const availabilityReadSchema = z.strictObject({
   evidenceId: z.string(),
@@ -20,6 +21,7 @@ export const availabilityReadSchema = z.strictObject({
   segmentId: z.string().min(1),
   capability: z.literal('READ_AVAILABILITY'),
   meetingTypeId: z.uuid(),
+  meetingTypeName: z.string().min(1).max(100).optional(),
   date: z.iso.date(),
   timezone: z.string().min(1),
   slots: z.array(z.iso.datetime()).max(208),
@@ -84,6 +86,9 @@ export async function readTurnAvailability(
         segmentId: segment.id,
         capability: 'READ_AVAILABILITY',
         meetingTypeId: input.meetingTypeRef,
+        meetingTypeName: context.bookingConfiguration.meetingTypes.find(
+          (type) => type.id === input.meetingTypeRef,
+        )?.name,
         date: input.date,
         timezone: context.bookingConfiguration.timezone,
         slots,
@@ -137,7 +142,11 @@ export async function validateAvailabilityReads(
       expiry <= now.getTime() ||
       expiry - observed !== 30_000 ||
       !policy.data.meetingTypes.some(
-        (type) => type.active && type.id === value.meetingTypeId,
+        (type) =>
+          type.active &&
+          type.id === value.meetingTypeId &&
+          (value.meetingTypeName === undefined ||
+            type.name === value.meetingTypeName),
       )
     )
       return false;
@@ -154,7 +163,16 @@ export async function validateAvailabilityReads(
 }
 
 /** Model projection of public read evidence; no customer or reservation identities. */
-export function availabilityReadProjection(read: AvailabilityRead) {
+export function availabilityReadProjection(
+  read: AvailabilityRead,
+  scope?: Pick<TurnScope, 'clinicId' | 'conversationId'>,
+) {
+  const choices = new Map(
+    (scope ? calendarOfferChoices(scope, [read]) : []).map((choice) => [
+      choice.startsAt,
+      choice,
+    ]),
+  );
   const date = new Intl.DateTimeFormat('en-CA', {
     timeZone: read.timezone,
     year: 'numeric',
@@ -174,6 +192,12 @@ export function availabilityReadProjection(read: AvailabilityRead) {
       startsAt,
       localDate: date.format(new Date(startsAt)),
       localTime: time.format(new Date(startsAt)),
+      ...(choices.has(startsAt)
+        ? {
+            slotRef: choices.get(startsAt)?.slotRef,
+            displayText: choices.get(startsAt)?.displayText,
+          }
+        : {}),
     })),
   };
 }

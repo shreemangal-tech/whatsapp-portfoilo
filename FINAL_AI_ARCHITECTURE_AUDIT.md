@@ -99,3 +99,10 @@ erasure, exact visible-slot subsets, multi-mutation/post-commit reconstruction,
 budget/recovery obligations, 250 reviewed scenarios and real-model/live Meta
 acceptance remain pending the subsequent milestones. The user declined paid
 calls. Hosted CI also remains blocked with no recorded job steps or logs.
+
+M04 follow-up: exact visible-offer provenance is now implemented and locally
+verified (106 affected PostgreSQL tests). Selected real slots are server-rendered
+before independent verification, frozen with exact displayed metadata and
+revalidated at commit/dispatch. Context admits only acknowledged visible choices.
+See `FINAL_BUG_REPORT.md` for the original unshown-slot confirmation and remaining
+multi-mutation, recovery, migration and live-provider risks.

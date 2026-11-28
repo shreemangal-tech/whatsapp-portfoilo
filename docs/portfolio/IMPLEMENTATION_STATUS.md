@@ -20,6 +20,14 @@ These results do not prove deployed behavior or real-model semantic accuracy.
 See the persistent progress report and `FINAL_AI_ARCHITECTURE_AUDIT.md` for the
 trace, failed baseline evidence and remaining chronology/booking/privacy risks.
 
+M04 continuation: a reproduced unshown-slot confirmation defect is fixed through
+server-rendered and independently verified exact offer metadata. Only acknowledged
+visible choices can enter later booking context. Current affected PostgreSQL
+integration passed 106 tests, including queued/failed/uncertain/forged choices
+and pre-dispatch tampering. Full API units passed 993. Broader multi-mutation,
+post-mutation recovery, migration/rollback and live-model acceptance remain open.
+Production remains BLOCKED; see `FINAL_BUG_REPORT.md` and the progress report.
+
 Milestone progress and current failures are tracked in
 [FINAL_ENGINEERING_AUDIT_PROGRESS.md](FINAL_ENGINEERING_AUDIT_PROGRESS.md).
 M01 (`ef3ee89`) fixes a reproduced per-language false-rejection gap in the offline

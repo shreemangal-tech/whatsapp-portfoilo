@@ -11,6 +11,12 @@ import {
 } from '../portfolio-whatsapp-menu.js';
 import { businessAssistantItemSchema } from '@clinic/contracts';
 import { z } from 'zod';
+import {
+  calendarOfferSchema,
+  offeredSlotRef,
+  validateCalendarOffers,
+} from './turn-calendar-offers.js';
+export { offeredSlotRef } from './turn-calendar-offers.js';
 import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { buildTurnSpans } from './turn-foundation.js';
 import {
@@ -28,13 +34,19 @@ function hash(value: unknown): string {
 
 const storedReadResultsSchema = z.object({
   envelopes: z.array(
-    z.object({ messageId: z.uuid(), evidenceIds: z.array(z.string()) }),
+    z.object({
+      messageId: z.uuid(),
+      evidenceIds: z.array(z.string()),
+      text: z.string(),
+      calendarOffers: z.array(calendarOfferSchema).optional(),
+    }),
   ),
   readResults: z
     .array(
       z.object({
         evidenceId: z.string(),
         meetingTypeId: z.uuid(),
+        meetingTypeName: z.string().optional(),
         timezone: z.string().min(1),
         slots: z.array(z.iso.datetime()),
         observedAt: z.iso.datetime(),
@@ -42,23 +54,6 @@ const storedReadResultsSchema = z.object({
     )
     .optional(),
 });
-
-export function offeredSlotRef(
-  clinicId: string,
-  conversationId: string,
-  meetingTypeId: string,
-  startsAt: string,
-): string {
-  return (
-    'slot:' +
-    createHash('sha256')
-      .update(
-        JSON.stringify([clinicId, conversationId, meetingTypeId, startsAt]),
-      )
-      .digest('hex')
-      .slice(0, 32)
-  );
-}
 
 function formatLocalInstant(instant: Date, timezone: string) {
   const date = new Intl.DateTimeFormat('en-CA', {
@@ -375,6 +370,7 @@ export class ContextBuilder {
                 status: true,
                 providerMessageId: true,
                 outboundSendStartedAt: true,
+                outboundSendState: true,
                 createdAt: true,
               },
             },
@@ -450,25 +446,44 @@ export class ContextBuilder {
         );
         if (!parsedPlan.success || !parsedPlan.data.readResults) continue;
         for (const read of parsedPlan.data.readResults) {
-          if (!activeMeetingTypes.has(read.meetingTypeId)) continue;
+          if (
+            !activeMeetingTypes.has(read.meetingTypeId) ||
+            read.meetingTypeName !==
+              booking.meetingTypes.find(
+                (type) => type.id === read.meetingTypeId,
+              )?.name
+          )
+            continue;
           // A staged or uncertain offer is not a prior customer-visible offer.
           // A successful provider send must have begun before the new input,
           // and its exact frozen envelope must cite this availability result.
-          const acknowledged = priorTurn.envelopes.some(
-            ({ message }) =>
+          const visible = new Set<string>();
+          for (const { message } of priorTurn.envelopes) {
+            const acknowledged =
               message.providerMessageId !== null &&
+              message.outboundSendState === 'ACKNOWLEDGED' &&
               ['SENT', 'DELIVERED', 'READ'].includes(message.status) &&
               message.outboundSendStartedAt !== null &&
               message.outboundSendStartedAt <= firstCurrent &&
-              (!tombstoneWatermark || message.createdAt > tombstoneWatermark) &&
-              parsedPlan.data.envelopes.some(
-                (envelope) =>
-                  envelope.messageId === message.id &&
-                  envelope.evidenceIds.includes(read.evidenceId),
-              ),
-          );
-          if (!acknowledged) continue;
-          for (const slotIso of read.slots) {
+              (!tombstoneWatermark || message.createdAt > tombstoneWatermark);
+            if (!acknowledged) continue;
+            const envelope = parsedPlan.data.envelopes.find(
+              (item) => item.messageId === message.id,
+            );
+            if (
+              !envelope ||
+              !validateCalendarOffers(
+                scope,
+                parsedPlan.data.readResults,
+                envelope,
+              )
+            )
+              continue;
+            for (const offer of envelope.calendarOffers ?? [])
+              if (offer.readEvidenceId === read.evidenceId)
+                visible.add(offer.startsAt);
+          }
+          for (const slotIso of visible) {
             const instant = new Date(slotIso);
             if (Number.isNaN(instant.getTime()) || instant <= now) continue;
             const slotRef = offeredSlotRef(

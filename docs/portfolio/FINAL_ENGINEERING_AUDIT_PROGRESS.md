@@ -252,6 +252,74 @@ accuracy, total ordering of equal timestamps, exact offered-slot visibility,
 advanced memory/erasure and recovery acceptance. No production runtime, credential,
 model, quota or business-specific routing change was made.
 
+## M04 — exact customer-visible calendar offers (in progress)
+
+M03 commit `e197f39` is pushed. AUD-009 is a reproduced release blocker:
+`context-builder.ts` promoted every slot in a cited read after any matching
+envelope was acknowledged, even when the exact text displayed only one slot.
+`audit-m04-hidden-slot-red.log` shows a model-proposed unshown second slot was
+actually **CONFIRMED** in PostgreSQL. Fixture authorization was deliberately
+permissive to test the server boundary; no production tenant was affected.
+
+Current minimal repair introduces typed offer references and server-rendered
+rows before independent verification of the exact text. References are selected
+only from scoped real availability reads; labels use the configured meeting name,
+date, owner's IANA timezone and actual UTC offset. Exact offer metadata is frozen
+with its outbound envelope and validated against read evidence and displayed
+rows at commit and immediately before dispatch. Context promotes only those
+exact choices after provider acknowledgement, not the whole read result.
+Unknown/duplicate/foreign proposals fail closed. No new webhook, scheduling
+engine, migration, provider, quota increase or business-specific reply was added.
+
+Changed paths: `turn-calendar-offers.ts` / `.spec.ts`, `context-builder.ts`,
+`turn-availability.ts`, `portfolio-turn-model.service.ts`,
+`portfolio-turn-processor.service.ts`, `portfolio-frozen-reply.service.ts`, and
+`test/p2-booking-actions.integration-spec.ts` under the existing API directories.
+
+Executed so far: eight offer-domain adversarial unit cases passed; initial API
+typecheck passed. The first broad affected run was **95 passed / 4 failed** of
+99 tests. Three failures exposed an unnecessary empty metadata property on
+non-calendar candidates, which is now omitted to preserve their exact original
+contract. The hidden-slot case was rejected _earlier_ than its initial expected
+SLOT_UNAVAILABLE executor result. Its final regression asserts no mutation,
+no reply falsely claiming success, zero additional provider sends and an OPEN
+source obligation. Four more variants cover queued, failed, uncertain and forged
+offer metadata. Final verification is still running; do not call M04 complete.
+
+Compatibility/remaining risks: older stored replies without exact offer metadata
+cannot authorize slot reuse and need a new availability offer. Existing
+informational/frozen replies remain compatible. Retain safe drain/rollback and
+live model-schema checks before rollout. Subsecond provider timestamp ambiguity,
+same-span multiple mutations, complete post-mutation reconstruction/recovery and
+independent real-model semantic selection remain separate unverified risks.
+The user has not authorized paid calls or production access.
+
+### M04 verification checkpoint
+
+`audit-m04-verified-integration.log`: **106/106 across three complete files**.
+This includes eight added integration cases: five unsafe-offer states, and three
+post-verification metadata/text tampering cases with zero provider calls.
+`audit-m04-negative-offers.log`: five focused rejection cases passed; 23 tests
+excluded by its filter are not counted as additional passes. API units passed
+993 across 88 files; direct offer unit suite passed eight. Current API typecheck
+and build passed. Final full API lint and whole-workspace formatting passed.
+
+The intermediate uncertainty fixture used nonexistent message status values;
+compiler and Prisma rejected it. It was corrected from the actual schema to
+QUEUED message status with UNCERTAIN send state. Final 106/106 includes this case.
+No unsafe state was accepted or counted as passing before execution.
+See [FINAL_BUG_REPORT.md](../../FINAL_BUG_REPORT.md) for the reproduced unshown-slot
+confirmation, changed paths, failed runs and remaining M04 acceptance risks.
+
+M04's visible-offer checkpoint is locally verified. The full milestone remains
+acceptance-incomplete for these source-inspected constraints: shared groups in
+`analysis-contract.ts` reject `mutations > 1` or mixed mutation/read groups;
+`portfolio-turn-model.service.ts` returns null on reclaimed turns with committed
+action results. Existing validator/no-replay tests verify safe refusal, not
+successful compound-request fulfillment or complete response reconstruction.
+The source ledger/action journal needs further recovery evaluation in M06;
+those limits were not bypassed to finish the slot-provenance fix.
+
 ## Remaining milestones and evidence
 
 | Milestone | Required work                                                                                         | Status      |

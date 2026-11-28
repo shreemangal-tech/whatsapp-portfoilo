@@ -11,6 +11,7 @@ import {
   type MemoryActionResult,
 } from './turn-memory-objective-actions.js';
 import { validateAvailabilityReads } from './turn-availability.js';
+import { validateCalendarOffers } from './turn-calendar-offers.js';
 import { OutboundMessageService } from '../../whatsapp/outbound/outbound-message.service.js';
 import { committedReplyPlanSchema } from './portfolio-frozen-reply.service.js';
 import { PortfolioTurnModelService } from './portfolio-turn-model.service.js';
@@ -348,6 +349,23 @@ export class PortfolioTurnProcessorService {
                 `approved-recovery:${scope.clinicId}:${String(recovery.version)}`,
               ]
             : [...new Set(candidates.flatMap((unit) => unit.evidenceIds))];
+          const calendarOffers = recovery
+            ? []
+            : [
+                ...new Map(
+                  candidates
+                    .flatMap((unit) => unit.calendarOffers ?? [])
+                    .map((offer) => [offer.slotRef, offer]),
+                ).values(),
+              ];
+          if (
+            !validateCalendarOffers(scope, readResults, {
+              text,
+              evidenceIds,
+              calendarOffers,
+            })
+          )
+            throw new Error('TURN_CALENDAR_OFFER_INVALID');
           const staged = await this.outbound.stageAutomationMessage(tx, {
             clinicId: scope.clinicId,
             conversationId: scope.conversationId,
@@ -474,6 +492,7 @@ export class PortfolioTurnProcessorService {
                 text,
                 spanIds: deliveredSpanIds,
                 evidenceIds,
+                ...(calendarOffers.length ? { calendarOffers } : {}),
               },
             ],
           });

@@ -1,6 +1,10 @@
 import { turnContextEvidence } from './turn-model-context.js';
 import { deterministicGreeting } from './turn-reply-verification.js';
 import {
+  calendarOfferSchema,
+  validateCalendarOffers,
+} from './turn-calendar-offers.js';
+import {
   bookingActionResultSchema,
   validateBookingActionResults,
 } from './turn-booking-actions.js';
@@ -47,6 +51,7 @@ export const committedReplyPlanSchema = z.strictObject({
         text: z.string().min(1).max(4096),
         spanIds: z.array(z.string()).min(1),
         evidenceIds: z.array(z.string()).min(1),
+        calendarOffers: z.array(calendarOfferSchema).max(208).optional(),
       }),
     )
     .min(1),
@@ -99,6 +104,16 @@ export class PortfolioFrozenReplyService {
     )
       return false;
     const reads = parsed.data.readResults ?? [];
+    if (
+      !envelopes.every((envelope) =>
+        validateCalendarOffers(
+          { clinicId, conversationId: link.conversationId },
+          reads,
+          envelope,
+        ),
+      )
+    )
+      return false;
     const actions = parsed.data.actionResults ?? [];
     const memoryActions = parsed.data.memoryActionResults ?? [];
     const allowPendingHandoff = memoryActions.some(

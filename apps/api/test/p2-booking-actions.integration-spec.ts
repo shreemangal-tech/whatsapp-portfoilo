@@ -19,6 +19,8 @@ import { DatabaseService } from '../src/database/database.service.js';
 import { PortfolioApprovedRecoveryService } from '../src/portfolio/portfolio-approved-recovery.service.js';
 import { PortfolioMeetingsService } from '../src/portfolio/portfolio-meetings.service.js';
 import { PortfolioTurnPlannerService } from '../src/portfolio/portfolio-turn-planner.service.js';
+import { calendarOfferChoices } from '../src/portfolio/turns/turn-calendar-offers.js';
+import { committedReplyPlanSchema } from '../src/portfolio/turns/portfolio-frozen-reply.service.js';
 import {
   ContextBuilder,
   offeredSlotRef,
@@ -137,7 +139,12 @@ interface AnalyzerTurnInput {
     segmentId: string;
     available: boolean;
     slots: string[];
-    localSlots: { startsAt: string; localDate: string; localTime: string }[];
+    localSlots: {
+      startsAt: string;
+      localDate: string;
+      localTime: string;
+      slotRef?: string;
+    }[];
   }[];
   actionResults?: (BookingActionResult & { confirmed?: boolean })[];
 }
@@ -538,6 +545,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
             id: 'u-read',
             spanIds: [span.id],
             evidenceIds: [read.evidenceId],
+            offeredSlotRefs: read.localSlots
+              .slice(0, slotCount)
+              .map((slot) => must(slot.slotRef)),
             text: `Consultation is available on ${times} UTC.`,
           },
         ],
@@ -1188,6 +1198,242 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       }),
     ).toBe(0);
   });
+
+  it.each([
+    'UNSHOWN',
+    'QUEUED',
+    'FAILED',
+    'UNCERTAIN',
+    'FORGED_METADATA',
+  ] as const)(
+    'rejects confirmation without an acknowledged visible offer: %s',
+    async (scenario) => {
+      const biz = await setupBusiness({ mode: 'INSTANT' });
+      const day = futureDayIso(3);
+      let offered = false;
+      let hiddenStart: string | undefined;
+      let hiddenRef = '';
+      let resultStatus: string | undefined;
+      stubOpenRouter((schemaName, input) => {
+        if (!offered) {
+          if (schemaName === 'portfolio_turn_composition')
+            hiddenStart =
+              input.readResults?.[0]?.slots[
+                scenario === 'UNSHOWN' || scenario === 'FORGED_METADATA' ? 1 : 0
+              ];
+          return buildReadAvailabilityReply(
+            schemaName,
+            input,
+            biz.typeId,
+            day,
+            1,
+          );
+        }
+        const span = must(input.spans[0]);
+        if (schemaName === 'portfolio_turn_analysis')
+          return {
+            analysis: {
+              segments: [
+                {
+                  id: 'hidden-slot',
+                  spanIds: [span.id],
+                  topic: 'Requested booking',
+                  kind: 'ACTION',
+                  evidenceRefs: ['business-profile'],
+                  action: {
+                    capability: 'CONFIRM_BOOKING',
+                    input: { slotRef: hiddenRef, confirmationSpanId: span.id },
+                  },
+                },
+              ],
+            },
+            units: [],
+          };
+        if (schemaName === 'portfolio_turn_composition') {
+          const action = must(input.actionResults?.[0]);
+          resultStatus = action.status;
+          return {
+            units: [
+              {
+                id: 'hidden-result',
+                spanIds: [span.id],
+                evidenceIds: [action.evidenceId],
+                text:
+                  action.status === 'CONFIRMED'
+                    ? `Confirmed on ${must(action.localDate)} at ${must(action.localStart)} UTC.`
+                    : 'That selected time cannot be booked.',
+              },
+            ],
+          };
+        }
+        return {
+          replyAccepted: true,
+          units: [{ id: 'hidden-result', accepted: true }],
+        };
+      });
+      const offer = await (
+        scenario === 'QUEUED' ? ingestAndProcessTurn : sendAvailabilityOffer
+      )(biz, `What times are available on ${day}?`);
+      const unseen = must(hiddenStart);
+      if (scenario === 'UNSHOWN' || scenario === 'FORGED_METADATA')
+        expect(must(offer.outbound).textBody).not.toContain(
+          unseen.slice(11, 16),
+        );
+      if (scenario === 'FAILED' || scenario === 'UNCERTAIN')
+        await db.client.message.update({
+          where: { id: must(offer.outbound).id },
+          data:
+            scenario === 'FAILED'
+              ? { status: 'FAILED', outboundSendState: 'REJECTED' }
+              : {
+                  status: 'QUEUED',
+                  outboundSendState: 'UNCERTAIN',
+                  providerMessageId: null,
+                },
+        });
+      if (scenario === 'FORGED_METADATA') {
+        const envelope =
+          await db.client.portfolioTurnEnvelope.findUniqueOrThrow({
+            where: {
+              clinicId_messageId: {
+                clinicId: biz.clinicId,
+                messageId: must(offer.outbound).id,
+              },
+            },
+            include: { turn: true },
+          });
+        const plan = committedReplyPlanSchema.parse(
+          envelope.turn.frozenReplyPlan,
+        );
+        const forged = calendarOfferChoices(
+          { clinicId: biz.clinicId, conversationId: offer.conversationId },
+          plan.readResults ?? [],
+        ).find((choice) => choice.startsAt === unseen);
+        await db.client.conversationTurn.update({
+          where: { id: envelope.turnId },
+          data: {
+            frozenReplyPlan: {
+              ...plan,
+              envelopes: plan.envelopes.map((item) => ({
+                ...item,
+                calendarOffers: [must(forged)],
+              })),
+            },
+          },
+        });
+      }
+      hiddenRef = offeredSlotRef(
+        biz.clinicId,
+        offer.conversationId,
+        biz.typeId,
+        unseen,
+      );
+      offered = true;
+      const sends = metaHttp.requests.length;
+      const rejected = await ingestAndProcessTurn(
+        biz,
+        'Please book the first time you offered.',
+      );
+      expect(resultStatus).toBeUndefined();
+      expect(rejected.outbound).toBeNull();
+      expect(metaHttp.requests).toHaveLength(sends);
+      const source = await db.client.message.findFirstOrThrow({
+        where: { clinicId: biz.clinicId, providerMessageId: rejected.eventId },
+      });
+      expect(
+        await db.client.responseObligation.findMany({
+          where: { clinicId: biz.clinicId, sourceMessageId: source.id },
+          select: { state: true },
+        }),
+      ).toEqual([{ state: 'OPEN' }]);
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(0);
+    },
+  );
+
+  it.each(['FORGED_LABEL', 'MISSING_ROW', 'FOREIGN_REF'] as const)(
+    'rejects invalid frozen offer metadata before provider dispatch: %s',
+    async (scenario) => {
+      const biz = await setupBusiness({ mode: 'INSTANT' });
+      const day = futureDayIso(3);
+      stubOpenRouter((schemaName, input) =>
+        buildReadAvailabilityReply(schemaName, input, biz.typeId, day),
+      );
+      const staged = await ingestAndProcessTurn(
+        biz,
+        `Available times on ${day}?`,
+      );
+      const message = must(staged.outbound);
+      const envelope = await db.client.portfolioTurnEnvelope.findUniqueOrThrow({
+        where: {
+          clinicId_messageId: { clinicId: biz.clinicId, messageId: message.id },
+        },
+        include: { turn: true },
+      });
+      const plan = committedReplyPlanSchema.parse(
+        envelope.turn.frozenReplyPlan,
+      );
+      const frozen = must(plan.envelopes[0]);
+      const offer = must(frozen.calendarOffers?.[0]);
+      const text =
+        scenario === 'MISSING_ROW'
+          ? 'The displayed rows were removed.'
+          : frozen.text;
+      const tampered =
+        scenario === 'FORGED_LABEL'
+          ? { ...offer, displayText: 'Invented display label' }
+          : scenario === 'FOREIGN_REF'
+            ? {
+                ...offer,
+                slotRef: offeredSlotRef(
+                  biz.clinicId,
+                  'another-conversation',
+                  biz.typeId,
+                  offer.startsAt,
+                ),
+              }
+            : offer;
+      await db.client.conversationTurn.update({
+        where: { id: envelope.turnId },
+        data: {
+          frozenReplyPlan: {
+            ...plan,
+            envelopes: [{ ...frozen, text, calendarOffers: [tampered] }],
+          },
+        },
+      });
+      if (scenario === 'MISSING_ROW')
+        await db.client.message.update({
+          where: { id: message.id },
+          data: {
+            textBody: text,
+            structuredPayloadJson: {
+              type: 'TEXT',
+              text,
+              portfolioTurnId: envelope.turnId,
+            },
+          },
+        });
+      await app
+        .get(OutboundMessageProcessor)
+        .process(must(outboundQueue.jobs.get(message.id)));
+      expect(metaHttp.requests).toHaveLength(0);
+      expect(
+        await db.client.message.findUniqueOrThrow({
+          where: { id: message.id },
+        }),
+      ).toMatchObject({ status: 'FAILED' });
+      expect(
+        await db.client.responseObligation.findMany({
+          where: { clinicId: biz.clinicId, sourceTurnId: envelope.turnId },
+          select: { state: true },
+        }),
+      ).toEqual([{ state: 'DELIVERY_FAILED_NEEDS_RECOVERY' }]);
+    },
+  );
 
   it('START_BOOKING updates botContextJson without creating a meeting', async () => {
     const biz = await setupBusiness({ mode: 'INSTANT' });
