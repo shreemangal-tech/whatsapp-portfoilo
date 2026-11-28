@@ -577,6 +577,7 @@ export class ContextBuilder {
       // Published configuration describes capabilities, never live availability
       // or a committed appointment. Tools must still read and authorize those.
       bookingConfiguration: {
+        bookable: booking.bookable,
         policy: booking.policy,
         meetingTypes: booking.meetingTypes,
         timezone: booking.timezone,

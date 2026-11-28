@@ -116,6 +116,10 @@ export interface AnalysisReferences {
   messages?: ReadonlySet<string>;
   /** Only newly admitted source spans may authorize a new action. */
   currentSpans?: ReadonlySet<string>;
+  currentSourceRanges?: ReadonlyMap<
+    string,
+    { messageId: string; startUtf16: number; endUtf16: number; rawText: string }
+  >;
 }
 
 /**
@@ -155,9 +159,46 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
     if (
       action.capability !== 'NO_ACTION' &&
       known.currentSpans &&
-      !segment.spanIds.some((id) => known.currentSpans?.has(id))
+      segment.spanIds.some((id) => !known.currentSpans?.has(id))
     )
       return false;
+    const matchesSource = (input: {
+      sourceSpanId: string;
+      messageId?: string | undefined;
+      startUtf16?: number | undefined;
+      endUtf16?: number | undefined;
+      quote?: string | undefined;
+    }) => {
+      if (!known.currentSourceRanges) return true;
+      const source = known.currentSourceRanges.get(input.sourceSpanId);
+      if (!source) return false;
+      if (
+        input.messageId !== undefined &&
+        input.messageId !== source.messageId
+      )
+        return false;
+      if (
+        input.startUtf16 === undefined &&
+        input.endUtf16 === undefined &&
+        input.quote === undefined
+      )
+        return true;
+      if (
+        input.startUtf16 === undefined ||
+        input.endUtf16 === undefined ||
+        input.quote === undefined
+      )
+        return false;
+      return (
+        input.startUtf16 >= source.startUtf16 &&
+        input.endUtf16 <= source.endUtf16 &&
+        input.endUtf16 > input.startUtf16 &&
+        source.rawText.slice(
+          input.startUtf16 - source.startUtf16,
+          input.endUtf16 - source.startUtf16,
+        ) === input.quote
+      );
+    };
     switch (action.capability) {
       case 'READ_AVAILABILITY':
       case 'START_BOOKING':
@@ -201,6 +242,7 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
         return (
           anchored(action.input.sourceSpanId) &&
           messageKnown &&
+          matchesSource(action.input) &&
           action.input.endUtf16 > action.input.startUtf16 &&
           scopeValid
         );
@@ -209,6 +251,7 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
         return (
           known.memoryFacts.has(action.input.factRef) &&
           anchored(action.input.sourceSpanId) &&
+          matchesSource(action.input) &&
           (action.input.messageId === undefined ||
             !known.messages ||
             known.messages.has(action.input.messageId))
@@ -342,6 +385,10 @@ export function unitCoversIntentSegments(
     );
     return (
       related.length > 0 &&
+      (related.length === 1 ||
+        related.every((segment) =>
+          segment.spanIds.every((id) => unit.spanIds.includes(id)),
+        )) &&
       related.every(
         (segment) =>
           segment.action.capability === 'NO_ACTION' ||

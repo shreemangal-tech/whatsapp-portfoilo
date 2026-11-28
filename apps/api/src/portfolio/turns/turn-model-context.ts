@@ -147,6 +147,9 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
     context.workflow,
     new Set(context.bookingConfiguration.meetingTypes.map((type) => type.id)),
   );
+  const redactedByMessage = new Map(
+    context.redactedInbound.map((message) => [message.id, message.text]),
+  );
   return {
     assistantIdentity: portfolioAssistantIdentity,
     businessIdentity: context.businessIdentity,
@@ -170,12 +173,22 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
     customerMeetings: context.customerMeetings,
     offeredSlots: context.offeredSlots,
     behavioralRules: context.behavioralRules,
-    spans: context.inbound.map((span) => ({
-      id: span.id,
-      messageId: span.messageId,
-      startUtf16: span.startUtf16,
-      endUtf16: span.endUtf16,
-    })),
+    spans: context.inbound.map((span) => {
+      const source = redactedByMessage.get(span.messageId);
+      // Do not derive a substring from shifted redaction offsets. If the
+      // whole message changed, keep the redacted currentInputs as context.
+      const rawSource = context.inbound
+        .filter((item) => item.messageId === span.messageId)
+        .map((item) => item.rawText)
+        .join('');
+      return {
+        id: span.id,
+        messageId: span.messageId,
+        startUtf16: span.startUtf16,
+        endUtf16: span.endUtf16,
+        text: source === rawSource ? span.rawText : null,
+      };
+    }),
     currentInputs: context.redactedInbound,
     customerFacts: context.customerFacts.map((fact) => ({
       id: fact.id,
