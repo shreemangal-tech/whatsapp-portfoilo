@@ -39,7 +39,7 @@ export async function persistVerifiedMemory(
     throw new Error('MEMORY_REVISION_CHANGED');
   const tombstones = await tx.customerMemoryTombstone.findMany({
     where: { clinicId: scope.clinicId, contactId: scope.contactId },
-    select: { field: true, sourceWatermark: true },
+    select: { field: true, inquiryId: true, sourceWatermark: true },
   });
   if (tombstones.some((row) => row.field === null)) {
     throw new Error('MEMORY_REDISCLOSURE_POLICY_REQUIRED');
@@ -78,7 +78,9 @@ export async function persistVerifiedMemory(
     proposalSource &&
     tombstones.some(
       (row) =>
-        (row.field === '*' || row.field === proposal.field) &&
+        (row.field === '*' ||
+          (row.field === proposal.field &&
+            (row.inquiryId === null || row.inquiryId === proposal.inquiryId))) &&
         proposalSource.observedAt <= row.sourceWatermark,
     )
   ) {
@@ -104,7 +106,15 @@ export async function persistVerifiedMemory(
       idempotencyKey: proposal.idempotencyKey,
     },
   });
-  if (existing) return existing;
+  if (existing) {
+    if (
+      existing.memoryEpoch !== observed.memoryEpoch ||
+      !['ACTIVE', 'CONFLICT'].includes(existing.status) ||
+      (existing.validUntil && existing.validUntil <= new Date())
+    )
+      throw new Error('MEMORY_SOURCE_REPLAY_STALE');
+    return existing;
+  }
   const active = await tx.customerMemoryFact.findMany({
     where: {
       clinicId: scope.clinicId,
@@ -127,7 +137,11 @@ export async function persistVerifiedMemory(
       value.text === proposal.value.text
     );
   });
-  if (mutation.kind === 'ASSERTION' && same) return same;
+  if (mutation.kind === 'ASSERTION' && same) {
+    if (same.validUntil && same.validUntil <= new Date())
+      throw new Error('MEMORY_SOURCE_REPLAY_STALE');
+    return same;
+  }
   if (
     mutation.kind === 'EXPLICIT_CORRECTION' &&
     !active.some((fact) => fact.id === mutation.priorFactId)
@@ -197,7 +211,7 @@ export async function persistVerifiedMemory(
     data: {
       memoryRevision: { increment: 1 },
       ...(proposal.field === 'customerName'
-        ? { name: proposal.value.text }
+        ? { name: result.status === 'ACTIVE' ? proposal.value.text : null }
         : {}),
     },
   });
@@ -250,18 +264,29 @@ export async function eraseContactMemoryInTransaction(
         clinicId,
         contactId,
         id: options.factId,
+        memoryEpoch: contact.memoryEpoch,
         status: { in: ['ACTIVE', 'CONFLICT'] },
       },
       select: { id: true, field: true, inquiryId: true },
     });
+    if (!targetFact) throw new Error('MEMORY_ERASURE_TARGET_STALE');
+    if (
+      (options.field !== undefined && options.field !== targetFact.field) ||
+      (options.inquiryId !== undefined && options.inquiryId !== targetFact.inquiryId)
+    )
+      throw new Error('MEMORY_ERASURE_SCOPE_INVALID');
   }
 
+  if (options.inquiryId && !options.field && !targetFact)
+    throw new Error('MEMORY_ERASURE_SCOPE_INVALID');
   const effectiveField = options.legacyFullRetraction
     ? null
     : (targetFact?.field ?? options.field ?? '*');
   const effectiveInquiryId = options.legacyFullRetraction
     ? null
-    : (targetFact?.inquiryId ?? options.inquiryId ?? null);
+    : targetFact
+      ? targetFact.inquiryId
+      : (options.inquiryId ?? null);
   const fullContactErase = effectiveField === null || effectiveField === '*';
   const clearsCustomerName =
     fullContactErase || effectiveField === 'customerName';
@@ -287,16 +312,36 @@ export async function eraseContactMemoryInTransaction(
     },
   });
 
-  const factFilter: Prisma.CustomerMemoryFactWhereInput = options.factId
-    ? { clinicId, contactId, id: options.factId }
-    : effectiveField && effectiveField !== '*'
-      ? {
-          clinicId,
-          contactId,
-          field: effectiveField,
-          ...(effectiveInquiryId ? { inquiryId: effectiveInquiryId } : {}),
+  // Singleton values and their superseded versions share one semantic field.
+  // For additive requirements, erase only the selected fact and its ancestors.
+  let factFilter: Prisma.CustomerMemoryFactWhereInput;
+  if (targetFact?.field === 'requirement') {
+    const rows = await tx.customerMemoryFact.findMany({
+      where: { clinicId, contactId, field: targetFact.field, inquiryId: targetFact.inquiryId },
+      select: { id: true, supersededById: true },
+    });
+    const ids = new Set([targetFact.id]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const row of rows) {
+        if (row.supersededById && ids.has(row.supersededById) && !ids.has(row.id)) {
+          ids.add(row.id);
+          changed = true;
         }
-      : { clinicId, contactId };
+      }
+    }
+    factFilter = { clinicId, contactId, id: { in: [...ids] } };
+  } else if (effectiveField && effectiveField !== '*') {
+    factFilter = {
+      clinicId,
+      contactId,
+      field: effectiveField,
+      ...(targetFact || effectiveInquiryId !== null ? { inquiryId: effectiveInquiryId } : {}),
+    };
+  } else {
+    factFilter = { clinicId, contactId };
+  }
 
   await tx.customerMemoryFact.updateMany({
     where: factFilter,

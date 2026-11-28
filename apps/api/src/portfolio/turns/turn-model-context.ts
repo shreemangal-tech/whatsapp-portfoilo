@@ -50,10 +50,16 @@ function safeCustomerName(context: ReadyTurnContext): string | null {
 /** A customer assertion may be recalled, never used as a business claim. */
 export function customerRecallEvidence(context: ReadyTurnContext) {
   const facts = context.customerFacts.flatMap((fact) => {
-    if (fact.status !== 'ACTIVE' || fact.provenance !== 'CUSTOMER_STATED')
-      return [];
+    if (fact.status !== 'ACTIVE') return [];
+    if (fact.inquiryId && !context.objectives.some((item) => item.id === fact.inquiryId)) return [];
+    const expectedKind = fact.provenance === 'CUSTOMER_STATED'
+      ? 'CUSTOMER_STATED_TEXT'
+      : fact.provenance === 'OWNER_CONFIRMED'
+        ? 'OWNER_CORRECTED_TEXT'
+        : null;
+    if (!expectedKind) return [];
     const value = z
-      .object({ kind: z.literal('CUSTOMER_STATED_TEXT'), text: z.string() })
+      .object({ kind: z.literal(expectedKind), text: z.string() })
       .safeParse(fact.value);
     if (!value.success) return [];
     const text = redactConversationContacts(value.data.text);
@@ -199,6 +205,8 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
       inquiryId: fact.inquiryId,
       field: fact.field,
       provenance: fact.provenance,
+      observedAt: fact.observedAt,
+      revision: fact.revision,
       valueText: redactConversationContacts(JSON.stringify(fact.value)),
       sourceSpans: fact.sourceSpans,
     })),
@@ -207,6 +215,9 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
       id: fact.id,
       inquiryId: fact.inquiryId,
       field: fact.field,
+      provenance: fact.provenance,
+      observedAt: fact.observedAt,
+      revision: fact.revision,
       valueText: redactConversationContacts(JSON.stringify(fact.value)),
     })),
     objectives: context.objectives.map((objective) => ({

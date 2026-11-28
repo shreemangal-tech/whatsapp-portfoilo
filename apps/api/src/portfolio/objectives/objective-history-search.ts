@@ -12,7 +12,7 @@ import {
   type TurnLaneOptions,
   type TurnScope,
 } from '../turns/turn-scope.js';
-import { normalizeHistoryTerms } from './history-terms.js';
+import { boundedHistoryTerms } from './history-terms.js';
 
 interface HistoryRow {
   id: string;
@@ -59,7 +59,7 @@ export class ObjectiveHistorySearch {
     options?: TurnLaneOptions,
   ) {
     const size = z.number().int().min(1).max(50).parse(limit);
-    const terms = normalizeHistoryTerms(query);
+    const terms = boundedHistoryTerms(query);
     const { scope, lane } = await lockTurnLane(tx, raw, options);
     const tombstones = await tx.customerMemoryTombstone.findMany({
       where: { clinicId: scope.clinicId, contactId: scope.contactId },
