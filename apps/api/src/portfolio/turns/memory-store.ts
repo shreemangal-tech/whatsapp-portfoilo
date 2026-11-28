@@ -120,7 +120,7 @@ export async function persistVerifiedMemory(
       throw new Error('MEMORY_SOURCE_REPLAY_STALE');
     return existing;
   }
-  const active = await tx.customerMemoryFact.findMany({
+  const stored = await tx.customerMemoryFact.findMany({
     where: {
       clinicId: scope.clinicId,
       contactId: scope.contactId,
@@ -130,6 +130,12 @@ export async function persistVerifiedMemory(
       memoryEpoch: observed.memoryEpoch,
     },
   });
+  const expired = stored.filter(
+    (fact) => fact.validUntil && fact.validUntil <= clock.now,
+  );
+  const active = stored.filter(
+    (fact) => !fact.validUntil || fact.validUntil > clock.now,
+  );
   // Never treat a contradictory quote as permission to overwrite a fact.
   // Explicit correction must use a separately verified mutation handler.
   const same = active.find((fact) => {
@@ -143,10 +149,18 @@ export async function persistVerifiedMemory(
     );
   });
   if (mutation.kind === 'ASSERTION' && same) {
-    if (same.validUntil && same.validUntil <= clock.now)
-      throw new Error('MEMORY_SOURCE_REPLAY_STALE');
     return same;
   }
+  // A newly processed historical source cannot renew an already expired
+  // singleton. Only a new, independently verified post-expiry statement can.
+  if (
+    mutation.kind === 'ASSERTION' &&
+    proposal.field !== 'requirement' &&
+    expired.some(
+      (fact) => fact.validUntil && proposal.observedAt <= fact.validUntil,
+    )
+  )
+    throw new Error('MEMORY_SOURCE_REPLAY_STALE');
   if (
     mutation.kind === 'EXPLICIT_CORRECTION' &&
     !active.some((fact) => fact.id === mutation.priorFactId)
@@ -156,7 +170,7 @@ export async function persistVerifiedMemory(
   // unique ACTIVE singleton index until supersession is atomically committed.
   const status =
     mutation.kind === 'EXPLICIT_CORRECTION' ||
-    (active.length && proposal.field !== 'requirement')
+    (stored.length && proposal.field !== 'requirement')
       ? 'CONFLICT'
       : 'ACTIVE';
   const revision = observed.memoryRevision + 1;
@@ -183,11 +197,16 @@ export async function persistVerifiedMemory(
     },
   });
   let result = fact;
-  if (mutation.kind === 'EXPLICIT_CORRECTION') {
+  if (
+    mutation.kind === 'EXPLICIT_CORRECTION' ||
+    (expired.length && proposal.field !== 'requirement')
+  ) {
     const targets =
-      proposal.field === 'requirement'
-        ? active.filter((item) => item.id === mutation.priorFactId)
-        : active;
+      mutation.kind === 'EXPLICIT_CORRECTION'
+        ? proposal.field === 'requirement'
+          ? active.filter((item) => item.id === mutation.priorFactId)
+          : stored
+        : expired;
     const superseded = await tx.customerMemoryFact.updateMany({
       where: {
         clinicId: scope.clinicId,
@@ -200,10 +219,11 @@ export async function persistVerifiedMemory(
     });
     if (superseded.count !== targets.length)
       throw new Error('MEMORY_CORRECTION_TARGET_STALE');
-    result = await tx.customerMemoryFact.update({
-      where: { id: fact.id },
-      data: { status: 'ACTIVE' },
-    });
+    if (mutation.kind === 'EXPLICIT_CORRECTION' || active.length === 0)
+      result = await tx.customerMemoryFact.update({
+        where: { id: fact.id },
+        data: { status: 'ACTIVE' },
+      });
   }
   const updated = await tx.patient.updateMany({
     where: {

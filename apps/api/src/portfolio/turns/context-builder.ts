@@ -312,7 +312,7 @@ export class ContextBuilder {
     >`SELECT clock_timestamp() AS now`;
     if (!clock) throw new Error('CONTEXT_CLOCK_UNAVAILABLE');
     const now = clock.now;
-    const memory = await tx.customerMemoryFact.findMany({
+    const memoryRows = await tx.customerMemoryFact.findMany({
       where: {
         clinicId: scope.clinicId,
         contactId: scope.contactId,
@@ -324,7 +324,13 @@ export class ContextBuilder {
               { inquiryId: { in: objectives.map((item) => item.id) } },
             ],
           },
-          { OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
+          {
+            OR: [
+              { validUntil: null },
+              { validUntil: { gt: now } },
+              { field: 'customerName', inquiryId: null },
+            ],
+          },
         ],
         status: { in: ['ACTIVE', 'CONFLICT'] },
       },
@@ -338,9 +344,29 @@ export class ContextBuilder {
         observedAt: true,
         revision: true,
         status: true,
+        validUntil: true,
       },
       orderBy: [{ field: 'asc' }, { id: 'asc' }],
     });
+    const memory = memoryRows.filter(
+      (fact) => !fact.validUntil || fact.validUntil > now,
+    );
+    const matchesContactName = (fact: (typeof memoryRows)[number]) =>
+      fact.field === 'customerName' &&
+      fact.inquiryId === null &&
+      fact.value !== null &&
+      typeof fact.value === 'object' &&
+      !Array.isArray(fact.value) &&
+      fact.value.text === lane.patient.name;
+    // The denormalized contact label must not revive an expired memory fact.
+    // Preserve independently maintained contact labels with no matching fact.
+    const customerName =
+      memoryRows.some(
+        (fact) =>
+          matchesContactName(fact) && fact.validUntil && fact.validUntil <= now,
+      ) && !memory.some(matchesContactName)
+        ? null
+        : (lane.patient.name ?? null);
     const conflictKeys = new Set(
       memory
         .filter((fact) => fact.status === 'CONFLICT')
@@ -624,7 +650,7 @@ export class ContextBuilder {
         ],
         ['customerMeetings', hash(customerMeetings)],
         ['offeredSlots', hash(offeredSlots)],
-        ['customerName', hash(lane.patient.name ?? null)],
+        ['customerName', hash(customerName)],
         ['memoryEpoch', String(lane.patient.memoryEpoch)],
       ]),
       leaseFence: fence.toString(),
@@ -649,7 +675,7 @@ export class ContextBuilder {
       },
       customerIdentity: {
         contactId: scope.contactId,
-        name: lane.patient.name ?? null,
+        name: customerName,
         hasPhone: Boolean(lane.patient.whatsappE164),
       },
       customerMeetings,

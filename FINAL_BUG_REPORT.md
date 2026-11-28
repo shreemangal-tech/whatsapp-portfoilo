@@ -59,6 +59,42 @@ UNCERTAIN. No assertion for booking safety or provider non-delivery was disabled
 
 ## Unresolved / not certified
 
+## AUD-010 / AUD-011 — expired memory renewal and identity resurrection
+
+PostgreSQL regressions first failed twice because expired `customerName`
+facts were excluded from memory, while their denormalized `patient.name`
+remained available as CONTACT_RECORD recall evidence. After closing that path,
+the same tests exposed two independent storage failures: a fresh same-value
+statement threw MEMORY_SOURCE_REPLAY_STALE; a fresh different-value statement
+became CONFLICT against an expired singleton.
+
+`memory-store.ts` now distinguishes live from expired facts using database
+time. A verified post-expiry source can atomically supersede expired singleton
+rows before promotion under the existing unique index. Live contradictory
+values still require explicit correction; additive requirements retain their
+separate lineage. Old exact-source replay and a previously unprocessed source
+dated at expiry are rejected without advancing memory revision.
+`context-builder.ts` suppresses a contact label matching only expired name
+memory and hashes the effective identity for dispatch freshness. Independent
+contact labels remain available; expired facts do not enter model memory.
+
+Evidence: `audit-m05-expiry-red.log` (two expired identity failures),
+`audit-m05-replacement-red.log` (stale rejection / false conflict), then
+`audit-m05-integration.log` (37/37 across complete turn-store and memory-erasure
+files). API units 993/993; API strict typecheck and build passed. These are
+offline providers with real disposable PostgreSQL, not paid model results.
+
+Full storage erasure remains acceptance-incomplete: normal contact memory
+erasure retracts structured values and clears specified projections but retains
+raw messages, webhook payloads, inquiry subject/details, audit history and
+ordinary turn journals. The legacy full-retraction option additionally clears
+journals but is not the normal contact erasure path. Source watermark comparisons
+still use provider message time. A trusted ingress chronology and explicit
+retention policy require further work before a full privacy claim. No booking,
+audit or raw message records were silently deleted to improve acceptance.
+
+## Remaining release limitations
+
 - The original live fallback's deployed SHA, tenant engine, provider outcome and
   exact cause remain unavailable; local fixes are not proof of its live cause.
 - Provider-second timestamps do not establish total causal order; do not round

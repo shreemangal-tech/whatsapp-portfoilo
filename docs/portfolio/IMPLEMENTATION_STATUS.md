@@ -843,6 +843,17 @@ WhatsApp accepts partial month names in booking dates, including “30 nove 1 pm
 
 A customer can start a project conversation with a short English or Hinglish request, including “I am looking for a website”. The booking and FAQ workflows continue to handle their own questions. After the project prompt, a short description such as “An online store” can supply the project type and lead to a question about features. Local tests cover the greeting, project intake and provider-outage delivery. Live WhatsApp acceptance remains pending.
 
+## Final audit M05 — 29 November 2026
+
+Expired singleton memory can now be replaced atomically by a new verified
+post-expiry customer statement. Expired name memory cannot reappear through the
+contact label. Historical source replay, live conflicts, correction authority,
+tenant isolation and erasure fences remain enforced. Actual local verification:
+37 PostgreSQL integration tests across complete memory/turn-store files,
+993 API unit tests, API strict typecheck and build passed. Full storage erasure,
+provider-time privacy chronology and live conversation quality remain open.
+Production remains BLOCKED. See FINAL_ENGINEERING_AUDIT_PROGRESS.md for evidence.
+
 ## AI routing for project and capability questions
 
 The contextual planner can retain the stated project while sending the business question to the published-answer workflow. An accepted knowledge intent takes precedence over local project extraction in the menu. Planner output and its completion-token reservation share the same limit, and diagnostic events identify the proposed intent or failed planning outcome. Live verification requires the running release and production turn outcome.

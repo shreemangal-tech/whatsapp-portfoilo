@@ -322,22 +322,37 @@ those limits were not bypassed to finish the slot-provenance fix.
 
 ## Remaining milestones and evidence
 
+### M05 verified expiry checkpoint — 29 November 2026
+
+AUD-010/AUD-011 root causes and paths are documented in the root
+FINAL_BUG_REPORT.md. First PostgreSQL execution failed 2/2 on expired identity;
+after that fix it failed 2/2 on same-value stale rejection and different-value
+false conflict. Final complete memory/turn-store suites passed 37/37, including
+new regressions for post-expiry replacement and pre-expiry source rejection.
+API units passed 993/993; strict typecheck and build passed. No paid calls.
+Full API lint and whole-workspace formatting also passed before this checkpoint commit.
+
+M05 remains PARTIAL: raw message/provider payload/audit retention is not full
+storage erasure; normal erasure retains ordinary turn journals. Provider-time
+watermarks need trusted-ingress chronology review. Existing correction,
+objective scope, owner authorization and stale-delivery tests passed. No security
+or erasure checks were relaxed; no records were destructively purged.
+
 | Milestone | Required work                                                                                         | Status      |
 | --------- | ----------------------------------------------------------------------------------------------------- | ----------- |
-| M02       | Model-runtime parser failure fixed; whole-workspace/hosted CI baseline remains open                   | PARTIAL     |
-| M03       | Runtime selection/context; original four-message trace; published evidence; multilingual continuity   | NOT STARTED |
-| M04       | Tool/booking authorization; exact visible-slot tracking; concurrency; multi-mutation recovery         | NOT STARTED |
-| M05       | Memory/objectives; correction; expiry; legacy reconciliation; complete erasure/replay                 | NOT STARTED |
+| M02       | Local workspace matrix passed as recorded above; hosted CI remains unverified                         | PARTIAL     |
+| M03       | Original and multilingual fixture traces passed; deployed engine and paid semantic quality unverified | PARTIAL     |
+| M04       | Exact visible offers verified; compound mutations and complete recovery remain open                   | PARTIAL     |
+| M05       | Expiry replacement and expired identity fixed; full erasure acceptance remains open                   | PARTIAL     |
 | M06       | Verification/recovery/delivery; budgets; bounded retries; unresolved obligations; uncertain sends     | NOT STARTED |
 | M07       | At least 250 meaningful scenarios in requested categories with independently reviewed actual outcomes | NOT STARTED |
 | M08       | Authorized real-model evaluation; paired performance; Meta pilot; security and final release review   | NOT STARTED |
 
-Full workspace lint/typecheck/units, PostgreSQL integration, API/browser E2E,
-build, dependency audit, containers, chaos and hosted CI were not run in M01.
-The original reported conversation has not been replayed. Real-model testing
-requires an explicitly authorized budget and isolated credentials; live Meta
-acceptance requires a test connection. No provider calls or production access
-occurred. P-001–P-008 and all nine phases retain incomplete acceptance status.
+M02's later local workspace evidence supersedes the initial M01 baseline.
+M03 replayed the original conversation using deterministic provider fixtures;
+that does not establish real-model interpretation quality. Paid calls remain
+unauthorized. Live Meta, production access, hosted CI and remaining release
+requirements remain unverified. P-001–P-008 retain incomplete acceptance status.
 
 ## Final report tracking
 

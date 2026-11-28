@@ -105,6 +105,76 @@ async function fixture() {
 }
 
 describe('P1 durable turn and context staging integration', () => {
+  it.each(['Asha', 'Ravi'])(
+    'replaces an expired singleton from a fresh verified source (%s)',
+    async (nextName) => {
+      const { scope, addMessage } = await fixture();
+      const old = await addMessage('Asha');
+      const fresh = await addMessage(nextName);
+      const historical = await addMessage('Rohan');
+      const expiry = new Date(Date.now() - 60_000);
+      await db.message.update({
+        where: { id: old.id },
+        data: { createdAt: new Date(expiry.getTime() - 60_000) },
+      });
+      await db.message.update({
+        where: { id: historical.id },
+        data: { createdAt: expiry },
+      });
+      await store.stage(scope, [old.id, historical.id, fresh.id]);
+      const lease = await store.claim(scope, 'expired-memory', 60_000);
+      if (!lease) throw new Error('Expected lease');
+      const persist = (messageId: string, quote: string, revision: number) =>
+        withTenantTransaction(db, scope.clinicId, (tx) =>
+          persistVerifiedMemory(
+            tx,
+            scope,
+            lease,
+            { memoryEpoch: 0, memoryRevision: revision },
+            {
+              field: 'customerName',
+              inquiryId: null,
+              messageId,
+              startUtf16: 0,
+              endUtf16: quote.length,
+              quote,
+            },
+          ),
+        );
+      const first = await persist(old.id, 'Asha', 0);
+      await db.customerMemoryFact.update({
+        where: { id: first.id },
+        data: { validUntil: expiry },
+      });
+      const before = await context.build(scope, lease);
+      if (before.status !== 'READY') throw new Error('Expected context');
+      expect(projectTurnModelContext(before).customerIdentity.name).toBeNull();
+      expect(customerRecallEvidence(before)).toEqual([]);
+      await expect(persist(historical.id, 'Rohan', 1)).rejects.toThrow(
+        'MEMORY_SOURCE_REPLAY_STALE',
+      );
+      expect(
+        await db.patient.findUniqueOrThrow({ where: { id: scope.contactId } }),
+      ).toMatchObject({ memoryRevision: 1 });
+      const replacement = await persist(fresh.id, nextName, 1);
+      expect(replacement.status).toBe('ACTIVE');
+      expect(replacement.id).not.toBe(first.id);
+      expect(
+        await db.customerMemoryFact.findUniqueOrThrow({
+          where: { id: first.id },
+        }),
+      ).toMatchObject({ status: 'SUPERSEDED', supersededById: replacement.id });
+      await expect(persist(old.id, 'Asha', 2)).rejects.toThrow(
+        'MEMORY_SOURCE_REPLAY_STALE',
+      );
+      const after = await context.build(scope, lease);
+      if (after.status !== 'READY') throw new Error('Expected context');
+      expect(after.customerIdentity.name).toBe(nextName);
+      expect(after.customerFacts).toHaveLength(1);
+      expect(after.revisions.memoryRevision).toBe(2);
+    },
+  );
+
   it('retains same-provider-second dialogue without including current, future, failed or foreign messages', async () => {
     const { scope, addMessage } = await fixture();
     const other = await fixture();
