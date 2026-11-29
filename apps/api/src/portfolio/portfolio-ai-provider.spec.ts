@@ -120,6 +120,13 @@ describe('AI provider selection and privacy', () => {
     );
     expect(payload.messages[0].content).toContain('capability:"RECORD_MEMORY"');
     expect(payload.messages[0].content).toContain('require exactly one');
+    expect(payload.messages[0].content).toContain('customerFacts.factRef');
+    expect(payload.messages[0].content).toContain(
+      'smallest exact contiguous substring',
+    );
+    expect(payload.messages[0].content).toContain(
+      'never normalize or synthesize',
+    );
     expect(payload.messages[0].content).toContain(
       'use CORRECT_MEMORY with its supplied factRef',
     );

@@ -96,12 +96,20 @@ function parseTurnRequest(bodyText: string): ParsedTurnRequest {
     messages?: { content: string }[];
   };
   const userJson = JSON.parse(body.messages?.[1]?.content ?? '{}') as {
+    customerFacts?: { id: string; factRef: string }[];
+    memoryConflicts?: { id: string; factRef: string }[];
     allowedEvidenceIds?: string[];
     requiredEvidenceBySpan?: Record<string, string[]>;
     spans?: { id: string; messageId: string }[];
     proposedActions?: { id: string }[];
     memoryActionResults?: ParsedTurnRequest['memoryActionResults'];
   };
+  for (const fact of [
+    ...(userJson.customerFacts ?? []),
+    ...(userJson.memoryConflicts ?? []),
+  ]) {
+    expect(fact.factRef).toBe(fact.id);
+  }
   return {
     allowedEvidenceIds: userJson.allowedEvidenceIds ?? [],
     requiredEvidenceBySpan: userJson.requiredEvidenceBySpan ?? {},

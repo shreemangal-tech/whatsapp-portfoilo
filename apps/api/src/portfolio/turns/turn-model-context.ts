@@ -217,6 +217,7 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
     currentInputs: context.redactedInbound,
     customerFacts: context.customerFacts.map((fact) => ({
       id: fact.id,
+      factRef: fact.id,
       inquiryId: fact.inquiryId,
       field: fact.field,
       provenance: fact.provenance,
@@ -228,6 +229,7 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
     customerRecallEvidence: customerRecallEvidence(context),
     memoryConflicts: context.memoryConflicts.map((fact) => ({
       id: fact.id,
+      factRef: fact.id,
       inquiryId: fact.inquiryId,
       field: fact.field,
       provenance: fact.provenance,

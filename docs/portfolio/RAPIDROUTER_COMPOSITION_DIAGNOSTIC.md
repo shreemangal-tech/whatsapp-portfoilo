@@ -2,6 +2,8 @@
 
 Starting commit: 07b53417ae9eb168bdfc0f2984b8a397f4e3c3ce. Provider remained RapidRouter / Together / openai/gpt-oss-120b with low reasoning. Production approval remains BLOCKED. Complete V2 acceptance has NOT passed.
 
+Follow-up: [memory correction acceptance](MEMORY_CORRECTION_ACCEPTANCE.md) records the subsequent successful fresh identity, objective memory, correction/history and multi-intent recall tests, along with the remaining production/deployment blockers. Historical failed results below are preserved.
+
 ## Confirmed composition failure
 
 The original historical raw composition was not retained. A diagnostic recovery of that exact retained synthetic turn reproduced the local acceptance failure while forbidding analysis and action authorization calls. HTTP 200 and JSON/schema parsing succeeded. The returned unit cited fresh customer-memory references for just-mutated facts, invented a publishedFacts: prefix, and omitted the three required committed memory/objective action evidence IDs. Consequently unitCoversIntentSegments and evidence-membership checks rejected it before independent verification. This was an instruction/context alignment defect, not a failed database transaction or an independent verifier rejection.
