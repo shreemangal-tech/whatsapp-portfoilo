@@ -1,0 +1,77 @@
+{
+  "synthetic": true,
+  "analysis": {
+    "segments": [
+      {
+        "id": "seg1",
+        "spanIds": [
+          "184f9d60567c514bb7f5208a3ccf9671296c44f5d4f804a01dc27d4f5c6a2533"
+        ],
+        "topic": "Record customer name and business name",
+        "kind": "ACTION",
+        "evidenceRefs": ["assistant-identity"],
+        "action": {
+          "capability": "RECORD_MEMORY",
+          "input": {
+            "field": "customerName",
+            "sourceSpanId": "184f9d60567c514bb7f5208a3ccf9671296c44f5d4f804a01dc27d4f5c6a2533",
+            "messageId": "33e84fa2-8ab6-434d-add6-bd18cc1ada71",
+            "startUtf16": 11,
+            "endUtf16": 16,
+            "quote": "Rahul"
+          }
+        }
+      },
+      {
+        "id": "seg2",
+        "spanIds": [
+          "184f9d60567c514bb7f5208a3ccf9671296c44f5d4f804a01dc27d4f5c6a2533"
+        ],
+        "topic": "Record business name",
+        "kind": "ACTION",
+        "evidenceRefs": ["assistant-identity"],
+        "action": {
+          "capability": "RECORD_MEMORY",
+          "input": {
+            "field": "businessName",
+            "sourceSpanId": "184f9d60567c514bb7f5208a3ccf9671296c44f5d4f804a01dc27d4f5c6a2533",
+            "messageId": "33e84fa2-8ab6-434d-add6-bd18cc1ada71",
+            "startUtf16": 38,
+            "endUtf16": 50,
+            "quote": "ABC Fashion"
+          }
+        }
+      },
+      {
+        "id": "seg3",
+        "spanIds": [
+          "184f9d60567c514bb7f5208a3ccf9671296c44f5d4f804a01dc27d4f5c6a2533"
+        ],
+        "topic": "Greeting and acknowledgement",
+        "kind": "COURTESY",
+        "evidenceRefs": ["assistant-identity"],
+        "action": {
+          "capability": "NO_ACTION",
+          "input": {}
+        }
+      }
+    ]
+  },
+  "sources": [
+    [
+      "184f9d60567c514bb7f5208a3ccf9671296c44f5d4f804a01dc27d4f5c6a2533",
+      {
+        "id": "184f9d60567c514bb7f5208a3ccf9671296c44f5d4f804a01dc27d4f5c6a2533",
+        "messageId": "33e84fa2-8ab6-434d-add6-bd18cc1ada71",
+        "startUtf16": 0,
+        "endUtf16": 52,
+        "rawText": "My name is Rahul and my company name is ABC Fashion."
+      }
+    ]
+  ],
+  "evidenceIds": [
+    "bf4935d4-76d6-4b6e-aeae-2b0ba4370fc3",
+    "business-profile",
+    "assistant-identity"
+  ]
+}

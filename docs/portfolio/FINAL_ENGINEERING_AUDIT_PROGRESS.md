@@ -4,6 +4,34 @@
 Work one subsystem per milestone. No merge, deployment or paid model evaluation
 is authorized by this report.
 
+## Post-closure focused maintenance — deterministic source evidence
+
+29 November 2026, starting b1e3a84 on codex/reliability-groq-final. Round 2 stays
+closed. New narrowly authorized work resolves unique exact memory quotes inside
+original authorized current spans before independent action review; model offsets
+are hints. No source substitution, ambiguous-match acceptance, weaker validator,
+prompt/model change, migration or added AI stage. Shared-source and transactional
+security remain. Raw model analysis is unchanged; normalized source offsets are
+part of the exact reviewed/journaled plan.
+
+Verified offline: 71 focused resolver/contract/authorization/planner units;
+28 memory/owner-control/erasure/crash integration tests; changed-file lint and
+formatting, API strict typecheck. Captured failing analysis replay is a sanitized
+committed synthetic fixture. Earlier 68/70 failures were the obsolete incorrect-
+offset expectation and inconsistent fixture source length; both are documented
+in GROQ_PROVIDER_IMPLEMENTATION_REPORT.md with unchanged security assertions.
+
+One live synthetic message used 3/5 allowed Groq calls. Both memory proposals had
+wrong model offsets; backend resolved Rahul 11:16 and ABC Fashion 40:51, 20B
+independently approved both, and database verified both ACTIVE facts plus atomic
+memory journal. Composition then hit HTTP 429: limit 8000 TPM, used 4676,
+requested 3348. Stopped immediately; no retry. No customer reply/final response
+verification, so end-to-end acceptance remains incomplete. Reported successful
+usage 5764 prompt + 1108 completion; rejected composition usage unknown; total
+scenario 4289ms. Production remains BLOCKED. See the Groq implementation report
+for exact evidence, tests, raw-vs-normalized proposals and remaining blockers.
+No completed audit was repeated; no merge, deployment or broader test suite.
+
 ## Round 2 — stabilization closed with documented limitations
 
 Instructions read from attachment 7fb66905-526b-40ac-8911-686e4d4cc85b,

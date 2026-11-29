@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { contactFields, objectiveFields } from './memory-policy.js';
+import { resolveSourceQuote } from './source-quote-resolution.js';
 import {
   planTurnActions,
   type ActionResourceReferences,
@@ -213,6 +214,21 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
       segment.spanIds.some((id) => !known.currentSpans?.has(id))
     )
       return false;
+    if (
+      (action.capability === 'RECORD_MEMORY' ||
+        action.capability === 'CORRECT_MEMORY') &&
+      known.currentSourceRanges
+    ) {
+      const input = action.input;
+      const source = known.currentSourceRanges.get(input.sourceSpanId);
+      if (!source || !anchored(input.sourceSpanId)) return false;
+      const resolved = resolveSourceQuote(input.quote, input.messageId, source);
+      if (!resolved) return false;
+      // Zod parsed a separate proposal object. Normalize before semantic review;
+      // never alter the raw response, source, quote, field or authorization.
+      input.startUtf16 = resolved.startUtf16;
+      input.endUtf16 = resolved.endUtf16;
+    }
     const matchesSource = (input: {
       sourceSpanId: string;
       messageId?: string | undefined;

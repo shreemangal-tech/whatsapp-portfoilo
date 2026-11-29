@@ -277,7 +277,6 @@ describe('Generic analyzer proposal boundary', () => {
     for (const input of [
       { ...memory.action.input, messageId: 'message2' },
       { ...memory.action.input, quote: 'Ravi' },
-      { ...memory.action.input, startUtf16: 9 },
     ]) {
       expect(
         validateAnalysis(
@@ -286,6 +285,22 @@ describe('Generic analyzer proposal boundary', () => {
         ).accepted,
       ).toEqual([]);
     }
+    expect(
+      validateAnalysis(
+        {
+          segments: [
+            {
+              ...memory,
+              action: {
+                ...memory.action,
+                input: { ...memory.action.input, startUtf16: 9 },
+              },
+            },
+          ],
+        },
+        scoped,
+      ).accepted,
+    ).toEqual([memory]);
   });
 
   it('requires all shared group spans in one reply unit', () => {
@@ -324,7 +339,7 @@ describe('Generic analyzer proposal boundary', () => {
           {
             messageId: 'message',
             startUtf16: 0,
-            endUtf16: 18,
+            endUtf16: 'My name is Rohan.'.length,
             rawText: 'My name is Rohan.',
           },
         ],

@@ -419,3 +419,88 @@ audit-groq-evidence-instruction-{red,green}.log. Credentials stayed local/ignore
 and temporary process environment was cleared/restored by finally. No live
 WhatsApp or production change. Production remains BLOCKED, including actual
 memory persistence/continuity acceptance.
+
+## Deterministic authorized source-quote resolution — 29 November 2026
+
+Starting source b1e3a84. Confirmed diagnostic root: Groq proposed both facts but
+company offsets 38:50 did not match ABC Fashion at 40:51; shared-source rejection
+then removed the otherwise valid name action. This was source-position mismatch,
+not proof of semantic omission or failed SQL in that diagnostic run.
+
+Implemented source-quote-resolution.ts, a pure local resolver: require the exact
+original source identity/span; find the exact quotation only inside that span;
+accept only one match (including overlapping-match detection); calculate native
+UTF-16 offsets and reject split surrogate pairs or inconsistent source bounds.
+No Unicode normalization, fuzzy match, phrase routing, business-specific rule or
+response exists. Repeated/fabricated/foreign quotes fail closed. Model positions
+remain schema-validated but are hints, not authority for a different source.
+
+analysis-contract.ts applies this normalization to parsed RECORD_MEMORY and
+CORRECT_MEMORY inputs only when authoritative source ranges are available, before
+existing exact-source checks, resource planning and independent authorization.
+It never searches another span/message or changes quote, field, objective,
+provenance or raw model response. Zod's parsed proposal is distinct from raw
+input; regression asserts raw replay fixture remains unchanged. Existing legacy
+reference-only validation without source ranges gains no correction path.
+Semantic review sees and approves the exact normalized plan. The process-local
+receipt, current-span/message/evidence checks, shared-source all-or-nothing
+protections, epoch/revision checks, transactional executors and journal remain.
+No prompt/schema/model/budget change, extra AI stage or database migration.
+
+Offline evidence: captured synthetic analysis replay first failed (zero accepted
+instead of three), then passed with both memory proposals retained and company
+source normalized. Final 71/71 across the resolver, analysis-contract,
+authorization and resource/dependency files. New resolver suite has 30 cases:
+captured multi-fact replay; all existing contact/objective fields; English,
+Hindi, Hinglish and supplementary Unicode; nonzero source-span starts; repeated
+and overlapping quotes; fabricated or normalized text; surrogate splitting;
+foreign/missing/current-source protections; conflicts/shared-source invalidation;
+corrections; and exact-plan authorization/receipt fencing.
+
+First focused run was 68/70: the old wrong-offset rejection assertion was obsolete
+under the requested deterministic correction, and a correction fixture declared
+18 source characters for the actual 17-character My name is Rohan. string.
+Updated only that intended behavior assertion and actual fixture length; foreign
+source/quote/authority checks were retained. Initial changed-file lint found four
+style diagnostics; includes() and explicit callback braces fixed them without
+disabling rules. Final changed-file lint, formatting, API typecheck and whitespace
+checks passed. Existing memory/owner authorization/erasure/crash integration passed
+28/28 in 39.38s using fixture providers and the isolated audit DB. No full suite,
+new feature, broader audit, model switch or cleanup was performed.
+
+Live acceptance: one fresh synthetic Rahul/ABC Fashion message, new isolated DB,
+prior operator-confirmed ZDR/Free tier, unchanged Groq models, maximum five calls.
+Exactly THREE calls were made; stopped immediately on composition HTTP 429.
+
+| Stage                            | Model        | Prompt tokens | Completion tokens | Provider ms | Result                                       |
+| -------------------------------- | ------------ | ------------: | ----------------: | ----------: | -------------------------------------------- |
+| Analysis                         | GPT-OSS 120B |          4097 |              1040 |        2659 | HTTP 200                                     |
+| Independent action authorization | GPT-OSS 20B  |          1667 |                68 |         588 | HTTP 200; both seg1 and seg2 authorized true |
+| Composition                      | GPT-OSS 120B |  Not reported |      Not reported |          54 | HTTP 429; rate_limit_exceeded                |
+
+The model supplied Rahul offsets 0:9 and ABC Fashion offsets 24:36. Authorization
+received backend-resolved 11:16 and 40:51, with original quotes and source IDs
+unchanged. The 20B independently approved each fact. Read-only database inspection
+confirmed BOTH ACTIVE CUSTOMER_STATED facts committed: customerName Rahul
+(revision 1) and businessName ABC Fashion (revision 2), with exact source spans,
+memory epoch 0, patient.name Rahul, RECORDED action results and atomic memory-stage
+journal. The memory mutation was not repeated after the provider rejection.
+
+Known reported usage: 5764 prompt + 1108 completion tokens for successful calls;
+failed composition usage is unknown, not zero. Total scenario latency 4289 ms.
+Groq's exact quota admission values: 8000 TPM limit, 4676 used, 3348 requested,
+rate_limit_exceeded, retry suggestion 180ms. No retry was made. Current turn is
+DEFERRED/CONTEXT_BLOCKED; no customer reply was produced, no simulated Meta send
+occurred and final reply verification was not reached. These prevent claiming
+complete end-to-end live acceptance. No rate-limit/prompt repair was attempted.
+
+Evidence: .tmp/groq-source-resolution-results/20261129_210815_de9c4bab.json;
+synthetic DB portfolio_groq_smoke_20261129_210815_de9c4bab_test;
+audit-source-resolution-{red,focused,focused-green,final-units,lint-final,
+final-typecheck,memory-integration}.log. Credentials/env were cleared/restored by
+finally; ignored local key file remains uncommitted. The sanitized captured
+analysis/source fixture is committed for offline replay; actual run reports stay
+local. Remaining blockers: composition quota/final verified reply acceptance,
+broader memory continuation/recall and previously documented release acceptance.
+Ambiguous repeated quotes intentionally require clarification. Production BLOCKED;
+no merge or deployment. This scoped follow-up does not reopen closed Round 2.
