@@ -65,6 +65,36 @@ describe('explicit AI provider configuration', () => {
   it('keeps legacy installations valid without Groq settings', () => {
     expect(() => parseRuntimeConfig('WORKER', worker)).not.toThrow();
   });
+  it('validates native RapidRouter without accepting arbitrary endpoints or missing privacy attestations', () => {
+    const rapid = {
+      ...worker,
+      AI_PROVIDER: 'rapidrouter',
+      RAPIDROUTER_API_KEY: 'synthetic-key',
+      RAPIDROUTER_MODEL: 'openai/gpt-oss-120b',
+      RAPIDROUTER_BASE_URL: 'https://rapidrouter.ai/api/v1',
+      RAPIDROUTER_ZDR_CONFIRMED: 'true',
+      RAPIDROUTER_TRAINING_DISABLED_CONFIRMED: 'true',
+      RAPIDROUTER_CAPTURE_DISABLED_CONFIRMED: 'true',
+    };
+    expect(() => parseRuntimeConfig('WORKER', rapid)).not.toThrow();
+    expect(() =>
+      parseRuntimeConfig('WORKER', { ...rapid, RAPIDROUTER_API_KEY: '' }),
+    ).toThrow('API key');
+    expect(() =>
+      parseRuntimeConfig('WORKER', {
+        ...rapid,
+        RAPIDROUTER_BASE_URL: 'https://other.invalid',
+      }),
+    ).toThrow('official endpoint');
+    for (const name of [
+      'RAPIDROUTER_ZDR_CONFIRMED',
+      'RAPIDROUTER_TRAINING_DISABLED_CONFIRMED',
+      'RAPIDROUTER_CAPTURE_DISABLED_CONFIRMED',
+    ])
+      expect(() =>
+        parseRuntimeConfig('WORKER', { ...rapid, [name]: 'false' }),
+      ).toThrow('confirmed ZDR');
+  });
 
   it('requires explicit Groq credentials, models and policy attestations', () => {
     expect(() => parseRuntimeConfig('WORKER', groq)).not.toThrow();
@@ -72,7 +102,10 @@ describe('explicit AI provider configuration', () => {
       parseRuntimeConfig('WORKER', { ...groq, GROQ_ZDR_CONFIRMED: 'false' }),
     ).toThrow('operator-confirmed ZDR');
     expect(() =>
-      parseRuntimeConfig('WORKER', { ...groq, GROQ_FREE_TIER_CONFIRMED: 'false' }),
+      parseRuntimeConfig('WORKER', {
+        ...groq,
+        GROQ_FREE_TIER_CONFIRMED: 'false',
+      }),
     ).toThrow('Free tier');
     expect(() =>
       parseRuntimeConfig('WORKER', { ...groq, GROQ_VERIFIER_MODEL: '' }),

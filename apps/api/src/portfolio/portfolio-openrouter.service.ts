@@ -7,6 +7,7 @@ import {
   recordGroqFailure,
   restoreGroqOptionals,
   selectedPortfolioAiProvider,
+  rapidrouterPrivacyApproved,
   type PortfolioAiProvider,
 } from './portfolio-ai-provider.js';
 import { contactFields, objectiveFields } from './turns/memory-policy.js';
@@ -946,6 +947,14 @@ export async function requestStructuredAnswer(
   let usage: ProviderUsage | null = null;
   let dispatched = false;
   try {
+    const rapidrouter = provider === 'rapidrouter';
+    if (
+      rapidrouter &&
+      (!rapidrouterPrivacyApproved() || model !== 'openai/gpt-oss-120b')
+    ) {
+      outcome = 'provider_rejected';
+      return null;
+    }
     if (!provider || (provider === 'groq' && !groqPrivacyApproved())) {
       outcome = 'provider_rejected';
       return null;
@@ -977,13 +986,18 @@ export async function requestStructuredAnswer(
     const response = await fetch(
       groq
         ? 'https://api.groq.com/openai/v1/chat/completions'
-        : 'https://openrouter.ai/api/v1/chat/completions',
+        : rapidrouter
+          ? 'https://rapidrouter.ai/api/v1/chat/completions'
+          : 'https://openrouter.ai/api/v1/chat/completions',
       {
         method: 'POST',
         redirect: 'error',
         headers: {
           Authorization: `Bearer ${key}`,
           'Content-Type': 'application/json',
+          ...(rapidrouter
+            ? { 'X-RR-Cache': 'false', 'X-OpenRouter-Cache': 'false' }
+            : {}),
         },
         signal,
         body: JSON.stringify({
@@ -1004,11 +1018,19 @@ export async function requestStructuredAnswer(
             : {
                 max_tokens: maxTokens,
                 ...(reportCall ? { usage: { include: true } } : {}),
-                provider: {
-                  data_collection: 'deny',
-                  require_parameters: true,
-                  zdr: true,
-                },
+                ...(rapidrouter ? { reasoning: { effort: 'low' } } : {}),
+                provider: rapidrouter
+                  ? {
+                      only: ['together'],
+                      allow_fallbacks: false,
+                      require_parameters: true,
+                      max_price: { prompt: 0.15, completion: 0.6 },
+                    }
+                  : {
+                      data_collection: 'deny',
+                      require_parameters: true,
+                      zdr: true,
+                    },
                 response_format: format,
               }),
           messages: [
@@ -1052,6 +1074,18 @@ export async function requestStructuredAnswer(
     }
     outcome = 'invalid_response';
     const payload: unknown = await response.json();
+    if (
+      provider === 'rapidrouter' &&
+      !z.object({ provider: z.literal('together') }).safeParse(payload).success
+    ) {
+      outcome = 'provider_rejected';
+      logger.warn({
+        event: 'BUSINESS_AI_PROVIDER_FAILURE',
+        stage,
+        reason: 'unexpected_provider_route',
+      });
+      return null;
+    }
     const reported = usageEnvelopeSchema.safeParse(payload);
     if (reported.success) usage = reported.data.usage;
     signal.throwIfAborted();
@@ -1105,6 +1139,8 @@ export async function requestStructuredAnswer(
       : result;
   } finally {
     const metrics = {
+      provider,
+      model,
       stage,
       outcome: signal.aborted ? ('timeout' as const) : outcome,
       durationMs: Math.round(performance.now() - started),
@@ -1115,6 +1151,13 @@ export async function requestStructuredAnswer(
       ...(dispatched ? {} : { dispatched: false as const }),
     });
     logger.debug(metrics);
+    if (provider === 'rapidrouter')
+      logger.log({
+        event: 'RAPIDROUTER_AI_CALL',
+        ...metrics,
+        usage,
+        dispatched,
+      });
   }
 }
 

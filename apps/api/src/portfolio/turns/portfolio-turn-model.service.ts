@@ -1,4 +1,7 @@
-import { portfolioAiSetting } from '../portfolio-ai-provider.js';
+import {
+  portfolioAiSetting,
+  portfolioV2DeadlineMs,
+} from '../portfolio-ai-provider.js';
 import { loadTurnActionRecovery } from './turn-action-recovery.js';
 import { memoryRedactedSource } from './source-chronology.js';
 import {
@@ -245,7 +248,7 @@ export class PortfolioTurnModelService {
         usage.providerCostCredits += call.usage.cost;
       }
     };
-    const signal = AbortSignal.timeout(25_000);
+    const signal = AbortSignal.timeout(portfolioV2DeadlineMs());
     try {
       const spans = new Set([
         ...inbound.map((span) => span.id),

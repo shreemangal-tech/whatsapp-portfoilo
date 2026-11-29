@@ -9,7 +9,7 @@ export const verificationCompletionLimit = 40;
 /** Groq reasoning tokens count against completion limits too. Reserve the
  * additional verification capacity before any request, never after execution. */
 export function activeVerificationCompletionLimit(): number {
-  return selectedPortfolioAiProvider() === 'groq'
+  return ['groq', 'rapidrouter'].includes(selectedPortfolioAiProvider() ?? '')
     ? 512
     : verificationCompletionLimit;
 }

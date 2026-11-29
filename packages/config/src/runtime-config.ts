@@ -63,9 +63,40 @@ export function parseRuntimeConfig(
     throw new Error('MAIL_PROVIDER must be resend.');
   }
   if (role === 'API' || role === 'WORKER') {
-    const provider = environment.AI_PROVIDER?.trim() || 'openrouter';
-    if (provider !== 'openrouter' && provider !== 'groq')
-      throw new Error('AI_PROVIDER must be openrouter or groq.');
+    const configuredProvider = environment.AI_PROVIDER?.trim();
+    const provider = configuredProvider?.length
+      ? configuredProvider
+      : 'openrouter';
+    if (
+      provider !== 'openrouter' &&
+      provider !== 'groq' &&
+      provider !== 'rapidrouter'
+    )
+      throw new Error('AI_PROVIDER must be openrouter, groq or rapidrouter.');
+    if (provider === 'rapidrouter') {
+      if (
+        !environment.RAPIDROUTER_API_KEY?.trim() ||
+        environment.RAPIDROUTER_MODEL !== 'openai/gpt-oss-120b'
+      )
+        throw new Error(
+          'RapidRouter requires its API key and supported GPT-OSS model.',
+        );
+      if (
+        environment.RAPIDROUTER_BASE_URL &&
+        environment.RAPIDROUTER_BASE_URL !== 'https://rapidrouter.ai/api/v1'
+      )
+        throw new Error('RapidRouter base URL must use the official endpoint.');
+      if (
+        [
+          'RAPIDROUTER_ZDR_CONFIRMED',
+          'RAPIDROUTER_TRAINING_DISABLED_CONFIRMED',
+          'RAPIDROUTER_CAPTURE_DISABLED_CONFIRMED',
+        ].some((name) => environment[name] !== 'true')
+      )
+        throw new Error(
+          'RapidRouter requires confirmed ZDR, training disabled and capture disabled.',
+        );
+    }
     if (provider === 'groq') {
       const names = [
         'GROQ_API_KEY',

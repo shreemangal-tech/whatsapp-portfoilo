@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-export type PortfolioAiProvider = 'openrouter' | 'groq';
+export type PortfolioAiProvider = 'openrouter' | 'groq' | 'rapidrouter';
 type Setting = 'key' | 'default' | 'analyzer' | 'verifier' | 'lead';
 type ReadEnv = (name: string) => string | undefined;
 const readProcessEnv: ReadEnv = (name) => process.env[name];
@@ -8,7 +8,24 @@ const readProcessEnv: ReadEnv = (name) => process.env[name];
 export function selectedPortfolioAiProvider(): PortfolioAiProvider | null {
   const configured = process.env.AI_PROVIDER?.trim();
   const value = configured?.length ? configured : 'openrouter';
-  return value === 'openrouter' || value === 'groq' ? value : null;
+  return value === 'openrouter' || value === 'groq' || value === 'rapidrouter'
+    ? value
+    : null;
+}
+
+// RapidRouter privacy is an account policy, not an OpenRouter request field.
+
+export function rapidrouterPrivacyApproved(): boolean {
+  return (
+    process.env.RAPIDROUTER_ZDR_CONFIRMED === 'true' &&
+    process.env.RAPIDROUTER_TRAINING_DISABLED_CONFIRMED === 'true' &&
+    process.env.RAPIDROUTER_CAPTURE_DISABLED_CONFIRMED === 'true' &&
+    (!process.env.RAPIDROUTER_BASE_URL ||
+      process.env.RAPIDROUTER_BASE_URL === 'https://rapidrouter.ai/api/v1')
+  );
+}
+export function portfolioV2DeadlineMs(): number {
+  return selectedPortfolioAiProvider() === 'rapidrouter' ? 45_000 : 25_000;
 }
 
 /** Groq ZDR is an organization setting, not an inference request parameter.
@@ -27,6 +44,13 @@ export function portfolioAiSetting(
 ): string | undefined {
   const provider = selectedPortfolioAiProvider();
   if (provider === null) return undefined;
+  if (provider === 'rapidrouter') {
+    if (!rapidrouterPrivacyApproved()) return undefined;
+    const name =
+      setting === 'key' ? 'RAPIDROUTER_API_KEY' : 'RAPIDROUTER_MODEL';
+    const value = read(name)?.trim();
+    return value?.length ? value : undefined;
+  }
   if (provider === 'openrouter') {
     const names: Record<Setting, string> = {
       key: 'OPENROUTER_API_KEY',

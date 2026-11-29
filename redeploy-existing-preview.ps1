@@ -1,10 +1,10 @@
 #requires -Version 5.1
-<# Manual code-only refresh of the inspected local preview API.
-Preserves its existing environment; does NOT configure RapidRouter or approve production.
+<# Manual RapidRouter configuration/rebuild of the inspected local preview API.
+Preserves WhatsApp/database configuration and existing credentials; adds native RapidRouter settings.
 No migrations are required by the memory-contract changes. Never resets databases.
 #>
 [CmdletBinding()]
-param()
+param([switch]$ValidateOnly)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Set-Location -LiteralPath $PSScriptRoot
@@ -27,7 +27,7 @@ $bindings = @($current.HostConfig.PortBindings.'3001/tcp')
 if ($bindings.Count -ne 1 -or $bindings[0].HostIp -ne '127.0.0.1' -or $bindings[0].HostPort -ne '3001') {
     throw 'Unexpected port mapping.'
 }
-Write-Warning 'Code-only refresh: existing provider configuration is preserved. This does not enable RapidRouter or establish production readiness.'
+Write-Host 'Preparing native RapidRouter + Together GPT-OSS 120B. No contact whitelist is applied.'
 $sha = (& git rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[a-f0-9]{40}$') { throw 'Cannot identify source commit.' }
 $imageName = 'whatsapp-portfolio-local-migrate:memory-' + $sha.Substring(0, 12)
@@ -47,7 +47,36 @@ try {
     foreach ($entry in $current.Config.Env) {
         if ($entry.Contains("`n") -or $entry.Contains("`r")) { throw 'Multiline environment requires manual review.' }
     }
-    [IO.File]::WriteAllLines($envFile, [string[]]$current.Config.Env, (New-Object Text.UTF8Encoding($false)))
+    $keyFile = Join-Path $PSScriptRoot '.env.groq.local'
+    $keyEntries = @(Get-Content -LiteralPath $keyFile | Where-Object { $_ -match '^\s*RAPIDROUTER_API_KEY\s*=' })
+    if ($keyEntries.Count -ne 1) { throw 'Exactly one RAPIDROUTER_API_KEY is required in .env.groq.local.' }
+    $rapidKey = ($keyEntries[0] -split '=',2)[1].Trim().Trim('"').Trim("'")
+    if ([string]::IsNullOrWhiteSpace($rapidKey)) { throw 'RapidRouter API key is missing.' }
+    $runtimeEnvironment = @{}
+    foreach ($entry in $current.Config.Env) { $parts=$entry -split '=',2; $runtimeEnvironment[$parts[0]]=$parts[1] }
+    $runtimeEnvironment['AI_PROVIDER']='rapidrouter'
+    $runtimeEnvironment['RAPIDROUTER_API_KEY']=$rapidKey
+    $runtimeEnvironment['RAPIDROUTER_BASE_URL']='https://rapidrouter.ai/api/v1'
+    $runtimeEnvironment['RAPIDROUTER_MODEL']='openai/gpt-oss-120b'
+    # Account settings were checked by the operator; these are attestations, not provider switches.
+    $runtimeEnvironment['RAPIDROUTER_ZDR_CONFIRMED']='true'
+    $runtimeEnvironment['RAPIDROUTER_TRAINING_DISABLED_CONFIRMED']='true'
+    $runtimeEnvironment['RAPIDROUTER_CAPTURE_DISABLED_CONFIRMED']='true'
+    # Existing built-in worker processing is required to drain V2 admissions/outbound delivery.
+    $runtimeEnvironment['QUEUE_WORKERS_ENABLED']='true'
+    $runtimeEnvironment['ENABLE_WORKERS']='true'
+    [string[]]$lines = @($runtimeEnvironment.Keys | Sort-Object | ForEach-Object { $_ + '=' + $runtimeEnvironment[$_] })
+    [IO.File]::WriteAllLines($envFile, $lines, (New-Object Text.UTF8Encoding($false)))
+    $probe = @"
+import { parseRuntimeConfig } from './packages/config/dist/index.js';
+import { selectedPortfolioAiProvider, portfolioAiSetting, portfolioV2DeadlineMs, rapidrouterPrivacyApproved } from './apps/api/dist/portfolio/portfolio-ai-provider.js';
+parseRuntimeConfig('API',process.env);
+if (selectedPortfolioAiProvider() !== 'rapidrouter' || !rapidrouterPrivacyApproved() || !portfolioAiSetting('key') || portfolioAiSetting('analyzer') !== 'openai/gpt-oss-120b' || portfolioV2DeadlineMs() !== 45000) throw new Error('Runtime provider validation failed');
+console.log(JSON.stringify({provider:selectedPortfolioAiProvider(),model:portfolioAiSetting('analyzer'),deadlineMs:portfolioV2DeadlineMs(),credentialPresent:Boolean(portfolioAiSetting('key')),route:'together',fallbacks:false,workers:process.env.QUEUE_WORKERS_ENABLED}));
+"@
+    & docker run --rm --network none --env-file $envFile --entrypoint node $imageName --input-type=module -e $probe
+    if ($LASTEXITCODE -ne 0) { throw 'Offline container configuration check failed; running API was not changed.' }
+    if ($ValidateOnly) { Write-Host 'Build and offline runtime configuration verified. No deployment performed.'; return }
     & docker stop $containerName | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot stop preview API.' }
     $stopped = $true
@@ -86,7 +115,10 @@ try {
     throw
 } finally {
     if (Test-Path -LiteralPath $envFile) { Remove-Item -LiteralPath $envFile -Force }
+    $rapidKey = $null
+    $keyEntries = $null
+    $runtimeEnvironment = $null
+    $lines = $null
     $current = $null
     $raw = $null
 }
-

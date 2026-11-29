@@ -8,6 +8,7 @@ import {
   recordGroqFailure,
   restoreGroqOptionals,
   selectedPortfolioAiProvider,
+  portfolioV2DeadlineMs,
 } from './portfolio-ai-provider.js';
 import { requestStructuredAnswer } from './portfolio-openrouter.service.js';
 import { activeVerificationCompletionLimit } from './portfolio-ai-budget.js';
@@ -67,6 +68,107 @@ afterEach(() => {
 });
 
 describe('AI provider selection and privacy', () => {
+  function rapidrouter() {
+    vi.stubEnv('AI_PROVIDER', 'rapidrouter');
+    vi.stubEnv('RAPIDROUTER_API_KEY', 'synthetic-rapidrouter-key');
+    vi.stubEnv('RAPIDROUTER_MODEL', 'openai/gpt-oss-120b');
+    vi.stubEnv('RAPIDROUTER_BASE_URL', 'https://rapidrouter.ai/api/v1');
+    for (const name of [
+      'RAPIDROUTER_ZDR_CONFIRMED',
+      'RAPIDROUTER_TRAINING_DISABLED_CONFIRMED',
+      'RAPIDROUTER_CAPTURE_DISABLED_CONFIRMED',
+    ])
+      vi.stubEnv(name, 'true');
+  }
+  it('routes native RapidRouter calls to Together with original schema and no privacy-parameter assumptions', async () => {
+    rapidrouter();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            provider: 'together',
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: { content: '{"status":"ok"}' },
+              },
+            ],
+            usage: { prompt_tokens: 20, completion_tokens: 30, cost: 0.0001 },
+          }),
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    expect(portfolioAiSetting('key')).toBe('synthetic-rapidrouter-key');
+    for (const setting of ['default', 'analyzer', 'verifier', 'lead'] as const)
+      expect(portfolioAiSetting(setting)).toBe('openai/gpt-oss-120b');
+    expect(portfolioV2DeadlineMs()).toBe(45000);
+    expect(activeVerificationCompletionLimit()).toBe(512);
+    expect(await request('synthetic-rapidrouter-key')).toEqual({
+      status: 'ok',
+    });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body: unknown = JSON.parse(init.body as string);
+    expect(url).toBe('https://rapidrouter.ai/api/v1/chat/completions');
+    expect(body).toMatchObject({
+      reasoning: { effort: 'low' },
+      response_format: format,
+      provider: {
+        only: ['together'],
+        allow_fallbacks: false,
+        require_parameters: true,
+        max_price: { prompt: 0.15, completion: 0.6 },
+      },
+    });
+    expect(body).not.toHaveProperty('provider.zdr');
+    expect(body).not.toHaveProperty('provider.data_collection');
+    expect(init.headers).toMatchObject({
+      'X-RR-Cache': 'false',
+      'X-OpenRouter-Cache': 'false',
+    });
+    expect(init.headers).not.toHaveProperty('Idempotency-Key');
+  });
+  it('rejects an unexpected RapidRouter route without accepting its output', async () => {
+    rapidrouter();
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              provider: 'other',
+              choices: [
+                {
+                  finish_reason: 'stop',
+                  message: { content: '{"status":"ok"}' },
+                },
+              ],
+            }),
+          ),
+        ),
+    );
+    expect(await request()).toBeNull();
+  });
+  it.each([
+    'RAPIDROUTER_ZDR_CONFIRMED',
+    'RAPIDROUTER_TRAINING_DISABLED_CONFIRMED',
+    'RAPIDROUTER_CAPTURE_DISABLED_CONFIRMED',
+  ])('fails closed without %s and never falls back', async (name) => {
+    rapidrouter();
+    vi.stubEnv(name, 'false');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(portfolioAiSetting('key')).toBeUndefined();
+    expect(await request()).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('keeps the original deadline for existing providers', () => {
+    vi.stubEnv('AI_PROVIDER', 'openrouter');
+    expect(portfolioV2DeadlineMs()).toBe(25000);
+    groq();
+    expect(portfolioV2DeadlineMs()).toBe(25000);
+  });
   it('describes original V2 action unions, literals and optional references without changing the schema', () => {
     const original = z.toJSONSchema(analysisSchema);
     const before = JSON.stringify(original);

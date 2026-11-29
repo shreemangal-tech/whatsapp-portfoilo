@@ -416,7 +416,9 @@ export class PortfolioLeadIntelligenceService
     const key = portfolioAiSetting('key', read);
     const model = portfolioAiSetting('lead', read);
     if (!key || !model) return;
-    const groq = selectedPortfolioAiProvider() === 'groq';
+    const groq = ['groq', 'rapidrouter'].includes(
+      selectedPortfolioAiProvider() ?? '',
+    );
     const verifier = groq ? portfolioAiSetting('verifier', read) : model;
     if (!verifier) return;
     const extractionTokens = groq ? 768 : 330;
