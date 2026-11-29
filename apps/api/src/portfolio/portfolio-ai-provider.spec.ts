@@ -39,7 +39,10 @@ function response(content: object) {
   return new Response(
     JSON.stringify({
       choices: [
-        { finish_reason: 'stop', message: { content: JSON.stringify(content) } },
+        {
+          finish_reason: 'stop',
+          message: { content: JSON.stringify(content) },
+        },
       ],
       usage: { prompt_tokens: 20, completion_tokens: 30 },
     }),
@@ -64,6 +67,66 @@ afterEach(() => {
 });
 
 describe('AI provider selection and privacy', () => {
+  it('describes original V2 action unions, literals and optional references without changing the schema', () => {
+    const original = z.toJSONSchema(analysisSchema);
+    const before = JSON.stringify(original);
+    const contract = groqStructuralContract(original);
+    expect(contract).toContain('capability:"RECORD_MEMORY",input:{field:');
+    expect(contract).toContain('inquiryRef?:string');
+    expect(contract).toContain('objectiveSegmentRef?:string');
+    expect(contract).toContain('sourceSpanId:string');
+    expect(contract).toContain('capability:"NO_ACTION",input:{}');
+    expect(JSON.stringify(original)).toBe(before);
+  });
+
+  it('grounds V2 memory proposals in the original schema without granting execution authority', async () => {
+    vi.stubEnv('AI_PROVIDER', 'openrouter');
+    const fetchMock = vi.fn().mockResolvedValue(response({ segments: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const original = {
+      ...format,
+      json_schema: {
+        ...format.json_schema,
+        name: 'portfolio_turn_analysis',
+        schema: z.toJSONSchema(analysisSchema),
+      },
+    } as const;
+    await requestStructuredAnswer(
+      'synthetic-key',
+      'openai/gpt-oss-120b',
+      new AbortController().signal,
+      original,
+      'Original instructions.',
+      { synthetic: true },
+      2500,
+    );
+    const call = fetchMock.mock.calls[0] as [string, RequestInit];
+    const payload = z
+      .object({
+        response_format: z.unknown(),
+        messages: z.tuple([
+          z.object({ content: z.string() }),
+          z.object({ content: z.string() }),
+        ]),
+      })
+      .parse(JSON.parse(call[1].body as string));
+    expect(payload.response_format).toEqual(original);
+    expect(payload.messages[1].content).toBe(
+      JSON.stringify({ synthetic: true }),
+    );
+    expect(payload.messages[0].content).toContain('Original instructions.');
+    expect(payload.messages[0].content).toContain(
+      'even without an explicit request to remember',
+    );
+    expect(payload.messages[0].content).toContain('capability:"RECORD_MEMORY"');
+    expect(payload.messages[0].content).toContain('require exactly one');
+    expect(payload.messages[0].content).toContain(
+      'separate CREATE_INQUIRY segment',
+    );
+    expect(payload.messages[0].content).toContain(
+      'independent authorization and evidence validation',
+    );
+  });
   it('defaults to the original OpenRouter configuration', () => {
     vi.stubEnv('AI_PROVIDER', '');
     vi.stubEnv('OPENROUTER_API_KEY', 'fixture-openrouter-key');
@@ -107,7 +170,7 @@ describe('AI provider selection and privacy', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     const call = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(call[0]).toBe('https://api.groq.com/openai/v1/chat/completions');
-    const payload: unknown = JSON.parse(String(call[1].body));
+    const payload: unknown = JSON.parse(call[1].body as string);
     expect(payload).toMatchObject({
       model: 'openai/gpt-oss-120b',
       max_completion_tokens: 512,
@@ -140,7 +203,7 @@ describe('AI provider selection and privacy', () => {
     });
     const call = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(call[0]).toBe('https://openrouter.ai/api/v1/chat/completions');
-    const payload: unknown = JSON.parse(String(call[1].body));
+    const payload: unknown = JSON.parse(call[1].body as string);
     expect(payload).toMatchObject({
       max_tokens: 512,
       provider: {
@@ -175,14 +238,18 @@ describe('AI provider selection and privacy', () => {
 describe('strict schema adaptation', () => {
   it('requires supplied content-appropriate evidence on reply units without weakening minItems', () => {
     const replySchema = z.strictObject({
-      units: z.array(z.strictObject({ evidenceIds: z.array(z.string()).min(1) })),
+      units: z.array(
+        z.strictObject({ evidenceIds: z.array(z.string()).min(1) }),
+      ),
     });
     const wire = groqWireSchema(z.toJSONSchema(replySchema));
     const contract = groqStructuralContract(wire);
     expect(contract).toContain(
       'Every reply unit must cite at least one valid supplied evidence ID appropriate to its content.',
     );
-    expect(contract).toContain('Never invent IDs or attach unrelated evidence.');
+    expect(contract).toContain(
+      'Never invent IDs or attach unrelated evidence.',
+    );
     expect(wire).toHaveProperty(
       'properties.units.items.properties.evidenceIds.minItems',
       1,
@@ -190,7 +257,9 @@ describe('strict schema adaptation', () => {
     expect(
       replySchema.safeParse({ units: [{ evidenceIds: [] }] }).success,
     ).toBe(false);
-    expect(groqStructuralContract(groqWireSchema(schema))).not.toContain('Every reply unit');
+    expect(groqStructuralContract(groqWireSchema(schema))).not.toContain(
+      'Every reply unit',
+    );
   });
 
   it('supplies a compact contract while retaining the exact strict schema and customer data', async () => {
@@ -203,16 +272,21 @@ describe('strict schema adaptation', () => {
     const call = fetchMock.mock.calls[0] as [string, RequestInit];
     if (typeof call[1].body !== 'string') throw new Error('Expected JSON body');
     const payload: unknown = JSON.parse(call[1].body);
-    const messages = z.object({
-      messages: z.array(z.object({ role: z.string(), content: z.string() })),
-    }).parse(payload).messages;
-    expect(messages.find((message) => message.role === 'system')?.content)
-      .not.toContain(JSON.stringify(groqWireSchema(schema)));
+    const messages = z
+      .object({
+        messages: z.array(z.object({ role: z.string(), content: z.string() })),
+      })
+      .parse(payload).messages;
+    expect(
+      messages.find((message) => message.role === 'system')?.content,
+    ).not.toContain(JSON.stringify(groqWireSchema(schema)));
     expect(payload).toMatchObject({
       messages: [
         {
           role: 'system',
-          content: expect.stringContaining(groqStructuralContract(groqWireSchema(schema))),
+          content: expect.stringContaining(
+            groqStructuralContract(groqWireSchema(schema)),
+          ) as unknown,
         },
         { role: 'user', content: JSON.stringify({ sample: 'fixture' }) },
       ],
@@ -226,11 +300,21 @@ describe('strict schema adaptation', () => {
     const wire = groqWireSchema(z.toJSONSchema(analysisSchema));
     const before = JSON.stringify(wire);
     const contract = groqStructuralContract(wire);
-    expect(contract).toContain('"QUESTION"|"ACTION"|"CORRECTION"|"CLARIFICATION"|"COURTESY"|"OTHER"');
+    expect(contract).toContain(
+      '"QUESTION"|"ACTION"|"CORRECTION"|"CLARIFICATION"|"COURTESY"|"OTHER"',
+    );
     expect(contract).toContain('action:(');
     expect(contract).toContain('capability:"NO_ACTION",input:{}');
     expect(contract).toContain('capability:"RECORD_MEMORY",input:{field:');
-    for (const field of ['inquiryRef:', 'objectiveSegmentRef:', 'sourceSpanId:', 'messageId:', 'startUtf16:', 'endUtf16:', 'quote:'])
+    for (const field of [
+      'inquiryRef:',
+      'objectiveSegmentRef:',
+      'sourceSpanId:',
+      'messageId:',
+      'startUtf16:',
+      'endUtf16:',
+      'quote:',
+    ])
       expect(contract).toContain(field);
     expect(contract.length).toBeLessThan(before.length * 0.55);
     expect(JSON.stringify(wire)).toBe(before);
@@ -302,13 +386,15 @@ describe('strict schema adaptation', () => {
       ],
     };
     expect(
-      analysisSchema.safeParse(restoreGroqOptionals(candidate, original)).success,
+      analysisSchema.safeParse(restoreGroqOptionals(candidate, original))
+        .success,
     ).toBe(true);
     const segment = candidate.segments[0];
     if (!segment) throw new Error('Missing fixture segment');
     segment.action.input.sourceSpanId = '';
     expect(
-      analysisSchema.safeParse(restoreGroqOptionals(candidate, original)).success,
+      analysisSchema.safeParse(restoreGroqOptionals(candidate, original))
+        .success,
     ).toBe(false);
   });
 

@@ -6,7 +6,8 @@ type ReadEnv = (name: string) => string | undefined;
 const readProcessEnv: ReadEnv = (name) => process.env[name];
 
 export function selectedPortfolioAiProvider(): PortfolioAiProvider | null {
-  const value = process.env.AI_PROVIDER?.trim() || 'openrouter';
+  const configured = process.env.AI_PROVIDER?.trim();
+  const value = configured?.length ? configured : 'openrouter';
   return value === 'openrouter' || value === 'groq' ? value : null;
 }
 
@@ -34,7 +35,8 @@ export function portfolioAiSetting(
       verifier: 'PORTFOLIO_VERIFIER_MODEL',
       lead: 'OPENROUTER_MODEL',
     };
-    return read(names[setting])?.trim() || undefined;
+    const value = read(names[setting])?.trim();
+    return value?.length ? value : undefined;
   }
   if (!groqPrivacyApproved()) return undefined;
   const names: Record<Setting, string> = {
@@ -44,11 +46,10 @@ export function portfolioAiSetting(
     verifier: 'GROQ_VERIFIER_MODEL',
     lead: 'GROQ_LEAD_MODEL',
   };
-  return (
-    read(names[setting])?.trim() ||
-    (setting === 'lead' ? read('GROQ_MODEL')?.trim() : undefined) ||
-    undefined
-  );
+  const value = read(names[setting])?.trim();
+  if (value) return value;
+  const fallback = setting === 'lead' ? read('GROQ_MODEL')?.trim() : undefined;
+  return fallback?.length ? fallback : undefined;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -63,17 +64,26 @@ export function groqStructuralContract(schema: object): string {
   function describe(raw: unknown): string {
     const node = record(raw);
     if (!node) throw new Error('GROQ_INVALID_STRUCTURAL_CONTRACT');
+    if (Array.isArray(node.oneOf))
+      return `(${node.oneOf.map(describe).join('|')})`;
     if (Array.isArray(node.anyOf))
       return `(${node.anyOf.map(describe).join('|')})`;
+    if (node.const !== undefined) return JSON.stringify(node.const);
     if (Array.isArray(node.enum))
       return node.enum.map((value: unknown) => JSON.stringify(value)).join('|');
     const properties = record(node.properties);
     if (node.type === 'object' || properties)
       return `{${Object.entries(properties ?? {})
-        .map(([name, value]) => `${name}:${describe(value)}`)
+        .map(
+          ([name, value]) =>
+            `${name}${Array.isArray(node.required) && node.required.includes(name) ? '' : '?'}:${describe(value)}`,
+        )
         .join(',')}}`;
     if (node.type === 'array') return `[${describe(node.items)}]`;
-    if (Array.isArray(node.type) && node.type.every((type) => typeof type === 'string'))
+    if (
+      Array.isArray(node.type) &&
+      node.type.every((type) => typeof type === 'string')
+    )
       return node.type.join('|');
     if (typeof node.type === 'string') return node.type;
     throw new Error('GROQ_INVALID_STRUCTURAL_CONTRACT');
@@ -190,8 +200,9 @@ export function restoreGroqOptionals(value: unknown, schema: object): unknown {
     if (Array.isArray(branches)) {
       const inputRecord = record(input);
       if (inputRecord && disjointCapabilityUnion(branches)) {
-        const branch = branches.find(
-          (candidate) => capabilityLiteral(candidate) === inputRecord.capability,
+        const branch: unknown = branches.find(
+          (candidate) =>
+            capabilityLiteral(candidate) === inputRecord.capability,
         );
         return branch === undefined ? input : visit(input, branch);
       }
@@ -209,9 +220,7 @@ export function restoreGroqOptionals(value: unknown, schema: object): unknown {
     const inputRecord = record(input);
     const properties = record(node.properties);
     if (!inputRecord || !properties) return input;
-    const required = new Set(
-      Array.isArray(node.required) ? node.required : [],
-    );
+    const required = new Set(Array.isArray(node.required) ? node.required : []);
     return Object.fromEntries(
       Object.entries(inputRecord).flatMap(([name, item]) => {
         if (
