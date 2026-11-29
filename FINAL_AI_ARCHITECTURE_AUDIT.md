@@ -116,6 +116,14 @@ see the persistent report before interpreting this as full recovery acceptance.
 
 The exact inputs were executed as separate signed webhook events:
 
+R2-G01 repeated this fixture replay twice while investigating the unresolved
+intermittent failures; traces are now actually captured through direct stdout in
+the audit logs. Inspection shows four delivered steps for each explicit engine/
+language case. V1 ends at DATE; V2 uses action verification/composition for the
+last request, ends at SELECT_DATE and retains its missing-date obligation OPEN.
+This verifies configured fixture routing and continuity plumbing, not the
+deployed incident's engine or real-model semantic accuracy.
+
 1. `whats your name ?`
 2. `i want a wevsite`
 3. `i want a website`

@@ -8,6 +8,7 @@ import {
 import { latestPortfolioInbound } from '../outbound/portfolio-latest-inbound.js';
 import { findOutboundReceiptMessage } from './outbound-receipt-correlation.js';
 import { DurableTurnStore } from '../../portfolio/turns/durable-turn-store.js';
+import { TurnGroupInputError } from '../../portfolio/turns/grouping-policy.js';
 import {
   customerServiceWindowClosed,
   nextDeliveryStatus,
@@ -368,6 +369,13 @@ export class WebhookEventProcessor {
       }
       this.liveEvents.publish(data.clinicId, 'CONVERSATION_UPDATED');
     } catch (error: unknown) {
+      if (error instanceof TurnGroupInputError)
+        this.logger.warn({
+          event: 'TURN_GROUP_INPUT_REJECTED',
+          clinicId: data.clinicId,
+          webhookEventId: data.webhookEventId,
+          grouping: error.diagnostic,
+        });
       const code =
         error instanceof WebhookProcessingError
           ? error.code

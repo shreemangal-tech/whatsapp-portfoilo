@@ -12,6 +12,35 @@ export type GroupDecision =
   | { status: 'WAIT'; readyAt: Date }
   | { status: 'READY'; messageIds: string[]; remainingMessageIds: string[] };
 
+export class TurnGroupInputError extends Error {
+  readonly diagnostic: {
+    reason: string;
+    receivedAt: string | null;
+    observedAt: string;
+    aheadByMs: number | null;
+  };
+  constructor(
+    reason:
+      | 'INVALID_ID'
+      | 'DUPLICATE_ID'
+      | 'INVALID_RECEIVED_AT'
+      | 'RECEIVED_AFTER_CLOCK',
+    receivedAt: Date,
+    now: Date,
+  ) {
+    super('TURN_GROUP_INPUT_INVALID');
+    this.name = 'TurnGroupInputError';
+    const validTime = Number.isFinite(receivedAt.getTime());
+    // No source ID, customer text, provider payload or credential in diagnostics.
+    this.diagnostic = {
+      reason,
+      receivedAt: validTime ? receivedAt.toISOString() : null,
+      observedAt: now.toISOString(),
+      aheadByMs: validTime ? receivedAt.getTime() - now.getTime() : null,
+    };
+  }
+}
+
 /**
  * Server arrival order; never uses message language or industry keywords.
  * A quiet gap, max wait or max group size closes the oldest group. Remaining
@@ -39,13 +68,22 @@ export function selectReadyInputGroup(
   );
   const seen = new Set<string>();
   for (const item of ordered) {
-    if (
-      !item.id ||
-      seen.has(item.id) ||
-      !Number.isFinite(item.receivedAt.getTime()) ||
-      item.receivedAt > now
-    )
-      throw new Error('TURN_GROUP_INPUT_INVALID');
+    if (!item.id)
+      throw new TurnGroupInputError('INVALID_ID', item.receivedAt, now);
+    if (seen.has(item.id))
+      throw new TurnGroupInputError('DUPLICATE_ID', item.receivedAt, now);
+    if (!Number.isFinite(item.receivedAt.getTime()))
+      throw new TurnGroupInputError(
+        'INVALID_RECEIVED_AT',
+        item.receivedAt,
+        now,
+      );
+    if (item.receivedAt > now)
+      throw new TurnGroupInputError(
+        'RECEIVED_AFTER_CLOCK',
+        item.receivedAt,
+        now,
+      );
     seen.add(item.id);
   }
   const first = ordered[0];

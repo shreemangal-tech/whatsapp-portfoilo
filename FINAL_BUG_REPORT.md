@@ -30,6 +30,12 @@ including missing/foreign receipts. A reproduced post-limit filtering regression
 was also fixed so hidden retained rows do not displace real fresh context.
 Raw storage and retention policy remain unchanged; wider acceptance is open.
 
+R2-G01 adds precise bounded diagnostics for the unchanged grouping rejection
+guard and actual signed future-arrival rollback/concurrent retry evidence.
+Repeated tenant/worker ingress stress passes after correcting the test harness's
+zero-wait drain assumption. These checks do not establish the root cause of the
+historical M08 clock rejection or V1 20-second timeouts; both remain release risks.
+
 | ID      | Finding and root cause                                                                                              | Implemented correction                                                                                                                       | Evidence                                                                                               |
 | ------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | AUD-001 | Offline release advice hid >5% rejection in one language behind a 2% aggregate rate                                 | Require adequate answerable reviews and strict rejection threshold for each required language                                                | New tests against original module: 5 fail; fixed full P3 suite: 53 pass; commit `ef3ee89`              |

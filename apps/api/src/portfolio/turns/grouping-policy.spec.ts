@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { selectReadyInputGroup } from './grouping-policy.js';
+import {
+  selectReadyInputGroup,
+  TurnGroupInputError,
+} from './grouping-policy.js';
 
 const start = Date.parse('2026-11-24T10:00:00Z');
 const message = (id: string, offset: number) => ({
@@ -10,6 +13,39 @@ const policy = { quietMs: 1000, maxWaitMs: 3000, maxMessages: 4 };
 const now = (offset: number) => new Date(start + offset);
 
 describe('P1 bounded input grouping', () => {
+  it.each([
+    { input: [message('', 0)], reason: 'INVALID_ID' },
+    {
+      input: [message('private-source', 0), message('private-source', 1)],
+      reason: 'DUPLICATE_ID',
+    },
+    {
+      input: [{ id: 'private-source', receivedAt: new Date(NaN) }],
+      reason: 'INVALID_RECEIVED_AT',
+    },
+    { input: [message('private-source', 11)], reason: 'RECEIVED_AFTER_CLOCK' },
+  ])(
+    'diagnoses $reason without exposing source identifiers',
+    ({ input, reason }) => {
+      try {
+        selectReadyInputGroup(input, policy, now(10));
+        throw new Error('Expected strict input rejection');
+      } catch (error) {
+        expect(error).toBeInstanceOf(TurnGroupInputError);
+        if (!(error instanceof TurnGroupInputError)) throw error;
+        expect(error.message).toBe('TURN_GROUP_INPUT_INVALID');
+        expect(error.diagnostic).toMatchObject({
+          reason,
+          observedAt: now(10).toISOString(),
+        });
+        expect(JSON.stringify(error.diagnostic)).not.toContain(
+          'private-source',
+        );
+        if (reason === 'RECEIVED_AFTER_CLOCK')
+          expect(error.diagnostic.aheadByMs).toBe(1);
+      }
+    },
+  );
   it('waits for trailing bubbles without punctuation assumptions', () => {
     expect(
       selectReadyInputGroup(

@@ -460,6 +460,78 @@ privacy policy, future/late chronology outside this boundary, processing stress,
 pending mutation resumption, fallback/replay coverage and cumulative acceptance
 remain incomplete. Production remains BLOCKED.
 
+### R2-G01 — processing diagnostics and repeated concurrent signed admission
+
+Starting HEAD 0786b5b was clean and pushed. The historical M08 failures remain
+unresolved: two V1 four-message cases timed out at 20 seconds, and the complete
+same-span FAQ/read case threw TURN_GROUP_INPUT_INVALID during signed ingress.
+The old combined predicate and persisted WEBHOOK_PROCESSING_FAILED code did not
+record which condition failed or the offending server/receipt clock difference.
+The historical guard's receipt/DB-clock values and lock traces are unavailable;
+source inspection and
+a later passing run cannot prove clock drift, precision or resource contention.
+
+Added TurnGroupInputError with the same public error message and strict input
+checks, plus a reason and valid timestamp/delta diagnostics. Ingress and grouping
+logs include that bounded diagnostic with their existing scope IDs; they contain
+no source ID/text, provider payload or credential. No rounding tolerance, clock
+clamping, policy/timeout increase, sleeps or new production serialization.
+
+Real PostgreSQL fault injection moves a disposable signed event's trusted receipt
+into the future. It reproduces RECEIVED_AFTER_CLOCK, rolls back message/admission
+creation, marks the event failed, then restores its recorded first receipt and
+executes two concurrent worker retries. Exactly one input/admission survives,
+the event is PROCESSED with its retry count retained, and AI/Meta calls remain
+zero. This proves that injected failure/retry path, not the historical cause.
+
+Added test/helpers/signed-meta-replay.ts: signed HTTP admission, actual queue
+binding, duplicate delivery/worker invocation, preserved receipt times and actual
+ingress/worker timings. It requires a loopback _test database. Two repeated rounds
+each use three isolated tenants and 18 same-provider-second inputs, with duplicate
+HTTP delivery and concurrent workers. Competing group/turn workers retain exact
+scoped membership, one fence/envelope per committed turn and OPEN clarification
+obligations; fixture AI is called once per required analysis/verification stage.
+No provider dispatch or real-model semantic claim is made by these stress cases.
+
+Initial stress assertions failed because the harness drained only two zero-wait
+groups and incorrectly expected all six inputs assigned. A zero max-wait closes
+one source and retains the rest. The harness now drains both pending admissions
+and assigned work; the production grouping policy is unchanged. Focused final
+result: 3/3 integration cases passed (14.86 s overall, each unchanged 20-second
+limit); grouping units passed 9/9. Strict lint caught an optional-chain style
+issue and formatting caught the trace helper; both were repaired without rule
+suppression. Synthetic trace output now uses direct stdout because successful
+console output was absent from redirected logs; full trace capture is verified
+in the pending final execution, not assumed from console statements.
+
+Full API units passed 1056/1056 across 91 files; strict typecheck, full lint and
+build passed. Original-conversation/same-span checks passed twice, 8/8 per run
+(23.37 s and 18.51 s). Two independent database passes launched concurrently
+passed 16/16 each (3.62 s and 2.75 s); their activity overlaps the first API run,
+not the entirety of both repetitions. Both API logs now contain all six actual
+M03 trace/stage pairs. Repetitions are not additional unique corpus scenarios.
+The earlier intermittent failures were not reproduced under this workload;
+their root causes remain unproven and must not be marked fixed. Logs use
+audit-r2-grouping-{original-overlap-1,original-overlap-2,database-overlap-1,
+database-overlap-2,diagnostics-*}.log. Final complete affected integration passed
+161/161 across five files (118.69 s, audit-r2-grouping-integration-final.log).
+Actual stress traces show 11 and 18 committed groups, respectively, each with
+exactly one analysis and verification. Across the two rounds: 36 distinct fixture
+inputs, 72 HTTP deliveries, 72 ingress-worker invocations, 29 committed groups
+and 58 fixture AI calls. All sources remain scoped and accounted for; these
+counts are included in the final suite and are not separate corpus outcomes.
+Changed-file formatting and whitespace checks passed. The reusable ingress helper
+is only one part of the requested corpus/fault driver; tenant provisioning,
+scenario/fault mapping and complete corpus evidence are still incomplete.
+Source review: successful grouping gains no DB/provider calls. Failure logging
+adds only bounded reason/timestamp metadata; persisted webhook error codes,
+rollback/retry behavior, tenant/lane locks and the original strict rejection are
+unchanged. The direct original traces were inspected: all four steps delivered;
+V1 ends DATE, while V2 ends SELECT_DATE with an OPEN missing-date obligation.
+All three language forms preserve their intended fixture path. Production engine
+and real semantic quality remain unknown; those are not inferred from fixtures.
+Production remains BLOCKED; all earlier fixes and remaining Round 2 work persist.
+
 ### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:

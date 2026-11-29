@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from '../../database/database.service.js';
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import { DurableTurnStore } from './durable-turn-store.js';
+import { TurnGroupInputError } from './grouping-policy.js';
 
 @Injectable()
 export class PortfolioTurnGroupingService
@@ -122,11 +123,14 @@ export class PortfolioTurnGroupingService
             conversationId: row.conversationId,
             contactId: row.contactId,
           });
-        } catch {
+        } catch (error: unknown) {
           this.logger.warn({
             event: 'PORTFOLIO_TURN_GROUPING_RETRY_PENDING',
             clinicId: row.clinicId,
             conversationId: row.conversationId,
+            ...(error instanceof TurnGroupInputError
+              ? { grouping: error.diagnostic }
+              : {}),
           });
         }
       }

@@ -1,4 +1,7 @@
 import { eraseContactMemory } from '../src/portfolio/turns/memory-store.js';
+import { replaySignedMetaInput } from './helpers/signed-meta-replay.js';
+import { withTenantTransaction } from '../src/database/tenant-transaction-context.js';
+import { TurnGroupInputError } from '../src/portfolio/turns/grouping-policy.js';
 import { actionJournalSchema } from '../src/portfolio/turns/turn-action-journal.js';
 import { validateAnalysis } from '../src/portfolio/turns/analysis-contract.js';
 import { turnContextEvidence } from '../src/portfolio/turns/turn-model-context.js';
@@ -39,6 +42,8 @@ import {
 import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
 import { PortfolioTurnGroupingService } from '../src/portfolio/turns/portfolio-turn-grouping.service.js';
 import { PortfolioTurnProcessorService } from '../src/portfolio/turns/portfolio-turn-processor.service.js';
+import { PortfolioTurnModelService } from '../src/portfolio/turns/portfolio-turn-model.service.js';
+import { OutboundMessageService } from '../src/whatsapp/outbound/outbound-message.service.js';
 import {
   executeTurnBookingActions,
   type BookingActionResult,
@@ -92,6 +97,12 @@ process.env.PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE = '50';
 function must<T>(value: T | null | undefined, message = 'Expected value'): T {
   if (value === null || value === undefined) throw new Error(message);
   return value;
+}
+
+function auditTrace(event: string, json: string): void {
+  // Direct output survives the runner's suppression of successful console logs.
+  // Callers serialize only synthetic fixture trace data, never credentials.
+  process.stdout.write(event + ' ' + json + '\n');
 }
 
 class RecordingWebhookQueue implements WebhookQueue {
@@ -647,6 +658,266 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     return { replyAccepted: true, units: [{ id: 'u-read', accepted: true }] };
   }
 
+  it('diagnoses a future trusted arrival, rolls back admission and retries without duplicating input', async () => {
+    const business = await setupBusiness({ mode: 'INSTANT' });
+    const provider = stubOpenRouter(() => {
+      throw new Error('Grouping fault must not call AI');
+    });
+    const replay = await replaySignedMetaInput({
+      app,
+      business,
+      jobs: webhookQueue.jobs,
+      text: 'Grouping chronology fault fixture',
+      providerTimestamp: Math.floor(Date.now() / 1000),
+      deliveryCopies: 2,
+      process: false,
+    });
+    await db.client.webhookEvent.update({
+      where: { id: replay.event.id },
+      data: { receivedAt: new Date(Date.now() + 60_000) },
+    });
+    try {
+      await app.get(WebhookEventProcessor).process(replay.job);
+      expect.fail('Expected strict future-arrival rejection');
+    } catch (error) {
+      expect(error).toBeInstanceOf(TurnGroupInputError);
+      if (!(error instanceof TurnGroupInputError)) throw error;
+      expect(error.diagnostic.reason).toBe('RECEIVED_AFTER_CLOCK');
+      expect(error.diagnostic.aheadByMs).toBeGreaterThan(30_000);
+      expect(JSON.stringify(error.diagnostic)).not.toContain(
+        'Grouping chronology fault fixture',
+      );
+    }
+    expect(
+      await db.client.message.count({ where: { clinicId: business.clinicId } }),
+    ).toBe(0);
+    expect(
+      await db.client.portfolioTurnAdmission.count({
+        where: { clinicId: business.clinicId },
+      }),
+    ).toBe(0);
+    expect(
+      await db.client.webhookEvent.findUniqueOrThrow({
+        where: { id: replay.event.id },
+      }),
+    ).toMatchObject({ processingStatus: 'FAILED', retryCount: 1 });
+    // Restore the recorded real first receipt, not the provider time or a sleep.
+    await db.client.webhookEvent.update({
+      where: { id: replay.event.id },
+      data: { receivedAt: replay.event.receivedAt },
+    });
+    const retries = await Promise.allSettled(
+      [0, 1].map(() => app.get(WebhookEventProcessor).process(replay.job)),
+    );
+    expect(
+      retries.flatMap((result) =>
+        result.status === 'rejected' ? [result.reason as unknown] : [],
+      ),
+    ).toEqual([]);
+    expect(
+      await db.client.message.count({
+        where: { clinicId: business.clinicId, direction: 'INBOUND' },
+      }),
+    ).toBe(1);
+    expect(
+      await db.client.portfolioTurnAdmission.count({
+        where: { clinicId: business.clinicId },
+      }),
+    ).toBe(1);
+    expect(
+      await db.client.webhookEvent.findUniqueOrThrow({
+        where: { id: replay.event.id },
+      }),
+    ).toMatchObject({
+      processingStatus: 'PROCESSED',
+      retryCount: 1,
+      error: null,
+    });
+    expect(provider).not.toHaveBeenCalled();
+    expect(metaHttp.requests).toHaveLength(0);
+  });
+
+  it.each([1, 2])(
+    'preserves scoped input and leased work under concurrent duplicate ingress (round %s)',
+    async (round) => {
+      const businesses: Awaited<ReturnType<typeof setupBusiness>>[] = [];
+      for (let tenant = 0; tenant < 3; tenant++)
+        businesses.push(await setupBusiness({ mode: 'INSTANT' }));
+      let analyses = 0;
+      let verifications = 0;
+      const provider = stubOpenRouter((schemaName, input) => {
+        if (schemaName === 'portfolio_turn_analysis') {
+          analyses++;
+          return {
+            analysis: {
+              segments: input.spans.map((span, index) => ({
+                id: `clarification-${String(index)}`,
+                spanIds: [span.id],
+                topic: 'Fixture clarification',
+                kind: 'CLARIFICATION',
+                evidenceRefs: ['assistant-identity'],
+                action: { capability: 'NO_ACTION', input: {} },
+              })),
+            },
+            units: [
+              {
+                id: 'question',
+                spanIds: input.spans.map((span) => span.id),
+                evidenceIds: ['assistant-identity'],
+                text: 'Which detail should I help you with?',
+              },
+            ],
+          };
+        }
+        expect(schemaName).toBe('portfolio_turn_verification');
+        verifications++;
+        return {
+          replyAccepted: true,
+          units: [{ id: 'question', accepted: true }],
+        };
+      });
+      const timestamp = Math.floor(Date.now() / 1000);
+      const ingress = await Promise.allSettled(
+        businesses.flatMap((business) =>
+          Array.from({ length: 6 }, (_, index) =>
+            replaySignedMetaInput({
+              app,
+              business,
+              jobs: webhookQueue.jobs,
+              text: `Concurrent fixture input ${String(index)}.`,
+              providerTimestamp: timestamp,
+              deliveryCopies: 2,
+              workerCopies: 2,
+            }),
+          ),
+        ),
+      );
+      expect(
+        ingress.flatMap((result) =>
+          result.status === 'rejected' ? [result.reason as unknown] : [],
+        ),
+      ).toEqual([]);
+      const admitted = ingress.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value] : [],
+      );
+      expect(admitted).toHaveLength(18);
+      const workers = [
+        app.get(PortfolioTurnProcessorService),
+        new PortfolioTurnProcessorService(
+          db,
+          app.get(PortfolioTurnModelService),
+          app.get(OutboundMessageService),
+        ),
+      ];
+      const scopes = businesses.map((business) => {
+        const source = must(
+          admitted.find((entry) => entry.event.clinicId === business.clinicId)
+            ?.message,
+        );
+        return {
+          clinicId: business.clinicId,
+          contactId: business.patientId,
+          conversationId: source.conversationId,
+        };
+      });
+      // Explicit fixture cut tests atomic membership, not the quiet-window timer.
+      // A zero max-wait closes one source per group; keep draining all pending
+      // admissions as well as already assigned turns. No input is truncated.
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const stages = await Promise.allSettled(
+          scopes.flatMap((scope) =>
+            [0, 1].map(() =>
+              withTenantTransaction(db.client, scope.clinicId, (tx) =>
+                new DurableTurnStore(db.client).stageAdmittedGroupInTransaction(
+                  tx,
+                  scope,
+                  { quietMs: 0, maxWaitMs: 0, maxMessages: 15 },
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(
+          stages.flatMap((result) =>
+            result.status === 'rejected' ? [result.reason as unknown] : [],
+          ),
+        ).toEqual([]);
+        const pending = await db.client.conversationTurn.count({
+          where: {
+            clinicId: { in: businesses.map((business) => business.clinicId) },
+            status: { in: ['PENDING', 'CLAIMED'] },
+          },
+        });
+        if (!pending) break;
+        const claims = await Promise.allSettled(
+          scopes.flatMap((scope) =>
+            workers.map((worker) => worker.processNext(scope)),
+          ),
+        );
+        expect(
+          claims.flatMap((result) =>
+            result.status === 'rejected' ? [result.reason as unknown] : [],
+          ),
+        ).toEqual([]);
+      }
+      let turns = 0;
+      for (const scope of scopes) {
+        const rows = await db.client.conversationTurn.findMany({
+          where: scope,
+          include: {
+            inputs: { orderBy: { position: 'asc' } },
+            envelopes: true,
+          },
+        });
+        const messages = admitted
+          .filter((entry) => entry.event.clinicId === scope.clinicId)
+          .map((entry) => must(entry.message).id);
+        expect(
+          rows
+            .flatMap((row) => row.inputs.map((entry) => entry.messageId))
+            .sort(),
+        ).toEqual(messages.sort());
+        expect(
+          rows.every(
+            (row) =>
+              row.status === 'COMMITTED' &&
+              row.leaseFence === 1n &&
+              row.envelopes.length === 1,
+          ),
+        ).toBe(true);
+        expect(
+          await db.client.portfolioTurnAdmission.count({
+            where: { ...scope, state: 'ASSIGNED' },
+          }),
+        ).toBe(6);
+        expect(
+          await db.client.responseObligation.count({
+            where: { ...scope, state: 'OPEN' },
+          }),
+        ).toBe(6);
+        turns += rows.length;
+      }
+      expect(analyses).toBe(turns);
+      expect(verifications).toBe(turns);
+      expect(provider).toHaveBeenCalledTimes(turns * 2);
+      expect(metaHttp.requests).toHaveLength(0);
+      auditTrace(
+        'AUDIT_CONCURRENT_INGRESS',
+        JSON.stringify({
+          round,
+          tenants: businesses.length,
+          inputs: admitted.length,
+          httpDeliveries: admitted.length * 2,
+          workerInvocations: admitted.length * 2,
+          committedTurns: turns,
+          analyses,
+          verifications,
+          timing: admitted.map((entry) => entry.timing),
+        }),
+      );
+    },
+  );
+
   it.each(
     ([1, 2] as const).flatMap((engineVersion) => [
       {
@@ -933,9 +1204,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
             where: { clinicId: business.clinicId },
           }),
         ).toBe(0);
-        console.info('AUDIT_M03_FIXTURE_TRACE', JSON.stringify(trace));
+        auditTrace('AUDIT_M03_FIXTURE_TRACE', JSON.stringify(trace));
       } finally {
-        console.info(
+        auditTrace(
           'AUDIT_M03_FIXTURE_STAGES',
           JSON.stringify({
             engineVersion,

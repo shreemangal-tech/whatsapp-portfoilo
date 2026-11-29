@@ -18,6 +18,13 @@ and fixture observations are not a measured production latency/throughput claim.
 Round 2 suite counts/timings are recorded separately in the persistent report;
 no speedup or paired-model performance acceptance is inferred from them.
 
+R2-G01 adds actual signed-ingress/worker timing capture and two repeated local
+multi-tenant duplicate/concurrency rounds, plus a future-arrival rollback/retry
+fault. The test provider supplies clarification/verification decisions; it does
+not measure model intelligence or provider latency. Production grouping and
+20-second integration timeouts remain unchanged. Original intermittent timeout
+and clock-rejection causes remain unproven; passing stress cannot erase them.
+
 Source-inspected execution retains configured analyzer/verifier models,
 tenant AI reservations, the common turn deadline, bounded pre-analysis retries
 and durable post-commit no-replay. `turns/turn-model-context.ts` bounds the
