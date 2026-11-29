@@ -58,7 +58,7 @@ import {
   finishPortfolioAiAttempt,
   reservePortfolioAiAttempt,
   type PortfolioAiUsage,
-  verificationCompletionLimit,
+  activeVerificationCompletionLimit,
 } from './portfolio-ai-budget.js';
 import { customerRequestSegments } from './portfolio-request-coverage.js';
 import { validPublishedIntentCatalog } from './portfolio-intent-catalog-model.js';
@@ -98,7 +98,7 @@ export class PortfolioAssistantService {
         24,
         question.length,
         customerRequestSegments(question).length,
-      ) + verificationCompletionLimit,
+      ) + activeVerificationCompletionLimit(),
     );
     if (!attempt) return null;
     const usage: PortfolioAiUsage = {
@@ -111,7 +111,7 @@ export class PortfolioAssistantService {
     };
     try {
       return await run((call) => {
-        usage.providerCalls += 1;
+        if (call.dispatched !== false) usage.providerCalls += 1;
         if (call.stage === 'business_reply_verification') {
           usage.verificationOutcome = call.outcome;
           usage.verificationDurationMs = call.durationMs;

@@ -1,3 +1,4 @@
+import { portfolioAiSetting } from './portfolio-ai-provider.js';
 import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
@@ -485,8 +486,8 @@ export class PortfolioTurnPlannerService {
             .optional(),
         })
         .safeParse(conversation?.botContextJson);
-      const key = process.env.OPENROUTER_API_KEY?.trim();
-      const model = process.env.OPENROUTER_MODEL?.trim();
+      const key = portfolioAiSetting('key');
+      const model = portfolioAiSetting('default');
       if (!key || !model) return null;
       const output = await requestStructuredAnswer(
         key,
@@ -526,7 +527,7 @@ export class PortfolioTurnPlannerService {
         },
         plannerCompletionTokens,
         (call) => {
-          usage.providerCalls += 1;
+          if (call.dispatched !== false) usage.providerCalls += 1;
           usage.generationOutcome = call.outcome;
           usage.generationDurationMs = call.durationMs;
           if (!call.usage) return;

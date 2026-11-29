@@ -1,12 +1,22 @@
 import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@clinic/database';
+import { selectedPortfolioAiProvider } from './portfolio-ai-provider.js';
 
 // Leave room for a single reply covering several independently verified topics.
 export const generationCompletionLimit = 720;
 export const verificationCompletionLimit = 40;
-const reservedCompletionTokens =
-  generationCompletionLimit + verificationCompletionLimit;
+/** Groq reasoning tokens count against completion limits too. Reserve the
+ * additional verification capacity before any request, never after execution. */
+export function activeVerificationCompletionLimit(): number {
+  return selectedPortfolioAiProvider() === 'groq'
+    ? 512
+    : verificationCompletionLimit;
+}
+
+function defaultReservedCompletionTokens(): number {
+  return generationCompletionLimit + activeVerificationCompletionLimit();
+}
 
 export type PortfolioAiCallOutcome =
   | 'transport_error'
@@ -81,7 +91,7 @@ export async function reservePortfolioAiAttempt(
     | 'LEAD_ANALYSIS'
     | 'INTENT_COMPILATION'
     | 'OWNER_PREVIEW' = 'CUSTOMER_REPLY',
-  callCompletionTokens = reservedCompletionTokens,
+  callCompletionTokens = defaultReservedCompletionTokens(),
 ): Promise<string | null> {
   const deny = (reason: string): null => {
     const diagnostic = {

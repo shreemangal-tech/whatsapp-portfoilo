@@ -1,4 +1,8 @@
 import {
+  portfolioAiSetting,
+  selectedPortfolioAiProvider,
+} from './portfolio-ai-provider.js';
+import {
   Injectable,
   Logger,
   type OnApplicationBootstrap,
@@ -193,8 +197,8 @@ export class PortfolioLeadIntelligenceService
   onApplicationBootstrap(): void {
     if (
       this.config.get<string>('QUEUE_WORKERS_ENABLED') !== 'true' ||
-      !this.config.get<string>('OPENROUTER_API_KEY')?.trim() ||
-      !this.config.get<string>('OPENROUTER_MODEL')?.trim()
+      !portfolioAiSetting('key', (name) => this.config.get<string>(name)) ||
+      !portfolioAiSetting('lead', (name) => this.config.get<string>(name))
     )
       return;
     const intervalMs = positiveInt(
@@ -408,14 +412,21 @@ export class PortfolioLeadIntelligenceService
       return;
     }
 
-    const key = this.config.get<string>('OPENROUTER_API_KEY')?.trim();
-    const model = this.config.get<string>('OPENROUTER_MODEL')?.trim();
+    const read = (name: string) => this.config.get<string>(name);
+    const key = portfolioAiSetting('key', read);
+    const model = portfolioAiSetting('lead', read);
     if (!key || !model) return;
+    const groq = selectedPortfolioAiProvider() === 'groq';
+    const verifier = groq ? portfolioAiSetting('verifier', read) : model;
+    if (!verifier) return;
+    const extractionTokens = groq ? 768 : 330;
+    const verificationTokens = groq ? 512 : 55;
     const attempt = await reservePortfolioAiAttempt(
       this.database.client,
       clinicId,
       conversationId,
       'LEAD_ANALYSIS',
+      groq ? extractionTokens + verificationTokens : undefined,
     );
     if (!attempt) return;
     const usage: PortfolioAiUsage = {
@@ -431,7 +442,7 @@ export class PortfolioLeadIntelligenceService
       const report: NonNullable<
         Parameters<typeof requestStructuredAnswer>[7]
       > = (call) => {
-        usage.providerCalls += 1;
+        if (call.dispatched !== false) usage.providerCalls += 1;
         if (call.stage === 'portfolio_lead_extraction') {
           usage.generationOutcome = call.outcome;
           usage.generationDurationMs = call.durationMs;
@@ -455,7 +466,7 @@ export class PortfolioLeadIntelligenceService
         outputFormat,
         extractionInstructions,
         { customerMessages: messages },
-        330,
+        extractionTokens,
         report,
       );
       const lead = validateLeadExtraction(raw, messages);
@@ -466,12 +477,12 @@ export class PortfolioLeadIntelligenceService
       if (lead.isLead) {
         const verified = await requestStructuredAnswer(
           key,
-          model,
+          verifier,
           AbortSignal.timeout(8_000),
           validationFormat,
           validationInstructions,
           { customerMessages: messages, extractedLead: lead },
-          55,
+          verificationTokens,
           report,
         );
         const verdict = verificationSchema.safeParse(verified);

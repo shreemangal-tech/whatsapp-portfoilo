@@ -1,3 +1,4 @@
+import { portfolioAiSetting } from './portfolio-ai-provider.js';
 import {
   publishedKnowledgeHash,
   validPublishedIntentCatalog,
@@ -187,8 +188,8 @@ export async function compilePublishedIntentBatch(
       answer: fact.answer,
     }));
 
-  const key = process.env.OPENROUTER_API_KEY?.trim();
-  const model = process.env.OPENROUTER_MODEL?.trim();
+  const key = portfolioAiSetting('key');
+  const model = portfolioAiSetting('default');
   if (!key || !model) return 'RETRY';
   const reservation = sources.length
     ? await reservePortfolioAiAttempt(
@@ -223,7 +224,7 @@ export async function compilePublishedIntentBatch(
         { sources },
         batchCompletionTokens,
         (call) => {
-          usage.providerCalls += 1;
+          if (call.dispatched !== false) usage.providerCalls += 1;
           usage.generationOutcome = call.outcome;
           usage.generationDurationMs = call.durationMs;
           if (!call.usage) return;

@@ -95,7 +95,21 @@ const verifierInstructions = [
 export function createOpenRouterShadowPorts(
   rawConfig: unknown,
   reportCall: CallReport,
-  request: Request = requestStructuredAnswer,
+  request: Request = (...args) => {
+    const [key, model, signal, format, instructions, data, maxTokens, meter] =
+      args;
+    return requestStructuredAnswer(
+      key,
+      model,
+      signal,
+      format,
+      instructions,
+      data,
+      maxTokens,
+      meter,
+      'openrouter',
+    );
+  },
 ): ShadowPorts {
   const config = configSchema.parse(rawConfig);
   if (config.analyzerModel === config.verifierModel)
