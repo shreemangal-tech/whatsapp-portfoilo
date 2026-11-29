@@ -4,6 +4,13 @@
 below distinguish product defects from incorrect test fixtures. All execution
 used the isolated audit checkout and disposable PostgreSQL/Redis services.
 
+R2-M01: booking's private name resolver bypassed model-context expiry/conflict
+checks by falling back to the raw contact label. Actual red identity tests created
+one appointment each for expired and conflicted names (expected zero). Sharing
+the effective identity helper fixed both; focused five-case green preserves live
+facts and independent labels. Full affected verification and remaining risks are
+recorded in the persistent progress report. Retained identity was not erased.
+
 | ID      | Finding and root cause                                                                                              | Implemented correction                                                                                                                       | Evidence                                                                                               |
 | ------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | AUD-001 | Offline release advice hid >5% rejection in one language behind a 2% aggregate rate                                 | Require adequate answerable reviews and strict rejection threshold for each required language                                                | New tests against original module: 5 fail; fixed full P3 suite: 53 pass; commit `ef3ee89`              |

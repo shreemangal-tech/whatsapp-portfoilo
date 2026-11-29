@@ -29,7 +29,7 @@ export function projectWorkflow(
 
 // Do not present a stale contact label as settled identity when structured
 // memory contains a contradictory or unresolved customer name.
-function safeCustomerName(context: ReadyTurnContext): string | null {
+export function safeCustomerName(context: ReadyTurnContext): string | null {
   const name = context.customerIdentity.name;
   if (!name?.trim() || redactConversationContacts(name) !== name) return null;
   if (context.memoryConflicts.some((fact) => fact.field === 'customerName'))

@@ -137,6 +137,7 @@ class RecordingMetaHttpClient implements MetaHttpClient {
 }
 
 interface AnalyzerTurnInput {
+  customerIdentity: { name: string | null };
   proposedActions?: { id: string }[];
   spans: {
     id: string;
@@ -1783,71 +1784,173 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     ).toBe(0);
   });
 
-  it('returns NEEDS_CUSTOMER_NAME without creating a meeting when customer name is missing', async () => {
-    const biz = await setupBusiness({ mode: 'INSTANT', customerName: null });
-    const day = futureDayIso(3);
-    stubOpenRouter((schemaName, input) => {
-      const offered = input.offeredSlots[0];
-      if (!offered) {
-        return buildReadAvailabilityReply(schemaName, input, biz.typeId, day);
-      }
-      const span = must(input.spans[0]);
-      if (schemaName === 'portfolio_turn_analysis') {
-        return {
-          analysis: {
-            segments: [
-              {
-                id: 's-conf',
-                spanIds: [span.id],
-                topic: 'Confirm',
-                kind: 'ACTION',
-                evidenceRefs: ['business-profile'],
-                action: {
-                  capability: 'CONFIRM_BOOKING',
-                  input: {
-                    slotRef: offered.slotRef,
-                    confirmationSpanId: span.id,
+  it.each([
+    'missing',
+    'expired',
+    'conflicted',
+    'live',
+    'contact-label',
+  ] as const)(
+    'uses effective customer identity for booking (%s)',
+    async (identity) => {
+      const requiresName =
+        identity === 'missing' ||
+        identity === 'expired' ||
+        identity === 'conflicted';
+      const biz = await setupBusiness({
+        mode: 'INSTANT',
+        customerName: identity === 'missing' ? null : 'Asha Rao',
+      });
+      const day = futureDayIso(3);
+      stubOpenRouter((schemaName, input) => {
+        const offered = input.offeredSlots[0];
+        if (!offered) {
+          return buildReadAvailabilityReply(schemaName, input, biz.typeId, day);
+        }
+        const span = must(input.spans[0]);
+        if (schemaName === 'portfolio_turn_analysis') {
+          return {
+            analysis: {
+              segments: [
+                {
+                  id: 's-conf',
+                  spanIds: [span.id],
+                  topic: 'Confirm',
+                  kind: 'ACTION',
+                  evidenceRefs: ['business-profile'],
+                  action: {
+                    capability: 'CONFIRM_BOOKING',
+                    input: {
+                      slotRef: offered.slotRef,
+                      confirmationSpanId: span.id,
+                    },
                   },
                 },
+              ],
+            },
+            units: [
+              {
+                id: 'u1',
+                spanIds: [span.id],
+                evidenceIds: ['business-profile'],
+                text: 'Checking name.',
               },
             ],
-          },
-          units: [
-            {
-              id: 'u1',
-              spanIds: [span.id],
-              evidenceIds: ['business-profile'],
-              text: 'Checking name.',
-            },
-          ],
-        };
-      }
-      if (schemaName === 'portfolio_turn_composition') {
-        const action = must(input.actionResults?.[0]);
-        expect(action.status).toBe('NEEDS_CUSTOMER_NAME');
-        return {
-          units: [
-            {
-              id: 'u1',
-              spanIds: [span.id],
-              evidenceIds: [action.evidenceId],
-              text: 'Please share your full name so I can complete your booking.',
-            },
-          ],
-        };
-      }
-      return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
-    });
+          };
+        }
+        if (schemaName === 'portfolio_turn_composition') {
+          const action = must(input.actionResults?.[0]);
+          expect(action.status).toBe(
+            requiresName ? 'NEEDS_CUSTOMER_NAME' : 'CONFIRMED',
+          );
+          expect(input.customerIdentity.name).toBe(
+            requiresName ? null : 'Asha Rao',
+          );
+          return {
+            units: [
+              {
+                id: 'u1',
+                spanIds: [span.id],
+                evidenceIds: [action.evidenceId],
+                text: requiresName
+                  ? 'Please share your full name so I can complete your booking.'
+                  : `Your Consultation on ${must(action.localDate)} at ${must(action.localStart)} UTC is confirmed.`,
+              },
+            ],
+          };
+        }
+        return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
+      });
 
-    await sendAvailabilityOffer(biz, `Availability on ${day}?`);
-    const turn2 = await ingestAndProcessTurn(biz, 'Confirm the first slot');
-    expect(turn2.outbound).not.toBeNull();
-    expect(
-      await db.client.portfolioMeeting.count({
-        where: { clinicId: biz.clinicId },
-      }),
-    ).toBe(0);
-  });
+      const offer = await sendAvailabilityOffer(
+        biz,
+        `Availability on ${day} for Asha Rao${identity === 'conflicted' ? ' or Ravi Shah' : ''}?`,
+      );
+      if (
+        identity === 'expired' ||
+        identity === 'live' ||
+        identity === 'conflicted'
+      ) {
+        // Seed the denormalized label's existing memory provenance. These cases
+        // exercise consumption of live/expired state, not memory-write authority.
+        const source = await db.client.message.findFirstOrThrow({
+          where: { clinicId: biz.clinicId, providerMessageId: offer.eventId },
+        });
+        const sourceInput =
+          await db.client.conversationTurnInput.findFirstOrThrow({
+            where: { clinicId: biz.clinicId, messageId: source.id },
+          });
+        const quoteStart = must(source.textBody).indexOf('Asha Rao');
+        await db.client.customerMemoryFact.create({
+          data: {
+            clinicId: biz.clinicId,
+            contactId: biz.patientId,
+            conversationId: offer.conversationId,
+            sourceTurnId: sourceInput.turnId,
+            field: 'customerName',
+            value: { kind: 'CUSTOMER_STATED_TEXT', text: 'Asha Rao' },
+            provenance: 'CUSTOMER_STATED',
+            sourceSpans: [
+              {
+                messageId: source.id,
+                startUtf16: quoteStart,
+                endUtf16: quoteStart + 'Asha Rao'.length,
+              },
+            ],
+            observedAt: source.createdAt,
+            validUntil: new Date(
+              Date.now() + (identity === 'expired' ? -60_000 : 60_000),
+            ),
+            revision: 1,
+            memoryEpoch: 0,
+            idempotencyKey: randomUUID(),
+          },
+        });
+        if (identity === 'conflicted') {
+          const active = await db.client.customerMemoryFact.findFirstOrThrow({
+            where: { clinicId: biz.clinicId, contactId: biz.patientId },
+          });
+          const { id: omitted, ...data } = active;
+          void omitted;
+          const conflictStart = must(source.textBody).indexOf('Ravi Shah');
+          await db.client.customerMemoryFact.create({
+            data: {
+              ...data,
+              value: { kind: 'CUSTOMER_STATED_TEXT', text: 'Ravi Shah' },
+              sourceSpans: [
+                {
+                  messageId: source.id,
+                  startUtf16: conflictStart,
+                  endUtf16: conflictStart + 'Ravi Shah'.length,
+                },
+              ],
+              status: 'CONFLICT',
+              revision: 2,
+              idempotencyKey: randomUUID(),
+            },
+          });
+        }
+        await db.client.patient.update({
+          where: { id: biz.patientId },
+          data: { memoryRevision: identity === 'conflicted' ? 2 : 1 },
+        });
+      }
+      const turn2 = await ingestAndProcessTurn(biz, 'Confirm the first slot');
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(requiresName ? 0 : 1);
+      expect(turn2.outbound).not.toBeNull();
+      expect(
+        (
+          await db.client.patient.findUniqueOrThrow({
+            where: { id: biz.patientId },
+          })
+        ).name,
+      ).toBe(identity === 'missing' ? null : 'Asha Rao');
+    },
+  );
 
   it('handles slot contention via SQL savepoint and still answers an independent FAQ segment on the same turn', async () => {
     const faqId = randomUUID();

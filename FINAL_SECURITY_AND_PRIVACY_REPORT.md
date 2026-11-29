@@ -36,6 +36,14 @@ not a clean bill of health and were not suppressed.
 
 ## Unresolved privacy and release risks
 
+Round 2 R2-M01 reproduced a booking-only expiry/conflict bypass: raw patient.name
+created an appointment even when model identity was suppressed. Booking now uses
+the same effective identity helper as model context, with no additional queries.
+The five-case focused PostgreSQL matrix passed; expired/conflicted/missing names
+create no appointment, while live facts and independent contact labels still do.
+This controls use of retained identity, not physical erasure of that identity.
+See the persistent report for final broader verification and remaining risks.
+
 `turns/memory-store.ts` normal contact-memory erasure retracts structured facts
 and clears selected projections, but does not physically erase raw messages,
 webhook payloads, inquiry subject/details, audit history or ordinary turn

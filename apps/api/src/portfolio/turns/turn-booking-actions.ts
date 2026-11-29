@@ -21,6 +21,7 @@ import { ContextBuilder } from './context-builder.js';
 import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { areTurnRevisionsEqual, type TurnRevision } from './turn-foundation.js';
 import { lockTurnLane, type TurnScope } from './turn-scope.js';
+import { safeCustomerName } from './turn-model-context.js';
 
 export const bookingActionResultSchema = z.strictObject({
   evidenceId: z.string(),
@@ -125,29 +126,6 @@ export async function runWithSavepoint<T>(
   }
 }
 
-function resolveVerifiedCustomerName(
-  patientName: string | null,
-  customerFacts: readonly {
-    field: string;
-    value: unknown;
-  }[],
-): string | null {
-  const fromFact = customerFacts.find((fact) => fact.field === 'customerName');
-  if (
-    fromFact &&
-    typeof fromFact.value === 'object' &&
-    fromFact.value !== null &&
-    !Array.isArray(fromFact.value) &&
-    'text' in fromFact.value &&
-    typeof fromFact.value.text === 'string' &&
-    fromFact.value.text.trim().length > 0
-  ) {
-    return fromFact.value.text.trim();
-  }
-  if (patientName && patientName.trim().length > 0) return patientName.trim();
-  return null;
-}
-
 const bookingCapabilities = new Set([
   'START_BOOKING',
   'CONFIRM_BOOKING',
@@ -196,10 +174,7 @@ export async function executeTurnBookingActions(
     const policy = current.bookingConfiguration.policy;
     const timezone = current.bookingConfiguration.timezone;
     const customerPhone = lane.patient.whatsappE164;
-    const customerName = resolveVerifiedCustomerName(
-      lane.patient.name,
-      current.customerFacts,
-    );
+    const customerName = safeCustomerName(current);
     const results: BookingActionResult[] = [];
     const buildResult = (
       base: Omit<BookingActionResult, 'evidenceId'>,

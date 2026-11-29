@@ -24,6 +24,13 @@ See the scenario, security/privacy and performance reports for remaining risks.
 
 ## Active runtime selection
 
+R2-M01 closes an independently reproduced booking identity bypass. The executor
+used raw patient.name after model context had suppressed an expired or conflicted
+name; both cases created a real fixture appointment. It now shares the same
+effective identity helper and current locked context as the projection. Five
+focused PostgreSQL identity cases passed; complete acceptance remains tracked
+in the persistent progress report, including open clarification bookkeeping.
+
 Round 2 R2-J01 adds a versioned source/intent ledger atomically alongside
 executor results and preserves it during processor staging. The ledger contains
 scoped source references/digests and accepted capability mappings, not another

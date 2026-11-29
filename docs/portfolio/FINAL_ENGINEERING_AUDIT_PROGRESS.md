@@ -295,6 +295,46 @@ Independent assignments of one indivisible span to multiple objectives still
 need operation-level evidence support and must not be claimed complete.
 Production remains BLOCKED; no paid calls, live messaging, merge or deployment.
 
+### R2-M01 — expired/conflicting identity cannot authorize a booking
+
+Starting HEAD 6d757ff was clean and pushed. The previous checkpoint remains
+preserved. Actual RED: the five-case identity matrix passed three controls but
+created one appointment each for an expired customerName and an unresolved name
+conflict (expected zero); audit-r2-booking-identity-red-current.log. The initial
+red run exposed the missing reply first; stronger direct meeting-count assertions
+then established that a mutation had actually occurred before composition failed.
+
+Root: turn-booking-actions.ts independently selected an active name or fell back
+to raw lane.patient.name. That bypassed ContextBuilder's expiry suppression and
+turn-model-context.ts's conflict/identity checks. Booking now calls the same
+safeCustomerName helper as the model projection, using its freshly locked current
+context. No raw-label retry, new lookup, name inference or security relaxation.
+The contact label and retained fact rows are unchanged; this is authority over
+future scheduling, not destructive memory erasure or a retention-policy change.
+
+Adversarial PostgreSQL cases cover missing, expired, conflicted, live and
+independently maintained contact labels. Missing/expired/conflicted names produce
+NEEDS_CUSTOMER_NAME and no appointment; the composed clarification is separately
+verified. Live facts and independent labels still permit exactly one booking.
+Fixtures explicitly seed provenance states for consumption testing, not a claim
+that a model has verified a memory write. Full memory-write authority tests remain
+in the existing memory suites. Focused initial green: 5/5; full API units:
+1022/1022 in 90 files. Strict API typecheck, full lint and build passed.
+Final complete affected integration passed 146/146 across turn-store, booking,
+memory-erasure and webhook suites (102.25 s,
+audit-r2-booking-identity-integration.log). The focused five cases are included
+in that scope, not additional distinct tests. Changed-file formatting and git
+diff whitespace checks passed. No timeout, assertion or safety check was relaxed.
+Logs: audit-r2-booking-identity-{red-current,green,typecheck,lint,units,build}.log.
+
+Security/performance review: reuse existing scoped context under the same lease,
+with no added database/provider calls. Actual booking policy, acknowledged offer,
+per-action independent authorization, transactional overlap and final independent
+verification remain required. Cancellation does not require a customer name.
+Remaining: clarify-versus-fulfilment obligation classification, partial-stage
+recovery, full correction/privacy/chronology/stress/replay acceptance and final
+cumulative reports remain active. Production remains BLOCKED.
+
 ### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:
