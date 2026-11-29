@@ -26,7 +26,10 @@ import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
 import { PortfolioTurnProcessorService } from '../src/portfolio/turns/portfolio-turn-processor.service.js';
 import { applyActionAuthorization } from '../src/portfolio/turns/turn-action-authorization.js';
 import { validateAnalysis } from '../src/portfolio/turns/analysis-contract.js';
-import { turnContextEvidence } from '../src/portfolio/turns/turn-model-context.js';
+import {
+  turnContextEvidence,
+  turnAnalysisReferences,
+} from '../src/portfolio/turns/turn-model-context.js';
 import { executeTurnMemoryAndObjectiveActions } from '../src/portfolio/turns/turn-memory-objective-actions.js';
 import {
   eraseContactMemory,
@@ -68,6 +71,9 @@ interface ParsedTurnRequest {
     evidenceId: string;
     segmentId: string;
     capability: string;
+    status?: string;
+    field?: string;
+    inquiryId?: string;
     valueText?: string;
   }[];
 }
@@ -90,12 +96,7 @@ function parseTurnRequest(bodyText: string): ParsedTurnRequest {
   const userJson = JSON.parse(body.messages?.[1]?.content ?? '{}') as {
     spans?: { id: string; messageId: string }[];
     proposedActions?: { id: string }[];
-    memoryActionResults?: {
-      evidenceId: string;
-      segmentId: string;
-      capability: string;
-      valueText?: string;
-    }[];
+    memoryActionResults?: ParsedTurnRequest['memoryActionResults'];
   };
   return {
     ...(body.response_format?.json_schema?.name
@@ -1148,6 +1149,543 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
         expect(envelope).toBeNull();
         expect(sent).toEqual([]);
       }
+    },
+  );
+
+  it.each([
+    'correction',
+    'correction-superseded',
+    'conflict',
+    'conflict-superseded',
+    'update-inquiry',
+    'objective-memory',
+    'objective-correction',
+    'objective-erased',
+    'objective-result-tamper',
+  ] as const)(
+    'recovers correction, conflict and objective memory after commit without replay (%s)',
+    async (mode) => {
+      const { clinic, connection, phoneNumberId } = await seedV2Tenant({
+        customerOnly: true,
+      });
+      const phone = '+919876540123';
+      const processor = app.get(PortfolioTurnProcessorService);
+      const calls: string[] = [],
+        sent: string[] = [];
+      let targetInquiryId: string | undefined;
+      const router = mockTurnRouter(sent, {
+        analyze() {
+          throw new Error('Committed memory must never be reanalyzed');
+        },
+        compose(req) {
+          calls.push('compose');
+          expect(req.memoryActionResults).toHaveLength(1);
+          const result = req.memoryActionResults[0],
+            span = req.spans[0];
+          if (!result || !span)
+            throw new Error('Expected real committed evidence');
+          const objectiveScoped = [
+            'update-inquiry',
+            'objective-memory',
+            'objective-correction',
+          ].includes(mode);
+          if (objectiveScoped) expect(result.inquiryId).toBe(targetInquiryId);
+          let text: string;
+          if (mode === 'conflict') {
+            expect(result.status).toBe('MEMORY_CONFLICT');
+            expect(result.valueText).toBeUndefined();
+            text = 'Which company name should I keep?';
+          } else if (mode === 'update-inquiry') {
+            expect(result.status).toBe('UPDATED');
+            text = 'Your existing inquiry has been updated.';
+          } else {
+            expect(result.valueText).toBe(
+              mode === 'objective-memory'
+                ? 'responsive site'
+                : mode === 'objective-correction'
+                  ? '500'
+                  : 'Lotus',
+            );
+            text =
+              mode === 'objective-memory'
+                ? 'Recorded the project requirement responsive site.'
+                : mode === 'objective-correction'
+                  ? 'Corrected the project budget to 500.'
+                  : 'Corrected the company to Lotus.';
+          }
+          return {
+            units: [
+              {
+                id: 'memory-crash-result',
+                spanIds: [span.id],
+                evidenceIds: [result.evidenceId],
+                text,
+              },
+            ],
+          };
+        },
+        verify() {
+          calls.push('verify');
+          return {
+            replyAccepted: true,
+            units: [{ id: 'memory-crash-result', accepted: true }],
+          };
+        },
+      });
+      const pause = vi
+        .spyOn(processor, 'processNext')
+        .mockResolvedValue(undefined);
+      const store = new DurableTurnStore(db.client);
+      const stage = async (text: string) => {
+        // Represent a later provider second after the preceding commit;
+        // same-second/delayed-message rejection is tested separately.
+        const source = await ingestCustomerMessage(
+          clinic.id,
+          connection.id,
+          phoneNumberId,
+          phone,
+          text,
+          Math.ceil(Date.now() / 1000),
+        );
+        const contactId = source.conversation.patientId;
+        if (!contactId) throw new Error('Expected stable contact');
+        const scope = {
+          clinicId: clinic.id,
+          contactId,
+          conversationId: source.conversation.id,
+        };
+        await store.stage(scope, [source.message.id]);
+        const lease = await store.claim(scope, 'memory-crash-fixture', 60_000);
+        if (!lease) throw new Error('Expected current fixture lease');
+        const before = await new ContextBuilder(db.client).build(scope, lease);
+        if (before.status !== 'READY') throw new Error('Expected ready source');
+        return { source, scope, lease, before };
+      };
+      const execute = async (
+        frame: Awaited<ReturnType<typeof stage>>,
+        segments: unknown[],
+      ) => {
+        const proposed = validateAnalysis(
+          { segments },
+          turnAnalysisReferences(frame.before),
+        );
+        expect(proposed.accepted).toHaveLength(segments.length);
+        const reviewed = applyActionAuthorization(
+          proposed,
+          {
+            decisions: proposed.accepted.map(({ id }) => ({
+              segmentId: id,
+              authorized: true,
+            })),
+          },
+          frame.scope,
+          frame.lease,
+        );
+        const outcome = await executeTurnMemoryAndObjectiveActions(
+          db,
+          undefined,
+          frame.scope,
+          frame.lease,
+          reviewed,
+          frame.before.revisions,
+        );
+        if (!outcome) throw new Error('Expected actual memory commit');
+        return outcome;
+      };
+      let frame: Awaited<ReturnType<typeof stage>>;
+      let result: Awaited<
+        ReturnType<typeof execute>
+      >['memoryActionResults'][number];
+      let otherInquiryId: string;
+      try {
+        // Seed actual sourced mutations, intentionally without a reply. This is
+        // a committed fixture state, never a fabricated delivery/completion.
+        const seed = await stage(
+          'Project Alpha budget is 400; Project Beta budget is 900; My company is Cedar.',
+        );
+        const [alphaSpan, betaSpan, companySpan] = seed.before.inbound;
+        if (!alphaSpan || !betaSpan || !companySpan)
+          throw new Error('Expected three seed sources');
+        const record = (
+          id: string,
+          span: typeof alphaSpan,
+          field: string,
+          quote: string,
+          objectiveSegmentRef?: string,
+        ) => ({
+          id,
+          spanIds: [span.id],
+          topic: 'Explicit customer fact',
+          kind: 'ACTION',
+          evidenceRefs: ['assistant-identity'],
+          action: {
+            capability: 'RECORD_MEMORY',
+            input: {
+              field,
+              sourceSpanId: span.id,
+              messageId: span.messageId,
+              startUtf16: span.startUtf16 + span.rawText.indexOf(quote),
+              endUtf16:
+                span.startUtf16 + span.rawText.indexOf(quote) + quote.length,
+              quote,
+              ...(objectiveSegmentRef ? { objectiveSegmentRef } : {}),
+            },
+          },
+        });
+        const seedOutcome = await execute(seed, [
+          {
+            id: 'alpha',
+            spanIds: [alphaSpan.id],
+            topic: 'First explicit project',
+            kind: 'ACTION',
+            evidenceRefs: ['assistant-identity'],
+            action: {
+              capability: 'CREATE_INQUIRY',
+              input: { sourceSpanId: alphaSpan.id, subject: 'Project Alpha' },
+            },
+          },
+          {
+            id: 'beta',
+            spanIds: [betaSpan.id],
+            topic: 'Second explicit project',
+            kind: 'ACTION',
+            evidenceRefs: ['assistant-identity'],
+            action: {
+              capability: 'CREATE_INQUIRY',
+              input: { sourceSpanId: betaSpan.id, subject: 'Project Beta' },
+            },
+          },
+          record('alpha-budget', alphaSpan, 'budget', '400', 'alpha'),
+          record('beta-budget', betaSpan, 'budget', '900', 'beta'),
+          record('company', companySpan, 'businessName', 'Cedar'),
+        ]);
+        expect(
+          seedOutcome.memoryActionResults.map((item) => item.status).sort(),
+        ).toEqual(
+          ['CREATED', 'CREATED', 'RECORDED', 'RECORDED', 'RECORDED'].sort(),
+        );
+        targetInquiryId = seedOutcome.memoryActionResults.find(
+          (item) => item.segmentId === 'alpha',
+        )?.inquiryId;
+        const betaId = seedOutcome.memoryActionResults.find(
+          (item) => item.segmentId === 'beta',
+        )?.inquiryId;
+        if (!targetInquiryId || !betaId)
+          throw new Error('Expected two real objectives');
+        otherInquiryId = betaId;
+        await db.client.conversationTurn.update({
+          where: { id: seed.lease.turnId },
+          data: {
+            status: 'DEFERRED',
+            terminalReason: 'ACTION_RECOVERY_REQUIRED',
+            leaseOwner: null,
+            leaseClaimedAt: null,
+            leaseExpiresAt: null,
+          },
+        });
+        const update =
+          mode === 'update-inquiry' || mode === 'objective-result-tamper';
+        const conflict = mode === 'conflict' || mode === 'conflict-superseded';
+        const budget =
+          mode === 'objective-correction' || mode === 'objective-erased';
+        const text = update
+          ? 'Add this revised requirement to Project Alpha.'
+          : conflict
+            ? 'My company is Orchid.'
+            : mode === 'objective-memory'
+              ? 'For Project Alpha remember the requirement responsive site.'
+              : budget
+                ? 'Correct Project Alpha budget to 500.'
+                : 'Correct my company to Lotus.';
+        frame = await stage(text);
+        if (update) {
+          const currentCase =
+            await db.client.portfolioInquiry.findUniqueOrThrow({
+              where: { id: targetInquiryId },
+            });
+          process.stdout.write(
+            'AUDIT_MEMORY_OBJECTIVE_SOURCE_ORDER ' +
+              JSON.stringify({
+                sourceObservedAt: frame.source.message.createdAt.toISOString(),
+                caseUpdatedAt: currentCase.updatedAt.toISOString(),
+                sourcePrecedesCase:
+                  frame.source.message.createdAt < currentCase.updatedAt,
+              }) +
+              '\n',
+          );
+          expect(
+            frame.source.message.createdAt.getTime(),
+          ).toBeGreaterThanOrEqual(currentCase.updatedAt.getTime());
+        }
+        const span = frame.before.inbound[0];
+        if (!span) throw new Error('Expected main source');
+        const prior = await db.client.customerMemoryFact.findFirstOrThrow({
+          where: {
+            clinicId: clinic.id,
+            contactId: frame.scope.contactId,
+            field: budget ? 'budget' : 'businessName',
+            inquiryId: budget ? targetInquiryId : null,
+            status: 'ACTIVE',
+          },
+        });
+        const quote =
+          mode === 'objective-memory'
+            ? 'responsive site'
+            : budget
+              ? '500'
+              : conflict
+                ? 'Orchid'
+                : 'Lotus';
+        const sourceInput = {
+          sourceSpanId: span.id,
+          messageId: span.messageId,
+          startUtf16: text.indexOf(quote),
+          endUtf16: text.indexOf(quote) + quote.length,
+          quote,
+        };
+        const action = update
+          ? {
+              capability: 'UPDATE_INQUIRY',
+              input: { objectiveRef: targetInquiryId, sourceSpanId: span.id },
+            }
+          : mode === 'objective-memory'
+            ? {
+                capability: 'RECORD_MEMORY',
+                input: {
+                  ...sourceInput,
+                  field: 'requirement',
+                  inquiryRef: targetInquiryId,
+                },
+              }
+            : conflict
+              ? {
+                  capability: 'RECORD_MEMORY',
+                  input: { ...sourceInput, field: 'businessName' },
+                }
+              : {
+                  capability: 'CORRECT_MEMORY',
+                  input: { ...sourceInput, factRef: prior.id },
+                };
+        const outcome = await execute(frame, [
+          {
+            id: 'main-memory',
+            spanIds: [span.id],
+            topic: 'Current customer memory request',
+            kind:
+              action.capability === 'CORRECT_MEMORY' ? 'CORRECTION' : 'ACTION',
+            evidenceRefs: ['assistant-identity'],
+            action,
+          },
+        ]);
+        const committed = outcome.memoryActionResults[0];
+        if (!committed) throw new Error('Expected committed result');
+        result = committed;
+        expect(result.status).toBe(
+          update
+            ? 'UPDATED'
+            : conflict
+              ? 'MEMORY_CONFLICT'
+              : mode === 'objective-memory'
+                ? 'RECORDED'
+                : 'CORRECTED',
+        );
+        if (update || mode === 'objective-memory' || budget)
+          expect(result.inquiryId).toBe(targetInquiryId);
+        if (
+          mode === 'correction-superseded' ||
+          mode === 'conflict-superseded'
+        ) {
+          if (!result.factId) throw new Error('Expected committed fact');
+          await db.client.customerMemoryFact.update({
+            where: { id: result.factId },
+            data: { status: 'SUPERSEDED' },
+          });
+        }
+        if (mode === 'objective-erased') {
+          if (!result.factId) throw new Error('Expected objective fact');
+          await eraseContactMemory(
+            db.client,
+            clinic.id,
+            frame.scope.contactId,
+            'OWNER',
+            { factId: result.factId },
+          );
+        }
+        if (mode === 'objective-result-tamper') {
+          const turn = await db.client.conversationTurn.findUniqueOrThrow({
+            where: { id: frame.lease.turnId },
+          });
+          if (
+            !turn.segments ||
+            typeof turn.segments !== 'object' ||
+            Array.isArray(turn.segments)
+          )
+            throw new Error('Expected journal');
+          await db.client.conversationTurn.update({
+            where: { id: frame.lease.turnId },
+            data: {
+              segments: {
+                ...turn.segments,
+                memoryActionResults: [{ ...result, inquiryId: otherInquiryId }],
+              },
+            },
+          });
+        }
+        await db.client.conversationTurn.update({
+          where: { id: frame.lease.turnId },
+          data: {
+            leaseClaimedAt: new Date(Date.now() - 60_000),
+            leaseExpiresAt: new Date(Date.now() - 1000),
+          },
+        });
+      } finally {
+        pause.mockRestore();
+      }
+      const snapshot = async () => ({
+        facts: await db.client.customerMemoryFact.findMany({
+          where: { clinicId: clinic.id },
+          orderBy: { id: 'asc' },
+        }),
+        inquiries: await db.client.portfolioInquiry.findMany({
+          where: { clinicId: clinic.id },
+          orderBy: { id: 'asc' },
+        }),
+        evidence: await db.client.portfolioObjectiveEvidence.findMany({
+          where: { clinicId: clinic.id },
+          orderBy: { id: 'asc' },
+        }),
+        counters: await db.client.patient.findUniqueOrThrow({
+          where: { id: frame.scope.contactId },
+          select: { memoryEpoch: true, memoryRevision: true },
+        }),
+      });
+      const beforeRecovery = await snapshot();
+      const otherFact = beforeRecovery.facts.find(
+        (fact) => fact.inquiryId === otherInquiryId && fact.field === 'budget',
+      );
+      expect(otherFact).toMatchObject({
+        status: 'ACTIVE',
+        value: { text: '900' },
+      });
+      expect(beforeRecovery.inquiries).toHaveLength(2);
+      await processor.processNext(frame.scope);
+      await processor.processNext(frame.scope);
+      expect(await snapshot()).toEqual(beforeRecovery);
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: clinic.id },
+        }),
+      ).toBe(0);
+      expect(
+        await db.client.portfolioTask.count({ where: { clinicId: clinic.id } }),
+      ).toBe(0);
+      const success = ![
+        'correction-superseded',
+        'conflict-superseded',
+        'objective-erased',
+        'objective-result-tamper',
+      ].includes(mode);
+      expect(calls).toEqual(success ? ['compose', 'verify'] : []);
+      expect(
+        router.mock.calls.filter(
+          ([url]) => !parseUrlTarget(url).includes('graph.facebook.com'),
+        ),
+      ).toHaveLength(success ? 2 : 0);
+      const envelope = await db.client.portfolioTurnEnvelope.findFirst({
+        where: { clinicId: clinic.id, turnId: frame.lease.turnId },
+      });
+      if (!success) {
+        expect(envelope).toBeNull();
+        expect(sent).toHaveLength(0);
+        expect(
+          await db.client.responseObligation.count({
+            where: {
+              ...frame.scope,
+              sourceTurnId: frame.lease.turnId,
+              state: 'OPEN',
+            },
+          }),
+        ).toBe(1);
+        return;
+      }
+      if (!envelope) throw new Error('Expected recovered reply');
+      const job = {
+        clinicId: clinic.id,
+        whatsappConnectionId: connection.id,
+        messageId: envelope.messageId,
+      };
+      await outboundProcessor.process(job);
+      await outboundProcessor.process(job);
+      expect(sent).toHaveLength(1);
+      const message = await db.client.message.findUniqueOrThrow({
+        where: { id: envelope.messageId },
+      });
+      expect(message).toMatchObject({
+        status: 'SENT',
+        outboundSendState: 'ACKNOWLEDGED',
+      });
+      if (!message.providerMessageId)
+        throw new Error('Expected actual provider acknowledgement');
+      const rawReceipt = JSON.stringify({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            changes: [
+              {
+                field: 'messages',
+                value: {
+                  metadata: { phone_number_id: phoneNumberId },
+                  statuses: [
+                    {
+                      id: message.providerMessageId,
+                      status: 'delivered',
+                      timestamp: String(Math.ceil(Date.now() / 1000)),
+                      recipient_id: phone.slice(1),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+      await request(app.getHttpServer() as Server)
+        .post('/webhooks/whatsapp')
+        .set('x-hub-signature-256', signMeta(rawReceipt, metaSecret))
+        .set('content-type', 'application/json')
+        .send(rawReceipt)
+        .expect(200);
+      const receipt = await db.client.webhookEvent.findFirstOrThrow({
+        where: {
+          clinicId: clinic.id,
+          eventKey: { startsWith: `${message.providerMessageId}:` },
+        },
+      });
+      await webhookProcessor.process({
+        clinicId: clinic.id,
+        whatsappConnectionId: connection.id,
+        webhookEventId: receipt.id,
+      });
+      await webhookProcessor.process({
+        clinicId: clinic.id,
+        whatsappConnectionId: connection.id,
+        webhookEventId: receipt.id,
+      });
+      expect(
+        await db.client.message.findUniqueOrThrow({
+          where: { id: message.id },
+        }),
+      ).toMatchObject({ status: 'DELIVERED' });
+      expect(
+        await db.client.responseObligation.findMany({
+          where: { ...frame.scope, sourceTurnId: frame.lease.turnId },
+        }),
+      ).toEqual([
+        expect.objectContaining({
+          state: mode === 'conflict' ? 'OPEN' : 'RESOLVED',
+        }),
+      ]);
+      expect(await snapshot()).toEqual(beforeRecovery);
     },
   );
 

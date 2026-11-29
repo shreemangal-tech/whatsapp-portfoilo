@@ -785,6 +785,40 @@ across 91 files; typecheck, lint, build and changed-file formatting passed.
 Final cumulative workspace
 acceptance and remaining memory crash cases follow; production remains BLOCKED.
 
+### R2-M03 — remaining correction/conflict/objective crash matrix
+
+Starting verified HEAD befa118. Added nine actual PostgreSQL crash/reclaim cases
+for committed CORRECT_MEMORY, a superseded correction, MEMORY_CONFLICT, a
+superseded conflict result, UPDATE_INQUIRY, objective-scoped recording and budget
+correction, objective-only erasure, and a tampered cross-objective result.
+Existing signed ingestion, strict structural/action authorization, transactional
+executors, journal recovery, normal composition/verification, frozen outbound
+and signed receipt reconciliation are used. No new memory capability or runtime
+architecture was introduced. Synthetic seed mutations are committed without a
+fabricated reply/completion; two distinct inquiries retain separate budgets.
+
+Initial focused execution passed 7/9. Both update cases safely returned
+AMBIGUOUS_OBJECTIVE before the simulated crash: actual source-order traces showed
+provider-second observations 103 ms and 7 ms before the preceding inquiry commit
+(audit-r2-memory-crash-chronology-red.log). ObjectivePolicy requires the source
+not precede the case update. The recovery fixtures now represent a later provider
+second explicitly and assert that ordering. Production timestamp/security checks,
+timeouts and expected UPDATED results are unchanged. Real ambiguous same-second
+causality remains a safe-deferral limitation, not a claimed production fix.
+
+Complete memory integration passed 28/28 in 40.07 s
+(audit-r2-memory-crash-integration.log). Recovery never reanalyzes or authorizes
+an already committed mutation. Whole fact/inquiry/evidence rows and epoch/revision
+counters are unchanged across repeated recovery and signed delivery. Unrelated
+objective budget 900 survives correction and targeted erasure. Stale/erased/
+tampered results cause zero model calls and zero replies. A real conflict result
+contains no settled value; its delivered question remains OPEN, while completed
+correction/update/recording controls resolve. No appointment or owner task is
+created. Typecheck and lint passed; lint required an explicit non-null provider
+ACK before constructing the receipt fixture, retaining the delivery assertions.
+Changed-file formatting passed before the test-only commit. The
+cumulative workspace regression and accurate Round 2 closure follow.
+
 ### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:
