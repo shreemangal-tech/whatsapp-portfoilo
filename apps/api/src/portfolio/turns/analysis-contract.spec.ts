@@ -136,9 +136,22 @@ describe('Generic analyzer proposal boundary', () => {
         evidence,
       ),
     ).toBe(true);
+    const compound = validateAnalysis({ segments: [...reads, segment] }, known);
+    expect(compound.accepted).toHaveLength(3);
     expect(
-      validateAnalysis({ segments: [...reads, segment] }, known).accepted,
-    ).toEqual([]);
+      unitCoversIntentSegments(
+        compound.accepted,
+        { spanIds: ['s1'], evidenceIds: ['first', 'second'] },
+        evidence,
+      ),
+    ).toBe(false);
+    expect(
+      unitCoversIntentSegments(
+        compound.accepted,
+        { spanIds: ['s1'], evidenceIds: ['first', 'second', 'booking'] },
+        [...evidence, { segmentId: segment.id, evidenceId: 'booking' }],
+      ),
+    ).toBe(true);
   });
 
   it('rejects a dependent memory action if its inquiry proposal is invalid', () => {

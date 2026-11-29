@@ -223,6 +223,78 @@ intent open; supported independent action receipts can still be composed.
 Pending mutation stages, dynamic dependencies and remaining Priority 1–6 work
 remain active. No production access, paid call, live send, merge or deployment.
 
+### R2-P01 — typed dependency/resource planning and shared-span execution
+
+Starting HEAD e8f3567 was clean. Previous goal turn made source and verification
+progress; the full Round 2 goal remains active. The R2-J04 five-case failure with
+the period-separated company/availability request reproduced this root:
+analysis-contract.ts rejected every mixed read/write group and all groups with
+more than one mutation, even when all typed targets were independent and current.
+
+Added turn-action-plan.ts with stable dependency graph traversal, invalid/cyclic
+dependency rejection, typed inquiry-parent ordering, memory-before-booking,
+cancellation-before-independent-allocation and public reads after mutations.
+Resource checks reject competing singleton writes, unknown/overlapping owner
+allocation intervals, contradictory operations on the same meeting/fact,
+duplicate targets and erase-all combined with new memory/objective writes.
+Additive requirements and independently scoped objective values remain distinct.
+The model passes scoped live memory metadata and buffered UTC slot intervals;
+these are server references, not provider authority or business-specific intents.
+
+Shared groups still must cover the exact same full source set, invalid members
+invalidate their group, and independent action verification must approve every
+mutation. Controllers/permissions, exact quote checks, transactional overlap
+enforcement, journals, lease fences and final verification were not bypassed.
+The one-mutation gate is replaced by typed conflict/dependency checks. Current
+typed dependencies are inferred from supported operation references; arbitrary
+unexpressible conditional operations must clarify, not guess execution order.
+
+Also moved normal calendar reads after booking mutation execution. A compound
+confirmation plus remaining-availability reply must use post-mutation slots;
+otherwise the newly confirmed slot makes the earlier read stale at commit.
+Generation instructions now describe the actual supported operation ordering,
+atomic reschedule capability and conflict/conditional limits. No business reply
+strings or industry intents were added.
+
+Executed so far: 28 focused planner/contract units passed (including DAG diamond,
+cycle/missing/duplicate dependency, resource conflicts, objective isolation and
+complete result coverage). Full API units passed 1022/1022; strict typecheck,
+full API lint and build passed. Initial fixture exact-optional typing and one
+redundant optional chain were corrected without disabling checks.
+
+PostgreSQL checks passed: original period-separated company/read request now
+stages, verifies, sends and recovers as one fully covered span; independent name
+and company writes on one span create exactly two sourced facts and survive
+worker restart without duplication; contradictory company writes create zero
+facts. One/two acknowledged booking choices plus a remaining-time read create
+the requested one/two appointments and send once. Overlapping choices create
+zero appointments or false confirmation. Initial full affected integration
+passed 142/142 across four files (112.29 s). Resource-key review then aligned
+inquiry assignments with the actual backend source key; final revalidation also
+passed 142/142 (99.14 s) in audit-r2-plan-integration-resource.log. These repeated
+runs are not additional distinct scenarios.
+Logs: audit-r2-{shared-read,multiple-memory,multiple-book-and-read,plan-*}.log.
+
+Scope remains incomplete: pending mutation execution after a crash between
+phases needs durable executable arguments plus fresh independent authorization;
+the current recovery never blindly reexecutes an already committed stage.
+Unsupported conditional dependencies and turning rejected plans into verified
+focused clarifications remain work. Corrections/update/conflict crash coverage,
+processing stress roots, privacy/retention/ingress chronology, fallback coverage,
+the replay driver and final cumulative/eight-report reconciliation remain active.
+Source review also flags booking's fallback to raw patient.name as a possible
+expired-memory bypass; reproduce it before claiming a defect or changing it.
+Likewise, inspect action-result clarifications against non-resolving obligation
+classification before claiming that a missing booking parameter is fulfilled.
+
+Resource review: ObjectiveStore assigns one inquiry per source span, irrespective
+of title. Planner resource keys now match that actual idempotency scope; separate
+source appends to the same inquiry remain valid, while multiple assignments of
+one source cannot silently replay the first inquiry as a second creation.
+Independent assignments of one indivisible span to multiple objectives still
+need operation-level evidence support and must not be claimed complete.
+Production remains BLOCKED; no paid calls, live messaging, merge or deployment.
+
 ### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:

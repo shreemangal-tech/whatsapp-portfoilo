@@ -2505,6 +2505,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
 
   it.each([
     'before-read',
+    'shared-span',
     'after-read',
     'busy',
     'forged-stored',
@@ -2523,7 +2524,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       try {
         inbound = await ingestAndProcessTurn(
           biz,
-          `My company is Orchid.
+          mode === 'shared-span'
+            ? `My company is Orchid. Check times on ${day}.`
+            : `My company is Orchid.
 Check times on ${day}.`,
         );
       } finally {
@@ -2549,7 +2552,8 @@ Check times on ${day}.`,
       );
       // This checkpoint exercises independently grouped sources. Period-only
       // compound spans remain the separate dynamic-orchestration requirement.
-      expect(readSpan.id).not.toBe(memorySpan.id);
+      if (mode === 'shared-span') expect(readSpan.id).toBe(memorySpan.id);
+      else expect(readSpan.id).not.toBe(memorySpan.id);
       const quoteStart = must(message.textBody).indexOf('Orchid');
       const proposed = validateAnalysis(
         {
@@ -2717,6 +2721,18 @@ Check times on ${day}.`,
             expect(read.slots).not.toContain(`${day}T09:00:00.000Z`);
           expect(read.slots.every((slot) => slot.startsWith(day))).toBe(true);
           const slot = must(read.localSlots[0]);
+          if (mode === 'shared-span')
+            return {
+              units: [
+                {
+                  id: 'shared-unit',
+                  spanIds: [memorySpan.id],
+                  evidenceIds: [memory.evidenceId, read.evidenceId],
+                  offeredSlotRefs: [must(slot.slotRef)],
+                  text: 'Company recorded. Available option:',
+                },
+              ],
+            };
           return {
             units: [
               {
@@ -2738,10 +2754,13 @@ Check times on ${day}.`,
         if (schema === 'portfolio_turn_verification')
           return {
             replyAccepted: true,
-            units: [
-              { id: 'memory-unit', accepted: true },
-              { id: 'read-unit', accepted: true },
-            ],
+            units:
+              mode === 'shared-span'
+                ? [{ id: 'shared-unit', accepted: true }]
+                : [
+                    { id: 'memory-unit', accepted: true },
+                    { id: 'read-unit', accepted: true },
+                  ],
           };
         throw new Error(
           'Recovery must never reanalyze or reauthorize committed memory',
@@ -2794,6 +2813,157 @@ Check times on ${day}.`,
       expect(
         await db.client.message.findUniqueOrThrow({
           where: { id: envelope.messageId },
+        }),
+      ).toMatchObject({ status: 'SENT', outboundSendState: 'ACKNOWLEDGED' });
+    },
+  );
+
+  it.each(['single', 'multiple', 'overlap'] as const)(
+    'confirms acknowledged choices and reads remaining availability on the same source span (%s)',
+    async (mode) => {
+      const biz = await setupBusiness({ mode: 'INSTANT' });
+      const day = futureDayIso(4);
+      const selected = `${day}T09:00:00.000Z`;
+      let confirming = false;
+      stubOpenRouter((schema, input) => {
+        if (!confirming)
+          return buildReadAvailabilityReply(schema, input, biz.typeId, day, 5);
+        const span = must(input.spans[0]);
+        if (schema === 'portfolio_turn_analysis') {
+          const slot = must(
+            input.offeredSlots.find((item) => item.startsAt === selected),
+          );
+          const second =
+            mode === 'single'
+              ? undefined
+              : must(
+                  input.offeredSlots.find(
+                    (item) =>
+                      item.startsAt ===
+                      `${day}T09:${mode === 'multiple' ? '30' : '15'}:00.000Z`,
+                  ),
+                );
+          return {
+            analysis: {
+              segments: [
+                {
+                  id: 'read',
+                  spanIds: [span.id],
+                  topic: 'Remaining times',
+                  kind: 'ACTION',
+                  evidenceRefs: ['business-profile'],
+                  action: {
+                    capability: 'READ_AVAILABILITY',
+                    input: { meetingTypeRef: biz.typeId, date: day },
+                  },
+                },
+                {
+                  id: 'confirm',
+                  spanIds: [span.id],
+                  topic: 'Confirm displayed choice',
+                  kind: 'ACTION',
+                  evidenceRefs: ['business-profile'],
+                  action: {
+                    capability: 'CONFIRM_BOOKING',
+                    input: {
+                      slotRef: slot.slotRef,
+                      confirmationSpanId: span.id,
+                    },
+                  },
+                },
+                ...(second
+                  ? [
+                      {
+                        id: 'confirm-second',
+                        spanIds: [span.id],
+                        topic: 'Confirm the other displayed choice',
+                        kind: 'ACTION',
+                        evidenceRefs: ['business-profile'],
+                        action: {
+                          capability: 'CONFIRM_BOOKING',
+                          input: {
+                            slotRef: second.slotRef,
+                            confirmationSpanId: span.id,
+                          },
+                        },
+                      },
+                    ]
+                  : []),
+              ],
+            },
+            units: [],
+          };
+        }
+        if (schema === 'portfolio_turn_composition') {
+          const action = must(input.actionResults?.[0]);
+          const actions = input.actionResults ?? [];
+          expect(actions).toHaveLength(mode === 'multiple' ? 2 : 1);
+          const read = must(input.readResults?.[0]);
+          expect(action.status).toBe('CONFIRMED');
+          expect(read.slots).not.toContain(selected);
+          return {
+            units: [
+              {
+                id: 'combined',
+                spanIds: [span.id],
+                evidenceIds: [
+                  ...actions.map((item) => item.evidenceId),
+                  read.evidenceId,
+                ],
+                offeredSlotRefs: [must(must(read.localSlots[0]).slotRef)],
+                text:
+                  actions
+                    .map(
+                      (item) =>
+                        `Confirmed on ${must(item.localDate)} at ${must(item.localStart)} UTC.`,
+                    )
+                    .join(' ') + ' Remaining option:',
+              },
+            ],
+          };
+        }
+        return {
+          replyAccepted: true,
+          units: [{ id: 'combined', accepted: true }],
+        };
+      });
+      await sendAvailabilityOffer(biz, `Show times on ${day}`);
+      confirming = true;
+      const turn = await ingestAndProcessTurn(
+        biz,
+        mode === 'single'
+          ? 'Confirm the displayed first choice and show the remaining times'
+          : mode === 'multiple'
+            ? 'Confirm the displayed first and third choices and show remaining times'
+            : 'Confirm the displayed first and second choices and show remaining times',
+      );
+      if (mode === 'overlap') {
+        expect(turn.outbound).toBeNull();
+        expect(
+          await db.client.portfolioMeeting.count({
+            where: { clinicId: biz.clinicId },
+          }),
+        ).toBe(0);
+        expect(metaHttp.requests).toHaveLength(1);
+        return;
+      }
+      const outbound = must(turn.outbound);
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: biz.clinicId, status: 'CONFIRMED' },
+        }),
+      ).toBe(mode === 'multiple' ? 2 : 1);
+      const job = {
+        clinicId: biz.clinicId,
+        messageId: outbound.id,
+        whatsappConnectionId: biz.connectionId,
+      };
+      await app.get(OutboundMessageProcessor).process(job);
+      await app.get(OutboundMessageProcessor).process(job);
+      expect(metaHttp.requests).toHaveLength(2);
+      expect(
+        await db.client.message.findUniqueOrThrow({
+          where: { id: outbound.id },
         }),
       ).toMatchObject({ status: 'SENT', outboundSendState: 'ACKNOWLEDGED' });
     },

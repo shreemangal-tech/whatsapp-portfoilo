@@ -71,6 +71,16 @@ model text. Both engines reuse the same Meta webhook and provider adapter.
 
 ## Original incident replay
 
+R2-P01 replaces the shared-span one-mutation/mixed-read ban with typed resource
+and dependency planning. Current scoped facts and buffered owner intervals
+prevent conflicting targets; independent operations use existing authorized
+transactional executors. Reads occur after booking mutations so remaining-slot
+evidence reflects committed state. Exact source grouping, per-mutation approval,
+all-result coverage and independent envelope verification remain required.
+Shared-span memory/read and multiple name/company or nonoverlapping booking
+cases passed in PostgreSQL fixtures. Pending mutation resumption and unsupported
+conditional/clarification handling remain active work, not accepted complete.
+
 R2-J04 persists actual public calendar read snapshots and journals the exact
 validated type/date arguments alongside mutation results. Recovery re-reads the
 real calendar for those digest-bound requests; it never promotes an old slot

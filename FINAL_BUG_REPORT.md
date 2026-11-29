@@ -93,6 +93,18 @@ audit or raw message records were silently deleted to improve acceptance.
 
 ## Remaining release limitations
 
+R2-P01 replaces the blanket shared-span mixed-read/write and multi-write refusal
+with typed dependency/resource planning. Independent fields and nonoverlapping
+acknowledged owner choices can execute; competing facts, overlapping allocations
+and contradictory meeting operations cannot. Availability reads run after
+mutations to avoid reporting a newly booked slot as still free. All mutations
+still require independent authorization; complete result coverage and exact
+envelope verification remain mandatory. Final affected PostgreSQL suites passed
+142/142, API units 1022/1022. Inquiry source assignment remains one objective per
+span, and pending mutation resumption/unsupported conditional clarification are
+still incomplete. This is a scoped implementation checkpoint, not complete
+dynamic workflow or release acceptance.
+
 R2-J04: real public availability reads returned successfully but left no durable
 turn snapshot (7/7 new persistence assertions failed). Actual reads now persist
 under the scoped lease transaction; authorized journals retain public read

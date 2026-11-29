@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { contactFields, objectiveFields } from './memory-policy.js';
+import {
+  planTurnActions,
+  type ActionResourceReferences,
+} from './turn-action-plan.js';
 
 const reference = z.string().min(1).max(256);
 const empty = z.strictObject({});
@@ -117,7 +121,7 @@ export interface ResponseAnalysis {
   }[];
   unresolvedSpanIds: string[];
 }
-export interface AnalysisReferences {
+export interface AnalysisReferences extends ActionResourceReferences {
   spans: ReadonlySet<string>;
   evidence: ReadonlySet<string>;
   meetingTypes: ReadonlySet<string>;
@@ -278,10 +282,10 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
   });
   // A model may identify several independent intents within one indivisible
   // source span. The durable ledger still resolves that span only once.
-  // Shared groups must cover exactly the same span set. Allow one informational
-  // segment, distinct read requests, and at most one state-changing capability.
-  // Never use overlapping groups to execute multiple ambiguous mutations.
-  const validIds = new Set(locallyValid.map((segment) => segment.id));
+  // Shared groups cover the same complete source set. Typed resource conflicts
+  // and dependencies, not a one-mutation limit, determine executable proposals.
+  const planned = planTurnActions(locallyValid, known);
+  const validIds = new Set(planned.ordered.map((segment) => segment.id));
   for (const group of spanSegments.values()) {
     if (group.length < 2) continue;
     const first = group[0];
@@ -289,7 +293,6 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
     const canonicalSpans = JSON.stringify([...first.spanIds].sort());
     const reads = new Set<string>();
     let informational = 0;
-    let mutations = 0;
     let safe = group.every(
       (segment) =>
         validIds.has(segment.id) &&
@@ -305,14 +308,9 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
         ]);
         if (reads.has(key)) safe = false;
         reads.add(key);
-      } else mutations++;
+      }
     }
-    if (
-      !safe ||
-      informational > 1 ||
-      mutations > 1 ||
-      (mutations > 0 && reads.size > 0)
-    ) {
+    if (!safe || informational > 1) {
       for (const segment of group) validIds.delete(segment.id);
     }
   }
@@ -337,40 +335,9 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
       }
     }
   }
-  // Preserve source order for independent intents but create a referenced
-  // inquiry before a dependent memory action, even if the model reversed them.
+  // Resolve typed dependencies and execution phases with one stable graph.
   const accepted = locallyValid.filter((segment) => validIds.has(segment.id));
-  const ordered = accepted.filter((segment) => {
-    const action = segment.action;
-    return !(
-      action.capability === 'RECORD_MEMORY' &&
-      action.input.objectiveSegmentRef !== undefined
-    );
-  });
-  for (const segment of accepted) {
-    const action = segment.action;
-    if (
-      action.capability === 'RECORD_MEMORY' &&
-      action.input.objectiveSegmentRef !== undefined
-    ) {
-      const parentIndex = ordered.findIndex(
-        (parent) => parent.id === action.input.objectiveSegmentRef,
-      );
-      // The validated dependency must exist. Insert after its parent and
-      // existing dependent records, preserving their original relative order.
-      let insertion = parentIndex + 1;
-      while (insertion < ordered.length) {
-        const next = ordered[insertion]?.action;
-        if (
-          next?.capability !== 'RECORD_MEMORY' ||
-          next.input.objectiveSegmentRef !== action.input.objectiveSegmentRef
-        )
-          break;
-        insertion++;
-      }
-      ordered.splice(insertion, 0, segment);
-    }
-  }
+  const ordered = planTurnActions(accepted, known).ordered;
   const covered = new Set(ordered.flatMap(({ spanIds }) => spanIds));
   return {
     accepted: ordered,

@@ -521,6 +521,8 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
 
   it.each([
     'recorded',
+    'two-fields',
+    'conflicting-fields',
     'erase-action',
     'inquiry',
     'owner-request',
@@ -549,20 +551,28 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
             throw new Error('Expected actual committed memory evidence');
           if (result.capability === 'RECORD_MEMORY')
             expect(result.valueText).toBe('Orchid');
+          if (mode === 'two-fields')
+            expect(
+              req.memoryActionResults.map((item) => item.valueText),
+            ).toEqual(['Orchid', 'Asha']);
           return {
             units: [
               {
                 id: 'memory-recovery',
                 spanIds: [span.id],
-                evidenceIds: [result.evidenceId],
+                evidenceIds: req.memoryActionResults.map(
+                  (item) => item.evidenceId,
+                ),
                 text:
-                  mode === 'owner-request'
-                    ? 'Owner assistance requested.'
-                    : mode === 'inquiry'
-                      ? 'Inquiry recorded.'
-                      : mode === 'erase-action'
-                        ? 'Contact memory erased.'
-                        : `Recorded company ${result.valueText ?? ''}.`,
+                  mode === 'two-fields'
+                    ? 'Name and company recorded.'
+                    : mode === 'owner-request'
+                      ? 'Owner assistance requested.'
+                      : mode === 'inquiry'
+                        ? 'Inquiry recorded.'
+                        : mode === 'erase-action'
+                          ? 'Contact memory erased.'
+                          : `Recorded company ${result.valueText ?? ''}.`,
               },
             ],
           };
@@ -581,13 +591,17 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
         .mockResolvedValue(undefined);
       let inbound: Awaited<ReturnType<typeof ingestCustomerMessage>>;
       const text =
-        mode === 'owner-request'
-          ? 'Please ask the owner to help me.'
-          : mode === 'inquiry'
-            ? 'Create a separate inquiry about my project.'
-            : mode === 'erase-action'
-              ? 'Forget my contact memory.'
-              : 'My company is Orchid.';
+        mode === 'two-fields'
+          ? 'My company is Orchid and my name is Asha.'
+          : mode === 'conflicting-fields'
+            ? 'My company is Orchid and my company is Lotus.'
+            : mode === 'owner-request'
+              ? 'Please ask the owner to help me.'
+              : mode === 'inquiry'
+                ? 'Create a separate inquiry about my project.'
+                : mode === 'erase-action'
+                  ? 'Forget my contact memory.'
+                  : 'My company is Orchid.';
       try {
         inbound = await ingestCustomerMessage(
           clinic.id,
@@ -639,19 +653,39 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
                     quote: 'Orchid',
                   },
                 };
-      const proposed = validateAnalysis(
+      const segments: unknown[] = [
         {
-          segments: [
-            {
-              id: 'memory-source',
-              spanIds: [span.id],
-              topic: 'Customer memory request',
-              kind: 'ACTION',
-              evidenceRefs: ['business-profile'],
-              action,
-            },
-          ],
+          id: 'memory-source',
+          spanIds: [span.id],
+          topic: 'Customer memory request',
+          kind: 'ACTION',
+          evidenceRefs: ['business-profile'],
+          action,
         },
+      ];
+      if (mode === 'two-fields' || mode === 'conflicting-fields') {
+        const quote = mode === 'two-fields' ? 'Asha' : 'Lotus';
+        segments.push({
+          id: 'second-field',
+          spanIds: [span.id],
+          topic: 'Another customer memory field',
+          kind: 'ACTION',
+          evidenceRefs: ['business-profile'],
+          action: {
+            capability: 'RECORD_MEMORY',
+            input: {
+              field: mode === 'two-fields' ? 'customerName' : 'businessName',
+              sourceSpanId: span.id,
+              messageId: inbound.message.id,
+              startUtf16: text.indexOf(quote),
+              endUtf16: text.indexOf(quote) + quote.length,
+              quote,
+            },
+          },
+        });
+      }
+      const proposed = validateAnalysis(
+        { segments },
         {
           spans: new Set(before.inbound.map(({ id }) => id)),
           currentSpans: new Set(before.inbound.map(({ id }) => id)),
@@ -667,10 +701,25 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
           memoryFacts: new Set(),
         },
       );
-      expect(proposed.accepted).toHaveLength(1);
+      if (mode === 'conflicting-fields') {
+        expect(proposed.accepted).toHaveLength(0);
+        expect(
+          await db.client.customerMemoryFact.count({
+            where: { clinicId: clinic.id },
+          }),
+        ).toBe(0);
+        expect(router.mock.calls).toHaveLength(0);
+        return;
+      }
+      expect(proposed.accepted).toHaveLength(mode === 'two-fields' ? 2 : 1);
       const plan = applyActionAuthorization(
         proposed,
-        { decisions: [{ segmentId: 'memory-source', authorized: true }] },
+        {
+          decisions: proposed.accepted.map(({ id }) => ({
+            segmentId: id,
+            authorized: true,
+          })),
+        },
         scope,
         lease,
       );
@@ -706,6 +755,10 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
           after.revisions,
         ),
       ).rejects.toThrow('TURN_ACTION_RECOVERY_REQUIRED');
+      if (mode === 'two-fields') {
+        expect(outcome.memoryActionResults).toHaveLength(2);
+        expect(after.revisions.memoryRevision).toBe(2);
+      }
       const factsBefore = await db.client.customerMemoryFact.count({
         where: { clinicId: clinic.id },
       });
@@ -774,6 +827,7 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
         else await processor.processNext(scope);
       }
       const success =
+        mode === 'two-fields' ||
         mode === 'recorded' ||
         mode === 'erase-action' ||
         mode === 'inquiry' ||
