@@ -39,6 +39,14 @@ successful booking controls still resolve. Full shared-intent result coverage,
 authorization and exact-envelope verification are unchanged. Focused cases also
 exercise truthful partial success after result-only composition recovery.
 
+R2-M02 adds actual first-receipt chronology to the existing erasure boundary.
+Provider time alone allowed a queued future-dated old source to recreate erased
+memory and enter model/history context. Scoped receipt checks now constrain
+memory/objective writes, current inputs, obligation excerpts and recent/retrieved
+history. Privacy is filtered before history limits so valid fresh context is
+retained. This does not purge raw/journal storage or establish full retention,
+legacy reconciliation, pending-mutation recovery or release acceptance.
+
 Round 2 R2-J01 adds a versioned source/intent ledger atomically alongside
 executor results and preserves it during processor staging. The ledger contains
 scoped source references/digests and accepted capability mappings, not another

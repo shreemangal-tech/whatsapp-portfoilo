@@ -5,6 +5,10 @@ import { withTenantTransaction } from '../../database/tenant-transaction-context
 import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { validateMemorySource } from './memory-policy.js';
 import { lockTurnLane, type TurnScope } from './turn-scope.js';
+import {
+  isSourceAfterErasure,
+  loadSourceArrivals,
+} from './source-chronology.js';
 
 interface ObservedMemory {
   memoryEpoch: number;
@@ -54,6 +58,7 @@ export async function persistVerifiedMemory(
               id: true,
               textBody: true,
               createdAt: true,
+              providerMessageId: true,
               messageType: true,
             },
           },
@@ -77,16 +82,23 @@ export async function persistVerifiedMemory(
     { now: Date }[]
   >`SELECT clock_timestamp() AS now`;
   if (!clock) throw new Error('MEMORY_CLOCK_UNAVAILABLE');
-  const proposalSource = messages.find(({ id }) => id === proposal.messageId);
+  const sourceMessage = turn.inputs.find(
+    ({ message }) => message.id === proposal.messageId,
+  )?.message;
+  if (!sourceMessage) throw new Error('MEMORY_SOURCE_INVALID');
+  const matchingTombstones = tombstones.filter(
+    (row) =>
+      row.field === '*' ||
+      (row.field === proposal.field &&
+        (row.inquiryId === null || row.inquiryId === proposal.inquiryId)),
+  );
+  const arrivals = matchingTombstones.length
+    ? await loadSourceArrivals(tx, scope.clinicId, [sourceMessage])
+    : new Map<string, Date>();
   if (
-    proposalSource &&
-    tombstones.some(
+    matchingTombstones.some(
       (row) =>
-        (row.field === '*' ||
-          (row.field === proposal.field &&
-            (row.inquiryId === null ||
-              row.inquiryId === proposal.inquiryId))) &&
-        proposalSource.observedAt <= row.sourceWatermark,
+        !isSourceAfterErasure(sourceMessage, row.sourceWatermark, arrivals),
     )
   ) {
     throw new Error('MEMORY_REDISCLOSURE_POLICY_REQUIRED');

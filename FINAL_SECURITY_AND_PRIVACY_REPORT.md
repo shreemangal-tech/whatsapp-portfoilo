@@ -58,12 +58,18 @@ to forget one fact. It was source-inspected and not invoked on real data.
 Raw webhook payloads and external provider/backup retention need explicit
 reconciliation before a full deletion guarantee can be accepted.
 
-Privacy watermark readers in `turns/context-builder.ts`,
-`turns/memory-store.ts` and `objectives/objective-history-search.ts` compare
-provider message times. Trusted ingress chronology, skew/future timestamps and
-late delivery require additional adversarial evidence; no rounding or relaxed
-privacy guard was introduced. Full recovery journals also need erasure-aware
-reconstruction; no stale journal may become a new authority to disclose data.
+R2-M02 reproduced privacy resurrection with a signed old receipt and future
+provider time. The existing provider-time boundary now also requires the
+tenant-scoped original META receipt after erasure. Memory/objective writes,
+current model inputs, obligations, recent context and SQL history apply that
+boundary. Five PostgreSQL cases pass, including missing/foreign receipts and a
+legitimate fresh source; eight boundary units pass. Hidden retained rows are
+filtered before the history limit. No rounding, relaxed timestamp guard or
+destructive retention change was introduced. External legacy rows without
+receipts fail closed after erasure; imported/internal rows with no provider ID
+retain an unproven server-time assumption. Wider skew/late chronology and legacy
+reconciliation remain open. Recovery validates actual live results and epochs;
+broader journal privacy, retention and partial-stage acceptance remain incomplete.
 
 Live Meta template/consent/window acceptance, configured model provider retention,
 security configuration of a deployed environment, hosted CI, rollback/drain,

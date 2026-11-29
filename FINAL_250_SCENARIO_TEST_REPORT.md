@@ -52,6 +52,13 @@ M05 memory expiry and erasure; M06 admitted post-commit crash recovery. Those
 deterministic-provider integration checks are not substituted for corpus-wide
 model evaluation or live WhatsApp acceptance.
 
+Round 2 adds separately executed identity, compound partial-progress, recovery
+and trusted-ingress privacy regressions. Their unit/integration counts overlap
+earlier suites and do not add corpus IDs or completed paired outcomes. The 266
+review IDs and mandatory evidence gate are preserved. The reusable corpus replay
+driver, complete deterministic mapping and final cumulative acceptance remain
+unfinished; no fixture verdict is labelled real-model intelligence evidence.
+
 Paid calls are explicitly unauthorized. No real-model or live Meta corpus run
 was attempted. A future authorized run needs concrete tenant setup, fault
 injection at the specified stage, exact release/model/config provenance, complete

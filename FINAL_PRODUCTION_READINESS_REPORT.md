@@ -24,6 +24,14 @@ and docs/portfolio/FINAL_ENGINEERING_AUDIT_PROGRESS.md. Checkpoint commits are
 No business response catalog, production phrase workaround, weaker model,
 permission bypass, destructive migration or false successful evaluation was added.
 
+Round 2 checkpoints add an atomic scoped journal, independently verified
+result-only reply reconstruction, fresh read recovery and compatible shared-span
+planning. Follow-ups fix expired/conflicted booking identity, preserve incomplete
+requests after delivered questions, and constrain privacy sources by their first
+signed receipt. Their actual red/green evidence is in the persistent report.
+These checkpoints preserve earlier fixes and do not complete Round 2, corpus
+replay, full cumulative acceptance or the external release requirements below.
+
 ## Release blockers
 
 1. Original deployed tenant engine, SHA, provider outcome and complete incident
@@ -31,12 +39,14 @@ permission bypass, destructive migration or false successful evaluation was adde
 2. Real-model and live Meta acceptance are not executed. Paid calls were explicitly
    declined. All 266 corpus model outcomes and independent reviews remain absent;
    accuracy and unnecessary fallback have no measured denominators.
-3. Executor commits can precede persistence of validated analysis/source mapping.
-   Recovery safely defers and preserves notices/obligations, but cannot reconstruct
-   the complete response. Mixed/multiple mutations remain safely restricted.
+3. Journaled committed results now support composition/verification without
+   mutation replay, and compatible compound actions execute with resource checks.
+   Pending mutation resumption between phases, unsupported conditional operations,
+   legacy/invalid journals and the complete recovery matrix remain incomplete.
 4. Contact-memory erasure is not complete physical erasure across raw records,
    ordinary journals, webhook payloads, audits, providers or backups. Trusted
-   ingress chronology and privacy retention/replay acceptance remain open.
+   first-receipt checks now protect the erasure boundary, but wider chronology,
+   internal/imported legacy data and privacy retention/replay acceptance remain open.
 5. Hosted CI at a06c489 failed run **46183769294**, both jobs with no steps.
    Validate job **141098977334** explicitly returned an empty step list;
    admin-browser job **141098977090** also failed. Cause remains unverified.

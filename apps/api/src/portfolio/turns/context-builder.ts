@@ -1,7 +1,11 @@
 import { hasStoredActionResults } from './turn-action-authorization.js';
+import {
+  isSourceAfterErasure,
+  loadSourceArrivals,
+} from './source-chronology.js';
 import { ObjectiveHistorySearch } from '../objectives/objective-history-search.js';
 import { createHash } from 'node:crypto';
-import type { Prisma, PrismaClient } from '@clinic/database';
+import { Prisma, type PrismaClient, type MessageModel } from '@clinic/database';
 
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import { redactConversationContacts } from '../portfolio-context-privacy.js';
@@ -188,6 +192,7 @@ export class ContextBuilder {
             message: {
               select: {
                 id: true,
+                providerMessageId: true,
                 textBody: true,
                 messageType: true,
                 createdAt: true,
@@ -269,43 +274,18 @@ export class ContextBuilder {
         sourceInput: {
           select: {
             message: {
-              select: { textBody: true, messageType: true, createdAt: true },
+              select: {
+                id: true,
+                providerMessageId: true,
+                textBody: true,
+                messageType: true,
+                createdAt: true,
+              },
             },
           },
         },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    });
-    const obligations = obligationRows.map(({ sourceInput, ...row }) => {
-      const text = sourceInput.message.textBody ?? '';
-      if (
-        row.startUtf16 < 0 ||
-        row.endUtf16 > text.length ||
-        row.endUtf16 < row.startUtf16
-      )
-        throw new Error('OBLIGATION_SOURCE_INVALID');
-      const excerpt = text.slice(row.startUtf16, row.endUtf16);
-      const sourceHash = hash([
-        row.sourceMessageId,
-        row.startUtf16,
-        row.endUtf16,
-        excerpt,
-      ]);
-      if (sourceHash !== row.sourceSpanId)
-        throw new Error('OBLIGATION_SOURCE_CHANGED');
-      return {
-        ...row,
-        // Redact against the full source: a span may contain only part of a
-        // phone or email split across boundaries. Preserve the server span ID.
-        excerpt:
-          tombstoneWatermark &&
-          sourceInput.message.createdAt <= tombstoneWatermark
-            ? '[memory-redacted source]'
-            : redactConversationContacts(text) === text
-              ? excerpt
-              : '[contact-redacted source]',
-        messageType: sourceInput.message.messageType,
-      };
     });
     const [clock] = await tx.$queryRaw<
       { now: Date }[]
@@ -537,39 +517,88 @@ export class ContextBuilder {
     const earliest = prior
       .flatMap(({ inputs }) => inputs.map(({ message }) => message.createdAt))
       .reduce((oldest, date) => (date < oldest ? date : oldest), firstCurrent);
-    const recent = await tx.message.findMany({
-      where: {
-        clinicId: scope.clinicId,
-        conversationId: scope.conversationId,
-        id: { notIn: inbound.map(({ id }) => id) },
-        createdAt: {
-          ...(tombstoneWatermark &&
-          (!prior.length || tombstoneWatermark >= earliest)
-            ? { gt: tombstoneWatermark }
-            : prior.length
-              ? { gte: earliest }
-              : {}),
-          // Provider timestamps have second precision. Other persisted turns
-          // can share this instant; current inputs are excluded by ID above.
-          // Future instants, failed drafts and privacy-erased text stay excluded.
-          lte: firstCurrent,
-        },
-        messageType: 'TEXT',
-        OR: [
-          { direction: 'INBOUND' },
-          { direction: 'OUTBOUND', status: { in: ['DELIVERED', 'READ'] } },
-        ],
-      },
-      select: {
-        id: true,
-        direction: true,
-        senderType: true,
-        status: true,
-        textBody: true,
-        createdAt: true,
-      },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 16,
+    const recentSince = prior.length ? earliest : null;
+    // Apply privacy before LIMIT so hidden retained rows cannot crowd out
+    // eligible recent context. Preserve the same provider-time bounds and roles.
+    const recent = await tx.$queryRaw<
+      Pick<
+        MessageModel,
+        | 'id'
+        | 'direction'
+        | 'senderType'
+        | 'status'
+        | 'textBody'
+        | 'createdAt'
+        | 'providerMessageId'
+      >[]
+    >`
+      SELECT m.id, m.direction, m.sender_type AS "senderType", m.status,
+        m.text_body AS "textBody", m.created_at AS "createdAt",
+        m.provider_message_id AS "providerMessageId"
+      FROM messages m
+      WHERE m.clinic_id = ${scope.clinicId}::uuid
+        AND m.conversation_id = ${scope.conversationId}::uuid
+        AND m.id NOT IN (${Prisma.join(inbound.map(({ id }) => Prisma.sql`${id}::uuid`))})
+        AND (${recentSince}::timestamptz IS NULL OR m.created_at >= ${recentSince}::timestamptz)
+        AND m.created_at <= ${firstCurrent}::timestamptz
+        AND m.message_type = 'TEXT'
+        AND (m.direction = 'INBOUND' OR (m.direction = 'OUTBOUND' AND m.status IN ('DELIVERED', 'READ')))
+        AND (${tombstoneWatermark}::timestamptz IS NULL OR (
+          m.created_at > ${tombstoneWatermark}::timestamptz
+          AND (m.direction = 'OUTBOUND' OR m.provider_message_id IS NULL OR EXISTS (
+            SELECT 1 FROM webhook_events receipt
+            WHERE receipt.clinic_id = m.clinic_id AND receipt.provider = 'META'
+              AND receipt.event_key = m.provider_message_id
+              AND receipt.received_at > ${tombstoneWatermark}::timestamptz
+          ))
+        ))
+      ORDER BY m.created_at DESC, m.id DESC LIMIT 16
+    `;
+    const privacySources = [
+      ...turn.inputs.map(({ message }) => message),
+      ...obligationRows.map(({ sourceInput }) => sourceInput.message),
+      ...recent,
+    ];
+    const sourceArrivals = tombstoneWatermark
+      ? await loadSourceArrivals(tx, scope.clinicId, privacySources)
+      : new Map<string, Date>();
+    const sourceVisibility = new Map(
+      privacySources.map((message) => [
+        message.id,
+        isSourceAfterErasure(message, tombstoneWatermark, sourceArrivals),
+      ]),
+    );
+    const visibleRecent = recent.filter((message) =>
+      sourceVisibility.get(message.id),
+    );
+    const obligations = obligationRows.map(({ sourceInput, ...row }) => {
+      const text = sourceInput.message.textBody ?? '';
+      if (
+        row.startUtf16 < 0 ||
+        row.endUtf16 > text.length ||
+        row.endUtf16 < row.startUtf16
+      )
+        throw new Error('OBLIGATION_SOURCE_INVALID');
+      const excerpt = text.slice(row.startUtf16, row.endUtf16);
+      const sourceHash = hash([
+        row.sourceMessageId,
+        row.startUtf16,
+        row.endUtf16,
+        excerpt,
+      ]);
+      if (sourceHash !== row.sourceSpanId)
+        throw new Error('OBLIGATION_SOURCE_CHANGED');
+      return {
+        ...row,
+        // Redact against the full source: a span may contain only part of a
+        // phone or email split across boundaries. Preserve the server span ID.
+        excerpt: !sourceVisibility.get(row.sourceMessageId)
+          ? '[memory-redacted source]'
+          : redactConversationContacts(text) === text
+            ? excerpt
+            : '[contact-redacted source]',
+        messageType: sourceInput.message.messageType,
+      };
     });
     const publishedFacts = published.data
       .filter((item) => item.enabled)
@@ -636,7 +665,8 @@ export class ContextBuilder {
           'inboundTiming',
           hash(inbound.map(({ id, receivedAt }) => ({ id, receivedAt }))),
         ],
-        ['dialogue', hash(recent)],
+        ['dialogue', hash(visibleRecent)],
+        ['privacySources', hash([...sourceVisibility])],
         ['runtime', hash(runtimePin)],
         ['history', hash(historicalEvidence)],
         ['pendingAdmissions', hash(pendingAdmissions)],
@@ -693,9 +723,13 @@ export class ContextBuilder {
       objectives,
       obligations,
       workflow: conversation.botContextJson,
-      recentDialogue: recent.reverse().map(({ textBody, ...message }) => ({
-        ...message,
-        text: redactConversationContacts(textBody ?? ''),
+      recentDialogue: visibleRecent.reverse().map((message) => ({
+        id: message.id,
+        direction: message.direction,
+        senderType: message.senderType,
+        status: message.status,
+        createdAt: message.createdAt,
+        text: redactConversationContacts(message.textBody ?? ''),
       })),
       // Raw spans are server evidence, not directly serialized into a prompt.
       inbound: spans,
@@ -704,7 +738,9 @@ export class ContextBuilder {
       redactedInbound: inbound.map(({ id, text, receivedAt }) => ({
         id,
         receivedAt,
-        text: redactConversationContacts(text),
+        text: sourceVisibility.get(id)
+          ? redactConversationContacts(text)
+          : '[memory-redacted source]',
       })),
       warnings: conflictKeys.size
         ? ['MEMORY_CONFLICT_REQUIRES_CLARIFICATION']

@@ -20,6 +20,16 @@ cases and 25 policy units passed, including compound partial success, recovery
 after a composition fault and rejected wording. Broader verification is tracked
 in the persistent report; independent verification remains mandatory.
 
+R2-M02: signed first-receipt time was absent from privacy watermark decisions;
+a queued old source with a future provider timestamp recreated an erased fact
+and leaked through model/history inputs. Actual normal/future-source red tests
+failed while a fresh control passed. Tenant-scoped first receipts now constrain
+memory/objective writes and model/history visibility alongside the original
+provider-time boundary. Five focused PostgreSQL cases and eight units pass,
+including missing/foreign receipts. A reproduced post-limit filtering regression
+was also fixed so hidden retained rows do not displace real fresh context.
+Raw storage and retention policy remain unchanged; wider acceptance is open.
+
 | ID      | Finding and root cause                                                                                              | Implemented correction                                                                                                                       | Evidence                                                                                               |
 | ------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | AUD-001 | Offline release advice hid >5% rejection in one language behind a 2% aggregate rate                                 | Require adequate answerable reviews and strict rejection threshold for each required language                                                | New tests against original module: 5 fail; fixed full P3 suite: 53 pass; commit `ef3ee89`              |

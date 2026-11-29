@@ -9,6 +9,10 @@ import {
 import { buildTurnSpans } from '../turns/turn-foundation.js';
 import { lockTurnLane, type TurnScope } from '../turns/turn-scope.js';
 import { decideObjective } from './objective-policy.js';
+import {
+  isSourceAfterErasure,
+  loadSourceArrivals,
+} from '../turns/source-chronology.js';
 
 const selectionSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -80,6 +84,7 @@ export class ObjectiveStore {
                 textBody: true,
                 messageType: true,
                 createdAt: true,
+                providerMessageId: true,
               },
             },
           },
@@ -103,9 +108,17 @@ export class ObjectiveStore {
     const source = messages.find(({ id }) => id === span?.messageId);
     if (!span || !source || !span.rawText.trim())
       throw new Error('OBJECTIVE_SOURCE_INVALID');
+    const sourceMessage = turn.inputs.find(
+      ({ message }) => message.id === source.id,
+    )?.message;
+    if (!sourceMessage) throw new Error('OBJECTIVE_SOURCE_INVALID');
+    const arrivals = tombstones.length
+      ? await loadSourceArrivals(tx, scope.clinicId, [sourceMessage])
+      : new Map<string, Date>();
     if (
       tombstones.some(
-        (row) => source.observedAt.getTime() <= row.sourceWatermark.getTime(),
+        (row) =>
+          !isSourceAfterErasure(sourceMessage, row.sourceWatermark, arrivals),
       )
     )
       throw new Error('OBJECTIVE_MEMORY_REDACTION_REQUIRED');

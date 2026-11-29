@@ -390,6 +390,76 @@ pending mutation, complete unknown conditional requests or satisfy remaining
 Round 2 recovery, privacy, stress, fallback, replay and final acceptance work.
 Production remains BLOCKED; no paid/live call, merge or deployment.
 
+### R2-M02 — trusted ingress chronology at the erasure boundary
+
+Starting HEAD 15023dc was clean and pushed. Actual RED: a signed, queued input
+whose first receipt preceded scoped businessName erasure but whose provider
+timestamp was in the future successfully recreated the erased fact. Its raw text
+also reached current model input, recent dialogue, an open obligation excerpt
+and historical retrieval. A normal pre-erasure timestamp correctly prevented the
+write, but still exposed current input text; a fresh-source control passed.
+Evidence: audit-r2-privacy-chronology-red-current.log (2 failed, 1 passed).
+
+Root: privacy readers/writers used message.createdAt, which Meta ingress sets
+from the provider timestamp. They did not require the original signed webhook
+receipt to be after the erasure watermark. Current model-input projection also
+applied only contact-identifier redaction, without the existing memory watermark.
+
+Added source-chronology.ts: load original tenant-scoped META receipt times in one
+batch; require both provider time and first receipt after the existing boundary
+for external inbound sources. Missing/foreign external receipts fail closed.
+Server-created outbound/internal rows retain their existing timestamp behavior.
+Memory and objective writes now use this guard; current inputs/spans, obligation
+excerpts, recent history and SQL history retrieval exclude pre-boundary sources.
+Raw server spans remain for integrity checks, while model input receives a
+placeholder and null source text. No raw record, webhook payload, ordinary
+journal, audit history or retention policy was purged or changed.
+
+An additional adversarial test reproduced a regression in the first local fix:
+16 hidden legacy external rows crowded a real fresh source out of recent context
+when privacy was filtered after LIMIT. The scoped, parameterized recent query now
+applies privacy before its unchanged 16-row limit, provider-time bounds and role/
+delivery filters. The real fresh source remains visible. No enlarged context
+limit, relaxed timestamp check or production grouping serialization.
+Evidence: audit-r2-privacy-history-crowding-red.log, then final focused green.
+
+Five signed-ingress PostgreSQL cases pass: old future/normal sources, legitimate
+new disclosure, missing receipt and another tenant's real receipt. They test
+actual fact/inquiry counts, masked model input, obligation/recent/history privacy
+and retained raw source. Network spies assert zero external calls. Eight pure
+chronology units pass, including exact boundaries and server timestamps. Logs:
+audit-r2-privacy-chronology-{units,focused-final}.log. Complete initial memory,
+objective/history and turn-store suites passed 57/57 before the added crowding
+regression. Final full API units passed 1052/1052 in 91 files; strict typecheck,
+full lint and build passed. Final complete affected integration passed 158/158
+across turn-store, booking, memory-erasure, objective/history and webhook files
+(113.15 s, audit-r2-privacy-chronology-integration-final.log). Focused cases are
+included in those scopes, not extra unique scenarios. Changed-file formatting
+and whitespace checks passed. All eight reports were reconciled as current
+checkpoints; full Round 2 cumulative acceptance is still pending.
+
+Fixture repair: the old helper backdated actual webhook receipts/admissions by
+15 seconds to force grouping, invalidating post-erasure chronology. It now keeps
+actual ingress times and explicitly closes eligible test turns with a zero-quiet
+test policy. Production quiet/max-wait/max-size rules and their dedicated tests
+are unchanged. Human-controlled and deliberately unassigned lead-analysis cases
+remain outside that fixture boundary. An initial full run caught those two
+fixture assumptions (55/57); both were corrected without weakening lane checks
+or admission constraints. A required terminalReason and a wrong expected result
+property were also corrected in new fixtures; failed logs remain available.
+
+Security/performance: receipt lookup is tenant/provider scoped and batched only
+when an erasure watermark exists. Existing provider-event indexes support the
+history EXISTS predicates. History receipt loading is batched; each affected
+mutation checks its selected source, with no added external calls.
+Privacy visibility participates in current revision checks. Legacy external rows
+without receipts are unavailable after erasure; internal/imported rows with no
+provider identifier retain the inherited server-time assumption and need legacy
+reconciliation evidence. Legal retention, provider/backup deletion, raw/journal
+privacy policy, future/late chronology outside this boundary, processing stress,
+pending mutation resumption, fallback/replay coverage and cumulative acceptance
+remain incomplete. Production remains BLOCKED.
+
 ### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:

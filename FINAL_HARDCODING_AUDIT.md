@@ -9,6 +9,13 @@ processor. M03–M07 added no production business facts, business-specific inten
 catalog, keyword workaround or original-conversation phrase matcher. Fictional
 names/amounts/provider responses in tests and review corpora remain synthetic.
 
+Round 2 identity, partial-action and chronology changes add no business response
+catalog or phrase matcher. Result-status rules classify completion from existing
+typed executor outcomes; source-time rules enforce privacy; the model still
+composes natural text and the independent verifier checks its exact envelope.
+Compound fictional replies remain confined to deterministic test fixtures.
+This scoped review does not complete the inherited V1 output-sink inventory.
+
 `turns/turn-calendar-offers.ts` renders exact configured meeting-type names and
 real instants/timezones into validated choice rows. Its protocol metadata and
 operational row format are not a hardcoded business answer. The selected subset

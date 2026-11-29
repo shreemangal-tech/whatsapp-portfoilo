@@ -114,6 +114,13 @@ export class ObjectiveHistorySearch {
           AND c.patient_id = ${scope.contactId}::uuid
           AND m.created_at < ${cutoff}
           AND (${maxWatermark}::timestamptz IS NULL OR m.created_at > ${maxWatermark}::timestamptz)
+          AND (${maxWatermark}::timestamptz IS NULL OR m.direction = 'OUTBOUND'
+            OR m.provider_message_id IS NULL OR EXISTS (
+              SELECT 1 FROM webhook_events receipt
+              WHERE receipt.clinic_id = m.clinic_id AND receipt.provider = 'META'
+                AND receipt.event_key = m.provider_message_id
+                AND receipt.received_at > ${maxWatermark}::timestamptz
+            ))
           AND m.message_type = 'TEXT' AND m.text_body IS NOT NULL
           AND (
             (m.direction = 'INBOUND' AND m.status = 'RECEIVED')

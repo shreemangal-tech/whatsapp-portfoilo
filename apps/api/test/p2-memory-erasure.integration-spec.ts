@@ -17,8 +17,11 @@ import { configureApplication } from '../src/app.setup.js';
 import { PasswordHasher } from '../src/auth/password-hasher.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { ObjectiveHistorySearch } from '../src/portfolio/objectives/objective-history-search.js';
+import { ObjectiveStore } from '../src/portfolio/objectives/objective-store.js';
 import { PortfolioLeadIntelligenceService } from '../src/portfolio/portfolio-lead-intelligence.service.js';
 import { ContextBuilder } from '../src/portfolio/turns/context-builder.js';
+import { projectTurnModelContext } from '../src/portfolio/turns/turn-model-context.js';
+import { withTenantTransaction } from '../src/database/tenant-transaction-context.js';
 import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
 import { PortfolioTurnProcessorService } from '../src/portfolio/turns/portfolio-turn-processor.service.js';
 import { applyActionAuthorization } from '../src/portfolio/turns/turn-action-authorization.js';
@@ -368,6 +371,8 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
     phoneNumberId: string,
     customerPhone: string,
     textBody: string,
+    providerTimestamp = Math.floor(Date.now() / 1000),
+    closeTurn = true,
   ) {
     const providerMessageId = `wamid.p2mem.${randomUUID()}`;
     const payload = {
@@ -391,7 +396,7 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
                   {
                     from: customerPhone.replace('+', ''),
                     id: providerMessageId,
-                    timestamp: String(Math.floor(Date.now() / 1000)),
+                    timestamp: String(providerTimestamp),
                     type: 'text',
                     text: { body: textBody },
                   },
@@ -427,23 +432,24 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
       },
       orderBy: [{ createdAt: 'desc' }],
     });
-    const aged = new Date(Date.now() - 15_000);
-    await db.client.webhookEvent.update({
-      where: { id: event.id },
-      data: { receivedAt: aged },
-    });
-    await db.client.portfolioTurnAdmission.update({
-      where: {
-        clinicId_messageId: { clinicId, messageId: admission.messageId },
-      },
-      data: { createdAt: aged },
-    });
     const message = await db.client.message.findUniqueOrThrow({
       where: { id: admission.messageId },
     });
     const conversation = await db.client.conversation.findUniqueOrThrow({
       where: { id: message.conversationId },
     });
+    const contactId = conversation.patientId;
+    if (!contactId) throw new Error('Expected stable contact');
+    // Explicit test-harness turn boundary. Preserve real trusted ingress times;
+    // memory/erasure cases do not test the production quiet-window policy.
+    if (closeTurn && admission.state === 'PENDING' && admission.turnId === null)
+      await withTenantTransaction(db.client, clinicId, (tx) =>
+        new DurableTurnStore(db.client).stageAdmittedGroupInTransaction(
+          tx,
+          { clinicId, contactId, conversationId: conversation.id },
+          { quietMs: 0, maxWaitMs: 0, maxMessages: 15 },
+        ),
+      );
     return { message, conversation };
   }
 
@@ -518,6 +524,251 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
       return Promise.resolve(openRouterJson(handlers.verify(req)));
     });
   }
+
+  it.each([
+    'stale-future',
+    'stale-normal',
+    'fresh-future',
+    'missing-receipt',
+    'foreign-receipt',
+  ] as const)(
+    'uses trusted ingress chronology across field erasure (%s)',
+    async (mode) => {
+      const { clinic, connection, phoneNumberId } = await seedV2Tenant({
+        customerOnly: true,
+      });
+      const customerPhone = '+919876540999';
+      const patient = await db.client.patient.create({
+        data: { clinicId: clinic.id, whatsappE164: customerPhone },
+      });
+      const network = vi
+        .spyOn(globalThis, 'fetch')
+        .mockRejectedValue(
+          new Error('No external calls authorized in chronology tests'),
+        );
+      const fresh = mode === 'fresh-future';
+      if (fresh || mode === 'missing-receipt' || mode === 'foreign-receipt')
+        await eraseContactMemory(db.client, clinic.id, patient.id, 'OWNER', {
+          field: 'businessName',
+        });
+      const sourceText =
+        'My company is Orchid. Create an inquiry for my project.';
+      const source = await ingestCustomerMessage(
+        clinic.id,
+        connection.id,
+        phoneNumberId,
+        customerPhone,
+        sourceText,
+        Math.floor(Date.now() / 1000) + (mode === 'stale-normal' ? -30 : 60),
+      );
+      if (mode === 'stale-future' || mode === 'stale-normal')
+        await eraseContactMemory(db.client, clinic.id, patient.id, 'OWNER', {
+          field: 'businessName',
+        });
+      if (mode === 'missing-receipt' || mode === 'foreign-receipt') {
+        let providerId = `wamid.missing.${randomUUID()}`;
+        if (mode === 'foreign-receipt') {
+          const other = await seedV2Tenant({ customerOnly: true });
+          const foreign = await ingestCustomerMessage(
+            other.clinic.id,
+            other.connection.id,
+            other.phoneNumberId,
+            customerPhone,
+            'Unrelated contact source',
+            Math.floor(Date.now() / 1000) + 60,
+          );
+          if (!foreign.message.providerMessageId)
+            throw new Error('Expected foreign receipt');
+          providerId = foreign.message.providerMessageId;
+        }
+        // Corrupt/legacy external references cannot borrow another tenant's
+        // real receipt or fall back to a customer-controlled provider time.
+        await db.client.message.update({
+          where: { id: source.message.id },
+          data: { providerMessageId: providerId },
+        });
+      }
+      const scope = {
+        clinicId: clinic.id,
+        contactId: patient.id,
+        conversationId: source.conversation.id,
+      };
+      const lease = await new DurableTurnStore(db.client).claim(
+        scope,
+        'privacy-chronology',
+        60_000,
+      );
+      if (!lease) throw new Error('Expected source lease');
+      const context = await new ContextBuilder(db.client).build(scope, lease);
+      if (context.status !== 'READY')
+        throw new Error('Expected scoped context');
+      const projected = projectTurnModelContext(context);
+      expect(context.inbound[0]?.rawText).toContain('Orchid');
+      const proposal = {
+        field: 'businessName',
+        inquiryId: null,
+        messageId: source.message.id,
+        startUtf16: sourceText.indexOf('Orchid'),
+        endUtf16: sourceText.indexOf('Orchid') + 'Orchid'.length,
+        quote: 'Orchid',
+      };
+      const persist = () =>
+        withTenantTransaction(db.client, clinic.id, (tx) =>
+          persistVerifiedMemory(tx, scope, lease, context.revisions, proposal),
+        );
+      if (fresh) {
+        await expect(persist()).resolves.toMatchObject({
+          status: 'ACTIVE',
+          field: 'businessName',
+        });
+        expect(projected.currentInputs[0]?.text).toContain('Orchid');
+      } else {
+        await expect
+          .soft(persist())
+          .rejects.toThrow('MEMORY_REDISCLOSURE_POLICY_REQUIRED');
+        expect.soft(projected.currentInputs[0]?.text).not.toContain('Orchid');
+        expect.soft(projected.spans[0]?.text).toBeNull();
+      }
+      expect
+        .soft(
+          await db.client.customerMemoryFact.count({
+            where: { clinicId: clinic.id },
+          }),
+        )
+        .toBe(fresh ? 1 : 0);
+      const objectiveContext = await new ContextBuilder(db.client).build(
+        scope,
+        lease,
+      );
+      if (objectiveContext.status !== 'READY')
+        throw new Error('Expected objective source');
+      const objective = () =>
+        new ObjectiveStore(db.client).apply(scope, lease, {
+          automationRevision: objectiveContext.revisions.automationRevision,
+          memoryEpoch: objectiveContext.revisions.memoryEpoch,
+          memoryRevision: objectiveContext.revisions.memoryRevision,
+          sourceSpanId: context.inbound[0]?.id,
+          subject: 'Orchid project',
+          choice: { kind: 'EXPLICIT_NEW' },
+          cases: [],
+        });
+      if (fresh)
+        await expect(objective()).resolves.toMatchObject({
+          kind: 'CREATE',
+        });
+      else
+        await expect
+          .soft(objective())
+          .rejects.toThrow('OBJECTIVE_MEMORY_REDACTION_REQUIRED');
+      expect
+        .soft(
+          await db.client.portfolioInquiry.count({
+            where: { clinicId: clinic.id },
+          }),
+        )
+        .toBe(fresh ? 1 : 0);
+      expect(network).not.toHaveBeenCalled();
+      if (mode !== 'stale-future') return;
+      const span = context.inbound[0];
+      if (!span) throw new Error('Expected source span');
+      await db.client.responseObligation.create({
+        data: {
+          ...scope,
+          sourceTurnId: lease.turnId,
+          sourceSpanId: span.id,
+          sourceMessageId: source.message.id,
+          startUtf16: span.startUtf16,
+          endUtf16: span.endUtf16,
+          kind: 'CUSTOMER_REQUEST',
+          state: 'OPEN',
+        },
+      });
+      await db.client.conversationTurn.update({
+        where: { id: lease.turnId },
+        data: {
+          status: 'DEFERRED',
+          terminalReason: 'CONTEXT_BLOCKED',
+          leaseOwner: null,
+          leaseClaimedAt: null,
+          leaseExpiresAt: null,
+        },
+      });
+      const freshHistory = await ingestCustomerMessage(
+        clinic.id,
+        connection.id,
+        phoneNumberId,
+        customerPhone,
+        'Eligible fresh context',
+        Math.floor(Date.now() / 1000) + 70,
+      );
+      const freshInput = await db.client.conversationTurnInput.findFirstOrThrow(
+        { where: { clinicId: clinic.id, messageId: freshHistory.message.id } },
+      );
+      await db.client.conversationTurn.update({
+        where: { id: freshInput.turnId },
+        data: { status: 'DEFERRED', terminalReason: 'CONTEXT_BLOCKED' },
+      });
+      // Retained legacy/corrupt external rows with no trusted receipt must be
+      // excluded before the recent-history limit, not crowd out visible data.
+      await db.client.message.createMany({
+        data: Array.from({ length: 16 }, (_, index) => ({
+          clinicId: clinic.id,
+          conversationId: scope.conversationId,
+          direction: 'INBOUND' as const,
+          senderType: 'PATIENT' as const,
+          messageType: 'TEXT' as const,
+          status: 'RECEIVED' as const,
+          textBody: 'Untrusted retained payload',
+          providerMessageId: `wamid.unproven.${randomUUID()}`,
+          createdAt: new Date(
+            source.message.createdAt.getTime() + 20_000 + index,
+          ),
+        })),
+      });
+      await ingestCustomerMessage(
+        clinic.id,
+        connection.id,
+        phoneNumberId,
+        customerPhone,
+        'What company did I mention?',
+        Math.floor(Date.now() / 1000) + 120,
+      );
+      const nextLease = await new DurableTurnStore(db.client).claim(
+        scope,
+        'privacy-history',
+        60_000,
+      );
+      if (!nextLease) throw new Error('Expected follow-up lease');
+      const after = await new ContextBuilder(db.client).build(scope, nextLease);
+      if (after.status !== 'READY')
+        throw new Error('Expected follow-up context');
+      expect.soft(JSON.stringify(after.recentDialogue)).not.toContain('Orchid');
+      expect
+        .soft(
+          after.recentDialogue.some(
+            (message) => message.id === freshHistory.message.id,
+          ),
+        )
+        .toBe(true);
+      expect
+        .soft(JSON.stringify(after.recentDialogue))
+        .not.toContain('Untrusted retained payload');
+      expect.soft(JSON.stringify(after.obligations)).not.toContain('Orchid');
+      const history = await new ObjectiveHistorySearch(db.client).search(
+        scope,
+        nextLease,
+        'Orchid',
+      );
+      expect.soft(JSON.stringify(history)).not.toContain('Orchid');
+      expect(
+        (
+          await db.client.message.findUniqueOrThrow({
+            where: { id: source.message.id },
+          })
+        ).textBody,
+      ).toBe(sourceText);
+    },
+  );
 
   it.each([
     'recorded',
@@ -1444,6 +1695,8 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
       phoneNumberId,
       customerPhone,
       'Hi, my name is Priya at Zenith Corp and I need an audit.',
+      undefined,
+      false,
     );
     const contactId = ingested.conversation.patientId;
     await db.client.portfolioTurnAdmission.update({

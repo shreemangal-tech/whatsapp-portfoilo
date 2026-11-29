@@ -9,6 +9,15 @@ reported as actual cost. Local test duration is not product response latency.
 No cheaper model, missing context, disabled verifier or authorization shortcut
 was introduced to create apparent performance gains.
 
+Round 2's shared booking-identity helper and result-derived obligation classifier
+add no DB/provider calls. Erasure-aware context adds one tenant-scoped receipt
+batch only when a privacy watermark exists; recent/retrieved history uses indexed
+receipt existence checks before limits. Mutation checks use the scoped source
+receipt. Five focused chronology cases assert zero external calls. These source
+and fixture observations are not a measured production latency/throughput claim.
+Round 2 suite counts/timings are recorded separately in the persistent report;
+no speedup or paired-model performance acceptance is inferred from them.
+
 Source-inspected execution retains configured analyzer/verifier models,
 tenant AI reservations, the common turn deadline, bounded pre-analysis retries
 and durable post-commit no-replay. `turns/turn-model-context.ts` bounds the

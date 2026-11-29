@@ -27,12 +27,23 @@ fixed confirmation of an internally returned but unshown slot. These changes
 remove concrete causes of incorrect context/actions; they do not measure
 empathy, semantic intent accuracy or the deployed incident's actual fallback.
 
+Round 2 adds verified engineering behavior: shared-span compatible actions,
+fresh calendar reads during result-only recovery, effective booking identity
+that rejects expired/conflicted names, and non-resolving partial-action replies.
+Name/date questions remain OPEN after actual signed delivery; completed booking
+controls resolve. A signed old source with future provider time reproduced
+erased-memory resurrection; first-receipt checks now prevent that write and its
+model/history exposure while preserving fresh sources. Exact suite scopes and
+remaining limitations are in the persistent progress report. Fixture-provider
+decisions still supply the semantic interpretation in these tests.
+
 The deployed tenant's V1/V2 pin and provider execution trace are unavailable.
 V1 uses contextual planning plus inherited workflows; V2 uses durable grouped
 turns and generic typed actions. This audit does not claim V2 was the incident's
-active engine. M04 compound-action limits and M06 incomplete response
-reconstruction can still cause safe deferral. The exact incident's live root
-cause remains unproven.
+active engine. Compatible compound actions and journaled result reconstruction
+now have local fixture evidence; pending mutation resumption, unsupported
+conditional dependencies and legacy/invalid journals can still cause safe
+deferral. The exact incident's live root cause remains unproven.
 
 266 review cases now cover frustration, apology, uncertainty, pressure,
 negation, changes of topic, language/code switching, objective ambiguity,
