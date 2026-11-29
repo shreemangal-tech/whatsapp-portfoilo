@@ -604,6 +604,64 @@ recovery. Remaining memory-specific crash, fallback, chronology, driver/privacy,
 cumulative matrix, eight-report and blocker-inventory priorities remain active.
 Production remains BLOCKED.
 
+### R2-J06 — action reply and utility fallback delivery handoff
+
+Starting verified HEAD: 99cd573. Actual RED: recovery after a committed booking
+and a composition crash produced three provider requests: prior availability,
+the recovered natural reply, then a redundant confirmation utility. Expected
+two (audit-r2-fallback-notice-duplicate-red.log). The processor stopped creating
+new fallback notices for covered actions but did not retire the earlier notice.
+
+The existing delivery reconciler now connects exact committed action evidence
+to the existing meeting notice. It requires relational turn/message provenance,
+matching frozen text/payload/evidence, the actual stored result, scoped current
+meeting status/customer and the current contact memory epoch. No model label or
+payload marker alone suppresses a utility. Pending/uncertain primary delivery
+holds the notice; provider ACK retires only an unstarted notice. A signed genuine
+failure restores that fallback, retaining its original message ID if a queued
+utility was previously cancelled before provider dispatch. Normal confirmation
+failure without a prior crash also creates the same idempotent utility notice.
+Approved templates, messaging policy and current meeting checks still apply.
+Reminder notices are not status-notice substitutes.
+
+Both dispatchers use the existing notice advisory lock at the handoff. A utility
+already SENDING/UNCERTAIN/acknowledged prevents another natural confirmation;
+the natural reply fails with ACTION_NOTIFICATION_ALREADY_DISPATCHED and keeps
+its obligations recoverable. It does not pretend the remaining compound request
+was answered. Provider ACK now records DISPATCHED, never RESOLVED; delivery
+receipts remain necessary for resolution. Known provider rejection is reconciled
+in a transaction scoped to the exact still-unacknowledged outbound attempt; a
+racing authenticated receipt retains precedence.
+
+Executed: original duplicate case passed; the first six expanded delivery cases
+passed; cumulative API units 1066/1066, typecheck and build passed. Initial unit
+fixtures lacked the newly required relational read and were corrected without
+weakening their template/policy checks. A broad three-file run failed 7/152:
+three obsolete PLANNED-after-ACK assertions and four stress/legacy-run failures
+(20 s timeout/Prisma P2028, then a missing legacy context observation). Two file
+filters in that command used incorrect singular names and were not executed.
+Corrected five-file rerun without competing builds passed 190/190 in 209.37 s
+(audit-r2-notice-integration-serial.log), including both concurrent-ingress rounds
+and all original conversation replays. Original failure cause under load is not
+established; do not relabel that failed run as passing. No timeout, concurrency
+check, timestamp or security guard was relaxed. Three style-only optional-chain
+lint diagnostics were repaired. Final nine delivery/boundary cases passed
+(audit-r2-notice-final-matrix.log). Final eight-file integration passed 274/274
+in 287.52 s, including outbound-message, appointment-notification and reminder
+safety (audit-r2-notice-final-integration.log). Final API typecheck, lint and
+changed-file formatting passed. Final API units passed 1066/1066 across 91 files
+(audit-r2-notice-final-units.log); final API build passed
+(audit-r2-notice-final-build.log). Full final workspace acceptance is still pending.
+
+Remaining: if a utility already crossed the send boundary, composing a fresh
+natural reply that addresses only the other unresolved intents remains part of
+the fallback audit. Unknown provider outcomes stay blocked from automatic
+resend. Historical retention, unsupported-plan clarification, remaining memory
+crash cases, the complete replay driver, cumulative release checks, all eight
+reports and the explicit blocker inventory remain active. This checkpoint does
+not establish live model/Meta acceptance or production readiness. No paid call,
+production operation, cleanup, merge or deployment was performed.
+
 ### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:

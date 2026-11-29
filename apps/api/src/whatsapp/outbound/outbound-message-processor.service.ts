@@ -1,4 +1,8 @@
-import { reconcileTurnDelivery } from '../../portfolio/turns/turn-delivery-reconciliation.js';
+import {
+  reconcileTurnDelivery,
+  deferNoticeToActionReply,
+  hasCompetingMeetingNotice,
+} from '../../portfolio/turns/turn-delivery-reconciliation.js';
 import type { Prisma } from '@clinic/database';
 import { PortfolioFrozenReplyService } from '../../portfolio/turns/portfolio-frozen-reply.service.js';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
@@ -180,6 +184,15 @@ export class OutboundMessageProcessor {
             include: { meeting: true },
           });
           if (notice) {
+            if (
+              await deferNoticeToActionReply(
+                transaction,
+                data.clinicId,
+                notice.id,
+              )
+            ) {
+              return { count: 0, waitingForActionReply: true };
+            }
             let failureCode: string | undefined;
             if (
               notice.status !== 'QUEUED' ||
@@ -362,6 +375,8 @@ export class OutboundMessageProcessor {
       },
     );
     if (claimed.count === 0) {
+      if ('waitingForActionReply' in claimed && claimed.waitingForActionReply)
+        return;
       const current = await this.database.client.message.findFirst({
         where: { clinicId: data.clinicId, id: message.id },
       });
@@ -700,6 +715,8 @@ export class OutboundMessageProcessor {
               ))
             )
               return { count: 0 };
+            if (await hasCompetingMeetingNotice(tx, data.clinicId, message.id))
+              return { count: 0, competingMeetingNotice: true };
             return tx.message.updateMany(dispatchUpdate);
           })
         : this.database.client.message.updateMany(dispatchUpdate)
@@ -719,7 +736,9 @@ export class OutboundMessageProcessor {
       if (message.senderType === 'BOT') {
         await this.fail(
           message.id,
-          'BUSINESS_AI_REPLY_SUPERSEDED',
+          'competingMeetingNotice' in dispatchClaim
+            ? 'ACTION_NOTIFICATION_ALREADY_DISPATCHED'
+            : 'BUSINESS_AI_REPLY_SUPERSEDED',
           'SENDING',
           message.outboundSendAttempts + 1,
         );
@@ -842,6 +861,15 @@ export class OutboundMessageProcessor {
           },
           where: { id: message.id, status: 'QUEUED' },
         });
+        const acknowledged = await transaction.message.findUniqueOrThrow({
+          where: { id: message.id },
+        });
+        await reconcileTurnDelivery(
+          transaction,
+          data.clinicId,
+          message.id,
+          acknowledged.status,
+        );
         await transaction.conversation.update({
           data: { lastMessageAt: sentAt, lastOutboundAt: sentAt },
           where: { id: message.conversationId },
@@ -893,17 +921,31 @@ export class OutboundMessageProcessor {
       const manualRequired =
         handedOff || (businessBot && code === 'PROVIDER_AUTHENTICATION_FAILED');
       const retryable = providerError.retryable && !manualRequired;
-      await this.database.client.message.update({
-        data: {
-          failureCode: manualRequired ? businessReplyManualRequired : code,
-          failureMessage: manualRequired
-            ? businessReplyManualRequiredText
-            : this.failureMessage(providerError),
-          ...(!retryable ? { status: 'FAILED' } : {}),
-          outboundSendState: !retryable ? 'REJECTED' : 'NOT_STARTED',
-        },
-        where: { id: message.id },
+      const rejected = await this.database.client.$transaction(async (tx) => {
+        const updated = await tx.message.updateMany({
+          data: {
+            failureCode: manualRequired ? businessReplyManualRequired : code,
+            failureMessage: manualRequired
+              ? businessReplyManualRequiredText
+              : this.failureMessage(providerError),
+            ...(!retryable ? { status: 'FAILED' } : {}),
+            outboundSendState: !retryable ? 'REJECTED' : 'NOT_STARTED',
+          },
+          where: {
+            clinicId: data.clinicId,
+            id: message.id,
+            status: 'QUEUED',
+            outboundSendState: 'SENDING',
+            providerMessageId: null,
+            outboundSendAttempts: message.outboundSendAttempts + 1,
+          },
+        });
+        if (updated.count && !retryable)
+          await reconcileTurnDelivery(tx, data.clinicId, message.id, 'FAILED');
+        return updated;
       });
+      // A concurrent authenticated receipt owns the final outcome.
+      if (!rejected.count) return;
       if (!retryable) {
         await this.database.client.reminderRecord.updateMany({
           data: { lastError: code, status: 'FAILED' },

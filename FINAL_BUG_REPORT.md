@@ -4,6 +4,19 @@
 below distinguish product defects from incorrect test fixtures. All execution
 used the isolated audit checkout and disposable PostgreSQL/Redis services.
 
+R2-J06 actual RED: three provider requests instead of two after a booking
+composition crash, because an earlier fallback notice outlived the recovered
+natural reply. Exact committed action coverage and current delivery state now
+coordinate the existing notice and reply paths. Nine focused cases passed,
+including signed failure restoration, known rejection without a prior notice,
+uncertain acknowledgement, queued utility, utility-first and two-booking cases.
+Altered evidence/results, tenant scope, memory epoch and meeting status cannot
+suppress a notice. ACK transitions now use DISPATCHED; three stale test
+expectations were updated. A loaded broad run exposed timeout/P2028 failures;
+the corrected quiet five-file run passed 190/190, without relaxed guards or
+timeouts. Final cumulative evidence and unresolved recovery risks are tracked
+in the persistent progress report.
+
 R2-J05 reproduces the pending memory-to-booking crash gap: zero appointments
 after reclaim despite the actual memory commit. Typed durable booking arguments,
 fresh independent authorization and current source/dependency checks now permit

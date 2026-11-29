@@ -29,6 +29,7 @@ function setup() {
   };
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([]),
+    portfolioTurnEnvelope: { findMany: vi.fn().mockResolvedValue([]) },
     portfolioMeetingNotice: {
       findFirst: vi.fn().mockResolvedValue(notice),
       update: vi.fn().mockResolvedValue({}),

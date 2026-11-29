@@ -1,4 +1,5 @@
 import { eraseContactMemory } from '../src/portfolio/turns/memory-store.js';
+import { deferNoticeToActionReply } from '../src/portfolio/turns/turn-delivery-reconciliation.js';
 import { replaySignedMetaInput } from './helpers/signed-meta-replay.js';
 import { withTenantTransaction } from '../src/database/tenant-transaction-context.js';
 import { TurnGroupInputError } from '../src/portfolio/turns/grouping-policy.js';
@@ -553,6 +554,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
   async function deliverMessage(
     business: Awaited<ReturnType<typeof setupBusiness>>,
     sent: { id: string; providerMessageId: string | null },
+    status: 'delivered' | 'failed' = 'delivered',
   ) {
     const providerId = must(sent.providerMessageId);
     const receiptBody = JSON.stringify({
@@ -567,7 +569,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
                 statuses: [
                   {
                     id: providerId,
-                    status: 'delivered',
+                    status,
                     timestamp: Math.ceil(Date.now() / 1000).toString(),
                     recipient_id: business.customerPhone.replace(/^\+/, ''),
                   },
@@ -599,7 +601,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     const delivered = await db.client.message.findUniqueOrThrow({
       where: { id: sent.id },
     });
-    expect(delivered.status).toBe('DELIVERED');
+    expect(delivered.status).toBe(status === 'failed' ? 'FAILED' : 'DELIVERED');
     return delivered;
   }
 
@@ -3154,6 +3156,15 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     'configuration-before',
     'configuration-during',
     'post-resume-crash',
+    'post-resume-crash-notice',
+    'post-resume-crash-notice-failed',
+    'post-resume-crash-notice-uncertain',
+    'post-resume-crash-notice-queued-utility',
+    'post-resume-crash-notice-queued-utility-failed',
+    'notice-failed-without-crash',
+    'notice-known-rejected-without-crash',
+    'post-resume-crash-notice-utility-first',
+    'post-resume-crash-notice-two',
     'busy',
     'other-customer',
     'other-tenant',
@@ -3167,6 +3178,36 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     async (mode) => {
       const biz = await setupBusiness({ mode: 'INSTANT', customerName: null });
       const day = futureDayIso(4);
+      const postCommitFailure = mode.startsWith('post-resume-crash');
+      const noticeMode =
+        mode.startsWith('post-resume-crash-notice') ||
+        mode === 'notice-failed-without-crash' ||
+        mode === 'notice-known-rejected-without-crash';
+      const withoutCrash =
+        mode === 'notice-failed-without-crash' ||
+        mode === 'notice-known-rejected-without-crash';
+      const queuedUtility =
+        mode === 'post-resume-crash-notice-queued-utility' ||
+        mode === 'post-resume-crash-notice-queued-utility-failed';
+      const utilityFirst = mode === 'post-resume-crash-notice-utility-first';
+      const twoBookings =
+        mode === 'two-bookings' || mode === 'post-resume-crash-notice-two';
+      if (noticeMode)
+        await db.client.messageTemplate.create({
+          data: {
+            clinicId: biz.clinicId,
+            provider: 'META',
+            providerTemplateName: 'fixture_meeting_status',
+            languageCode: 'en_US',
+            purpose: 'BUSINESS_MEETING_STATUS',
+            category: 'UTILITY',
+            approvalStatus: 'APPROVED',
+            componentsJson: [
+              { type: 'BODY', text: 'Your appointment on {{1}} is {{2}}.' },
+            ],
+            parameterMappingJson: ['MEETING_DATETIME', 'MEETING_STATUS'],
+          },
+        });
       const capability =
         mode === 'start'
           ? 'START_BOOKING'
@@ -3198,16 +3239,19 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       }
       let recovering = false;
       let compositions = 0;
-      const shouldBook = [
-        'resume',
-        'two-bookings',
-        'read-after-booking',
-        'configuration-before',
-        'post-resume-crash',
-        'other-customer',
-        'other-tenant',
-        'reschedule',
-      ].includes(mode);
+      const shouldBook =
+        noticeMode ||
+        [
+          'resume',
+          'two-bookings',
+          'read-after-booking',
+          'configuration-before',
+          'post-resume-crash',
+          'post-resume-crash-notice',
+          'other-customer',
+          'other-tenant',
+          'reschedule',
+        ].includes(mode);
       const shouldReply =
         shouldBook || mode === 'busy' || mode === 'start' || mode === 'cancel';
       const model = stubOpenRouter((schemaName, input) => {
@@ -3217,7 +3261,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
             input,
             biz.typeId,
             day,
-            mode === 'two-bookings' ? 3 : 1,
+            twoBookings ? 3 : 1,
           );
         const span = must(input.spans[0]);
         if (schemaName === 'portfolio_turn_composition') {
@@ -3234,7 +3278,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
                     ? 'RESCHEDULED'
                     : 'CONFIRMED',
           );
-          if (mode === 'post-resume-crash' && compositions === 1)
+          if (postCommitFailure && compositions === 1)
             throw new Error(
               'Injected composition failure after resumed booking commit',
             );
@@ -3295,7 +3339,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
             ? 'My name is Asha Rao. Cancel my appointment.'
             : mode === 'reschedule'
               ? 'My name is Asha Rao. Move my appointment to the first offered slot.'
-              : mode === 'two-bookings'
+              : twoBookings
                 ? 'My name is Asha Rao. Confirm the first and third offered slots.'
                 : mode === 'read-after-booking'
                   ? 'My name is Asha Rao. Confirm the first offered slot. Also show remaining times.'
@@ -3391,7 +3435,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
                           },
                         },
             },
-            ...(mode === 'two-bookings'
+            ...(twoBookings
               ? [
                   {
                     id: 'book-second',
@@ -3429,7 +3473,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         turnAnalysisReferences(before),
       );
       expect(proposed.accepted).toHaveLength(
-        mode === 'two-bookings' || mode === 'read-after-booking' ? 3 : 2,
+        twoBookings || mode === 'read-after-booking' ? 3 : 2,
       );
       const reviewed = applyActionAuthorization(
         proposed,
@@ -3437,7 +3481,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           decisions: [
             { segmentId: 'name', authorized: true },
             { segmentId: 'book', authorized: true },
-            ...(mode === 'two-bookings'
+            ...(twoBookings
               ? [{ segmentId: 'book-second', authorized: true }]
               : []),
           ],
@@ -3478,9 +3522,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       const journal = actionJournalSchema.parse(
         journaled.segments.actionJournal,
       );
-      expect(journal.bookingRequests).toHaveLength(
-        mode === 'two-bookings' ? 2 : 1,
-      );
+      expect(journal.bookingRequests).toHaveLength(twoBookings ? 2 : 1);
       expect(JSON.stringify(journal)).not.toContain('Asha Rao');
       if (mode === 'tampered') {
         const request = must(journal.bookingRequests?.[0]);
@@ -3586,7 +3628,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         });
       }
       await processor.processNext(scope);
-      if (mode === 'post-resume-crash') {
+      if (postCommitFailure) {
         expect(
           (
             await db.client.conversationTurn.findUniqueOrThrow({
@@ -3598,7 +3640,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           await db.client.portfolioMeeting.count({
             where: { clinicId: biz.clinicId, customerPhone: biz.customerPhone },
           }),
-        ).toBe(1);
+        ).toBe(twoBookings ? 2 : 1);
         await db.client.conversationTurn.update({
           where: { id: lease.turnId },
           data: { status: 'PENDING' },
@@ -3614,7 +3656,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
             status: 'CONFIRMED',
           },
         }),
-      ).toBe(shouldBook ? (mode === 'two-bookings' ? 2 : 1) : 0);
+      ).toBe(shouldBook ? (twoBookings ? 2 : 1) : 0);
       if (originalMeetingId) {
         expect(
           (
@@ -3692,14 +3734,250 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           },
         },
       });
-      await app
-        .get(OutboundMessageProcessor)
-        .process(must(outboundQueue.jobs.get(reply.id)));
-      await app
-        .get(OutboundMessageProcessor)
-        .process(must(outboundQueue.jobs.get(reply.id)));
-      expect(metaHttp.requests).toHaveLength(2);
-      expect(model).toHaveBeenCalledTimes(mode === 'post-resume-crash' ? 4 : 3);
+      const notifier = app.get(PortfolioMeetingNotificationService);
+      const dispatcher = app.get(OutboundMessageProcessor);
+      const meetings = noticeMode
+        ? await db.client.portfolioMeeting.findMany({
+            where: {
+              clinicId: biz.clinicId,
+              customerPhone: biz.customerPhone,
+              status: 'CONFIRMED',
+            },
+          })
+        : [];
+      const notify = (id: string) =>
+        notifier.notify({ clinicId: biz.clinicId, id, status: 'CONFIRMED' });
+      if (noticeMode && !queuedUtility && !utilityFirst) {
+        // Staging the primary is insufficient to retire its fallback.
+        for (const meeting of meetings)
+          expect((await notify(meeting.id)).state).toBe('PENDING');
+        expect(metaHttp.requests).toHaveLength(1);
+      }
+      let utilityId: string | undefined;
+      if (queuedUtility || utilityFirst) {
+        // Recreate the ordering in which utility staging precedes the primary envelope.
+        await db.client.message.update({
+          where: { id: reply.id },
+          data: { status: 'FAILED' },
+        });
+        const staged = await notify(must(meetings[0]).id);
+        if (staged.state !== 'QUEUED')
+          throw new Error('Expected staged utility');
+        utilityId = staged.messageId;
+        if (utilityFirst)
+          await dispatcher.process(must(outboundQueue.jobs.get(utilityId)));
+        await db.client.message.update({
+          where: { id: reply.id },
+          data: { status: 'QUEUED' },
+        });
+        if (queuedUtility) {
+          await dispatcher.process(must(outboundQueue.jobs.get(utilityId)));
+          expect(metaHttp.requests).toHaveLength(1);
+        }
+      }
+      if (mode === 'post-resume-crash-notice-uncertain') {
+        vi.spyOn(metaHttp, 'post').mockRejectedValueOnce(
+          new Error('Fixture lost provider acknowledgement'),
+        );
+        await expect(
+          dispatcher.process(must(outboundQueue.jobs.get(reply.id))),
+        ).rejects.toThrow('OUTBOUND_DELIVERY_UNCERTAIN');
+        for (const meeting of meetings)
+          expect((await notify(meeting.id)).state).toBe('PENDING');
+        expect(metaHttp.requests).toHaveLength(1);
+        expect(
+          (
+            await db.client.message.findUniqueOrThrow({
+              where: { id: reply.id },
+            })
+          ).outboundSendState,
+        ).toBe('UNCERTAIN');
+        expect(
+          await db.client.portfolioMeetingNotice.count({
+            where: {
+              clinicId: biz.clinicId,
+              kind: 'CONFIRMED',
+              status: 'PENDING',
+            },
+          }),
+        ).toBe(1);
+      } else {
+        if (mode === 'notice-known-rejected-without-crash') {
+          vi.spyOn(metaHttp, 'post').mockImplementationOnce((input) => {
+            metaHttp.requests.push(input);
+            return Promise.resolve({
+              status: 400,
+              headers: {},
+              body: {
+                error: { code: 100, message: 'Fixture provider rejection' },
+              },
+            });
+          });
+          await expect(
+            dispatcher.process(must(outboundQueue.jobs.get(reply.id))),
+          ).rejects.toThrow('PROVIDER_REQUEST_INVALID');
+        } else await dispatcher.process(must(outboundQueue.jobs.get(reply.id)));
+        await dispatcher.process(must(outboundQueue.jobs.get(reply.id)));
+        expect(metaHttp.requests).toHaveLength(2);
+        if (utilityFirst) {
+          expect(
+            await db.client.message.findUniqueOrThrow({
+              where: { id: reply.id },
+            }),
+          ).toMatchObject({
+            status: 'FAILED',
+            failureCode: 'ACTION_NOTIFICATION_ALREADY_DISPATCHED',
+          });
+          expect(
+            await db.client.responseObligation.count({
+              where: {
+                ...scope,
+                sourceTurnId: lease.turnId,
+                state: 'DELIVERY_FAILED_NEEDS_RECOVERY',
+              },
+            }),
+          ).toBe(1);
+        } else if (noticeMode) {
+          for (const meeting of withoutCrash ? [] : meetings) {
+            expect((await notify(meeting.id)).state).toBe('PENDING');
+            expect(
+              await db.client.portfolioMeetingNotice.findUniqueOrThrow({
+                where: {
+                  clinicId_meetingId_kind: {
+                    clinicId: biz.clinicId,
+                    meetingId: meeting.id,
+                    kind: 'CONFIRMED',
+                  },
+                },
+              }),
+            ).toMatchObject({
+              status: 'CANCELLED',
+              lastError: 'ACTION_REPLY_ACKNOWLEDGED',
+            });
+          }
+          if (utilityId) {
+            await dispatcher.process(must(outboundQueue.jobs.get(utilityId)));
+            expect(
+              await db.client.message.findUniqueOrThrow({
+                where: { id: utilityId },
+              }),
+            ).toMatchObject({
+              status: 'FAILED',
+              outboundSendState: 'REJECTED',
+              providerMessageId: null,
+            });
+          }
+          expect(metaHttp.requests).toHaveLength(2);
+          if (mode === 'post-resume-crash-notice') {
+            const meeting = must(meetings[0]);
+            const notice =
+              await db.client.portfolioMeetingNotice.findUniqueOrThrow({
+                where: {
+                  clinicId_meetingId_kind: {
+                    clinicId: biz.clinicId,
+                    meetingId: meeting.id,
+                    kind: 'CONFIRMED',
+                  },
+                },
+              });
+            const committed =
+              await db.client.conversationTurn.findUniqueOrThrow({
+                where: { id: lease.turnId },
+              });
+            const plan = committedReplyPlanSchema.parse(
+              committed.frozenReplyPlan,
+            );
+            const defer = (clinicId = biz.clinicId) =>
+              db.client.$transaction((tx) =>
+                deferNoticeToActionReply(tx, clinicId, notice.id),
+              );
+            await db.client.portfolioMeetingNotice.update({
+              where: { id: notice.id },
+              data: { status: 'PENDING', lastError: null },
+            });
+            expect(await defer(randomUUID())).toBe(false);
+            const incompletePlan = structuredClone(plan);
+            for (const envelope of incompletePlan.envelopes)
+              envelope.evidenceIds = envelope.evidenceIds.filter(
+                (id) =>
+                  !incompletePlan.actionResults?.some(
+                    (result) => result.evidenceId === id,
+                  ),
+              );
+            await db.client.conversationTurn.update({
+              where: { id: lease.turnId },
+              data: { frozenReplyPlan: incompletePlan },
+            });
+            expect(await defer()).toBe(false);
+            if (
+              !committed.segments ||
+              typeof committed.segments !== 'object' ||
+              Array.isArray(committed.segments)
+            )
+              throw new Error('Expected committed results');
+            await db.client.conversationTurn.update({
+              where: { id: lease.turnId },
+              data: {
+                frozenReplyPlan: plan,
+                segments: { ...committed.segments, actionResults: [] },
+              },
+            });
+            expect(await defer()).toBe(false);
+            await db.client.conversationTurn.update({
+              where: { id: lease.turnId },
+              data: {
+                segments: committed.segments,
+                frozenReplyPlan: {
+                  ...plan,
+                  revisions: {
+                    ...plan.revisions,
+                    memoryEpoch: plan.revisions.memoryEpoch - 1,
+                  },
+                },
+              },
+            });
+            expect(await defer()).toBe(false);
+            await db.client.conversationTurn.update({
+              where: { id: lease.turnId },
+              data: { frozenReplyPlan: plan },
+            });
+            await db.client.portfolioMeeting.update({
+              where: { id: meeting.id },
+              data: { status: 'CANCELLED' },
+            });
+            expect(await defer()).toBe(false);
+            await db.client.portfolioMeeting.update({
+              where: { id: meeting.id },
+              data: { status: 'CONFIRMED' },
+            });
+            expect(await defer()).toBe(true);
+          }
+          if (
+            mode === 'post-resume-crash-notice-failed' ||
+            mode === 'post-resume-crash-notice-queued-utility-failed' ||
+            withoutCrash
+          ) {
+            const sent = await db.client.message.findUniqueOrThrow({
+              where: { id: reply.id },
+            });
+            if (mode !== 'notice-known-rejected-without-crash')
+              await deliverMessage(biz, sent, 'failed');
+            for (const meeting of meetings) {
+              const fallback = await notify(meeting.id);
+              if (fallback.state !== 'QUEUED')
+                throw new Error('Expected restored fallback');
+              await dispatcher.process(
+                must(outboundQueue.jobs.get(fallback.messageId)),
+              );
+              await dispatcher.process(
+                must(outboundQueue.jobs.get(fallback.messageId)),
+              );
+            }
+            expect(metaHttp.requests).toHaveLength(3);
+          }
+        }
+      }
+      expect(model).toHaveBeenCalledTimes(postCommitFailure ? 4 : 3);
       const stageNames = model.mock.calls.map(([, init]) => {
         if (typeof init?.body !== 'string')
           throw new Error('Expected structured request');
@@ -3714,7 +3992,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           expect(JSON.parse(must(body.messages[1]).content)).toMatchObject({
             proposedActions: [
               { id: 'book', action: { capability } },
-              ...(mode === 'two-bookings'
+              ...(twoBookings
                 ? [
                     {
                       id: 'book-second',
@@ -3728,7 +4006,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       });
       expect(stageNames).toEqual([
         'portfolio_turn_action_verification',
-        ...(mode === 'post-resume-crash' ? ['portfolio_turn_composition'] : []),
+        ...(postCommitFailure ? ['portfolio_turn_composition'] : []),
         'portfolio_turn_composition',
         'portfolio_turn_verification',
       ]);

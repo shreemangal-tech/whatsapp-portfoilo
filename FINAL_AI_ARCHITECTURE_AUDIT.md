@@ -24,6 +24,17 @@ See the scenario, security/privacy and performance reports for remaining risks.
 
 ## Active runtime selection
 
+R2-J06 reproduced duplicate confirmation delivery after result-only recovery:
+an existing utility notice remained pending after the natural reply was sent.
+The existing delivery reconciler now uses exact relational reply/action evidence
+and current scope/state to hold, retire or restore that notice. Both dispatchers
+check the handoff; an uncertain outcome never authorizes another send. Provider
+ACK marks obligations DISPATCHED, while delivery receipts still control RESOLVED.
+Nine isolated delivery/boundary cases passed; final cumulative verification is
+recorded in the persistent report. If a utility has already crossed the send
+boundary, a fresh response for the other unresolved intents is still required;
+safe suppression alone is not complete conversational recovery.
+
 R2-J05 adds executable arguments only for an uncommitted booking phase after
 memory commits. Recovery revalidates scoped source/dependencies/current offers,
 obtains a new independent authorization receipt and appends only that pending

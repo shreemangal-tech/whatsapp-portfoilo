@@ -2079,7 +2079,7 @@ describe('WhatsApp webhook verification and deduplication', () => {
           await database.client.responseObligation.findFirstOrThrow({
             where: { clinicId, sourceTurnId: admission.turnId },
           }),
-        ).toMatchObject({ state: 'PLANNED' });
+        ).toMatchObject({ state: 'DISPATCHED' });
         const deliveredMessage =
           await database.client.message.findUniqueOrThrow({
             where: { id: envelope.messageId },

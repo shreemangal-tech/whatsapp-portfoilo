@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { businessMeetingTemplateMappings } from '@clinic/contracts';
 import type { Prisma } from '@clinic/database';
+import { deferNoticeToActionReply } from './turns/turn-delivery-reconciliation.js';
 import type { OutboundMessageContent } from '../whatsapp/outbound/outbound-message.types.js';
 import type { OutboundMessageJobData } from '../whatsapp/outbound/outbound-message-queue.js';
 
@@ -280,6 +281,14 @@ export class PortfolioMeetingNotificationService
         notification: {
           state: 'PENDING',
           reason: 'Notification cancelled because the meeting changed.',
+        },
+      };
+    }
+    if (await deferNoticeToActionReply(tx, clinicId, id)) {
+      return {
+        notification: {
+          state: 'PENDING',
+          reason: 'The verified action reply owns this customer update.',
         },
       };
     }
