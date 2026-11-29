@@ -68,7 +68,65 @@ production changes, V2 activation, main merge, deployment or paid inference were
 performed. Do not interpret implementation or test source as passing evidence.
 
 References:
+
 - https://console.groq.com/docs/structured-outputs
 - https://console.groq.com/docs/your-data
 - https://console.groq.com/docs/rate-limits
 - https://console.groq.com/docs/api-reference
+
+## Focused combined-branch review — 29 November 2026
+
+Reviewed only endpoint/authentication/model selection, V1/V2 provider routing,
+strict schemas/reasoning tokens, privacy/accounting/rate limits, and Compose/env.
+Starting combined source: 2732b7034d24cdc14923ab0cd55075ab616425db.
+The separate-branch/base statements above describe the historical implementation
+checkpoint, not the current merged branch or fresh acceptance evidence.
+
+Confirmed defect: portfolio-day-organizer.ts retained OpenRouter key/model
+lookup while the shared transport selected Groq. With both keys configured it
+could send the wrong provider credential to Groq; Groq-only configuration skipped
+AI. Replaced those two lookups with the existing provider setting helper. Added
+three focused cases: Groq with/without OpenRouter settings and unavailable Groq
+privacy with OpenRouter credentials present. No provider fallback is allowed.
+Initial execution reproduced two failures out of five before the fix.
+
+Other inspected production AI paths (V1 planner/reply/preview, intent compilation,
+lead extraction and V2 analysis/authorization/composition/verification/recovery)
+use the configured provider. Named OpenRouter shadow ports deliberately retain
+explicit OpenRouter selection; they are isolated evaluation ports.
+
+Groq endpoint/Bearer authentication and configured GPT-OSS model names match the
+official API. Strict nullable-required field adaptation preserves local domain
+validators. max_completion_tokens and low reasoning effort match GPT-OSS request
+parameters; response truncation is rejected, not treated as successful JSON.
+Existing reservations and independent verification remain unchanged. No live
+model claim is inferred from local schema normalization.
+
+Privacy attestations remain mandatory; they do not independently prove account
+ZDR/free-tier configuration. OpenRouter request privacy parameters are preserved.
+Actual prompt/completion usage is recorded; missing provider cost is not invented
+as zero and existing cost gates may block subsequent attempts. Local cooldowns
+respect the implemented Retry-After handling without provider switching; they
+are not distributed quota enforcement. No new accounting architecture was added.
+
+Executed: 19/19 provider/day-organizer/OpenRouter-shadow unit cases, 5/5 runtime
+configuration cases, changed-file strict ESLint and API typecheck all PASS.
+Production Compose was resolved with synthetic Groq settings and asserted to
+forward all eight provider fields to API and worker; no containers started.
+An initial generic TLS fixture value was rejected as an undefined volume;
+using an absolute fixture bind path corrected the check without Compose edits.
+No complete test suite, paid/live AI call, deployment or Round 2 audit was run.
+Round 2 implementation and OpenRouter support are preserved.
+
+Remaining acceptance: actual Groq schema/model responses (including reasoning
+completion headroom), ZDR/account tier and quota verification, live quality/cost,
+and combined full regression/hosted CI. The existing unmetered owner-organizer
+path predates this integration and was not redesigned. Production remains BLOCKED.
+This review makes no new claim that broader Round 2 acceptance is complete.
+
+Reviewed primary references:
+
+- https://console.groq.com/docs/api-reference
+- https://console.groq.com/docs/structured-outputs
+- https://console.groq.com/docs/your-data
+- https://console.groq.com/docs/rate-limits

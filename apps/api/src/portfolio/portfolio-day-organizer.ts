@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { portfolioAiSetting } from './portfolio-ai-provider.js';
 import { requestStructuredAnswer } from './portfolio-openrouter.service.js';
 
 const maxAiTasks = 24;
@@ -74,8 +75,8 @@ function taskFields(source: string) {
 }
 
 export async function organizePortfolioDay(notes: string, useAi: boolean) {
-  const key = process.env.OPENROUTER_API_KEY?.trim();
-  const model = process.env.OPENROUTER_MODEL?.trim();
+  const key = portfolioAiSetting('key');
+  const model = portfolioAiSetting('default');
   if (useAi && key && model && comparable(notes)) {
     try {
       const output = await requestStructuredAnswer(
