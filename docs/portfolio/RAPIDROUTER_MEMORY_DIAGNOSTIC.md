@@ -2,6 +2,8 @@
 
 Status: memory proposal defect fixed in the observed synthetic cases; complete V2 acceptance FAILED. Production approval remains BLOCKED. No deployment or main merge.
 
+Follow-up: [composition diagnostic](RAPIDROUTER_COMPOSITION_DIAGNOSTIC.md) records the subsequently verified composition recovery, successful recall/multi-intent replies, and remaining correction/identity-accuracy blockers. The historical results below are unchanged.
+
 ## Confirmed cause and scope
 
 Raw Together analysis JSON, captured before application parsing or normalization, omitted RECORD_MEMORY at all three reasoning settings. Low and high chose NO_ACTION. Medium invented an UPDATE_INQUIRY target instead of proposing memory. Therefore the original missing proposals were model omissions, not database rejection or backend removal.

@@ -64,6 +64,8 @@ function openRouterJson(content: unknown): Response {
 }
 
 interface ParsedTurnRequest {
+  allowedEvidenceIds: string[];
+  requiredEvidenceBySpan: Record<string, string[]>;
   schemaName?: string;
   proposedActions: { id: string }[];
   spans: { id: string; messageId: string }[];
@@ -94,11 +96,15 @@ function parseTurnRequest(bodyText: string): ParsedTurnRequest {
     messages?: { content: string }[];
   };
   const userJson = JSON.parse(body.messages?.[1]?.content ?? '{}') as {
+    allowedEvidenceIds?: string[];
+    requiredEvidenceBySpan?: Record<string, string[]>;
     spans?: { id: string; messageId: string }[];
     proposedActions?: { id: string }[];
     memoryActionResults?: ParsedTurnRequest['memoryActionResults'];
   };
   return {
+    allowedEvidenceIds: userJson.allowedEvidenceIds ?? [],
+    requiredEvidenceBySpan: userJson.requiredEvidenceBySpan ?? {},
     ...(body.response_format?.json_schema?.name
       ? { schemaName: body.response_format.json_schema.name }
       : {}),
@@ -801,6 +807,12 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
           const span = req.spans[0];
           if (!result || !span)
             throw new Error('Expected actual committed memory evidence');
+          for (const action of req.memoryActionResults) {
+            expect(req.allowedEvidenceIds).toContain(action.evidenceId);
+            expect(req.requiredEvidenceBySpan[span.id]).toContain(
+              action.evidenceId,
+            );
+          }
           if (result.capability === 'RECORD_MEMORY')
             expect(result.valueText).toBe('Orchid');
           if (mode === 'two-fields')

@@ -121,6 +121,9 @@ describe('AI provider selection and privacy', () => {
     expect(payload.messages[0].content).toContain('capability:"RECORD_MEMORY"');
     expect(payload.messages[0].content).toContain('require exactly one');
     expect(payload.messages[0].content).toContain(
+      'use CORRECT_MEMORY with its supplied factRef',
+    );
+    expect(payload.messages[0].content).toContain(
       'separate CREATE_INQUIRY segment',
     );
     expect(payload.messages[0].content).toContain(
