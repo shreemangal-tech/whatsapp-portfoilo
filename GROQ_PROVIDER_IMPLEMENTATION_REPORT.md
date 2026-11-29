@@ -130,3 +130,46 @@ Reviewed primary references:
 - https://console.groq.com/docs/structured-outputs
 - https://console.groq.com/docs/your-data
 - https://console.groq.com/docs/rate-limits
+
+## Bounded combined regression — 29 November 2026
+
+Starting source d1e576a82c1d84ee4c8aa7e4ce8b52fe1aeff3bb. One focused initial
+campaign and one corrective rerun only. Previously passed 24 provider/day/
+shadow/runtime tests were excluded and are not added to these counts.
+
+Initial units: 244/248 passed across ten selected files: OpenRouter reply,
+assistant preview, V1 planner service/behaviour, AI budget, lead intelligence,
+intent catalogue/indexer, reply verification and recovery policy.
+Four preview tests failed reproducibly because the full budget-module mock
+omitted the new activeVerificationCompletionLimit export used by the combined
+service. The test now partially mocks only reserve/finish persistence, retaining
+actual provider-aware limits and other real exports. No assertions or production
+budget, verification, provider or recovery code changed.
+
+Initial integration: 173/174 passed across the complete booking-actions,
+memory-erasure, turn-store/metering and leads files. This includes signed V1/V2
+original conversation traces, booking/memory recovery, independent verification,
+usage accounting and actual lead/intent machinery. Providers/Meta are fixtures;
+PostgreSQL and Redis use only the existing isolated audit services. Conversation
+fixtures in this run use OpenRouter selection; prior Groq transport contract
+coverage is retained, not re-counted as new Groq conversation execution.
+
+The single integration failure was fresh-future in trusted field-erasure
+chronology: MEMORY_REDISCLOSURE_POLICY_REQUIRED instead of ACTIVE. That case
+makes no AI calls and its production/test logic was not changed by the merge.
+An integration-specific root cause is not established. No timestamp/privacy
+guard or expected ACTIVE assertion was relaxed and no speculative fix was made.
+
+Single corrective rerun: assistant preview 20/20 passed; exact unchanged
+fresh-future chronology case 1/1 passed, 27 excluded by filter. Therefore all
+248 selected unit cases and all 174 selected integration cases have a passing
+execution, but the original chronology failure remains an unresolved intermittent
+risk. This is not a wholly green original campaign or a 443-distinct-case total.
+No additional rerun or continuous repair loop was performed.
+
+Evidence: audit-groq-regression-{units,integration,corrective-units,
+corrective-integration}.log. Changed-test lint/format and whitespace checks passed
+before committing. No browser, full workspace suite, 266-case corpus, live/paid
+AI call, architecture change or expanded audit was run. Live Groq semantics,
+account policy/quotas and broader mandatory CI acceptance remain blockers;
+production remains BLOCKED.

@@ -2,14 +2,14 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { defaultBusinessAssistantText } from '@clinic/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PortfolioAssistantService } from './portfolio-assistant.service.js';
+import type * as AiBudget from './portfolio-ai-budget.js';
 import {
   reservePortfolioAiAttempt,
   finishPortfolioAiAttempt,
 } from './portfolio-ai-budget.js';
 
-vi.mock('./portfolio-ai-budget.js', () => ({
-  verificationCompletionLimit: 40,
-  generationCompletionLimit: 720,
+vi.mock('./portfolio-ai-budget.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof AiBudget>()),
   reservePortfolioAiAttempt: vi.fn().mockResolvedValue('preview-ai-attempt'),
   finishPortfolioAiAttempt: vi.fn().mockResolvedValue(undefined),
 }));
