@@ -516,7 +516,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
 
   function stubOpenRouter(
     handler: (schemaName: string, input: AnalyzerTurnInput) => unknown,
-    authorize = true,
+    authorize: boolean | ((id: string) => boolean) = true,
   ) {
     const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
       if (typeof init?.body !== 'string') {
@@ -535,7 +535,8 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           ? {
               decisions: (input.proposedActions ?? []).map(({ id }) => ({
                 segmentId: id,
-                authorized: authorize,
+                authorized:
+                  typeof authorize === 'function' ? authorize(id) : authorize,
               })),
             }
           : await Promise.resolve(handler(schemaName, input));
@@ -3396,6 +3397,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     'two-bookings',
     'read-after-booking',
     'rejected',
+    'rejected-clarification',
+    'partly-rejected-clarification',
+    'rejected-read-clarification',
     'erased',
     'expired',
     'tampered',
@@ -3427,6 +3431,14 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     async (mode) => {
       const biz = await setupBusiness({ mode: 'INSTANT', customerName: null });
       const day = futureDayIso(4);
+      const denialReply = [
+        'rejected-clarification',
+        'partly-rejected-clarification',
+        'rejected-read-clarification',
+      ].includes(mode);
+      const deniedPending = mode === 'rejected' || denialReply;
+      const readAfterBooking =
+        mode === 'read-after-booking' || mode === 'rejected-read-clarification';
       const postCommitFailure = mode.startsWith('post-resume-crash');
       const noticeMode =
         mode.startsWith('post-resume-crash-notice') ||
@@ -3440,7 +3452,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         mode === 'post-resume-crash-notice-queued-utility-failed';
       const utilityFirst = mode === 'post-resume-crash-notice-utility-first';
       const twoBookings =
-        mode === 'two-bookings' || mode === 'post-resume-crash-notice-two';
+        mode === 'two-bookings' ||
+        mode === 'post-resume-crash-notice-two' ||
+        mode === 'partly-rejected-clarification';
       if (noticeMode)
         await db.client.messageTemplate.create({
           data: {
@@ -3502,80 +3516,113 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           'reschedule',
         ].includes(mode);
       const shouldReply =
-        shouldBook || mode === 'busy' || mode === 'start' || mode === 'cancel';
-      const model = stubOpenRouter((schemaName, input) => {
-        if (!recovering)
-          return buildReadAvailabilityReply(
-            schemaName,
-            input,
-            biz.typeId,
-            day,
-            twoBookings ? 3 : 1,
-          );
-        const span = must(input.spans[0]);
-        if (schemaName === 'portfolio_turn_composition') {
-          const booking = must(input.actionResults?.[0]);
-          compositions++;
-          expect(booking.status).toBe(
-            mode === 'busy'
-              ? 'SLOT_UNAVAILABLE'
-              : mode === 'start'
-                ? 'READY'
-                : mode === 'cancel'
-                  ? 'CANCELLED'
-                  : mode === 'reschedule'
-                    ? 'RESCHEDULED'
-                    : 'CONFIRMED',
-          );
-          if (postCommitFailure && compositions === 1)
-            throw new Error(
-              'Injected composition failure after resumed booking commit',
+        shouldBook ||
+        mode === 'busy' ||
+        mode === 'start' ||
+        mode === 'cancel' ||
+        denialReply;
+      const model = stubOpenRouter(
+        (schemaName, input) => {
+          if (!recovering)
+            return buildReadAvailabilityReply(
+              schemaName,
+              input,
+              biz.typeId,
+              day,
+              twoBookings ? 3 : 1,
             );
-          const bookings = input.actionResults ?? [];
-          const read = input.readResults?.[0];
-          if (mode === 'read-after-booking') {
-            expect(read).toBeDefined();
-            expect(read?.slots).not.toContain(booking.startsAt);
-          }
-          expect(input.memoryActionResults).toHaveLength(1);
-          return {
-            units: [
-              {
-                id: 'recovered-pending',
-                spanIds: [span.id],
-                evidenceIds: [
-                  must(input.memoryActionResults?.[0]).evidenceId,
-                  ...bookings.map((result) => result.evidenceId),
-                  ...(read ? [read.evidenceId] : []),
+          const span = must(input.spans[0]);
+          if (schemaName === 'portfolio_turn_composition') {
+            if (deniedPending) {
+              expect(input.actionResults ?? []).toHaveLength(0);
+              expect(input.readResults ?? []).toHaveLength(0);
+              expect(input.memoryActionResults).toHaveLength(1);
+              expect(input.nonResolvingSpanIds).toContain(span.id);
+              expect(
+                input.analysis?.accepted.some(
+                  (segment) => segment.action.capability === 'CONFIRM_BOOKING',
+                ),
+              ).toBe(false);
+              return {
+                units: [
+                  {
+                    id: 'recovered-pending',
+                    spanIds: [span.id],
+                    evidenceIds: [
+                      must(input.memoryActionResults?.[0]).evidenceId,
+                      'assistant-identity',
+                    ],
+                    text: 'Recorded your name as Asha Rao. Would you like to book the offered time?',
+                  },
                 ],
-                ...(read
-                  ? { offeredSlotRefs: [must(read.localSlots[0]?.slotRef)] }
-                  : {}),
-                text:
-                  mode === 'busy'
-                    ? 'Recorded your name as Asha Rao. That time is no longer available; which other time works for you?'
-                    : mode === 'start'
-                      ? 'Recorded your name as Asha Rao. Which date works for your booking?'
-                      : 'Recorded your name as Asha Rao. ' +
-                        bookings
-                          .map(
-                            (result) =>
-                              `${mode === 'cancel' ? 'Cancelled' : mode === 'reschedule' ? 'Rescheduled' : 'Confirmed'} on ${must(result.localDate)} at ${must(result.localStart)} UTC.`,
-                          )
-                          .join(' ') +
-                        (read
-                          ? ` Remaining availability: ${must(read.localSlots[0]).localDate} at ${must(read.localSlots[0]).localTime} UTC.`
-                          : ''),
-              },
-            ],
+              };
+            }
+            const booking = must(input.actionResults?.[0]);
+            compositions++;
+            expect(booking.status).toBe(
+              mode === 'busy'
+                ? 'SLOT_UNAVAILABLE'
+                : mode === 'start'
+                  ? 'READY'
+                  : mode === 'cancel'
+                    ? 'CANCELLED'
+                    : mode === 'reschedule'
+                      ? 'RESCHEDULED'
+                      : 'CONFIRMED',
+            );
+            if (postCommitFailure && compositions === 1)
+              throw new Error(
+                'Injected composition failure after resumed booking commit',
+              );
+            const bookings = input.actionResults ?? [];
+            const read = input.readResults?.[0];
+            if (readAfterBooking) {
+              expect(read).toBeDefined();
+              expect(read?.slots).not.toContain(booking.startsAt);
+            }
+            expect(input.memoryActionResults).toHaveLength(1);
+            return {
+              units: [
+                {
+                  id: 'recovered-pending',
+                  spanIds: [span.id],
+                  evidenceIds: [
+                    must(input.memoryActionResults?.[0]).evidenceId,
+                    ...bookings.map((result) => result.evidenceId),
+                    ...(read ? [read.evidenceId] : []),
+                  ],
+                  ...(read
+                    ? { offeredSlotRefs: [must(read.localSlots[0]?.slotRef)] }
+                    : {}),
+                  text:
+                    mode === 'busy'
+                      ? 'Recorded your name as Asha Rao. That time is no longer available; which other time works for you?'
+                      : mode === 'start'
+                        ? 'Recorded your name as Asha Rao. Which date works for your booking?'
+                        : 'Recorded your name as Asha Rao. ' +
+                          bookings
+                            .map(
+                              (result) =>
+                                `${mode === 'cancel' ? 'Cancelled' : mode === 'reschedule' ? 'Rescheduled' : 'Confirmed'} on ${must(result.localDate)} at ${must(result.localStart)} UTC.`,
+                            )
+                            .join(' ') +
+                          (read
+                            ? ` Remaining availability: ${must(read.localSlots[0]).localDate} at ${must(read.localSlots[0]).localTime} UTC.`
+                            : ''),
+                },
+              ],
+            };
+          }
+          expect(schemaName).toBe('portfolio_turn_verification');
+          return {
+            replyAccepted: mode !== 'rejected',
+            units: [{ id: 'recovered-pending', accepted: mode !== 'rejected' }],
           };
-        }
-        expect(schemaName).toBe('portfolio_turn_verification');
-        return {
-          replyAccepted: true,
-          units: [{ id: 'recovered-pending', accepted: true }],
-        };
-      }, mode !== 'rejected');
+        },
+        mode === 'partly-rejected-clarification'
+          ? (id) => id !== 'book-second'
+          : !deniedPending,
+      );
       const offer = await sendAvailabilityOffer(
         biz,
         `Available times on ${day}?`,
@@ -3590,9 +3637,11 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
               ? 'My name is Asha Rao. Move my appointment to the first offered slot.'
               : twoBookings
                 ? 'My name is Asha Rao. Confirm the first and third offered slots.'
-                : mode === 'read-after-booking'
+                : readAfterBooking
                   ? 'My name is Asha Rao. Confirm the first offered slot. Also show remaining times.'
-                  : 'My name is Asha Rao. Confirm the first offered slot.';
+                  : denialReply
+                    ? 'My name is Asha Rao. I am still deciding about the offered appointment.'
+                    : 'My name is Asha Rao. Confirm the first offered slot.';
       const source = await replaySignedMetaInput({
         app,
         business: biz,
@@ -3702,7 +3751,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
                   },
                 ]
               : []),
-            ...(mode === 'read-after-booking'
+            ...(readAfterBooking
               ? [
                   {
                     id: 'remaining',
@@ -3722,7 +3771,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         turnAnalysisReferences(before),
       );
       expect(proposed.accepted).toHaveLength(
-        twoBookings || mode === 'read-after-booking' ? 3 : 2,
+        twoBookings || readAfterBooking ? 3 : 2,
       );
       const reviewed = applyActionAuthorization(
         proposed,
@@ -3958,13 +4007,12 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           }),
         ).toBe(0);
         expect(metaHttp.requests).toHaveLength(1);
-        const expectedCalls = [
-          'rejected',
-          'during-authorization',
-          'configuration-during',
-        ].includes(mode)
-          ? 1
-          : 0;
+        const expectedCalls =
+          mode === 'rejected'
+            ? 3
+            : ['during-authorization', 'configuration-during'].includes(mode)
+              ? 1
+              : 0;
         expect(model).toHaveBeenCalledTimes(expectedCalls);
         expect(
           await db.client.responseObligation.count({
@@ -4225,6 +4273,38 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
             expect(metaHttp.requests).toHaveLength(3);
           }
         }
+      }
+      if (denialReply) {
+        await deliverMessage(
+          biz,
+          await db.client.message.findUniqueOrThrow({
+            where: { id: reply.id },
+          }),
+        );
+        expect(
+          await db.client.responseObligation.count({
+            where: { ...scope, sourceTurnId: lease.turnId, state: 'OPEN' },
+          }),
+        ).toBe(1);
+        expect(
+          await db.client.portfolioObligationEnvelope.count({
+            where: { clinicId: biz.clinicId, messageId: reply.id },
+          }),
+        ).toBe(0);
+        const saved = await db.client.conversationTurn.findUniqueOrThrow({
+          where: { id: lease.turnId },
+        });
+        if (
+          !saved.segments ||
+          typeof saved.segments !== 'object' ||
+          Array.isArray(saved.segments)
+        )
+          throw new Error('Expected actual journal');
+        expect(
+          Object.keys(
+            actionJournalSchema.parse(saved.segments.actionJournal).stages,
+          ),
+        ).toEqual(['memory']);
       }
       expect(model).toHaveBeenCalledTimes(postCommitFailure ? 4 : 3);
       const stageNames = model.mock.calls.map(([, init]) => {

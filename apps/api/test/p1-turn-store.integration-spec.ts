@@ -1445,6 +1445,9 @@ describe('P1 durable turn and context staging integration', () => {
             action: { capability: 'NO_ACTION' },
           });
         expect(
+          await db.portfolioTask.count({ where: { clinicId: scope.clinicId } }),
+        ).toBe(0);
+        expect(
           await db.conversation.findUniqueOrThrow({
             where: { id: scope.conversationId },
           }),

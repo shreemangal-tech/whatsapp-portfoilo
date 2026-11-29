@@ -333,8 +333,49 @@ export class PortfolioTurnModelService {
                 responseInput,
               );
               if (reviewed.accepted.length !== original.accepted.length) {
-                usage.replyOutcome = 'verification_rejected';
-                return noReply();
+                // No subset of the pending stage may execute. Render only
+                // actual committed results and clarify every unperformed intent.
+                const completed = new Set(
+                  [
+                    ...recovered.memoryActionResults,
+                    ...recovered.actionResults,
+                    ...recovered.readResults,
+                  ].map((result) => result.segmentId),
+                );
+                const unperformed = recovered.analysis.accepted.filter(
+                  (segment) =>
+                    segment.action.capability !== 'NO_ACTION' &&
+                    !completed.has(segment.id),
+                );
+                const pendingIds = new Set(
+                  unperformed.map((segment) => segment.id),
+                );
+                const pendingSpans = unperformed.flatMap(
+                  (segment) => segment.spanIds,
+                );
+                for (const id of pendingSpans) clarificationSources.add(id);
+                return {
+                  prepared: true,
+                  draft: recoveryDraft,
+                  analysis: {
+                    accepted: recovered.analysis.accepted.filter(
+                      (segment) => !pendingIds.has(segment.id),
+                    ),
+                    unresolvedSpanIds: [
+                      ...new Set([
+                        ...recovered.analysis.unresolvedSpanIds,
+                        ...pendingSpans,
+                      ]),
+                    ],
+                  },
+                  readResults: recovered.readResults,
+                  memoryActionResults: recovered.memoryActionResults,
+                  actionResults: recovered.actionResults,
+                  postActionRevisions: responseContext.revisions,
+                  responseInput,
+                  responseContext,
+                  mutations: [true],
+                };
               }
               // The durable stage commits atomically as a complete set. A
               // partly rejected set cannot be silently truncated and resumed.

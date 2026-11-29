@@ -756,6 +756,35 @@ final workspace checks, eight-report reconciliation and blocker inventory are
 still active. Production remains BLOCKED; no paid/live/production operation,
 cleanup, merge or deployment was performed.
 
+### R2-P03 — clarification after pending-stage authorization denial
+
+Starting verified HEAD b07835f. Actual RED: a recovered turn had one committed
+name fact, zero bookings and a fresh denied authorization, but no reply existed
+(audit-r2-denied-recovery-red.log). The pending-stage branch returned before
+composition, even though its committed memory evidence remained valid.
+
+That branch now returns only actual committed results for response preparation.
+Every unperformed booking/read intent is removed from the rendering ledger and
+retained as unresolved, with scoped clarification eligibility derived from the
+validated durable ledger. The original action journal, operation arguments and
+committed stage remain intact. No subset of the pending stage executes when
+authorization is partly denied. Existing composition, independent verification,
+freshness, frozen dispatch and delivery/obligation checks still apply.
+
+The complete pending-stage matrix passed 33/33 in 54.17 s
+(audit-r2-denied-recovery-matrix.log). It includes truthful memory acknowledgement
+with booking clarification, final-wording rejection with zero outbound messages,
+partial approval of a compound booking set, and an unperformed dependent read.
+Positive clarification passes signed delivery while leaving the source OPEN and
+the journal with only its original memory stage; no meeting is created and no
+memory fact or revision is repeated. All prior recovery/source/authorization/
+delivery cases are preserved. The four metering cases passed again with a new
+zero-owner-task assertion; their candidate, scope and exact accounting checks
+remain intact (audit-r2-denied-recovery-metering.log). API units passed 1067/1067
+across 91 files; typecheck, lint, build and changed-file formatting passed.
+Final cumulative workspace
+acceptance and remaining memory crash cases follow; production remains BLOCKED.
+
 ### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:
