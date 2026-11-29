@@ -12,7 +12,7 @@ The legacy `MASTER_DEVELOPMENT_PLAN.md` and `CODEX_START_HERE.md` describe the i
 
 ## Product invariants
 
-- Business owners can opt into OpenRouter for unmatched text questions. It selects published business facts, while the existing calendar and booking flow handle availability and decisions. Keep OpenRouter credentials server-side.
+- Business owners can opt into the configured OpenRouter or Groq AI provider for unmatched text questions. It selects published business facts, while the existing calendar and booking flow handle availability and decisions. Keep AI provider credentials server-side; preserve the required privacy policy.
 - One bookable owner/resource per business tenant; no selectable doctors/team calendars/token queue.
 - Many isolated businesses supported. Do not confuse one-to-one scheduling with single global tenant.
 - Reuse existing secure authentication, provider adapter, webhook ingestion, durable delivery, messaging policy and scheduling safety.

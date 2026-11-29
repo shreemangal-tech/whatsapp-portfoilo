@@ -1,4 +1,14 @@
 import {
+  groqCooldown,
+  groqPrivacyApproved,
+  groqWireSchema,
+  portfolioAiSetting,
+  recordGroqFailure,
+  restoreGroqOptionals,
+  selectedPortfolioAiProvider,
+  type PortfolioAiProvider,
+} from './portfolio-ai-provider.js';
+import {
   isCustomerIdentityQuestion,
   savedCustomerIdentityOutcome,
 } from './portfolio-contact-introduction.js';
@@ -164,8 +174,7 @@ export function getPortfolioAiRequest(payload: unknown) {
 
 export function isOpenRouterConfigured(): boolean {
   return Boolean(
-    process.env.OPENROUTER_API_KEY?.trim() &&
-    process.env.OPENROUTER_MODEL?.trim(),
+    portfolioAiSetting('key') && portfolioAiSetting('default'),
   );
 }
 
@@ -925,6 +934,7 @@ export async function requestStructuredAnswer(
   data: object,
   maxTokens: number,
   reportCall?: ReportCall,
+  provider: PortfolioAiProvider | null = selectedPortfolioAiProvider(),
 ): Promise<unknown> {
   signal.throwIfAborted();
   const started = performance.now();
@@ -932,8 +942,22 @@ export async function requestStructuredAnswer(
   let outcome: PortfolioAiCallOutcome = 'transport_error';
   let usage: ProviderUsage | null = null;
   try {
+    if (!provider || (provider === 'groq' && !groqPrivacyApproved())) {
+      outcome = 'provider_rejected';
+      return null;
+    }
+    const groq = provider === 'groq';
+    if (groq) {
+      const blocked = groqCooldown(key);
+      if (blocked) {
+        outcome = blocked.outcome;
+        return null;
+      }
+    }
     const response = await fetch(
-      'https://openrouter.ai/api/v1/chat/completions',
+      groq
+        ? 'https://api.groq.com/openai/v1/chat/completions'
+        : 'https://openrouter.ai/api/v1/chat/completions',
       {
         method: 'POST',
         redirect: 'error',
@@ -944,15 +968,29 @@ export async function requestStructuredAnswer(
         signal,
         body: JSON.stringify({
           model,
-          max_tokens: maxTokens,
           temperature: 0,
-          ...(reportCall ? { usage: { include: true } } : {}),
-          provider: {
-            data_collection: 'deny',
-            require_parameters: true,
-            zdr: true,
-          },
-          response_format: format,
+          ...(groq
+            ? {
+                max_completion_tokens: maxTokens,
+                reasoning_effort: 'low',
+                response_format: {
+                  ...format,
+                  json_schema: {
+                    ...format.json_schema,
+                    schema: groqWireSchema(format.json_schema.schema),
+                  },
+                },
+              }
+            : {
+                max_tokens: maxTokens,
+                ...(reportCall ? { usage: { include: true } } : {}),
+                provider: {
+                  data_collection: 'deny',
+                  require_parameters: true,
+                  zdr: true,
+                },
+                response_format: format,
+              }),
           messages: [
             { role: 'system', content: instructions },
             {
@@ -965,6 +1003,8 @@ export async function requestStructuredAnswer(
     );
     signal.throwIfAborted();
     if (!response.ok) {
+      if (groq)
+        recordGroqFailure(key, response.status, response.headers.get('retry-after'));
       outcome =
         response.status === 429
           ? 'rate_limited'
@@ -1029,7 +1069,7 @@ export async function requestStructuredAnswer(
       return null;
     }
     outcome = 'response_received';
-    return result;
+    return groq ? restoreGroqOptionals(result, format.json_schema.schema) : result;
   } finally {
     const metrics = {
       stage,
@@ -1108,8 +1148,8 @@ export function prepareBusinessQuestion(
   intents: readonly PublishedIntent[] = [],
   identityContext?: AiTurnIdentityContext,
 ) {
-  const key = process.env.OPENROUTER_API_KEY?.trim();
-  const model = process.env.OPENROUTER_MODEL?.trim();
+  const key = portfolioAiSetting('key');
+  const model = portfolioAiSetting('default');
   if (!key || !model || question.length > 4096) return null;
 
   // Contact details are redacted; only the last few same-tenant customer
@@ -1178,8 +1218,8 @@ function prepareWorkflowReply(
   recentTurns: readonly { role: 'customer' | 'business'; text: string }[] = [],
   identityContext?: AiTurnIdentityContext,
 ) {
-  const key = process.env.OPENROUTER_API_KEY?.trim();
-  const model = process.env.OPENROUTER_MODEL?.trim();
+  const key = portfolioAiSetting('key');
+  const model = portfolioAiSetting('default');
   if (
     !key ||
     !model ||
@@ -1755,7 +1795,9 @@ async function generateBusinessAnswer(
     signal = AbortSignal.timeout(timeoutMs);
     const verdict = await requestStructuredAnswer(
       key,
-      model,
+      selectedPortfolioAiProvider() === 'groq'
+        ? (portfolioAiSetting('verifier') ?? model)
+        : model,
       signal,
       verificationFormat,
       workflow ? WORKFLOW_VERIFICATION_INSTRUCTIONS : verificationInstructions,

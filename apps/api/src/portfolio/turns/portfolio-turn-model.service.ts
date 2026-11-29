@@ -1,3 +1,4 @@
+import { portfolioAiSetting } from '../portfolio-ai-provider.js';
 import { loadTurnActionRecovery } from './turn-action-recovery.js';
 import {
   turnAnalysisReferences,
@@ -168,9 +169,10 @@ export class PortfolioTurnModelService {
         deliveryAuthorized: false,
       };
     }
-    const key = this.config.get<string>('OPENROUTER_API_KEY');
-    const analyzer = this.config.get<string>('PORTFOLIO_ANALYZER_MODEL');
-    const verifier = this.config.get<string>('PORTFOLIO_VERIFIER_MODEL');
+    const read = (name: string) => this.config.get<string>(name);
+    const key = portfolioAiSetting('key', read);
+    const analyzer = portfolioAiSetting('analyzer', read);
+    const verifier = portfolioAiSetting('verifier', read);
     if (!key || !analyzer || !verifier) {
       this.logger.warn({
         event: 'PORTFOLIO_V2_MODEL_UNAVAILABLE',

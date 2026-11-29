@@ -1,3 +1,4 @@
+import { portfolioAiSetting, selectedPortfolioAiProvider } from './portfolio-ai-provider.js';
 import {
   Injectable,
   Logger,
@@ -193,8 +194,8 @@ export class PortfolioLeadIntelligenceService
   onApplicationBootstrap(): void {
     if (
       this.config.get<string>('QUEUE_WORKERS_ENABLED') !== 'true' ||
-      !this.config.get<string>('OPENROUTER_API_KEY')?.trim() ||
-      !this.config.get<string>('OPENROUTER_MODEL')?.trim()
+      !portfolioAiSetting('key', (name) => this.config.get<string>(name)) ||
+      !portfolioAiSetting('lead', (name) => this.config.get<string>(name))
     )
       return;
     const intervalMs = positiveInt(
@@ -408,8 +409,9 @@ export class PortfolioLeadIntelligenceService
       return;
     }
 
-    const key = this.config.get<string>('OPENROUTER_API_KEY')?.trim();
-    const model = this.config.get<string>('OPENROUTER_MODEL')?.trim();
+    const read = (name: string) => this.config.get<string>(name);
+    const key = portfolioAiSetting('key', read);
+    const model = portfolioAiSetting('lead', read);
     if (!key || !model) return;
     const attempt = await reservePortfolioAiAttempt(
       this.database.client,
@@ -466,7 +468,9 @@ export class PortfolioLeadIntelligenceService
       if (lead.isLead) {
         const verified = await requestStructuredAnswer(
           key,
-          model,
+          selectedPortfolioAiProvider() === 'groq'
+            ? (portfolioAiSetting('verifier', read) ?? model)
+            : model,
           AbortSignal.timeout(8_000),
           validationFormat,
           validationInstructions,

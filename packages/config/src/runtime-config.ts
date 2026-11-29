@@ -62,6 +62,26 @@ export function parseRuntimeConfig(
   ) {
     throw new Error('MAIL_PROVIDER must be resend.');
   }
+  if (role === 'API' || role === 'WORKER') {
+    const provider = environment.AI_PROVIDER?.trim() || 'openrouter';
+    if (provider !== 'openrouter' && provider !== 'groq')
+      throw new Error('AI_PROVIDER must be openrouter or groq.');
+    if (provider === 'groq') {
+      const names = [
+        'GROQ_API_KEY',
+        'GROQ_MODEL',
+        'GROQ_ANALYZER_MODEL',
+        'GROQ_VERIFIER_MODEL',
+      ];
+      if (names.some((name) => !environment[name]?.trim()))
+        throw new Error('Groq requires API key, model, analyzer and verifier.');
+      if (
+        environment.GROQ_ZDR_CONFIRMED !== 'true' ||
+        environment.GROQ_FREE_TIER_CONFIRMED !== 'true'
+      )
+        throw new Error('Groq requires operator-confirmed ZDR and Free tier.');
+    }
+  }
   return { role, values };
 }
 
