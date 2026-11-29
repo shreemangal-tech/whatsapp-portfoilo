@@ -148,6 +148,25 @@ export function hasStoredActionResults(
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
     return false;
   const record = raw as Record<string, unknown>;
+  const journal = record.actionJournal;
+  const stages =
+    journal &&
+    typeof journal === 'object' &&
+    !Array.isArray(journal) &&
+    'stages' in journal
+      ? journal.stages
+      : null;
+  if (stages && typeof stages === 'object' && !Array.isArray(stages)) {
+    const committed =
+      stage === 'actionResults'
+        ? ['booking']
+        : stage === 'memoryActionResults'
+          ? ['memory']
+          : ['booking', 'memory'];
+    // Even a malformed/missing result array cannot erase the committed cursor.
+    // The strict recovery loader must validate its actual results; never replan.
+    if (committed.some((key) => Object.hasOwn(stages, key))) return true;
+  }
   const keys = stage ? [stage] : ['actionResults', 'memoryActionResults'];
   return keys.some((key) => {
     if (!Object.hasOwn(record, key)) return false;

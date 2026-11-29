@@ -4,6 +4,15 @@
 below distinguish product defects from incorrect test fixtures. All execution
 used the isolated audit checkout and disposable PostgreSQL/Redis services.
 
+R2-J05 reproduces the pending memory-to-booking crash gap: zero appointments
+after reclaim despite the actual memory commit. Typed durable booking arguments,
+fresh independent authorization and current source/dependency checks now permit
+only the uncommitted phase. A separate missing-result fault reproduced two fresh
+analysis calls despite an intact committed cursor; the guard now requires strict
+recovery for that state. Twenty-one actual PostgreSQL cases cover the capability
+and adverse-state matrix; full verification and remaining risks are recorded in
+the persistent progress report, including fallback-notice lifecycle review.
+
 R2-M01: booking's private name resolver bypassed model-context expiry/conflict
 checks by falling back to the raw contact label. Actual red identity tests created
 one appointment each for expired and conflicted names (expected zero). Sharing

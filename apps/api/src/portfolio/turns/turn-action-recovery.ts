@@ -5,8 +5,14 @@ import { withTenantTransaction } from '../../database/tenant-transaction-context
 import {
   actionJournalSchema,
   actionJournalDigest,
+  isPendingBookingPlan,
+  pendingBookingSourceIsCurrent,
 } from './turn-action-journal.js';
-import { analysisSchema, type ResponseAnalysis } from './analysis-contract.js';
+import {
+  analysisSchema,
+  validateAnalysis,
+  type ResponseAnalysis,
+} from './analysis-contract.js';
 import { ContextBuilder } from './context-builder.js';
 import {
   bookingActionResultSchema,
@@ -19,7 +25,10 @@ import {
 import { areTurnRevisionsEqual } from './turn-foundation.js';
 import type { TurnScope } from './turn-scope.js';
 import type { TurnLease } from './durable-turn-store.js';
-import type { ReadyTurnContext } from './turn-model-context.js';
+import {
+  turnAnalysisReferences,
+  type ReadyTurnContext,
+} from './turn-model-context.js';
 
 const storedSchema = z.object({
   actionJournal: actionJournalSchema,
@@ -166,6 +175,58 @@ export async function loadTurnActionRecovery(
       ))
     )
       return null;
+    const bookingRequests = journal.bookingRequests;
+    const bookIds = new Set<string>();
+    for (const request of bookingRequests ?? []) {
+      const segment = journal.accepted.find(
+        ({ id }) => id === request.segmentId,
+      );
+      if (
+        !segment ||
+        bookIds.has(request.segmentId) ||
+        segment.capability !== request.action.capability ||
+        segment.proposalDigest !== actionJournalDigest(request.action)
+      )
+        return null;
+      bookIds.add(request.segmentId);
+    }
+    const expectedBooking = journal.accepted.filter((segment) =>
+      [
+        'START_BOOKING',
+        'CONFIRM_BOOKING',
+        'CANCEL_BOOKING',
+        'RESCHEDULE_BOOKING',
+      ].includes(segment.capability),
+    );
+    if (bookingRequests && expectedBooking.length !== bookingRequests.length)
+      return null;
+    let pendingBooking: ReturnType<typeof validateAnalysis> | null = null;
+    if (!journal.stages.booking && bookingRequests?.length) {
+      if (!(await pendingBookingSourceIsCurrent(tx, scope, lease.turnId)))
+        return null;
+      const candidate = validateAnalysis(
+        {
+          segments: bookingRequests.map((request) => {
+            const segment = journal.accepted.find(
+              ({ id }) => id === request.segmentId,
+            );
+            return segment
+              ? {
+                  id: segment.id,
+                  spanIds: segment.spanIds,
+                  kind: segment.kind,
+                  evidenceRefs: segment.evidenceRefs,
+                  topic: 'Pending booking operation',
+                  action: request.action,
+                }
+              : null;
+          }),
+        },
+        turnAnalysisReferences(current),
+      );
+      if (isPendingBookingPlan(journal, candidate, current))
+        pendingBooking = candidate;
+    }
     const requests = journal.availabilityRequests ?? [];
     const readIds = new Set<string>();
     for (const request of requests) {
@@ -193,8 +254,14 @@ export async function loadTurnActionRecovery(
       scope,
       lease,
       current,
-      requests,
+      pendingBooking ? [] : requests,
     );
-    return { analysis, actionResults, memoryActionResults, readResults };
+    return {
+      analysis,
+      actionResults,
+      memoryActionResults,
+      readResults,
+      pendingBooking,
+    };
   });
 }

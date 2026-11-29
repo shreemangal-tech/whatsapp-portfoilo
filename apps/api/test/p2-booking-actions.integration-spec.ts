@@ -4,7 +4,10 @@ import { withTenantTransaction } from '../src/database/tenant-transaction-contex
 import { TurnGroupInputError } from '../src/portfolio/turns/grouping-policy.js';
 import { actionJournalSchema } from '../src/portfolio/turns/turn-action-journal.js';
 import { validateAnalysis } from '../src/portfolio/turns/analysis-contract.js';
-import { turnContextEvidence } from '../src/portfolio/turns/turn-model-context.js';
+import {
+  turnContextEvidence,
+  turnAnalysisReferences,
+} from '../src/portfolio/turns/turn-model-context.js';
 import {
   availabilityReadSchema,
   readTurnAvailability,
@@ -3136,6 +3139,601 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       }),
     ).toBe(1);
   });
+
+  it.each([
+    'resume',
+    'two-bookings',
+    'read-after-booking',
+    'rejected',
+    'erased',
+    'expired',
+    'tampered',
+    'newer-queued',
+    'newer-admitted',
+    'during-authorization',
+    'configuration-before',
+    'configuration-during',
+    'post-resume-crash',
+    'busy',
+    'other-customer',
+    'other-tenant',
+    'missing-results',
+    'takeover',
+    'start',
+    'cancel',
+    'reschedule',
+  ] as const)(
+    'recovers a pending booking stage after memory commits without repeating the memory mutation (%s)',
+    async (mode) => {
+      const biz = await setupBusiness({ mode: 'INSTANT', customerName: null });
+      const day = futureDayIso(4);
+      const capability =
+        mode === 'start'
+          ? 'START_BOOKING'
+          : mode === 'cancel'
+            ? 'CANCEL_BOOKING'
+            : mode === 'reschedule'
+              ? 'RESCHEDULE_BOOKING'
+              : 'CONFIRM_BOOKING';
+      let originalMeetingId: string | undefined;
+      if (mode === 'cancel' || mode === 'reschedule') {
+        const original = await withTenantTransaction(
+          db.client,
+          biz.clinicId,
+          (tx) =>
+            new PortfolioMeetingsService(db).requestInTransaction(
+              tx,
+              biz.clinicId,
+              {
+                meetingTypeId: biz.typeId,
+                customerName: 'Earlier appointment name',
+                customerPhone: biz.customerPhone,
+                startsAt: `${day}T09:00:00.000Z`,
+                idempotencyKey: randomUUID(),
+              },
+              { customerAlreadyNotified: true },
+            ),
+        );
+        originalMeetingId = original.id;
+      }
+      let recovering = false;
+      let compositions = 0;
+      const shouldBook = [
+        'resume',
+        'two-bookings',
+        'read-after-booking',
+        'configuration-before',
+        'post-resume-crash',
+        'other-customer',
+        'other-tenant',
+        'reschedule',
+      ].includes(mode);
+      const shouldReply =
+        shouldBook || mode === 'busy' || mode === 'start' || mode === 'cancel';
+      const model = stubOpenRouter((schemaName, input) => {
+        if (!recovering)
+          return buildReadAvailabilityReply(
+            schemaName,
+            input,
+            biz.typeId,
+            day,
+            mode === 'two-bookings' ? 3 : 1,
+          );
+        const span = must(input.spans[0]);
+        if (schemaName === 'portfolio_turn_composition') {
+          const booking = must(input.actionResults?.[0]);
+          compositions++;
+          expect(booking.status).toBe(
+            mode === 'busy'
+              ? 'SLOT_UNAVAILABLE'
+              : mode === 'start'
+                ? 'READY'
+                : mode === 'cancel'
+                  ? 'CANCELLED'
+                  : mode === 'reschedule'
+                    ? 'RESCHEDULED'
+                    : 'CONFIRMED',
+          );
+          if (mode === 'post-resume-crash' && compositions === 1)
+            throw new Error(
+              'Injected composition failure after resumed booking commit',
+            );
+          const bookings = input.actionResults ?? [];
+          const read = input.readResults?.[0];
+          if (mode === 'read-after-booking') {
+            expect(read).toBeDefined();
+            expect(read?.slots).not.toContain(booking.startsAt);
+          }
+          expect(input.memoryActionResults).toHaveLength(1);
+          return {
+            units: [
+              {
+                id: 'recovered-pending',
+                spanIds: [span.id],
+                evidenceIds: [
+                  must(input.memoryActionResults?.[0]).evidenceId,
+                  ...bookings.map((result) => result.evidenceId),
+                  ...(read ? [read.evidenceId] : []),
+                ],
+                ...(read
+                  ? { offeredSlotRefs: [must(read.localSlots[0]?.slotRef)] }
+                  : {}),
+                text:
+                  mode === 'busy'
+                    ? 'Recorded your name as Asha Rao. That time is no longer available; which other time works for you?'
+                    : mode === 'start'
+                      ? 'Recorded your name as Asha Rao. Which date works for your booking?'
+                      : 'Recorded your name as Asha Rao. ' +
+                        bookings
+                          .map(
+                            (result) =>
+                              `${mode === 'cancel' ? 'Cancelled' : mode === 'reschedule' ? 'Rescheduled' : 'Confirmed'} on ${must(result.localDate)} at ${must(result.localStart)} UTC.`,
+                          )
+                          .join(' ') +
+                        (read
+                          ? ` Remaining availability: ${must(read.localSlots[0]).localDate} at ${must(read.localSlots[0]).localTime} UTC.`
+                          : ''),
+              },
+            ],
+          };
+        }
+        expect(schemaName).toBe('portfolio_turn_verification');
+        return {
+          replyAccepted: true,
+          units: [{ id: 'recovered-pending', accepted: true }],
+        };
+      }, mode !== 'rejected');
+      const offer = await sendAvailabilityOffer(
+        biz,
+        `Available times on ${day}?`,
+      );
+      const processor = app.get(PortfolioTurnProcessorService);
+      const text =
+        mode === 'start'
+          ? 'My name is Asha Rao. Help me start a booking.'
+          : mode === 'cancel'
+            ? 'My name is Asha Rao. Cancel my appointment.'
+            : mode === 'reschedule'
+              ? 'My name is Asha Rao. Move my appointment to the first offered slot.'
+              : mode === 'two-bookings'
+                ? 'My name is Asha Rao. Confirm the first and third offered slots.'
+                : mode === 'read-after-booking'
+                  ? 'My name is Asha Rao. Confirm the first offered slot. Also show remaining times.'
+                  : 'My name is Asha Rao. Confirm the first offered slot.';
+      const source = await replaySignedMetaInput({
+        app,
+        business: biz,
+        jobs: webhookQueue.jobs,
+        text,
+        providerTimestamp: Math.ceil(Date.now() / 1000),
+      });
+      const message = must(source.message);
+      await withTenantTransaction(db.client, biz.clinicId, (tx) =>
+        new DurableTurnStore(db.client).stageAdmittedGroupInTransaction(
+          tx,
+          {
+            clinicId: biz.clinicId,
+            contactId: biz.patientId,
+            conversationId: offer.conversationId,
+          },
+          { quietMs: 0, maxWaitMs: 0, maxMessages: 15 },
+        ),
+      );
+      const scope = {
+        clinicId: biz.clinicId,
+        contactId: biz.patientId,
+        conversationId: offer.conversationId,
+      };
+      const store = new DurableTurnStore(db.client);
+      const lease = must(
+        await store.claim(scope, 'pending-stage-crash', 60_000),
+      );
+      const before = await new ContextBuilder(db.client).build(scope, lease);
+      if (before.status !== 'READY')
+        throw new Error('Expected authorized source');
+      const span = must(before.inbound[0]);
+      const slot = must(before.offeredSlots[0]);
+      const proposed = validateAnalysis(
+        {
+          segments: [
+            {
+              id: 'name',
+              spanIds: [span.id],
+              topic: 'Customer name',
+              kind: 'ACTION',
+              evidenceRefs: ['business-profile'],
+              action: {
+                capability: 'RECORD_MEMORY',
+                input: {
+                  field: 'customerName',
+                  sourceSpanId: span.id,
+                  messageId: message.id,
+                  startUtf16: text.indexOf('Asha Rao'),
+                  endUtf16: text.indexOf('Asha Rao') + 8,
+                  quote: 'Asha Rao',
+                },
+              },
+            },
+            {
+              id: 'book',
+              spanIds: [span.id],
+              topic: 'Confirm offered time',
+              kind: 'ACTION',
+              evidenceRefs: ['business-profile'],
+              action:
+                mode === 'start'
+                  ? {
+                      capability: 'START_BOOKING',
+                      input: { meetingTypeRef: biz.typeId },
+                    }
+                  : mode === 'cancel'
+                    ? {
+                        capability: 'CANCEL_BOOKING',
+                        input: {
+                          meetingRef: must(originalMeetingId),
+                          confirmationSpanId: span.id,
+                        },
+                      }
+                    : mode === 'reschedule'
+                      ? {
+                          capability: 'RESCHEDULE_BOOKING',
+                          input: {
+                            meetingRef: must(originalMeetingId),
+                            slotRef: slot.slotRef,
+                            confirmationSpanId: span.id,
+                          },
+                        }
+                      : {
+                          capability: 'CONFIRM_BOOKING',
+                          input: {
+                            slotRef: slot.slotRef,
+                            confirmationSpanId: span.id,
+                          },
+                        },
+            },
+            ...(mode === 'two-bookings'
+              ? [
+                  {
+                    id: 'book-second',
+                    spanIds: [span.id],
+                    topic: 'Second offered time',
+                    kind: 'ACTION',
+                    evidenceRefs: ['business-profile'],
+                    action: {
+                      capability: 'CONFIRM_BOOKING',
+                      input: {
+                        slotRef: must(before.offeredSlots[2]).slotRef,
+                        confirmationSpanId: span.id,
+                      },
+                    },
+                  },
+                ]
+              : []),
+            ...(mode === 'read-after-booking'
+              ? [
+                  {
+                    id: 'remaining',
+                    spanIds: [span.id],
+                    topic: 'Remaining times',
+                    kind: 'ACTION',
+                    evidenceRefs: ['business-profile'],
+                    action: {
+                      capability: 'READ_AVAILABILITY',
+                      input: { meetingTypeRef: biz.typeId, date: day },
+                    },
+                  },
+                ]
+              : []),
+          ],
+        },
+        turnAnalysisReferences(before),
+      );
+      expect(proposed.accepted).toHaveLength(
+        mode === 'two-bookings' || mode === 'read-after-booking' ? 3 : 2,
+      );
+      const reviewed = applyActionAuthorization(
+        proposed,
+        {
+          decisions: [
+            { segmentId: 'name', authorized: true },
+            { segmentId: 'book', authorized: true },
+            ...(mode === 'two-bookings'
+              ? [{ segmentId: 'book-second', authorized: true }]
+              : []),
+          ],
+        },
+        scope,
+        lease,
+      );
+      const memory = await executeTurnMemoryAndObjectiveActions(
+        db,
+        undefined,
+        scope,
+        lease,
+        reviewed,
+        before.revisions,
+      );
+      expect(memory?.memoryActionResults[0]?.status).toBe('RECORDED');
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(originalMeetingId ? 1 : 0);
+      await db.client.conversationTurn.update({
+        where: { id: lease.turnId },
+        data: {
+          leaseClaimedAt: new Date(Date.now() - 60_000),
+          leaseExpiresAt: new Date(Date.now() - 1000),
+        },
+      });
+      const journaled = await db.client.conversationTurn.findUniqueOrThrow({
+        where: { id: lease.turnId },
+      });
+      if (
+        !journaled.segments ||
+        typeof journaled.segments !== 'object' ||
+        Array.isArray(journaled.segments)
+      )
+        throw new Error('Expected stage journal');
+      const journal = actionJournalSchema.parse(
+        journaled.segments.actionJournal,
+      );
+      expect(journal.bookingRequests).toHaveLength(
+        mode === 'two-bookings' ? 2 : 1,
+      );
+      expect(JSON.stringify(journal)).not.toContain('Asha Rao');
+      if (mode === 'tampered') {
+        const request = must(journal.bookingRequests?.[0]);
+        if (request.action.capability !== 'CONFIRM_BOOKING')
+          throw new Error('Expected typed booking arguments');
+        request.action.input.slotRef = 'invented-slot';
+        await db.client.conversationTurn.update({
+          where: { id: lease.turnId },
+          data: { segments: { ...journaled.segments, actionJournal: journal } },
+        });
+      }
+      if (mode === 'erased')
+        await eraseContactMemory(
+          db.client,
+          biz.clinicId,
+          biz.patientId,
+          'OWNER',
+        );
+      if (mode === 'expired')
+        await db.client.customerMemoryFact.updateMany({
+          where: { clinicId: biz.clinicId },
+          data: { validUntil: new Date(Date.now() - 1000) },
+        });
+      if (mode === 'missing-results')
+        await db.client.conversationTurn.update({
+          where: { id: lease.turnId },
+          data: {
+            segments: { ...journaled.segments, memoryActionResults: [] },
+          },
+        });
+      if (mode === 'configuration-before')
+        await db.client.clinic.update({
+          where: { id: biz.clinicId },
+          data: { name: 'Current recovery configuration' },
+        });
+      const laterInput = (business = biz, process = false) =>
+        replaySignedMetaInput({
+          app,
+          business,
+          jobs: webhookQueue.jobs,
+          text: 'Do not book anything.',
+          providerTimestamp: Math.floor(Date.now() / 1000) - 60,
+          process,
+        });
+      if (mode === 'newer-queued' || mode === 'newer-admitted')
+        await laterInput(biz, mode === 'newer-admitted');
+      if (mode === 'other-customer')
+        await laterInput({ ...biz, customerPhone: '+14155550888' });
+      if (mode === 'other-tenant')
+        await laterInput(await setupBusiness({ mode: 'INSTANT' }));
+      if (mode === 'busy')
+        await withTenantTransaction(db.client, biz.clinicId, (tx) =>
+          new PortfolioMeetingsService(db).requestInTransaction(
+            tx,
+            biz.clinicId,
+            {
+              meetingTypeId: biz.typeId,
+              customerName: 'Another customer',
+              customerPhone: '+14155550999',
+              startsAt: slot.startsAt,
+              idempotencyKey: randomUUID(),
+            },
+            { customerAlreadyNotified: true },
+          ),
+        );
+      recovering = true;
+      model.mockClear();
+      if (mode === 'takeover') {
+        await db.client.conversation.update({
+          where: { id: scope.conversationId },
+          data: {
+            mode: 'HUMAN',
+            takenOverAt: new Date(),
+            automationRevision: { increment: 1 },
+          },
+        });
+        await expect(processor.processNext(scope)).rejects.toThrow(
+          'TURN_LANE_NOT_AVAILABLE',
+        );
+        expect(model).not.toHaveBeenCalled();
+        expect(
+          await db.client.portfolioMeeting.count({
+            where: { clinicId: biz.clinicId, customerPhone: biz.customerPhone },
+          }),
+        ).toBe(0);
+        expect(
+          await db.client.customerMemoryFact.count({
+            where: { clinicId: biz.clinicId },
+          }),
+        ).toBe(1);
+        return;
+      }
+      if (mode === 'during-authorization' || mode === 'configuration-during') {
+        const implementation = must(model.getMockImplementation());
+        model.mockImplementationOnce(async (url, init) => {
+          if (mode === 'during-authorization') await laterInput();
+          else
+            await db.client.clinic.update({
+              where: { id: biz.clinicId },
+              data: { name: 'Changed during fresh authorization' },
+            });
+          return implementation(url, init);
+        });
+      }
+      await processor.processNext(scope);
+      if (mode === 'post-resume-crash') {
+        expect(
+          (
+            await db.client.conversationTurn.findUniqueOrThrow({
+              where: { id: lease.turnId },
+            })
+          ).status,
+        ).toBe('DEFERRED');
+        expect(
+          await db.client.portfolioMeeting.count({
+            where: { clinicId: biz.clinicId, customerPhone: biz.customerPhone },
+          }),
+        ).toBe(1);
+        await db.client.conversationTurn.update({
+          where: { id: lease.turnId },
+          data: { status: 'PENDING' },
+        });
+        await processor.processNext(scope);
+      }
+      await processor.processNext(scope);
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: {
+            clinicId: biz.clinicId,
+            customerPhone: biz.customerPhone,
+            status: 'CONFIRMED',
+          },
+        }),
+      ).toBe(shouldBook ? (mode === 'two-bookings' ? 2 : 1) : 0);
+      if (originalMeetingId) {
+        expect(
+          (
+            await db.client.portfolioMeeting.findUniqueOrThrow({
+              where: { id: originalMeetingId },
+            })
+          ).status,
+        ).toBe('CANCELLED');
+        expect(
+          await db.client.portfolioMeeting.count({
+            where: { clinicId: biz.clinicId, customerPhone: biz.customerPhone },
+          }),
+        ).toBe(mode === 'reschedule' ? 2 : 1);
+      }
+      if (mode === 'start')
+        expect(
+          (
+            await db.client.conversation.findUniqueOrThrow({
+              where: { id: scope.conversationId },
+            })
+          ).botContextJson,
+        ).toMatchObject({
+          flow: 'BUSINESS_WHATSAPP_V2',
+          stage: 'SELECT_DATE',
+          meetingTypeId: biz.typeId,
+        });
+      expect(
+        await db.client.customerMemoryFact.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(1);
+      expect(
+        (
+          await db.client.patient.findUniqueOrThrow({
+            where: { id: biz.patientId },
+          })
+        ).memoryRevision,
+      ).toBe(mode === 'erased' ? 2 : 1);
+      if (!shouldReply) {
+        expect(
+          await db.client.message.count({
+            where: {
+              clinicId: biz.clinicId,
+              direction: 'OUTBOUND',
+              structuredPayloadJson: {
+                path: ['portfolioTurnId'],
+                equals: lease.turnId,
+              },
+            },
+          }),
+        ).toBe(0);
+        expect(metaHttp.requests).toHaveLength(1);
+        const expectedCalls = [
+          'rejected',
+          'during-authorization',
+          'configuration-during',
+        ].includes(mode)
+          ? 1
+          : 0;
+        expect(model).toHaveBeenCalledTimes(expectedCalls);
+        expect(
+          await db.client.responseObligation.count({
+            where: { ...scope, sourceTurnId: lease.turnId, state: 'OPEN' },
+          }),
+        ).toBe(1);
+        return;
+      }
+      const reply = await db.client.message.findFirstOrThrow({
+        where: {
+          clinicId: biz.clinicId,
+          direction: 'OUTBOUND',
+          structuredPayloadJson: {
+            path: ['portfolioTurnId'],
+            equals: lease.turnId,
+          },
+        },
+      });
+      await app
+        .get(OutboundMessageProcessor)
+        .process(must(outboundQueue.jobs.get(reply.id)));
+      await app
+        .get(OutboundMessageProcessor)
+        .process(must(outboundQueue.jobs.get(reply.id)));
+      expect(metaHttp.requests).toHaveLength(2);
+      expect(model).toHaveBeenCalledTimes(mode === 'post-resume-crash' ? 4 : 3);
+      const stageNames = model.mock.calls.map(([, init]) => {
+        if (typeof init?.body !== 'string')
+          throw new Error('Expected structured request');
+        const body = JSON.parse(init.body) as {
+          response_format: { json_schema: { name: string } };
+          messages: { content: string }[];
+        };
+        if (
+          body.response_format.json_schema.name ===
+          'portfolio_turn_action_verification'
+        )
+          expect(JSON.parse(must(body.messages[1]).content)).toMatchObject({
+            proposedActions: [
+              { id: 'book', action: { capability } },
+              ...(mode === 'two-bookings'
+                ? [
+                    {
+                      id: 'book-second',
+                      action: { capability: 'CONFIRM_BOOKING' },
+                    },
+                  ]
+                : []),
+            ],
+          });
+        return body.response_format.json_schema.name;
+      });
+      expect(stageNames).toEqual([
+        'portfolio_turn_action_verification',
+        ...(mode === 'post-resume-crash' ? ['portfolio_turn_composition'] : []),
+        'portfolio_turn_composition',
+        'portfolio_turn_verification',
+      ]);
+    },
+  );
 
   it.each([
     'before-read',

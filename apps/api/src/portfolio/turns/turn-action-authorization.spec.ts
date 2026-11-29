@@ -167,6 +167,20 @@ describe('V2 action authorization and recovery boundary', () => {
   });
 
   it('blocks replay of stored stages, including malformed result fields', () => {
+    const memory = {
+      actionJournal: { stages: { memory: {} } },
+      memoryActionResults: [],
+    };
+    expect(hasStoredActionResults(memory)).toBe(true);
+    expect(hasStoredActionResults(memory, 'memoryActionResults')).toBe(true);
+    expect(hasStoredActionResults(memory, 'actionResults')).toBe(false);
+    const booking = {
+      actionJournal: { stages: { booking: null } },
+      actionResults: [],
+    };
+    expect(hasStoredActionResults(booking)).toBe(true);
+    expect(hasStoredActionResults(booking, 'actionResults')).toBe(true);
+    expect(hasStoredActionResults(booking, 'memoryActionResults')).toBe(false);
     expect(hasStoredActionResults(null)).toBe(false);
     expect(hasStoredActionResults({ actionResults: [] })).toBe(false);
     expect(hasStoredActionResults({ actionResults: null })).toBe(true);

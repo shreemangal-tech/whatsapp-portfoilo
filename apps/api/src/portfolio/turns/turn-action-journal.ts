@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { validateAnalysis } from './analysis-contract.js';
+import type { Prisma } from '@clinic/database';
+import { analysisSchema, type validateAnalysis } from './analysis-contract.js';
 import { assertAuthorizedActionPlan } from './turn-action-authorization.js';
 import type { TurnLease } from './durable-turn-store.js';
 import type { ReadyTurnContext } from './turn-model-context.js';
@@ -41,6 +42,16 @@ export const actionJournalSchema = z.strictObject({
     }),
   ),
   unresolvedSpanIds: z.array(z.string()),
+  bookingRequests: z
+    .array(
+      z.strictObject({
+        segmentId: z.string().min(1),
+        action: analysisSchema.shape.segments.element.shape.action.refine(
+          (action) => stageCapabilities.booking.has(action.capability),
+        ),
+      }),
+    )
+    .optional(),
   availabilityRequests: z
     .array(
       z.strictObject({
@@ -77,6 +88,94 @@ const stageCapabilities = {
     'REQUEST_OWNER',
   ]),
 };
+
+/** A fresh receipt may authorize only the exact previously reviewed booking
+ * operations whose stage never committed. This is not replay authorization.
+ * Callers must also validate the live committed memory results under the lane.
+ */
+export function isPendingBookingPlan(
+  journal: z.infer<typeof actionJournalSchema>,
+  analysis: ReturnType<typeof validateAnalysis>,
+  context: Pick<ReadyTurnContext, 'revisions'>,
+): boolean {
+  const prior = journal.accepted.filter((segment) =>
+    stageCapabilities.booking.has(segment.capability),
+  );
+  const requests = journal.bookingRequests;
+  if (
+    requests?.length !== prior.length ||
+    new Set(requests.map(({ segmentId }) => segmentId)).size !== prior.length
+  )
+    return false;
+  return Boolean(
+    journal.stages.memory &&
+    !journal.stages.booking &&
+    journal.stages.memory.memoryEpoch === context.revisions.memoryEpoch &&
+    prior.length > 0 &&
+    prior.length === analysis.accepted.length &&
+    new Set(analysis.accepted.map(({ id }) => id)).size === prior.length &&
+    analysis.accepted.every((segment) => {
+      const expected = prior.find(({ id }) => id === segment.id);
+      return (
+        expected &&
+        stageCapabilities.booking.has(segment.action.capability) &&
+        requests.some(
+          (request) =>
+            request.segmentId === segment.id &&
+            digest(request.action) === expected.proposalDigest,
+        ) &&
+        digest(segment.spanIds) === digest(expected.spanIds) &&
+        segment.kind === expected.kind &&
+        digest(segment.evidenceRefs) === digest(expected.evidenceRefs) &&
+        segment.action.capability === expected.capability &&
+        digest(segment.action) === expected.proposalDigest &&
+        !segment.spanIds.some((id) => analysis.unresolvedSpanIds.includes(id))
+      );
+    }),
+  );
+}
+
+/** Caller holds the tenant/contact/conversation lane. A queued or processed
+ * later input may change consent, even if its provider timestamp is older.
+ * Equal receipt instants are ambiguous and block resumption as well.
+ */
+export async function pendingBookingSourceIsCurrent(
+  tx: Prisma.TransactionClient,
+  scope: TurnScope,
+  turnId: string,
+): Promise<boolean> {
+  const [proof] = await tx.$queryRaw<{ current: boolean }[]>`
+    WITH source AS (
+      SELECT m.provider_message_id, w.id AS receipt_id, w.received_at,
+        a.turn_id AS admitted_turn, a.state AS admission_state,
+        w.payload_json->>'type' AS event_type,
+        w.payload_json->>'fromE164' AS sender,
+        w.payload_json->>'phoneNumberId' AS channel,
+        p.whatsapp_e164 AS expected_sender, c.whatsapp_phone_number_id AS expected_channel
+      FROM conversation_turn_inputs i
+      JOIN messages m ON m.clinic_id = i.clinic_id AND m.conversation_id = i.conversation_id AND m.id = i.message_id
+      JOIN conversations c ON c.clinic_id = i.clinic_id AND c.id = i.conversation_id AND c.patient_id = ${scope.contactId}::uuid
+      JOIN patients p ON p.clinic_id = c.clinic_id AND p.id = c.patient_id
+      LEFT JOIN webhook_events w ON w.clinic_id = m.clinic_id AND w.provider = 'META' AND w.event_key = m.provider_message_id
+      LEFT JOIN portfolio_turn_admissions a ON a.clinic_id = i.clinic_id AND a.conversation_id = i.conversation_id AND a.contact_id = p.id AND a.message_id = i.message_id AND a.engine_version = 2
+      WHERE i.clinic_id = ${scope.clinicId}::uuid AND i.conversation_id = ${scope.conversationId}::uuid AND i.turn_id = ${turnId}::uuid
+    )
+    SELECT count(*) > 0 AND coalesce(bool_and(coalesce(receipt_id IS NOT NULL AND admitted_turn = ${turnId}::uuid AND admission_state = 'ASSIGNED'
+      AND event_type = 'INBOUND_MESSAGE' AND sender = expected_sender AND channel = expected_channel, false)), false)
+      AND NOT EXISTS (
+        SELECT 1 FROM webhook_events incoming
+        JOIN patients p ON p.clinic_id = incoming.clinic_id AND p.id = ${scope.contactId}::uuid
+        JOIN conversations c ON c.clinic_id = p.clinic_id AND c.patient_id = p.id AND c.id = ${scope.conversationId}::uuid
+        WHERE incoming.clinic_id = ${scope.clinicId}::uuid AND incoming.provider = 'META'
+          AND incoming.received_at >= (SELECT min(received_at) FROM source)
+          AND incoming.payload_json->>'type' = 'INBOUND_MESSAGE'
+          AND incoming.payload_json->>'fromE164' = p.whatsapp_e164
+          AND incoming.payload_json->>'phoneNumberId' = c.whatsapp_phone_number_id
+          AND NOT EXISTS (SELECT 1 FROM source WHERE provider_message_id = incoming.event_key)
+      ) AS current FROM source
+  `;
+  return proof?.current === true;
+}
 
 /** Transaction-local journal construction, never execution or send authority.
  * Store the reviewed source ledger without duplicating raw text, quotes, names,
@@ -125,8 +224,20 @@ export function journalActionStage(
   if (
     prior &&
     (digest(prior.scope) !== digest(binding) ||
-      prior.planDigest !== planDigest ||
-      prior.sourceDigest !== sourceDigest)
+      (prior.planDigest !== planDigest &&
+        !(
+          stage === 'booking' && isPendingBookingPlan(prior, analysis, before)
+        )) ||
+      prior.sourceDigest !== sourceDigest ||
+      digest(prior.sourceSpans) !==
+        digest(
+          before.inbound.map(({ id, messageId, startUtf16, endUtf16 }) => ({
+            id,
+            messageId,
+            startUtf16,
+            endUtf16,
+          })),
+        ))
   )
     throw new Error('TURN_JOURNAL_PLAN_CHANGED');
   if (prior?.stages[stage]) throw new Error('TURN_ACTION_RECOVERY_REQUIRED');
@@ -177,6 +288,11 @@ export function journalActionStage(
         proposalDigest: digest(segment.action),
       })),
       unresolvedSpanIds: analysis.unresolvedSpanIds,
+      bookingRequests: analysis.accepted.flatMap((segment) =>
+        stageCapabilities.booking.has(segment.action.capability)
+          ? [{ segmentId: segment.id, action: segment.action }]
+          : [],
+      ),
       availabilityRequests: analysis.accepted.flatMap((segment) =>
         segment.action.capability === 'READ_AVAILABILITY'
           ? [

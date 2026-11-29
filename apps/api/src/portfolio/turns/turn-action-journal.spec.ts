@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { journalActionStage } from './turn-action-journal.js';
+import {
+  journalActionStage,
+  actionJournalSchema,
+  isPendingBookingPlan,
+} from './turn-action-journal.js';
+import type { Analysis } from './analysis-contract.js';
 import { applyActionAuthorization } from './turn-action-authorization.js';
 import { buildTurnSpans } from './turn-foundation.js';
 import type { TurnRevision } from './turn-foundation.js';
@@ -84,6 +89,162 @@ function fixture() {
 }
 
 describe('transactional action journal bindings', () => {
+  const pendingFixture = () => {
+    const f = fixture();
+    const book: Analysis['segments'][number] = {
+      id: 'book',
+      spanIds: [f.span.id],
+      topic: 'Book offered time',
+      kind: 'ACTION',
+      evidenceRefs: ['business-profile'],
+      action: {
+        capability: 'CONFIRM_BOOKING',
+        input: {
+          slotRef: 'scoped-visible-slot',
+          confirmationSpanId: f.span.id,
+        },
+      },
+    };
+    const original = applyActionAuthorization(
+      { accepted: [...f.analysis.accepted, book], unresolvedSpanIds: [] },
+      {
+        decisions: [
+          { segmentId: 'record', authorized: true },
+          { segmentId: book.id, authorized: true },
+        ],
+      },
+      f.scope,
+      f.lease,
+    );
+    const journal = journalActionStage(
+      null,
+      f.scope,
+      f.lease,
+      original,
+      f.context,
+      f.context,
+      'memory',
+      f.results,
+    );
+    const lease = { ...f.lease, workerId: 'new-worker', fence: 2n };
+    const context = {
+      ...f.context,
+      revisions: { ...f.context.revisions, leaseFence: '2' },
+    };
+    const authorize = (segments = [book]) =>
+      applyActionAuthorization(
+        { accepted: segments, unresolvedSpanIds: [] },
+        {
+          decisions: segments.map(({ id }) => ({
+            segmentId: id,
+            authorized: true,
+          })),
+        },
+        f.scope,
+        lease,
+      );
+    const pending = authorize();
+    const append = (plan = pending, prior = journal) =>
+      journalActionStage(
+        { actionJournal: prior },
+        f.scope,
+        lease,
+        plan,
+        context,
+        context,
+        'booking',
+        [
+          {
+            evidenceId: 'booked-result',
+            segmentId: book.id,
+            turnId: lease.turnId,
+            capability: 'CONFIRM_BOOKING',
+          },
+        ],
+      );
+    return {
+      ...f,
+      original,
+      journal,
+      freshLease: lease,
+      freshContext: context,
+      pending,
+      append,
+      book,
+      authorize,
+    };
+  };
+  it('appends only a freshly authorized uncommitted booking stage while preserving the full original ledger', () => {
+    const f = pendingFixture();
+    expect(isPendingBookingPlan(f.journal, f.pending, f.freshContext)).toBe(
+      true,
+    );
+    const journal = f.append();
+    expect(journal.planDigest).toBe(f.journal.planDigest);
+    expect(journal.accepted).toEqual(f.journal.accepted);
+    expect(journal.stages.memory).toEqual(f.journal.stages.memory);
+    expect(journal.stages.booking?.fence).toBe('2');
+    expect(JSON.stringify(journal)).not.toContain('Orchid');
+    expect(() => f.append(structuredClone(f.pending))).toThrow(
+      'TURN_ACTION_AUTHORIZATION_REQUIRED',
+    );
+    expect(() => f.append(f.original)).toThrow(
+      'TURN_ACTION_AUTHORIZATION_REQUIRED',
+    );
+  });
+  it.each([
+    'arguments',
+    'missing-arguments',
+    'duplicate-arguments',
+    'kind',
+    'evidence',
+    'source',
+    'epoch',
+    'committed',
+  ] as const)('rejects altered pending-stage %s', (mode) => {
+    const f = pendingFixture();
+    const prior = structuredClone(f.journal);
+    const plan = f.authorize(
+      mode === 'arguments'
+        ? [
+            {
+              ...f.book,
+              action: {
+                capability: 'CONFIRM_BOOKING',
+                input: {
+                  slotRef: 'another-slot',
+                  confirmationSpanId: f.span.id,
+                },
+              },
+            },
+          ]
+        : [f.book],
+    );
+    if (mode === 'missing-arguments') delete prior.bookingRequests;
+    if (mode === 'duplicate-arguments')
+      prior.bookingRequests?.push(...prior.bookingRequests);
+    const binding = prior.accepted.find(({ id }) => id === f.book.id);
+    if (!binding) throw new Error('Expected booking binding');
+    if (mode === 'kind') binding.kind = 'OTHER';
+    if (mode === 'evidence') binding.evidenceRefs = ['foreign'];
+    if (mode === 'source') prior.sourceSpans = [];
+    if (mode === 'epoch' && prior.stages.memory)
+      prior.stages.memory.memoryEpoch++;
+    if (mode === 'committed' && prior.stages.memory)
+      prior.stages.booking = prior.stages.memory;
+    expect(() => f.append(plan, prior)).toThrow();
+  });
+  it('does not persist memory values as executable booking arguments', () => {
+    const f = pendingFixture();
+    expect(
+      actionJournalSchema.safeParse({
+        ...f.journal,
+        bookingRequests: [
+          { segmentId: 'record', action: f.original.accepted[0]?.action },
+        ],
+      }).success,
+    ).toBe(false);
+  });
   it('does not mark missing results or the wrong executor stage committed', () => {
     const f = fixture();
     expect(() =>

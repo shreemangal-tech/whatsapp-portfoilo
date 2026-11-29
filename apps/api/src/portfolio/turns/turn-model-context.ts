@@ -1,3 +1,4 @@
+import type { AnalysisReferences } from './analysis-contract.js';
 import { z } from 'zod';
 import { portfolioAssistantIdentity } from '../portfolio-contact-introduction.js';
 import { redactConversationContacts } from '../portfolio-context-privacy.js';
@@ -288,4 +289,70 @@ export function fitTurnModelContext<T extends ProjectedContext>(
     }
   }
   return best;
+}
+
+/** Current server-owned structural/resource references; never a model authority. */
+export function turnAnalysisReferences(
+  context: ReadyTurnContext,
+  evidence?: ReadonlySet<string>,
+): AnalysisReferences {
+  return {
+    spans: new Set([
+      ...context.inbound.map((span) => span.id),
+      ...context.obligations
+        .filter((item) =>
+          ['OPEN', 'DELIVERY_FAILED_NEEDS_RECOVERY'].includes(item.state),
+        )
+        .map((item) => item.sourceSpanId),
+    ]),
+    messages: new Set(context.inbound.map((span) => span.messageId)),
+    currentSpans: new Set(context.inbound.map((span) => span.id)),
+    currentSourceRanges: new Map(
+      context.inbound.map((span) => [span.id, span]),
+    ),
+    evidence: evidence ?? new Set(turnContextEvidence(context).keys()),
+    meetingTypes: new Set(
+      context.bookingConfiguration.meetingTypes.map((type) => type.id),
+    ),
+    meetings: new Set(context.customerMeetings.map((meeting) => meeting.id)),
+    slots: new Set(context.offeredSlots.map((slot) => slot.slotRef)),
+    objectives: new Set(context.objectives.map((objective) => objective.id)),
+    memoryFacts: new Set([
+      ...context.customerFacts.map((fact) => fact.id),
+      ...context.memoryConflicts.map((fact) => fact.id),
+    ]),
+    memoryTargets: new Map(
+      [...context.customerFacts, ...context.memoryConflicts].map((fact) => [
+        fact.id,
+        { field: fact.field, inquiryId: fact.inquiryId },
+      ]),
+    ),
+    slotIntervals: new Map(
+      context.offeredSlots.flatMap((slot) => {
+        const type = context.bookingConfiguration.meetingTypes.find(
+          (item) => item.id === slot.meetingTypeId,
+        );
+        if (!type) return [];
+        const start = Date.parse(slot.startsAt);
+        return [
+          [
+            slot.slotRef,
+            {
+              startsAt:
+                start -
+                (context.bookingConfiguration.policy?.bufferBeforeMinutes ??
+                  0) *
+                  60_000,
+              endsAt:
+                start +
+                (type.durationMinutes +
+                  (context.bookingConfiguration.policy?.bufferAfterMinutes ??
+                    0)) *
+                  60_000,
+            },
+          ],
+        ];
+      }),
+    ),
+  };
 }

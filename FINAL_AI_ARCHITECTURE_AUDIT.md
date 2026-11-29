@@ -24,6 +24,15 @@ See the scenario, security/privacy and performance reports for remaining risks.
 
 ## Active runtime selection
 
+R2-J05 adds executable arguments only for an uncommitted booking phase after
+memory commits. Recovery revalidates scoped source/dependencies/current offers,
+obtains a new independent authorization receipt and appends only that pending
+stage. Already committed stages never regain execution authority. Later signed
+input, including queued input with an older provider time, blocks resumption.
+An intact committed cursor also prevents fresh planning if its result array is
+missing. Final verification and broader remaining acceptance are tracked in the
+persistent report; this is not a release or real-model semantic acceptance.
+
 R2-M01 closes an independently reproduced booking identity bypass. The executor
 used raw patient.name after model context had suppressed an expired or conflicted
 name; both cases created a real fixture appointment. It now shares the same

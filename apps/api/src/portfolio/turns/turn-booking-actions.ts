@@ -3,7 +3,17 @@ import {
   hasStoredActionResults,
 } from './turn-action-authorization.js';
 import { createHash } from 'node:crypto';
-import { journalActionStage } from './turn-action-journal.js';
+import {
+  journalActionStage,
+  actionJournalSchema,
+  actionJournalDigest,
+  isPendingBookingPlan,
+  pendingBookingSourceIsCurrent,
+} from './turn-action-journal.js';
+import {
+  memoryActionResultSchema,
+  validateMemoryActionResults,
+} from './turn-memory-objective-actions.js';
 import { hasBookableTimings } from '@clinic/contracts';
 import {
   BadRequestException,
@@ -170,6 +180,34 @@ export async function executeTurnBookingActions(
     });
     if (hasStoredActionResults(existingTurn.segments, 'actionResults'))
       throw new Error('TURN_ACTION_RECOVERY_REQUIRED');
+    const stored = existingTurn.segments;
+    const prior =
+      stored &&
+      typeof stored === 'object' &&
+      !Array.isArray(stored) &&
+      'actionJournal' in stored
+        ? actionJournalSchema.parse(stored.actionJournal)
+        : null;
+    if (prior && prior.planDigest !== actionJournalDigest(analysis)) {
+      if (!isPendingBookingPlan(prior, analysis, current))
+        throw new Error('TURN_JOURNAL_PLAN_CHANGED');
+      if (!(await pendingBookingSourceIsCurrent(tx, scope, lease.turnId)))
+        return null;
+      const committed = z
+        .object({ memoryActionResults: z.array(memoryActionResultSchema) })
+        .parse(stored).memoryActionResults;
+      if (
+        JSON.stringify(committed.map(({ evidenceId }) => evidenceId)) !==
+          JSON.stringify(prior.stages.memory?.resultEvidenceIds) ||
+        !(await validateMemoryActionResults(
+          tx,
+          scope.clinicId,
+          lease.turnId,
+          committed,
+        ))
+      )
+        throw new Error('TURN_ACTION_RECOVERY_REQUIRED');
+    }
 
     const policy = current.bookingConfiguration.policy;
     const timezone = current.bookingConfiguration.timezone;

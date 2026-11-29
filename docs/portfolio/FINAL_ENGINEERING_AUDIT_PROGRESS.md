@@ -532,6 +532,78 @@ All three language forms preserve their intended fixture path. Production engine
 and real semantic quality remain unknown; those are not inferred from fixtures.
 Production remains BLOCKED; all earlier fixes and remaining Round 2 work persist.
 
+### R2-J05 — fresh authorization for a durably pending booking phase
+
+Starting HEAD f231930 was clean and pushed. The complete progress report was
+read before changes; R2-J01/J02/J03/J04/P01/M01/F01/M02/G01 remain preserved.
+The current user continuation retains all ten remaining priorities in order.
+No cleanup, V1 retirement, paid call, production access or deployment is started.
+
+Actual RED: a signed request records a customer name in a real transaction,
+then loses its worker before booking runs. After reclaim, recovery composes only
+the memory result and creates zero appointments instead of the requested one
+(audit-r2-pending-booking-red.log). The journal had the booking intent hash but
+no executable booking arguments, and response-only recovery cannot authorize a
+pending mutation. Committed memory must not be run again to repair this gap.
+
+The existing scoped journal now optionally stores typed booking arguments
+(meeting type/meeting/visible-slot/source references), digest-bound to the exact
+original intent. It does not duplicate customer quote/name/subject fields.
+Recovery reuses the normal structural/resource/dependency references and obtains
+a NEW independent action-verification receipt for the exact pending booking set.
+No analysis is rerun and no old receipt is restored. The executor validates live
+committed memory evidence again under the existing lane/lease transaction, and
+the journal accepts the new stage only if every original booking operation and
+argument still matches. Original source/plan mappings and the memory-stage
+receipt remain intact; committed booking stages stay non-executable.
+
+A scoped signed-receipt/admission proof rejects later customer input, including
+queued-but-unprocessed messages and older provider timestamps. It is checked
+before authorization and again under the mutation lane. Equal receipt instants
+fail closed. Other contacts/tenants do not block this customer's recovery.
+Current configuration, visible offer, policy, name, overlap, lease, epoch and
+final exact-reply checks remain mandatory. Calendar reads refresh only AFTER
+the resumed booking commit. No external/model call occurs under DB locks.
+
+Additional actual RED: when a committed memory result array is empty but its
+journal stage remains, the old hasStoredActionResults guard made two fresh
+analysis calls (audit-r2-pending-booking-result-loss-red.log). A durable committed
+stage marker now requires strict recovery even when its result payload is lost
+or malformed. Stage-specific guards still allow a genuinely uncommitted booking
+phase. Invalid/missing evidence cannot authorize another execution.
+
+Executed focused evidence so far: 45/45 journal/authorization/analysis units;
+21/21 PostgreSQL pending-stage cases. Coverage includes all four booking
+capabilities, two nonoverlapping bookings, post-booking availability, missing
+results, changed arguments, erasure/expiry, owner takeover, new queued/admitted
+input, consent/config changes during authorization, fresh configuration before
+recovery, other-contact/tenant isolation, slot contention and a second
+composition failure AFTER the resumed booking commits. That second recovery
+composes/verifies from actual results without another mutation or authorization.
+Actual facts/counters, appointments, workflow and send deduplication are checked.
+These are deterministic-provider engineering tests, not semantic model evidence.
+An initial two-booking assertion incorrectly expected one verification proposal;
+both actual bookings passed their count checks before that fixture expectation
+was corrected. Earlier failed logs are retained, not counted as successes.
+
+Final API units passed 1066/1066 across 91 files; strict typecheck, full lint,
+formatting and build passed. Complete affected integration passed 182/182 across
+turn-store, booking, memory-erasure, objective/history and webhook files (143.39 s,
+audit-r2-pending-booking-integration.log). Focused units/cases are included in
+those scopes, not added to their distinct totals. No timeout or safety assertion
+was weakened. Logs use audit-r2-pending-booking-{capabilities,units,all-units,
+typecheck,lint,build,integration}.log. Compatibility:
+legacy journals without operation arguments remain non-executable; old strict
+readers reject new metadata, so drain/rollback evidence is still release-required.
+Rejected fresh authorization never executes a subset or silently fulfils the
+request. Verified clarification for unsupported/rejected requests is Priority 2,
+not yet claimed here. Source review also flags the lifecycle of an existing
+fallback utility notice after a later natural reply: reproduce possible duplicate
+delivery in the next recovery checkpoint before claiming complete response
+recovery. Remaining memory-specific crash, fallback, chronology, driver/privacy,
+cumulative matrix, eight-report and blocker-inventory priorities remain active.
+Production remains BLOCKED.
+
 ### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:
