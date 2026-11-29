@@ -111,7 +111,7 @@ export class PortfolioAssistantService {
     };
     try {
       return await run((call) => {
-        usage.providerCalls += 1;
+        if (call.dispatched !== false) usage.providerCalls += 1;
         if (call.stage === 'business_reply_verification') {
           usage.verificationOutcome = call.outcome;
           usage.verificationDurationMs = call.durationMs;

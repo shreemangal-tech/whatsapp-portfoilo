@@ -224,7 +224,7 @@ export class PortfolioTurnModelService {
       call,
     ) => {
       lastCall = call;
-      usage.providerCalls++;
+      if (call.dispatched !== false) usage.providerCalls += 1;
       if (call.stage.includes('verification')) {
         usage.verificationOutcome = call.outcome;
         usage.verificationDurationMs =

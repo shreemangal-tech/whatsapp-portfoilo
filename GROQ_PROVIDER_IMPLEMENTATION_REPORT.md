@@ -13,7 +13,8 @@ branch untouched. **Not a release authorization.**
 - Groq strict schema transport adapts optional fields to nullable required fields,
   restores omission before unchanged domain validators, handles the current
   capability-discriminated union, and rejects unsupported open objects/references.
-- Usage reporting retains actual token counts; absent provider cost is not
+- Usage reporting retains actual token counts, and suppressed requests are not
+  counted as dispatched provider calls. Absent provider cost is not
   fabricated as zero. Existing subscription cost thresholds may therefore block
   Groq attempts if actual cost is unavailable; do not bypass those gates.
 - Groq low reasoning, explicit extra verification/lead completion reservation,
@@ -54,7 +55,13 @@ The user's synthetic, direct Groq calls returned HTTP 200 on both GPT-OSS models
 (120B 4979 ms, 20B 751 ms); they were not full application schema or privacy tests.
 
 Added provider contract, schema normalization, V2 schema, cooldown and runtime
-configuration tests. Full TypeScript/lint/unit/integration/build/browser execution,
+configuration tests. Executed a standalone Node 22 test harness against the exact
+provider-helper Git blob 110f5d01d1bf8687a490da855b1d9fb53ae49fb3 (verified by
+`git hash-object`): **6/6 passed** for provider selection, attestations, nullable
+schema conversion, nested discriminated actions, unsupported schemas and cooldowns.
+Standalone TypeScript 5.8 strict/noUncheckedIndexedAccess/exactOptionalPropertyTypes
+check of that helper passed. These are not the repository Vitest or integration
+suite. Full TypeScript/lint/unit/integration/build/browser execution,
 actual Groq schema compatibility, account ZDR, free-tier quotas, measured quality,
 and coexistence with the latest Round 2 branch remain required. No live API calls,
 production changes, V2 activation, main merge, deployment or paid inference were

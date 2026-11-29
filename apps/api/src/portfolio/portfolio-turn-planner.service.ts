@@ -527,7 +527,7 @@ export class PortfolioTurnPlannerService {
         },
         plannerCompletionTokens,
         (call) => {
-          usage.providerCalls += 1;
+          if (call.dispatched !== false) usage.providerCalls += 1;
           usage.generationOutcome = call.outcome;
           usage.generationDurationMs = call.durationMs;
           if (!call.usage) return;

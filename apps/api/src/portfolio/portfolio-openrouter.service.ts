@@ -72,6 +72,8 @@ interface ProviderCall {
   outcome: PortfolioAiCallOutcome;
   durationMs: number;
   usage: ProviderUsage | null;
+  /** False means the local policy/circuit rejected the request before dispatch. */
+  dispatched?: false;
 }
 type ReportCall = (call: ProviderCall) => void;
 
@@ -172,6 +174,7 @@ export function getPortfolioAiRequest(payload: unknown) {
   return parsed.success ? parsed.data : undefined;
 }
 
+/** Historical export name retained for existing callers; now checks the selected provider. */
 export function isOpenRouterConfigured(): boolean {
   return Boolean(
     portfolioAiSetting('key') && portfolioAiSetting('default'),
@@ -941,6 +944,7 @@ export async function requestStructuredAnswer(
   const stage = format.json_schema.name;
   let outcome: PortfolioAiCallOutcome = 'transport_error';
   let usage: ProviderUsage | null = null;
+  let dispatched = false;
   try {
     if (!provider || (provider === 'groq' && !groqPrivacyApproved())) {
       outcome = 'provider_rejected';
@@ -954,6 +958,22 @@ export async function requestStructuredAnswer(
         return null;
       }
     }
+    let wireSchema = format.json_schema.schema;
+    if (groq) {
+      try {
+        wireSchema = groqWireSchema(wireSchema);
+      } catch {
+        outcome = 'provider_rejected';
+        logger.warn({
+          event: 'BUSINESS_AI_PROVIDER_FAILURE',
+          stage,
+          outcome,
+          reason: 'unsupported_wire_schema',
+        });
+        return null;
+      }
+    }
+    dispatched = true;
     const response = await fetch(
       groq
         ? 'https://api.groq.com/openai/v1/chat/completions'
@@ -977,7 +997,7 @@ export async function requestStructuredAnswer(
                   ...format,
                   json_schema: {
                     ...format.json_schema,
-                    schema: groqWireSchema(format.json_schema.schema),
+                    schema: wireSchema,
                   },
                 },
               }
@@ -1082,7 +1102,11 @@ export async function requestStructuredAnswer(
       outcome: signal.aborted ? ('timeout' as const) : outcome,
       durationMs: Math.round(performance.now() - started),
     };
-    reportCall?.({ ...metrics, usage });
+    reportCall?.({
+      ...metrics,
+      usage,
+      ...(dispatched ? {} : { dispatched: false as const }),
+    });
     logger.debug(metrics);
   }
 }
@@ -2245,8 +2269,8 @@ export class PortfolioOpenRouterService {
         try {
           const generated = await generateBusinessAnswer(
             prepared,
-            ({ stage, outcome, durationMs, usage: reported }) => {
-              usage.providerCalls += 1;
+            ({ stage, outcome, durationMs, usage: reported, dispatched }) => {
+              if (dispatched !== false) usage.providerCalls += 1;
               if (stage === groundingResponseFormat.json_schema.name) {
                 usage.generationOutcome = outcome;
                 usage.generationDurationMs = durationMs;

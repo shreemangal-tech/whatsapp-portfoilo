@@ -95,9 +95,9 @@ describe('AI provider selection and privacy', () => {
 
   it('uses the fixed Groq endpoint and strict schema without OpenRouter-only fields', async () => {
     groq();
-    const fetchMock = vi.fn().mockResolvedValue(
-      response({ status: 'ok', note: null }),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(response({ status: 'ok', note: null }));
     vi.stubGlobal('fetch', fetchMock);
     const meter = vi.fn();
     await expect(request('fixture-groq-key', meter)).resolves.toEqual({
@@ -154,13 +154,20 @@ describe('AI provider selection and privacy', () => {
 
   it('blocks repeated auth failures without switching providers', async () => {
     groq();
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(null, { status: 401 }),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 401 }));
     vi.stubGlobal('fetch', fetchMock);
-    await expect(request('auth-failure-fixture')).resolves.toBeNull();
-    await expect(request('auth-failure-fixture')).resolves.toBeNull();
+    const meter = vi.fn();
+    await expect(request('auth-failure-fixture', meter)).resolves.toBeNull();
+    await expect(request('auth-failure-fixture', meter)).resolves.toBeNull();
     expect(fetchMock).toHaveBeenCalledOnce();
+    expect(meter).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        dispatched: false,
+        outcome: 'provider_rejected',
+      }),
+    );
   });
 });
 
@@ -218,11 +225,15 @@ describe('strict schema adaptation', () => {
         },
       ],
     };
-    expect(analysisSchema.safeParse(restoreGroqOptionals(candidate, original)).success).toBe(true);
+    expect(
+      analysisSchema.safeParse(restoreGroqOptionals(candidate, original)).success,
+    ).toBe(true);
     const segment = candidate.segments[0];
     if (!segment) throw new Error('Missing fixture segment');
     segment.action.input.sourceSpanId = '';
-    expect(analysisSchema.safeParse(restoreGroqOptionals(candidate, original)).success).toBe(false);
+    expect(
+      analysisSchema.safeParse(restoreGroqOptionals(candidate, original)).success,
+    ).toBe(false);
   });
 
   it('does not convert arbitrary open objects or overlapping oneOf unions', () => {
@@ -239,7 +250,9 @@ describe('strict schema adaptation', () => {
     expect(groqCooldown('rate-fixture', 30_999)?.outcome).toBe('rate_limited');
     expect(groqCooldown('rate-fixture', 31_000)).toBeUndefined();
     recordGroqFailure('auth-fixture', 401, null, 1000);
-    expect(groqCooldown('auth-fixture', 2000)?.outcome).toBe('provider_rejected');
+    expect(groqCooldown('auth-fixture', 2000)?.outcome).toBe(
+      'provider_rejected',
+    );
     expect(groqCooldown('other-key', 2000)).toBeUndefined();
   });
 });

@@ -442,7 +442,7 @@ export class PortfolioLeadIntelligenceService
       const report: NonNullable<
         Parameters<typeof requestStructuredAnswer>[7]
       > = (call) => {
-        usage.providerCalls += 1;
+        if (call.dispatched !== false) usage.providerCalls += 1;
         if (call.stage === 'portfolio_lead_extraction') {
           usage.generationOutcome = call.outcome;
           usage.generationDurationMs = call.durationMs;
