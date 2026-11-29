@@ -292,3 +292,60 @@ Evidence: .tmp/groq-v2-diagnostic-results/20261129_194311_2f423376.json and
 .tmp/groq-schema-fix-results/20261129_194514_e34fcb7e.json;
 audit-groq-schema-instructions-{red,units}.log. Production remains BLOCKED until
 remaining memory/booking, real-model quality and other release acceptance is met.
+
+## Compact schema duplication optimization — LIVE ACCEPTANCE FAILED
+
+29 November 2026. Requested change only: replace the full JSON schema echoed
+into Groq system instructions with a structural contract generated from that
+same wire schema. It enumerates nested object fields, arrays, union alternatives,
+all enum values and action/input branches. Complete response_format schema,
+strict:true, domain validators, privacy, authorization, independent verification,
+customer context and model assignments are unchanged. No missing model field is
+filled in and no invalid value is coerced. This is not production acceptance.
+
+Offline measured schema-instruction text: analysis 7083 to 1490 characters
+(5593 fewer, 79.0%); composition 590 to 103 (487 fewer, 82.5%). Complete strict
+schemas remain 7083 and 590 characters respectively. Including the unchanged
+analysis instructions and revised generic wrapper, system text is 12285 before
+versus 6724 characters after (5561 fewer, 45.3%). These are character/size
+measurements, not measured tokenizer savings. The new real request had 2525
+customer-context characters, 7083 strict-schema characters and 16958 UTF-8 body
+bytes. No customer context was removed.
+
+Focused mocked provider file passed 13/13 before the live attempt. The added
+regression checks real V2 allowed kinds, mandatory action, NO_ACTION empty input,
+nested RECORD_MEMORY inputs, material size reduction, and absence of schema
+mutation. The existing transport contract was updated to require the compact
+outline while retaining exact strict schema and unchanged user-message placement.
+No complete regression suite or architectural/model-routing work was performed.
+
+Fresh-rate-window execution: only the previously failed first input,
+“My name is Rahul and my company name is ABC Fashion.” New isolated synthetic
+PostgreSQL database, same model assignments, no booking/typo/corpus test and no
+live WhatsApp transport. The prior run was more than 65 seconds old before
+launch. Hard cap five requests; exactly ONE was sent, then stopped immediately
+on rejection. No retry, corrective live run or additional repair was attempted.
+
+Before: actual previous analysis 5466 prompt + 795 completion tokens; subsequent
+composition HTTP 429. After: analysis HTTP 400; Groq returned no usage, so actual
+after-token consumption/reduction cannot be measured or claimed as zero.
+Sanitized error code json_validate_failed, type invalid_request_error, no param:
+
+> Generated JSON does not match the expected schema. Please adjust your prompt. See 'failed_generation' for more details. Error: jsonschema: '/units/0/evidenceIds' does not validate with /properties/units/items/properties/evidenceIds/minItems: minItems: got 0, want 1
+
+The complete strict schema still requires at least one evidence ID and rejected
+the malformed generated result; this constraint was not weakened. This live
+attempt does not establish whether compact instructions contributed to the
+rejection or it is another existing provider-generation failure. No successful
+live compatibility/TPM fix is claimed. No customer reply was produced,
+independent verification was never reached, and provider duration was 2026 ms
+(total scenario 2851 ms). Read-only verification in the exact new database found
+zero customer_memory_facts and customer name null. Memory persistence therefore
+failed acceptance, not merely a report omission.
+
+Evidence: .tmp/groq-compact-memory-results/20261129_201239_cc75359e.json;
+synthetic database portfolio_groq_smoke_20261129_201239_cc75359e_test;
+audit-groq-compact-contract-units.log. Temporary credentials/environment were
+cleared/restored by the runner. The requested optimization is committed for
+review with this failed acceptance explicitly recorded; it must not be promoted
+as verified real-model behavior. Production remains BLOCKED.

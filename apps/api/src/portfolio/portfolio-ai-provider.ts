@@ -58,6 +58,29 @@ function record(value: unknown): JsonRecord | undefined {
     : undefined;
 }
 
+/** Instruction outline only; response_format retains the complete wire schema. */
+export function groqStructuralContract(schema: object): string {
+  function describe(raw: unknown): string {
+    const node = record(raw);
+    if (!node) throw new Error('GROQ_INVALID_STRUCTURAL_CONTRACT');
+    if (Array.isArray(node.anyOf))
+      return `(${node.anyOf.map(describe).join('|')})`;
+    if (Array.isArray(node.enum))
+      return node.enum.map((value: unknown) => JSON.stringify(value)).join('|');
+    const properties = record(node.properties);
+    if (node.type === 'object' || properties)
+      return `{${Object.entries(properties ?? {})
+        .map(([name, value]) => `${name}:${describe(value)}`)
+        .join(',')}}`;
+    if (node.type === 'array') return `[${describe(node.items)}]`;
+    if (Array.isArray(node.type) && node.type.every((type) => typeof type === 'string'))
+      return node.type.join('|');
+    if (typeof node.type === 'string') return node.type;
+    throw new Error('GROQ_INVALID_STRUCTURAL_CONTRACT');
+  }
+  return describe(schema);
+}
+
 /** Preserve the original domain validators. Only adapt the wire schema:
  * Groq strict mode requires every property and closed objects. Optional
  * properties use null on the wire and are restored to omission below.

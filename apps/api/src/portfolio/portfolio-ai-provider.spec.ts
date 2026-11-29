@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   groqCooldown,
   groqWireSchema,
+  groqStructuralContract,
   portfolioAiSetting,
   recordGroqFailure,
   restoreGroqOptionals,
@@ -172,7 +173,7 @@ describe('AI provider selection and privacy', () => {
 });
 
 describe('strict schema adaptation', () => {
-  it('supplies the exact Groq wire schema as instructions without moving customer data', async () => {
+  it('supplies a compact contract while retaining the exact strict schema and customer data', async () => {
     groq();
     const fetchMock = vi
       .fn()
@@ -182,11 +183,16 @@ describe('strict schema adaptation', () => {
     const call = fetchMock.mock.calls[0] as [string, RequestInit];
     if (typeof call[1].body !== 'string') throw new Error('Expected JSON body');
     const payload: unknown = JSON.parse(call[1].body);
+    const messages = z.object({
+      messages: z.array(z.object({ role: z.string(), content: z.string() })),
+    }).parse(payload).messages;
+    expect(messages.find((message) => message.role === 'system')?.content)
+      .not.toContain(JSON.stringify(groqWireSchema(schema)));
     expect(payload).toMatchObject({
       messages: [
         {
           role: 'system',
-          content: expect.stringContaining(JSON.stringify(groqWireSchema(schema))),
+          content: expect.stringContaining(groqStructuralContract(groqWireSchema(schema))),
         },
         { role: 'user', content: JSON.stringify({ sample: 'fixture' }) },
       ],
@@ -194,6 +200,20 @@ describe('strict schema adaptation', () => {
         json_schema: { strict: true, schema: groqWireSchema(schema) },
       },
     });
+  });
+
+  it('compacts the V2 schema without losing kinds, mandatory actions or nested memory inputs', () => {
+    const wire = groqWireSchema(z.toJSONSchema(analysisSchema));
+    const before = JSON.stringify(wire);
+    const contract = groqStructuralContract(wire);
+    expect(contract).toContain('"QUESTION"|"ACTION"|"CORRECTION"|"CLARIFICATION"|"COURTESY"|"OTHER"');
+    expect(contract).toContain('action:(');
+    expect(contract).toContain('capability:"NO_ACTION",input:{}');
+    expect(contract).toContain('capability:"RECORD_MEMORY",input:{field:');
+    for (const field of ['inquiryRef:', 'objectiveSegmentRef:', 'sourceSpanId:', 'messageId:', 'startUtf16:', 'endUtf16:', 'quote:'])
+      expect(contract).toContain(field);
+    expect(contract.length).toBeLessThan(before.length * 0.55);
+    expect(JSON.stringify(wire)).toBe(before);
   });
 
   it('omits redundant required on closed empty action inputs rejected by Groq', () => {
