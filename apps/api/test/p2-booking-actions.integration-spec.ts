@@ -138,6 +138,7 @@ class RecordingMetaHttpClient implements MetaHttpClient {
 
 interface AnalyzerTurnInput {
   customerIdentity: { name: string | null };
+  nonResolvingSpanIds?: string[];
   proposedActions?: { id: string }[];
   spans: {
     id: string;
@@ -535,6 +536,59 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     return fetchMock;
   }
 
+  async function deliverMessage(
+    business: Awaited<ReturnType<typeof setupBusiness>>,
+    sent: { id: string; providerMessageId: string | null },
+  ) {
+    const providerId = must(sent.providerMessageId);
+    const receiptBody = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                metadata: { phone_number_id: business.phoneNumberId },
+                statuses: [
+                  {
+                    id: providerId,
+                    status: 'delivered',
+                    timestamp: Math.ceil(Date.now() / 1000).toString(),
+                    recipient_id: business.customerPhone.replace(/^\+/, ''),
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const secret = must(app.get(ConfigService).get<string>('META_APP_SECRET'));
+    const signature = `sha256=${createHmac('sha256', secret).update(receiptBody).digest('hex')}`;
+    for (let replay = 0; replay < 2; replay++)
+      await request(app.getHttpServer())
+        .post('/webhooks/whatsapp')
+        .set('Content-Type', 'application/json')
+        .set('X-Hub-Signature-256', signature)
+        .send(receiptBody)
+        .expect(200);
+    const receipt = await db.client.webhookEvent.findFirstOrThrow({
+      where: {
+        clinicId: business.clinicId,
+        eventKey: { startsWith: `${providerId}:` },
+      },
+    });
+    const receiptJob = must(webhookQueue.jobs.get(receipt.id));
+    await app.get(WebhookEventProcessor).process(receiptJob);
+    await app.get(WebhookEventProcessor).process(receiptJob);
+    const delivered = await db.client.message.findUniqueOrThrow({
+      where: { id: sent.id },
+    });
+    expect(delivered.status).toBe('DELIVERED');
+    return delivered;
+  }
+
   function buildReadAvailabilityReply(
     schemaName: string,
     input: AnalyzerTurnInput,
@@ -853,57 +907,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
             expect(conversation.botContextJson).toMatchObject({
               customerMemory: { requirement: { value: messages[2] } },
             });
-          const providerId = must(sent.providerMessageId);
-          const receiptBody = JSON.stringify({
-            object: 'whatsapp_business_account',
-            entry: [
-              {
-                changes: [
-                  {
-                    field: 'messages',
-                    value: {
-                      metadata: { phone_number_id: business.phoneNumberId },
-                      statuses: [
-                        {
-                          id: providerId,
-                          status: 'delivered',
-                          timestamp: Math.ceil(Date.now() / 1000).toString(),
-                          recipient_id: business.customerPhone.replace(
-                            /^\+/,
-                            '',
-                          ),
-                        },
-                      ],
-                    },
-                  },
-                ],
-              },
-            ],
-          });
-          const secret = must(
-            app.get(ConfigService).get<string>('META_APP_SECRET'),
-          );
-          const signature = `sha256=${createHmac('sha256', secret).update(receiptBody).digest('hex')}`;
-          for (let replay = 0; replay < 2; replay++)
-            await request(app.getHttpServer())
-              .post('/webhooks/whatsapp')
-              .set('Content-Type', 'application/json')
-              .set('X-Hub-Signature-256', signature)
-              .send(receiptBody)
-              .expect(200);
-          const receipt = await db.client.webhookEvent.findFirstOrThrow({
-            where: {
-              clinicId: business.clinicId,
-              eventKey: { startsWith: `${providerId}:` },
-            },
-          });
-          const receiptJob = must(webhookQueue.jobs.get(receipt.id));
-          await app.get(WebhookEventProcessor).process(receiptJob);
-          await app.get(WebhookEventProcessor).process(receiptJob);
-          const delivered = await db.client.message.findUniqueOrThrow({
-            where: { id: sent.id },
-          });
-          expect(delivered.status).toBe('DELIVERED');
+          const delivered = await deliverMessage(business, sent);
           const obligations = await db.client.responseObligation.findMany({
             where: { clinicId: business.clinicId, sourceMessageId: inbound.id },
             select: { state: true },
@@ -1519,7 +1523,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
     });
 
-    const { conversationId, outbound } = await ingestAndProcessTurn(
+    const { conversationId, outbound, eventId } = await ingestAndProcessTurn(
       biz,
       'I want to book a consultation',
     );
@@ -1538,6 +1542,28 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         where: { clinicId: biz.clinicId },
       }),
     ).toBe(0);
+    const source = await db.client.message.findFirstOrThrow({
+      where: { clinicId: biz.clinicId, providerMessageId: eventId },
+    });
+    const obligation = await db.client.responseObligation.findFirstOrThrow({
+      where: { clinicId: biz.clinicId, sourceMessageId: source.id },
+    });
+    expect(obligation.state).toBe('OPEN');
+    const message = must(outbound);
+    await app
+      .get(OutboundMessageProcessor)
+      .process(must(outboundQueue.jobs.get(message.id)));
+    await deliverMessage(
+      biz,
+      await db.client.message.findUniqueOrThrow({ where: { id: message.id } }),
+    );
+    expect(
+      (
+        await db.client.responseObligation.findUniqueOrThrow({
+          where: { id: obligation.id },
+        })
+      ).state,
+    ).toBe('OPEN');
   });
 
   it('does not treat an unsent calendar response as an offered slot', async () => {
@@ -1942,6 +1968,51 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         }),
       ).toBe(requiresName ? 0 : 1);
       expect(turn2.outbound).not.toBeNull();
+      const source = await db.client.message.findFirstOrThrow({
+        where: { clinicId: biz.clinicId, providerMessageId: turn2.eventId },
+      });
+      const obligations = await db.client.responseObligation.findMany({
+        where: { clinicId: biz.clinicId, sourceMessageId: source.id },
+      });
+      expect(obligations).toHaveLength(1);
+      expect(obligations[0]?.state).toBe(requiresName ? 'OPEN' : 'PLANNED');
+      const envelope = await db.client.portfolioTurnEnvelope.findUniqueOrThrow({
+        where: {
+          clinicId_messageId: {
+            clinicId: biz.clinicId,
+            messageId: must(turn2.outbound).id,
+          },
+        },
+        include: { turn: true },
+      });
+      const plan = committedReplyPlanSchema.parse(
+        envelope.turn.frozenReplyPlan,
+      );
+      expect(plan.nonResolvingSpanIds ?? []).toEqual(
+        requiresName ? [must(obligations[0]).sourceSpanId] : [],
+      );
+      expect(
+        await db.client.portfolioObligationEnvelope.count({
+          where: { clinicId: biz.clinicId, messageId: must(turn2.outbound).id },
+        }),
+      ).toBe(requiresName ? 0 : 1);
+      const message = must(turn2.outbound);
+      await app
+        .get(OutboundMessageProcessor)
+        .process(must(outboundQueue.jobs.get(message.id)));
+      await deliverMessage(
+        biz,
+        await db.client.message.findUniqueOrThrow({
+          where: { id: message.id },
+        }),
+      );
+      expect(
+        (
+          await db.client.responseObligation.findUniqueOrThrow({
+            where: { id: must(obligations[0]).id },
+          })
+        ).state,
+      ).toBe(requiresName ? 'OPEN' : 'RESOLVED');
       expect(
         (
           await db.client.patient.findUniqueOrThrow({
@@ -1949,6 +2020,195 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           })
         ).name,
       ).toBe(identity === 'missing' ? null : 'Asha Rao');
+    },
+  );
+
+  it.each(['normal', 'composition-failure', 'verifier-rejected'] as const)(
+    'keeps a compound memory success and incomplete booking open (%s)',
+    async (mode) => {
+      const biz = await setupBusiness({ mode: 'INSTANT', customerName: null });
+      const day = futureDayIso(3);
+      stubOpenRouter((schemaName, input) =>
+        buildReadAvailabilityReply(schemaName, input, biz.typeId, day),
+      );
+      await sendAvailabilityOffer(biz, `Available times on ${day}?`);
+      let plans = 0;
+      let compositions = 0;
+      let verifications = 0;
+      stubOpenRouter((schemaName, input) => {
+        const span = must(input.spans[0]);
+        expect(input.spans).toHaveLength(1);
+        if (schemaName === 'portfolio_turn_analysis') {
+          plans++;
+          expect(plans).toBe(1);
+          const quoteStart = 'My company is '.length;
+          return {
+            analysis: {
+              segments: [
+                {
+                  id: 'company',
+                  spanIds: [span.id],
+                  topic: 'Customer company',
+                  kind: 'ACTION',
+                  evidenceRefs: ['business-profile'],
+                  action: {
+                    capability: 'RECORD_MEMORY',
+                    input: {
+                      field: 'businessName',
+                      sourceSpanId: span.id,
+                      messageId: span.messageId,
+                      startUtf16: quoteStart,
+                      endUtf16: quoteStart + 'Orchid'.length,
+                      quote: 'Orchid',
+                    },
+                  },
+                },
+                {
+                  id: 'booking',
+                  spanIds: [span.id],
+                  topic: 'Confirm offered time',
+                  kind: 'ACTION',
+                  evidenceRefs: ['business-profile'],
+                  action: {
+                    capability: 'CONFIRM_BOOKING',
+                    input: {
+                      slotRef: must(input.offeredSlots[0]).slotRef,
+                      confirmationSpanId: span.id,
+                    },
+                  },
+                },
+              ],
+            },
+            units: [],
+          };
+        }
+        if (schemaName === 'portfolio_turn_composition') {
+          compositions++;
+          expect(input.actionResults?.[0]?.status).toBe('NEEDS_CUSTOMER_NAME');
+          expect(input.memoryActionResults).toHaveLength(1);
+          expect(input.nonResolvingSpanIds).toEqual([span.id]);
+          if (mode === 'composition-failure' && compositions === 1)
+            throw new Error(
+              'Injected composition transport failure after real mutations',
+            );
+          return {
+            units: [
+              {
+                id: 'partial',
+                spanIds: [span.id],
+                evidenceIds: [
+                  must(input.memoryActionResults?.[0]).evidenceId,
+                  must(input.actionResults?.[0]).evidenceId,
+                ],
+                text: 'Recorded your company as Orchid. Please share your full name to complete the booking.',
+              },
+            ],
+          };
+        }
+        verifications++;
+        expect(schemaName).toBe('portfolio_turn_verification');
+        expect(input.nonResolvingSpanIds).toEqual([span.id]);
+        return {
+          replyAccepted: mode !== 'verifier-rejected',
+          units: [{ id: 'partial', accepted: mode !== 'verifier-rejected' }],
+        };
+      });
+      const turn = await ingestAndProcessTurn(
+        biz,
+        'My company is Orchid. Confirm the first slot.',
+      );
+      const source = await db.client.message.findFirstOrThrow({
+        where: { clinicId: biz.clinicId, providerMessageId: turn.eventId },
+      });
+      const input = await db.client.conversationTurnInput.findFirstOrThrow({
+        where: { clinicId: biz.clinicId, messageId: source.id },
+      });
+      let outbound = turn.outbound;
+      if (mode === 'composition-failure') {
+        expect(outbound).toBeNull();
+        const saved = await db.client.conversationTurn.findUniqueOrThrow({
+          where: { id: input.turnId },
+        });
+        expect(saved.status).toBe('DEFERRED');
+        expect(saved.segments).toMatchObject({
+          memoryActionResults: [{ status: 'RECORDED' }],
+          actionResults: [{ status: 'NEEDS_CUSTOMER_NAME' }],
+        });
+        // Explicit fault-harness reclaim; this does not assert automatic retry.
+        await db.client.conversationTurn.update({
+          where: { id: input.turnId },
+          data: { status: 'PENDING' },
+        });
+        await app.get(PortfolioTurnProcessorService).processNext({
+          clinicId: biz.clinicId,
+          contactId: biz.patientId,
+          conversationId: turn.conversationId,
+        });
+        outbound = await db.client.message.findFirst({
+          where: {
+            clinicId: biz.clinicId,
+            direction: 'OUTBOUND',
+            structuredPayloadJson: {
+              path: ['portfolioTurnId'],
+              equals: input.turnId,
+            },
+          },
+        });
+      }
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(0);
+      const facts = await db.client.customerMemoryFact.findMany({
+        where: { clinicId: biz.clinicId },
+      });
+      expect(facts).toHaveLength(1);
+      expect(facts[0]).toMatchObject({
+        field: 'businessName',
+        value: { text: 'Orchid' },
+        revision: 1,
+      });
+      expect(plans).toBe(1);
+      expect(compositions).toBe(mode === 'composition-failure' ? 2 : 1);
+      expect(verifications).toBe(1);
+      const obligation = await db.client.responseObligation.findFirstOrThrow({
+        where: { clinicId: biz.clinicId, sourceMessageId: source.id },
+      });
+      expect(obligation.state).toBe('OPEN');
+      if (mode === 'verifier-rejected') {
+        expect(outbound).toBeNull();
+        expect(metaHttp.requests).toHaveLength(1);
+        return;
+      }
+      const reply = must(outbound);
+      expect(
+        await db.client.portfolioObligationEnvelope.count({
+          where: { clinicId: biz.clinicId, messageId: reply.id },
+        }),
+      ).toBe(0);
+      const job = must(outboundQueue.jobs.get(reply.id));
+      await app.get(OutboundMessageProcessor).process(job);
+      await app.get(OutboundMessageProcessor).process(job);
+      expect(metaHttp.requests).toHaveLength(2);
+      await deliverMessage(
+        biz,
+        await db.client.message.findUniqueOrThrow({ where: { id: reply.id } }),
+      );
+      expect(
+        (
+          await db.client.responseObligation.findUniqueOrThrow({
+            where: { id: obligation.id },
+          })
+        ).state,
+      ).toBe('OPEN');
+      expect(
+        (
+          await db.client.conversationTurn.findUniqueOrThrow({
+            where: { id: input.turnId },
+          })
+        ).status,
+      ).toBe('COMMITTED');
     },
   );
 

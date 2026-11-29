@@ -26,7 +26,7 @@ import { lockTurnLane, type TurnScope } from './turn-scope.js';
 import { isTurnRevisionCurrent } from './turn-foundation.js';
 import {
   alreadyAcknowledgedRecovery,
-  clarificationSpans,
+  nonResolvingSpans,
   requeueTransientTurn,
   TurnModelFailure,
 } from './turn-recovery-policy.js';
@@ -328,7 +328,10 @@ export class PortfolioTurnProcessorService {
           const covered = new Set(candidates.flatMap((unit) => unit.spanIds));
           const nonResolving =
             proposal && !recovery
-              ? clarificationSpans(proposal.analysis.accepted, candidates)
+              ? nonResolvingSpans(proposal.analysis.accepted, candidates, [
+                  ...allActionResults,
+                  ...allMemoryActionResults,
+                ])
               : [];
           const pending = new Set(nonResolving);
           const answered = new Set(

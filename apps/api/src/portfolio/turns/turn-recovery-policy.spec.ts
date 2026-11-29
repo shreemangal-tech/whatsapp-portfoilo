@@ -1,12 +1,116 @@
 import { describe, expect, it } from 'vitest';
 import type { Analysis } from './analysis-contract.js';
+import type { BookingActionResult } from './turn-booking-actions.js';
+import type { MemoryActionResult } from './turn-memory-objective-actions.js';
 import {
   classifyTurnFailure,
-  clarificationSpans,
+  nonResolvingSpans,
   mayRetryTurn,
 } from './turn-recovery-policy.js';
 
 describe('V2 bounded recovery policy', () => {
+  it.each([
+    ['START_BOOKING', 'READY', true],
+    ['CONFIRM_BOOKING', 'NEEDS_CUSTOMER_NAME', true],
+    ['CONFIRM_BOOKING', 'SLOT_UNAVAILABLE', true],
+    ['CONFIRM_BOOKING', 'POLICY_BLOCKED', true],
+    ['CONFIRM_BOOKING', 'CONFIRMED', false],
+    ['CONFIRM_BOOKING', 'PENDING_OWNER_APPROVAL', false],
+    ['CANCEL_BOOKING', 'NOT_FOUND', true],
+    ['CANCEL_BOOKING', 'CANCELLED', false],
+    ['RESCHEDULE_BOOKING', 'SLOT_UNAVAILABLE', true],
+    ['RESCHEDULE_BOOKING', 'RESCHEDULED', false],
+    ['CREATE_INQUIRY', 'AMBIGUOUS_OBJECTIVE', true],
+    ['CREATE_INQUIRY', 'CREATED', false],
+    ['UPDATE_INQUIRY', 'UPDATED', false],
+    ['RECORD_MEMORY', 'MEMORY_CONFLICT', true],
+    ['RECORD_MEMORY', 'REJECTED', true],
+    ['RECORD_MEMORY', 'RECORDED', false],
+    ['CORRECT_MEMORY', 'REJECTED', true],
+    ['CORRECT_MEMORY', 'CORRECTED', false],
+    ['ERASE_MEMORY', 'ERASED', false],
+    ['ERASE_CONTACT_MEMORY', 'CONTACT_ERASED', false],
+    ['REQUEST_OWNER', 'OWNER_NOTIFIED', false],
+  ] satisfies [
+    Analysis['segments'][number]['action']['capability'],
+    BookingActionResult['status'] | MemoryActionResult['status'],
+    boolean,
+  ][])(
+    'classifies actual %s/%s as non-resolving=%s',
+    (capability, status, open) => {
+      const segment = {
+        id: 'action',
+        spanIds: ['source'],
+        kind: 'ACTION',
+        evidenceRefs: [],
+        action: { capability },
+      };
+      const outcome = { segmentId: segment.id, capability, status };
+      expect(
+        nonResolvingSpans([segment], [{ spanIds: ['source'] }], [outcome]),
+      ).toEqual(open ? ['source'] : []);
+      expect(nonResolvingSpans([segment], [], [outcome])).toEqual([]);
+      expect(
+        nonResolvingSpans(
+          [segment],
+          [{ spanIds: ['source'] }],
+          [{ ...outcome, segmentId: 'foreign' }],
+        ),
+      ).toEqual([]);
+    },
+  );
+  it('keeps only the source containing a failed intent open alongside real successful results', () => {
+    const memory = {
+      id: 'memory',
+      spanIds: ['compound'],
+      kind: 'ACTION',
+      evidenceRefs: [],
+      action: { capability: 'RECORD_MEMORY' },
+    };
+    const booking = {
+      ...memory,
+      id: 'booking',
+      action: { capability: 'CONFIRM_BOOKING' },
+    };
+    const question = {
+      ...memory,
+      id: 'question',
+      spanIds: ['independent'],
+      kind: 'QUESTION',
+      action: { capability: 'NO_ACTION' },
+    };
+    expect(
+      nonResolvingSpans(
+        [memory, booking, question],
+        [{ spanIds: ['compound', 'independent', 'compound'] }],
+        [
+          {
+            segmentId: 'memory',
+            capability: 'RECORD_MEMORY',
+            status: 'RECORDED',
+          },
+          {
+            segmentId: 'booking',
+            capability: 'CONFIRM_BOOKING',
+            status: 'NEEDS_CUSTOMER_NAME',
+          },
+        ],
+      ),
+    ).toEqual(['compound']);
+    expect(
+      nonResolvingSpans(
+        [booking],
+        [{ spanIds: ['compound'] }],
+        [
+          {
+            segmentId: 'booking',
+            capability: 'RECORD_MEMORY',
+            status: 'REJECTED',
+          },
+        ],
+      ),
+    ).toEqual([]);
+  });
   it('only retries transient initial analysis failures', () => {
     const stage = 'portfolio_turn_analysis';
     expect(
@@ -57,7 +161,7 @@ describe('V2 bounded recovery policy', () => {
     expect(mayRetryTurn(0, { actionResults: null }, 0)).toBe(false);
     expect(mayRetryTurn(0, null, 1)).toBe(false);
   });
-  it('leaves only verified clarification-only spans unresolved', () => {
+  it('keeps a clarification open even when another intent on the source is answered', () => {
     const clarification: Analysis['segments'][number] = {
       id: 'clarification',
       spanIds: ['one'],
@@ -73,20 +177,20 @@ describe('V2 bounded recovery policy', () => {
       kind: 'QUESTION',
     };
     expect(
-      clarificationSpans(
+      nonResolvingSpans(
         [clarification, question],
         [{ spanIds: ['one', 'two'] }],
       ),
     ).toEqual(['one']);
-    expect(clarificationSpans([clarification], [])).toEqual([]);
+    expect(nonResolvingSpans([clarification], [])).toEqual([]);
     expect(
-      clarificationSpans(
+      nonResolvingSpans(
         [clarification, { ...question, spanIds: ['one'] }],
         [{ spanIds: ['one'] }],
       ),
-    ).toEqual([]);
+    ).toEqual(['one']);
     expect(
-      clarificationSpans(
+      nonResolvingSpans(
         [
           {
             ...clarification,

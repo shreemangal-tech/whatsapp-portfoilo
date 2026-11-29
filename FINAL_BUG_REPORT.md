@@ -11,6 +11,15 @@ the effective identity helper fixed both; focused five-case green preserves live
 facts and independent labels. Full affected verification and remaining risks are
 recorded in the persistent progress report. Retained identity was not erased.
 
+R2-F01: verified booking questions were incorrectly treated as fulfilled requests
+because clarification classification ignored actual incomplete executor statuses.
+Three real PostgreSQL cases reproduced PLANNED instead of OPEN. Result-derived
+classification now keeps incomplete shared intents open through signed DELIVERED
+receipts, while completed booking controls resolve. Nine focused integration
+cases and 25 policy units passed, including compound partial success, recovery
+after a composition fault and rejected wording. Broader verification is tracked
+in the persistent report; independent verification remains mandatory.
+
 | ID      | Finding and root cause                                                                                              | Implemented correction                                                                                                                       | Evidence                                                                                               |
 | ------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | AUD-001 | Offline release advice hid >5% rejection in one language behind a 2% aggregate rate                                 | Require adequate answerable reviews and strict rejection threshold for each required language                                                | New tests against original module: 5 fail; fixed full P3 suite: 53 pass; commit `ef3ee89`              |

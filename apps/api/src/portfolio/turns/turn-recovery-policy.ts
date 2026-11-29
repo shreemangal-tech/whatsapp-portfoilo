@@ -1,5 +1,7 @@
 import type { Prisma } from '@clinic/database';
 import type { ResponseAnalysis } from './analysis-contract.js';
+import type { BookingActionResult } from './turn-booking-actions.js';
+import type { MemoryActionResult } from './turn-memory-objective-actions.js';
 import type { PortfolioAiCallOutcome } from '../portfolio-ai-budget.js';
 import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { hasStoredActionResults } from './turn-action-authorization.js';
@@ -139,24 +141,46 @@ export async function alreadyAcknowledgedRecovery(
   return previous !== null;
 }
 
-/** Clarification is progress, not a fulfilled request. The semantic verifier
+type ActionOutcome = Pick<
+  BookingActionResult | MemoryActionResult,
+  'segmentId' | 'capability' | 'status'
+>;
+const incompleteActionStatuses = new Set<ActionOutcome['status']>([
+  'READY',
+  'NEEDS_CUSTOMER_NAME',
+  'SLOT_UNAVAILABLE',
+  'POLICY_BLOCKED',
+  'NOT_FOUND',
+  'AMBIGUOUS_OBJECTIVE',
+  'MEMORY_CONFLICT',
+  'REJECTED',
+]);
+
+/** Clarification or an incomplete action is progress, not a fulfilled request.
+ * One incomplete intent keeps a compound source open even if others succeeded.
+ * Result status comes from the actual executor, never the generator's wording.
+ * The semantic verifier
  * must still accept the exact text; a generator label grants no send bypass.
  */
-export function clarificationSpans(
+export function nonResolvingSpans(
   segments: readonly ResponseAnalysis['accepted'][number][],
   units: readonly { spanIds: readonly string[] }[],
+  results: readonly ActionOutcome[] = [],
 ): string[] {
   return [...new Set(units.flatMap((unit) => unit.spanIds))].filter((span) => {
     const related = segments.filter((segment) =>
       segment.spanIds.includes(span),
     );
-    return (
-      related.length > 0 &&
-      related.every(
-        (segment) =>
-          segment.kind === 'CLARIFICATION' &&
-          segment.action.capability === 'NO_ACTION',
-      )
+    return related.some(
+      (segment) =>
+        (segment.kind === 'CLARIFICATION' &&
+          segment.action.capability === 'NO_ACTION') ||
+        results.some(
+          (result) =>
+            result.segmentId === segment.id &&
+            result.capability === segment.action.capability &&
+            incompleteActionStatuses.has(result.status),
+        ),
     );
   });
 }

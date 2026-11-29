@@ -31,6 +31,14 @@ effective identity helper and current locked context as the projection. Five
 focused PostgreSQL identity cases passed; complete acceptance remains tracked
 in the persistent progress report, including open clarification bookkeeping.
 
+R2-F01 addresses that bookkeeping root: actual incomplete action outcomes now
+derive non-resolving source markers for composition, independent verification
+and ledger commit. One successful action cannot fulfil a second incomplete
+intent on the same span. Signed delivery cannot resolve an unlinked open request;
+successful booking controls still resolve. Full shared-intent result coverage,
+authorization and exact-envelope verification are unchanged. Focused cases also
+exercise truthful partial success after result-only composition recovery.
+
 Round 2 R2-J01 adds a versioned source/intent ledger atomically alongside
 executor results and preserves it during processor staging. The ledger contains
 scoped source references/digests and accepted capability mappings, not another

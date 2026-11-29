@@ -335,6 +335,61 @@ Remaining: clarify-versus-fulfilment obligation classification, partial-stage
 recovery, full correction/privacy/chronology/stress/replay acceptance and final
 cumulative reports remain active. Production remains BLOCKED.
 
+### R2-F01 — partial action replies do not fulfil the remaining request
+
+Starting HEAD 4195bd3 was clean and pushed. Actual RED: all three missing,
+expired and conflicted-name cases staged their verified question with the source
+obligation PLANNED rather than OPEN; two completed-booking controls passed
+(audit-r2-partial-obligation-red.log). This would link the question as a completed
+answer, letting normal delivery reconciliation resolve the booking request.
+
+Root: clarificationSpans recognised only groups consisting entirely of
+NO_ACTION/CLARIFICATION. Actual executor statuses such as NEEDS_CUSTOMER_NAME,
+START_BOOKING/READY and MEMORY_CONFLICT were classified as completed answers;
+one completed intent also masked another clarification on a shared span.
+
+Renamed the focused helper to nonResolvingSpans. It now derives incomplete
+intent spans from actual segment/capability-bound booking/memory outcomes or
+explicit clarification segments. A compound span stays open when any intent is
+incomplete. The composer and exact-envelope verifier receive these server-derived
+markers; the processor independently recomputes them from the actual results.
+Incomplete requests have no obligation-envelope resolution link. Actual successful
+results on that span must still be cited, covered and independently verified.
+No mutation authorization, result freshness, exact wording verification, dispatch
+provenance or receipt reconciliation guard was removed. No response strings or
+business-specific intent routes were added to production code.
+
+Executed focused evidence: 25/25 recovery-policy units, including actual outcome
+statuses, mixed/independent sources and foreign result IDs/capabilities. Nine
+PostgreSQL cases passed through actual signed webhook/delivery receipt handling:
+name/date clarification remains OPEN after DELIVERED, completed booking reaches
+RESOLVED, and company-memory success plus missing-name booking remains OPEN.
+The compound matrix includes a composition transport failure after actual
+mutations with explicit harness reclaim and result-only recovery, and a verifier
+rejection that sends no customer reply. Recovery performs no second analysis,
+memory write or booking. It is not evidence of automatic deferred-turn retry.
+Original incident receipt deduplication is reused without changing assertions.
+
+Initial compound fixtures were rejected by the existing strict contract for an
+unsupported STATEMENT kind and company field. Corrected the fixtures to existing
+ACTION/businessName values; no schema was widened. Initial failed runs remain in
+audit-r2-partial-obligation-focused{,-current}.log; final nine-case green is
+audit-r2-partial-obligation-focused-final.log. These are fixture-model engineering
+tests, not real semantic evaluation. Complete API units passed 1044/1044 across
+90 files; strict typecheck, full lint and build passed. Complete affected
+integration passed 149/149 across four files (112.82 s,
+audit-r2-partial-obligation-integration.log). Focused cases are included in those
+scopes, not extra unique scenarios. Changed-file formatting and whitespace checks
+passed; no timeout or verification assertion was relaxed. Full check logs use
+audit-r2-partial-obligation-{typecheck,lint,all-units,build}.log.
+
+Security/performance: the classifier is pure and adds no DB/provider calls.
+Independent source groups and successful owner-approval submissions retain their
+existing resolution behavior. This does not physically erase memory, resume a
+pending mutation, complete unknown conditional requests or satisfy remaining
+Round 2 recovery, privacy, stress, fallback, replay and final acceptance work.
+Production remains BLOCKED; no paid/live call, merge or deployment.
+
 ### Earlier audit environment and checkpoints
 
 Remote reliability HEAD was verified with `git ls-remote` and fetched:
