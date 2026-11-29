@@ -4,6 +4,16 @@
 below distinguish product defects from incorrect test fixtures. All execution
 used the isolated audit checkout and disposable PostgreSQL/Redis services.
 
+R2-P02 reproduced deferral before composition whenever all proposed operations
+were rejected. An unsupported condition field also bypassed the strict action
+validator by throwing in the fused draft parser. Rejection now remains strict
+while a rendering-only clarification can pass normal composition, independent
+verification and frozen dispatch; it cannot execute a rejected operation or
+resolve the open request. A follow-up-turn regression prevents re-questioning
+older OPEN sources. Eight focused cases passed, including a negative reply
+verdict and contradictory names; final cumulative evidence remains tracked in
+the persistent report. Fixture-model success is not semantic acceptance.
+
 R2-J06 actual RED: three provider requests instead of two after a booking
 composition crash, because an earlier fallback notice outlived the recovered
 natural reply. Exact committed action coverage and current delivery state now

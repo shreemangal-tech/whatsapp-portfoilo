@@ -1401,6 +1401,29 @@ describe('P1 durable turn and context staging integration', () => {
                 },
           ),
         );
+      if (capability === 'REQUEST_OWNER') {
+        // Exercise the new response-only path, while deliberately withholding
+        // final approval. A denied action is never a successful owner handoff.
+        fetch
+          .mockResolvedValueOnce(
+            response({
+              units: [
+                {
+                  id: 'clarify-denied',
+                  spanIds: [span.id],
+                  evidenceIds: ['assistant-identity'],
+                  text: 'Which part of the published information would you like to clarify?',
+                },
+              ],
+            }),
+          )
+          .mockResolvedValueOnce(
+            response({
+              replyAccepted: false,
+              units: [{ id: 'clarify-denied', accepted: false }],
+            }),
+          );
+      }
       try {
         const models = new PortfolioTurnModelService(
           { client: db } as never,
@@ -1415,9 +1438,12 @@ describe('P1 durable turn and context staging integration', () => {
         expect(result?.candidates).toHaveLength(
           accepted && capability === 'NO_ACTION' && !unknownSpan ? 1 : 0,
         );
-        expect(result?.analysis.accepted).toHaveLength(
-          unknownSpan || capability === 'REQUEST_OWNER' ? 0 : 1,
-        );
+        expect(result?.analysis.accepted).toHaveLength(unknownSpan ? 0 : 1);
+        if (capability === 'REQUEST_OWNER')
+          expect(result?.analysis.accepted[0]).toMatchObject({
+            kind: 'CLARIFICATION',
+            action: { capability: 'NO_ACTION' },
+          });
         expect(
           await db.conversation.findUniqueOrThrow({
             where: { id: scope.conversationId },
@@ -1428,7 +1454,11 @@ describe('P1 durable turn and context staging integration', () => {
             where: { clinicId: scope.clinicId },
           }),
         ).toBe(0);
-        const expectedCalls = unknownSpan ? 1 : 2;
+        const expectedCalls = unknownSpan
+          ? 1
+          : capability === 'REQUEST_OWNER'
+            ? 4
+            : 2;
         expect(fetch).toHaveBeenCalledTimes(expectedCalls);
         const body = fetch.mock.calls[0]?.[1]?.body;
         if (typeof body !== 'string')

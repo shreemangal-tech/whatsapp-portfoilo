@@ -24,6 +24,15 @@ See the scenario, security/privacy and performance reports for remaining risks.
 
 ## Active runtime selection
 
+R2-P02 adds rendering-only clarification after strict proposal rejection and
+execution. It leaves the exact authorized plan intact; unsupported fields still
+fail the same strict action validator. Current privacy-visible unresolved spans
+may receive separately composed and independently verified questions, while
+older OPEN requests are retained without automatic re-questioning. Eight focused
+PostgreSQL cases passed. Real-model conditional understanding is not established
+by these fixtures; cumulative checks and remaining acceptance are tracked in the
+persistent report.
+
 R2-J06 reproduced duplicate confirmation delivery after result-only recovery:
 an existing utility notice remained pending after the natural reply was sent.
 The existing delivery reconciler now uses exact relational reply/action evidence

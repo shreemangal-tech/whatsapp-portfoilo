@@ -12,7 +12,16 @@ clean worktree; previous source checkpoint a06c489 is preserved. The previous
 goal work made implementation and verification progress; no task is marked
 complete merely because earlier local checks passed. Paid calls, production
 access, live messaging, destructive retention changes, merge and deployment
-remain prohibited. Full Round 2 scope remains active in priority order.
+remain prohibited.
+
+Latest closing instruction: finish the current clarification and pending-booking
+recovery fixes, preserve the four metering safety assertions, complete remaining
+memory crash cases, run cumulative regressions and close Round 2 with accurate
+remaining limitations and acceptance blockers. Additional architecture/features
+and repository cleanup are out of scope. Groq work belongs to the separate
+codex/groq-provider-integration branch / PR #16 and is not duplicated here.
+Earlier broader audit deliverables remain visible below; unfinished work will
+be disclosed rather than labelled complete at closure.
 
 ### R2-J01 — atomic authorized source ledger (implementation checkpoint)
 
@@ -661,6 +670,91 @@ crash cases, the complete replay driver, cumulative release checks, all eight
 reports and the explicit blocker inventory remain active. This checkpoint does
 not establish live model/Meta acceptance or production readiness. No paid call,
 production operation, cleanup, merge or deployment was performed.
+
+### R2-P02 — verified clarification for unexecutable proposals (normal-turn checkpoint)
+
+Starting verified HEAD: dcbdc18 (R2-J06). Actual RED: five signed-turn cases
+retained OPEN obligations and made no mutation, but exited after analysis/action
+rejection without composing or verifying a useful response
+(audit-r2-clarification-source-red.log). Structural conflicts, unavailable
+references, independently rejected authorization and an informational/action
+compound all reproduced the early-return path. The negative reply-verdict case
+also proved the verifier was never reached. One initial compound fixture had
+two sentence spans instead of the intended shared span; its source was corrected
+before that five-case root reproduction. No production span rule changed.
+
+Another actual failure in the expanded matrix: an unsupported condition field
+threw in the fused draft parser before the normal strict action validator could
+reject it. The provider JSON schema remains strict. At the local boundary only,
+raw analysis now reaches that same strict validator, which rejects unsupported
+operations/fields and retains their sources; no unknown action becomes valid.
+
+After all execution stages, a rendering-only ledger appends NO_ACTION /
+CLARIFICATION for currently visible unresolved source spans. It neither alters
+the exact authorized plan nor restores a receipt or action input. Rejected
+initial success wording is discarded. The existing bounded composition,
+literal/evidence checks, independent exact-envelope verifier, frozen dispatch
+guard and non-resolving obligation classification remain mandatory. Supported
+information may accompany a clarification, but that compound source stays OPEN.
+The action verifier instruction explicitly rejects extraction that drops a
+customer's condition or assumes another action succeeded. Conditions outside
+the supported typed operations remain non-executable and require clarification;
+the existing atomic reschedule/resource/dependency behavior is preserved.
+
+An actual follow-up-turn RED exposed over-broad clarification of older OPEN
+sources (audit-r2-clarification-history-source-red.log). The rendering scope now
+contains only the current turn's privacy-visible inputs. Older obligations stay
+intact without automatically being re-asked. The initial history fixture used an
+incorrect Prisma model name; it was corrected before reproducing this root.
+
+The first complete affected run failed 4/199 in the existing metering matrix:
+clarification also attempted to cover an omitted current fragment and a foreign
+proposal. Rendering eligibility now additionally requires an actual proposal
+source hint intersected with the trusted current/visible span set. These hints
+grant no action authority; the strict action validator is unchanged. Original
+foreign-span and ordinary informational metering behavior is preserved. The
+denied REQUEST_OWNER fixture now supplies the new composition and independent
+verification stages, with the replacement question explicitly rejected; its
+four calls are fully metered and it still neither notifies the owner nor emits
+a candidate. All four focused metering cases passed
+(audit-r2-clarification-metering-green.log). The final complete affected rerun
+passed 199/199 across five files in 171.13 s
+(audit-r2-clarification-final-integration.log). API units passed 1067/1067 across
+91 files (audit-r2-clarification-final-units.log). Do not count the earlier failed
+broad run as passing.
+
+Current evidence: eight focused PostgreSQL cases passed, including conflicting
+names, unsupported schema/reference, independent authorization rejection,
+rejected final wording, supported information alongside a blocked operation,
+and a later current turn with an older OPEN request. Actual appointments/facts
+remain zero; approved replies pass the real outbound worker and signed delivery
+without resolving the clarification request. Unit checks cover rendering-only
+authority, source coverage and ID collisions. Actual request token limits sum
+to at most the unchanged 6500-token reservation; reply verification retains its
+1500-token limit. Without mutation proposals or tool results, the extra
+composition is bounded to 1000 tokens so the existing optional partial
+verification can still fit. The common 25-second
+deadline, quota and action authorizer are unchanged. The first final lint found
+that a null check on redacted input text was ineffective because that field is
+a string. Eligibility now excludes the existing erasure placeholder, shared as
+a constant with ContextBuilder; no text/chronology/security policy changes.
+Final typecheck/lint/build passed. After that correction, all 17 focused
+clarification/metering/erasure boundary cases passed across three files
+(audit-r2-clarification-boundaries.log). Final changed-file formatting passed;
+the API unit rerun again passed 1067/1067 in 26.65 s before commit.
+
+The pending-stage recovery branch still returns no reply when fresh independent
+authorization rejects its uncommitted booking set. A follow-up clarification
+checkpoint must preserve the already committed memory result while keeping
+every denied/pending operation non-executable; that behavior is not yet claimed.
+
+These fixtures prove server control flow, not real-model semantic interpretation
+or meaningfulness across the 266-case corpus. Real-model acceptance remains
+unperformed and unauthorized. Remaining memory-specific crash cases, fallback
+and chronology/concurrency roots, reusable corpus driver, privacy/retention,
+final workspace checks, eight-report reconciliation and blocker inventory are
+still active. Production remains BLOCKED; no paid/live/production operation,
+cleanup, merge or deployment was performed.
 
 ### Earlier audit environment and checkpoints
 

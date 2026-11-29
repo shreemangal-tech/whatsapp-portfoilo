@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   validateAnalysis,
   unitCoversIntentSegments,
+  withUnresolvedClarifications,
   type AnalysisReferences,
 } from './analysis-contract.js';
 
@@ -27,6 +28,45 @@ const segment = {
 };
 
 describe('Generic analyzer proposal boundary', () => {
+  it('renders unresolved source as non-executable clarification without changing the authorized plan', () => {
+    const original = validateAnalysis(
+      { segments: [{ ...segment, id: 'server-clarification-0' }] },
+      known,
+    );
+    const rendered = withUnresolvedClarifications(original, new Set(['s2']));
+    expect(original).toEqual({
+      accepted: [{ ...segment, id: 'server-clarification-0' }],
+      unresolvedSpanIds: ['s2'],
+    });
+    expect(rendered.accepted).toHaveLength(2);
+    expect(rendered.accepted[0]).toBe(original.accepted[0]);
+    expect(rendered.accepted[1]).toMatchObject({
+      id: 'server-clarification-1',
+      spanIds: ['s2'],
+      kind: 'CLARIFICATION',
+      action: { capability: 'NO_ACTION' },
+    });
+    expect(rendered.accepted[1]?.action).not.toHaveProperty('input');
+    expect(rendered.unresolvedSpanIds).toEqual(['s2']);
+    expect(withUnresolvedClarifications(original, new Set(['s1']))).toBe(
+      original,
+    );
+    expect(
+      unitCoversIntentSegments(
+        rendered.accepted,
+        { spanIds: ['s2'], evidenceIds: ['assistant-identity'] },
+        [],
+      ),
+    ).toBe(true);
+    expect(
+      unitCoversIntentSegments(
+        rendered.accepted,
+        { spanIds: ['s1', 's2'], evidenceIds: ['assistant-identity'] },
+        [],
+      ),
+    ).toBe(false);
+  });
+
   it('accepts known references only and retains all uncovered spans', () => {
     expect(validateAnalysis({ segments: [segment] }, known)).toEqual({
       accepted: [segment],

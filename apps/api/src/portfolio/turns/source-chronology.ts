@@ -1,5 +1,7 @@
 import type { Prisma } from '@clinic/database';
 
+export const memoryRedactedSource = '[memory-redacted source]';
+
 export interface MessageChronology {
   id: string;
   createdAt: Date;

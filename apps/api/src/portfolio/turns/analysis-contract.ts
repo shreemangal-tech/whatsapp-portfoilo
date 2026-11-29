@@ -121,6 +121,41 @@ export interface ResponseAnalysis {
   }[];
   unresolvedSpanIds: string[];
 }
+
+/** Rendering only, after execution. Rejection never becomes action authority or fulfilment. */
+export function withUnresolvedClarifications(
+  analysis: ResponseAnalysis,
+  eligibleSourceSpans: ReadonlySet<string>,
+): ResponseAnalysis {
+  const unresolved = [...new Set(analysis.unresolvedSpanIds)].filter((id) =>
+    eligibleSourceSpans.has(id),
+  );
+  if (!unresolved.length) return analysis;
+  const ids = new Set(analysis.accepted.map((segment) => segment.id));
+  let sequence = 0;
+  const clarifications: ResponseAnalysis['accepted'] = unresolved.map(
+    (spanId) => {
+      let id: string;
+      do {
+        id = `server-clarification-${String(sequence++)}`;
+      } while (ids.has(id));
+      ids.add(id);
+      return {
+        id,
+        spanIds: [spanId],
+        kind: 'CLARIFICATION',
+        topic:
+          'Clarify the unresolved request using its source and current evidence',
+        evidenceRefs: ['assistant-identity'],
+        action: { capability: 'NO_ACTION' },
+      };
+    },
+  );
+  return {
+    accepted: [...analysis.accepted, ...clarifications],
+    unresolvedSpanIds: analysis.unresolvedSpanIds,
+  };
+}
 export interface AnalysisReferences extends ActionResourceReferences {
   spans: ReadonlySet<string>;
   evidence: ReadonlySet<string>;

@@ -4,7 +4,10 @@ import { replaySignedMetaInput } from './helpers/signed-meta-replay.js';
 import { withTenantTransaction } from '../src/database/tenant-transaction-context.js';
 import { TurnGroupInputError } from '../src/portfolio/turns/grouping-policy.js';
 import { actionJournalSchema } from '../src/portfolio/turns/turn-action-journal.js';
-import { validateAnalysis } from '../src/portfolio/turns/analysis-contract.js';
+import {
+  validateAnalysis,
+  type ResponseAnalysis,
+} from '../src/portfolio/turns/analysis-contract.js';
 import {
   turnContextEvidence,
   turnAnalysisReferences,
@@ -152,6 +155,8 @@ class RecordingMetaHttpClient implements MetaHttpClient {
 }
 
 interface AnalyzerTurnInput {
+  analysis?: ResponseAnalysis;
+  validatedAnalysis?: ResponseAnalysis;
   customerIdentity: { name: string | null };
   nonResolvingSpanIds?: string[];
   proposedActions?: { id: string }[];
@@ -1443,6 +1448,250 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     ).toBe(0);
     expect(provider).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    'structural-conflict',
+    'unsupported-schema',
+    'contradictory-memory',
+    'unsupported-reference',
+    'authorization-rejected',
+    'reply-rejected',
+    'mixed-information',
+    'prior-open-request',
+  ] as const)(
+    'clarifies an unexecutable request without mutation or obligation loss (%s)',
+    async (mode) => {
+      const biz = await setupBusiness({ mode: 'INSTANT' });
+      const question =
+        mode === 'contradictory-memory'
+          ? 'Which name should I use?'
+          : 'Should I wait for the owner to confirm your requirement before starting the appointment?';
+      const sourceText =
+        mode === 'contradictory-memory'
+          ? 'My name is Asha and my name is Neel.'
+          : (mode === 'mixed-information'
+              ? 'Tell me the business name and '
+              : '') +
+            'Start an appointment only if the owner has confirmed my requirement.';
+      const text =
+        mode === 'mixed-information'
+          ? `Booking Actions Studio. ${question}`
+          : question;
+      const stages: string[] = [];
+      const model = stubOpenRouter((schemaName, input) => {
+        stages.push(schemaName);
+        const span = must(input.spans[0]);
+        if (schemaName === 'portfolio_turn_analysis') {
+          if (mode === 'contradictory-memory')
+            return {
+              analysis: {
+                segments: ['Asha', 'Neel'].map((quote, index) => ({
+                  id: `name-${String(index)}`,
+                  spanIds: [span.id],
+                  topic: 'Conflicting customer names',
+                  kind: 'ACTION',
+                  evidenceRefs: ['assistant-identity'],
+                  action: {
+                    capability: 'RECORD_MEMORY',
+                    input: {
+                      field: 'customerName',
+                      sourceSpanId: span.id,
+                      messageId: span.messageId,
+                      startUtf16: sourceText.indexOf(quote),
+                      endUtf16: sourceText.indexOf(quote) + quote.length,
+                      quote,
+                    },
+                  },
+                })),
+              },
+              units: [],
+            };
+          const segment = {
+            id: 'start',
+            spanIds: [span.id],
+            topic: 'Conditional appointment request',
+            kind: 'ACTION',
+            evidenceRefs: ['business-profile'],
+            action: {
+              capability: 'START_BOOKING',
+              input: {
+                meetingTypeRef:
+                  mode === 'unsupported-reference'
+                    ? 'unpublished-type'
+                    : biz.typeId,
+                ...(mode === 'unsupported-schema'
+                  ? { condition: 'owner-confirmed' }
+                  : {}),
+              },
+            },
+          };
+          return {
+            analysis: {
+              segments: [
+                segment,
+                ...(mode === 'unsupported-reference' ||
+                mode === 'authorization-rejected'
+                  ? []
+                  : [{ ...segment, id: 'conflicting-start' }]),
+                ...(mode === 'mixed-information'
+                  ? [
+                      {
+                        ...segment,
+                        id: 'identity',
+                        kind: 'QUESTION',
+                        action: { capability: 'NO_ACTION', input: {} },
+                      },
+                    ]
+                  : []),
+              ],
+            },
+            // A rejected proposal's answer must not be reused as a clarification.
+            units: [
+              {
+                id: 'unsafe-initial',
+                spanIds: [span.id],
+                evidenceIds: ['assistant-identity'],
+                text: 'Everything is completed.',
+              },
+            ],
+          };
+        }
+        if (schemaName === 'portfolio_turn_composition') {
+          expect(input.actionResults ?? []).toHaveLength(0);
+          expect(input.memoryActionResults ?? []).toHaveLength(0);
+          expect(input.nonResolvingSpanIds).toEqual([span.id]);
+          expect(input.analysis?.accepted).toEqual([
+            expect.objectContaining({
+              spanIds: [span.id],
+              kind: 'CLARIFICATION',
+              action: { capability: 'NO_ACTION' },
+            }),
+          ]);
+          return {
+            units: [
+              {
+                id: 'clarification',
+                spanIds: [span.id],
+                evidenceIds:
+                  mode === 'mixed-information'
+                    ? ['assistant-identity', 'business-profile']
+                    : ['assistant-identity'],
+                text,
+              },
+            ],
+          };
+        }
+        expect(schemaName).toBe('portfolio_turn_verification');
+        expect(input.nonResolvingSpanIds).toEqual([span.id]);
+        return {
+          replyAccepted: mode !== 'reply-rejected',
+          units: [{ id: 'clarification', accepted: mode !== 'reply-rejected' }],
+        };
+      }, mode !== 'authorization-rejected');
+      if (mode === 'prior-open-request') {
+        const prior = await ingestAndProcessTurn(biz, sourceText);
+        const message = must(prior.outbound);
+        await app
+          .get(OutboundMessageProcessor)
+          .process(must(outboundQueue.jobs.get(message.id)));
+        await deliverMessage(
+          biz,
+          await db.client.message.findUniqueOrThrow({
+            where: { id: message.id },
+          }),
+        );
+        expect(
+          await db.client.responseObligation.count({
+            where: { clinicId: biz.clinicId, state: 'OPEN' },
+          }),
+        ).toBe(1);
+        model.mockClear();
+        stages.length = 0;
+      }
+      const turnInput = await ingestAndProcessTurn(biz, sourceText);
+      const binding = await db.client.conversationTurnInput.findFirstOrThrow({
+        where: {
+          clinicId: biz.clinicId,
+          conversationId: turnInput.conversationId,
+          message: { providerMessageId: turnInput.eventId },
+        },
+      });
+      const turn = await db.client.conversationTurn.findUniqueOrThrow({
+        where: { id: binding.turnId },
+      });
+      expect(
+        await db.client.portfolioMeeting.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(0);
+      expect(
+        await db.client.customerMemoryFact.count({
+          where: { clinicId: biz.clinicId },
+        }),
+      ).toBe(0);
+      expect(
+        await db.client.conversation.findUniqueOrThrow({
+          where: { id: turnInput.conversationId },
+        }),
+      ).not.toMatchObject({ botContextJson: { stage: 'SELECT_DATE' } });
+      expect(
+        await db.client.responseObligation.findMany({
+          where: { clinicId: biz.clinicId, sourceTurnId: turn.id },
+        }),
+      ).toEqual([expect.objectContaining({ state: 'OPEN' })]);
+      if (mode === 'reply-rejected') expect(turnInput.outbound).toBeNull();
+      else {
+        const reply = must(
+          turnInput.outbound,
+          'Expected verified clarification',
+        );
+        expect(reply.textBody).toBe(text);
+        await app
+          .get(OutboundMessageProcessor)
+          .process(must(outboundQueue.jobs.get(reply.id)));
+        const sent = await db.client.message.findUniqueOrThrow({
+          where: { id: reply.id },
+        });
+        await deliverMessage(biz, sent);
+        expect(
+          await db.client.responseObligation.findMany({
+            where: { clinicId: biz.clinicId, sourceTurnId: turn.id },
+          }),
+        ).toEqual([expect.objectContaining({ state: 'OPEN' })]);
+        expect(
+          await db.client.portfolioObligationEnvelope.count({
+            where: { clinicId: biz.clinicId, messageId: reply.id },
+          }),
+        ).toBe(0);
+        expect(metaHttp.requests).toHaveLength(
+          mode === 'prior-open-request' ? 2 : 1,
+        );
+        if (mode === 'prior-open-request')
+          expect(
+            await db.client.responseObligation.count({
+              where: { clinicId: biz.clinicId, state: 'OPEN' },
+            }),
+          ).toBe(2);
+      }
+      expect(stages).toEqual([
+        'portfolio_turn_analysis',
+        'portfolio_turn_composition',
+        'portfolio_turn_verification',
+      ]);
+      expect(model).toHaveBeenCalledTimes(
+        mode === 'authorization-rejected' ? 4 : 3,
+      );
+      const limits = model.mock.calls.map(([, init]) => {
+        if (typeof init?.body !== 'string')
+          throw new Error('Expected model JSON');
+        return (JSON.parse(init.body) as { max_tokens: number }).max_tokens;
+      });
+      expect(limits.reduce((sum, limit) => sum + limit, 0)).toBeLessThanOrEqual(
+        6500,
+      );
+      expect(limits.at(-1)).toBe(1500);
+    },
+  );
 
   it('uses existing server greeting without any provider call for a standalone identity question', async () => {
     const biz = await setupBusiness({ mode: 'INSTANT' });

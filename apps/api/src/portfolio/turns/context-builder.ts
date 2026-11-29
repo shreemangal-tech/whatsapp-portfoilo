@@ -2,6 +2,7 @@ import { hasStoredActionResults } from './turn-action-authorization.js';
 import {
   isSourceAfterErasure,
   loadSourceArrivals,
+  memoryRedactedSource,
 } from './source-chronology.js';
 import { ObjectiveHistorySearch } from '../objectives/objective-history-search.js';
 import { createHash } from 'node:crypto';
@@ -593,7 +594,7 @@ export class ContextBuilder {
         // Redact against the full source: a span may contain only part of a
         // phone or email split across boundaries. Preserve the server span ID.
         excerpt: !sourceVisibility.get(row.sourceMessageId)
-          ? '[memory-redacted source]'
+          ? memoryRedactedSource
           : redactConversationContacts(text) === text
             ? excerpt
             : '[contact-redacted source]',
@@ -740,7 +741,7 @@ export class ContextBuilder {
         receivedAt,
         text: sourceVisibility.get(id)
           ? redactConversationContacts(text)
-          : '[memory-redacted source]',
+          : memoryRedactedSource,
       })),
       warnings: conflictKeys.size
         ? ['MEMORY_CONFLICT_REQUIRES_CLARIFICATION']
