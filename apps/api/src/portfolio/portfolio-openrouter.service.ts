@@ -53,7 +53,7 @@ import {
   finishPortfolioAiAttempt,
   generationCompletionLimit,
   reservePortfolioAiAttempt,
-  verificationCompletionLimit,
+  activeVerificationCompletionLimit,
   type PortfolioAiCallOutcome,
   type PortfolioAiReplyOutcome,
   type PortfolioAiUsage,
@@ -1004,7 +1004,11 @@ export async function requestStructuredAnswer(
     signal.throwIfAborted();
     if (!response.ok) {
       if (groq)
-        recordGroqFailure(key, response.status, response.headers.get('retry-after'));
+        recordGroqFailure(
+          key,
+          response.status,
+          response.headers.get('retry-after'),
+        );
       outcome =
         response.status === 429
           ? 'rate_limited'
@@ -1069,7 +1073,9 @@ export async function requestStructuredAnswer(
       return null;
     }
     outcome = 'response_received';
-    return groq ? restoreGroqOptionals(result, format.json_schema.schema) : result;
+    return groq
+      ? restoreGroqOptionals(result, format.json_schema.schema)
+      : result;
   } finally {
     const metrics = {
       stage,
@@ -1793,11 +1799,14 @@ async function generateBusinessAnswer(
 
     // Generation must not consume the verifier's entire time allowance.
     signal = AbortSignal.timeout(timeoutMs);
+    const verificationModel =
+      selectedPortfolioAiProvider() === 'groq'
+        ? portfolioAiSetting('verifier')
+        : model;
+    if (!verificationModel) return { answer: null, outcome: 'provider_error' };
     const verdict = await requestStructuredAnswer(
       key,
-      selectedPortfolioAiProvider() === 'groq'
-        ? (portfolioAiSetting('verifier') ?? model)
-        : model,
+      verificationModel,
       signal,
       verificationFormat,
       workflow ? WORKFLOW_VERIFICATION_INSTRUCTIONS : verificationInstructions,
@@ -1836,7 +1845,7 @@ async function generateBusinessAnswer(
         intentCatalog: intents,
         facts: candidates,
       },
-      verificationCompletionLimit,
+      activeVerificationCompletionLimit(),
       captureCall,
     );
     const verified = verificationSchema.safeParse(verdict);
@@ -2221,7 +2230,7 @@ export class PortfolioOpenRouterService {
               prepared.candidates.length,
               prepared.sanitized.length,
               customerRequestSegments(prepared.sanitized).length,
-            ) + verificationCompletionLimit,
+            ) + activeVerificationCompletionLimit(),
           );
       if (!answer && !attempt) failureReason = 'budget_unavailable';
       if (attempt) {

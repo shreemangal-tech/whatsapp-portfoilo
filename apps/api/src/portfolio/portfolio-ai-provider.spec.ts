@@ -1,0 +1,245 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  groqCooldown,
+  groqWireSchema,
+  portfolioAiSetting,
+  recordGroqFailure,
+  restoreGroqOptionals,
+  selectedPortfolioAiProvider,
+} from './portfolio-ai-provider.js';
+import { requestStructuredAnswer } from './portfolio-openrouter.service.js';
+import { activeVerificationCompletionLimit } from './portfolio-ai-budget.js';
+import { z } from 'zod';
+import { analysisSchema } from './turns/analysis-contract.js';
+
+const schema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['status'],
+  properties: {
+    status: { type: 'string' },
+    note: { type: 'string' },
+  },
+};
+const format = {
+  type: 'json_schema',
+  json_schema: { name: 'provider_fixture', strict: true, schema },
+} as const;
+function groq() {
+  vi.stubEnv('AI_PROVIDER', 'groq');
+  vi.stubEnv('GROQ_ZDR_CONFIRMED', 'true');
+  vi.stubEnv('GROQ_FREE_TIER_CONFIRMED', 'true');
+  vi.stubEnv('GROQ_API_KEY', 'fixture-groq-key');
+  vi.stubEnv('GROQ_MODEL', 'openai/gpt-oss-120b');
+  vi.stubEnv('GROQ_VERIFIER_MODEL', 'openai/gpt-oss-20b');
+}
+function response(content: object) {
+  return new Response(
+    JSON.stringify({
+      choices: [
+        { finish_reason: 'stop', message: { content: JSON.stringify(content) } },
+      ],
+      usage: { prompt_tokens: 20, completion_tokens: 30 },
+    }),
+    { status: 200 },
+  );
+}
+function request(key = 'fixture-groq-key', meter = vi.fn()) {
+  return requestStructuredAnswer(
+    key,
+    'openai/gpt-oss-120b',
+    new AbortController().signal,
+    format,
+    'Synthetic fixture only.',
+    { sample: 'fixture' },
+    512,
+    meter,
+  );
+}
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe('AI provider selection and privacy', () => {
+  it('defaults to the original OpenRouter configuration', () => {
+    vi.stubEnv('AI_PROVIDER', '');
+    vi.stubEnv('OPENROUTER_API_KEY', 'fixture-openrouter-key');
+    expect(selectedPortfolioAiProvider()).toBe('openrouter');
+    expect(portfolioAiSetting('key')).toBe('fixture-openrouter-key');
+    expect(activeVerificationCompletionLimit()).toBe(40);
+  });
+
+  it('selects Groq without falling back to OpenRouter on missing privacy or key', () => {
+    groq();
+    vi.stubEnv('OPENROUTER_API_KEY', 'fixture-openrouter-key');
+    expect(portfolioAiSetting('key')).toBe('fixture-groq-key');
+    expect(portfolioAiSetting('verifier')).toBe('openai/gpt-oss-20b');
+    expect(activeVerificationCompletionLimit()).toBe(512);
+    vi.stubEnv('GROQ_ZDR_CONFIRMED', 'false');
+    expect(portfolioAiSetting('key')).toBeUndefined();
+    vi.stubEnv('AI_PROVIDER', 'unknown');
+    expect(selectedPortfolioAiProvider()).toBeNull();
+    expect(portfolioAiSetting('key')).toBeUndefined();
+  });
+
+  it('makes no network request if Groq privacy has not been attested', async () => {
+    groq();
+    vi.stubEnv('GROQ_ZDR_CONFIRMED', 'false');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(request()).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('uses the fixed Groq endpoint and strict schema without OpenRouter-only fields', async () => {
+    groq();
+    const fetchMock = vi.fn().mockResolvedValue(
+      response({ status: 'ok', note: null }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const meter = vi.fn();
+    await expect(request('fixture-groq-key', meter)).resolves.toEqual({
+      status: 'ok',
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const call = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(call[0]).toBe('https://api.groq.com/openai/v1/chat/completions');
+    const payload: unknown = JSON.parse(String(call[1].body));
+    expect(payload).toMatchObject({
+      model: 'openai/gpt-oss-120b',
+      max_completion_tokens: 512,
+      reasoning_effort: 'low',
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          strict: true,
+          schema: { required: ['status', 'note'] },
+        },
+      },
+    });
+    expect(payload).not.toHaveProperty('provider');
+    expect(payload).not.toHaveProperty('usage');
+    expect(payload).not.toHaveProperty('max_tokens');
+    expect(meter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: 'response_received',
+        usage: { prompt_tokens: 20, completion_tokens: 30 },
+      }),
+    );
+  });
+
+  it('preserves OpenRouter request fields and original schema', async () => {
+    vi.stubEnv('AI_PROVIDER', 'openrouter');
+    const fetchMock = vi.fn().mockResolvedValue(response({ status: 'ok' }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(request('fixture-openrouter-key')).resolves.toEqual({
+      status: 'ok',
+    });
+    const call = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(call[0]).toBe('https://openrouter.ai/api/v1/chat/completions');
+    const payload: unknown = JSON.parse(String(call[1].body));
+    expect(payload).toMatchObject({
+      max_tokens: 512,
+      provider: {
+        data_collection: 'deny',
+        require_parameters: true,
+        zdr: true,
+      },
+      response_format: format,
+    });
+    expect(payload).not.toHaveProperty('max_completion_tokens');
+  });
+
+  it('blocks repeated auth failures without switching providers', async () => {
+    groq();
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(null, { status: 401 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(request('auth-failure-fixture')).resolves.toBeNull();
+    await expect(request('auth-failure-fixture')).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});
+
+describe('strict schema adaptation', () => {
+  it('restores only optional nulls; preserves unknown and required null fields', () => {
+    const original = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        requiredNullable: { type: ['string', 'null'] },
+        optional: { type: 'string' },
+      },
+      required: ['requiredNullable'],
+    };
+    expect(groqWireSchema(original)).toMatchObject({
+      required: ['requiredNullable', 'optional'],
+      properties: {
+        optional: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+      },
+    });
+    expect(
+      restoreGroqOptionals(
+        { requiredNullable: null, optional: null, unknown: null },
+        original,
+      ),
+    ).toEqual({ requiredNullable: null, unknown: null });
+    expect(original.required).toEqual(['requiredNullable']);
+  });
+
+  it('supports the real V2 discriminated action schema and retains original validation', () => {
+    const original = z.toJSONSchema(analysisSchema);
+    const adapted = groqWireSchema(original);
+    expect(JSON.stringify(adapted)).not.toContain('"oneOf"');
+    const candidate = {
+      segments: [
+        {
+          id: 'segment',
+          spanIds: ['span'],
+          topic: 'Customer memory',
+          kind: 'ACTION',
+          evidenceRefs: [],
+          action: {
+            capability: 'RECORD_MEMORY',
+            input: {
+              field: 'businessName',
+              sourceSpanId: 'span',
+              messageId: 'message',
+              startUtf16: 0,
+              endUtf16: 4,
+              quote: 'Test',
+              inquiryRef: null,
+              objectiveSegmentRef: null,
+            },
+          },
+        },
+      ],
+    };
+    expect(analysisSchema.safeParse(restoreGroqOptionals(candidate, original)).success).toBe(true);
+    const segment = candidate.segments[0];
+    if (!segment) throw new Error('Missing fixture segment');
+    segment.action.input.sourceSpanId = '';
+    expect(analysisSchema.safeParse(restoreGroqOptionals(candidate, original)).success).toBe(false);
+  });
+
+  it('does not convert arbitrary open objects or overlapping oneOf unions', () => {
+    expect(() =>
+      groqWireSchema({ type: 'object', additionalProperties: true }),
+    ).toThrow('GROQ_OPEN_OBJECT_SCHEMA');
+    expect(() =>
+      groqWireSchema({ oneOf: [{ type: 'string' }, { type: 'string' }] }),
+    ).toThrow('GROQ_UNSUPPORTED_SCHEMA_UNION');
+  });
+
+  it('honors retry-after and bounds transient cooldowns', () => {
+    recordGroqFailure('rate-fixture', 429, '30', 1000);
+    expect(groqCooldown('rate-fixture', 30_999)?.outcome).toBe('rate_limited');
+    expect(groqCooldown('rate-fixture', 31_000)).toBeUndefined();
+    recordGroqFailure('auth-fixture', 401, null, 1000);
+    expect(groqCooldown('auth-fixture', 2000)?.outcome).toBe('provider_rejected');
+    expect(groqCooldown('other-key', 2000)).toBeUndefined();
+  });
+});

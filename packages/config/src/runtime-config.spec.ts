@@ -43,3 +43,42 @@ describe('role-aware runtime configuration', () => {
     ).toThrow('MAIL_API_KEY');
   });
 });
+
+describe('explicit AI provider configuration', () => {
+  const worker = {
+    AUTH_SECRET: 'x'.repeat(32),
+    DATABASE_URL: 'postgresql://db/app',
+    REDIS_URL: 'redis://redis:6379',
+    TOKEN_ENCRYPTION_KEY: 'private-value',
+  };
+  const groq = {
+    ...worker,
+    AI_PROVIDER: 'groq',
+    GROQ_API_KEY: 'fixture-key',
+    GROQ_MODEL: 'openai/gpt-oss-120b',
+    GROQ_ANALYZER_MODEL: 'openai/gpt-oss-120b',
+    GROQ_VERIFIER_MODEL: 'openai/gpt-oss-20b',
+    GROQ_ZDR_CONFIRMED: 'true',
+    GROQ_FREE_TIER_CONFIRMED: 'true',
+  };
+
+  it('keeps legacy installations valid without Groq settings', () => {
+    expect(() => parseRuntimeConfig('WORKER', worker)).not.toThrow();
+  });
+
+  it('requires explicit Groq credentials, models and policy attestations', () => {
+    expect(() => parseRuntimeConfig('WORKER', groq)).not.toThrow();
+    expect(() =>
+      parseRuntimeConfig('WORKER', { ...groq, GROQ_ZDR_CONFIRMED: 'false' }),
+    ).toThrow('operator-confirmed ZDR');
+    expect(() =>
+      parseRuntimeConfig('WORKER', { ...groq, GROQ_FREE_TIER_CONFIRMED: 'false' }),
+    ).toThrow('Free tier');
+    expect(() =>
+      parseRuntimeConfig('WORKER', { ...groq, GROQ_VERIFIER_MODEL: '' }),
+    ).toThrow('analyzer and verifier');
+    expect(() =>
+      parseRuntimeConfig('WORKER', { ...groq, AI_PROVIDER: 'typo' }),
+    ).toThrow('AI_PROVIDER');
+  });
+});

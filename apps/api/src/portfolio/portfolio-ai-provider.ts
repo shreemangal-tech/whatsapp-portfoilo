@@ -68,6 +68,11 @@ export function groqWireSchema(schema: object): object {
     if (Array.isArray(value)) return value.map(visit);
     const node = record(value);
     if (!node) return value;
+    if (node.$ref !== undefined) {
+      // Domain schemas currently inline their objects; do not silently
+      // normalize optional fields through an unhandled reference.
+      throw new Error('GROQ_UNSUPPORTED_SCHEMA_REF');
+    }
     const result: JsonRecord = { ...node };
     // Zod emits a dialect marker and discriminated oneOf branches. The
     // current action union is mutually exclusive by its capability literal.
@@ -158,7 +163,9 @@ export function restoreGroqOptionals(value: unknown, schema: object): unknown {
       // Only descend into an unambiguous object/array branch of a nullable
       // union. Otherwise leave it to the existing domain validator.
       const kind = Array.isArray(input) ? 'array' : inputRecord ? 'object' : '';
-      const matching = branches.filter((branch) => record(branch)?.type === kind);
+      const matching = branches.filter(
+        (branch) => record(branch)?.type === kind,
+      );
       return matching.length === 1 ? visit(input, matching[0]) : input;
     }
     if (Array.isArray(input)) {
@@ -197,7 +204,10 @@ function credentialId(key: string): string {
 /** Per-process circuit guard; Groq still enforces organization-wide quotas.
  * No background retry loop, provider fallback or blocking sleep.
  */
-export function groqCooldown(key: string, now = Date.now()): Cooldown | undefined {
+export function groqCooldown(
+  key: string,
+  now = Date.now(),
+): Cooldown | undefined {
   const id = credentialId(key);
   const entry = cooldowns.get(id);
   if (entry && entry.until > now) return entry;

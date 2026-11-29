@@ -1,4 +1,7 @@
-import { portfolioAiSetting, selectedPortfolioAiProvider } from './portfolio-ai-provider.js';
+import {
+  portfolioAiSetting,
+  selectedPortfolioAiProvider,
+} from './portfolio-ai-provider.js';
 import {
   Injectable,
   Logger,
@@ -413,11 +416,17 @@ export class PortfolioLeadIntelligenceService
     const key = portfolioAiSetting('key', read);
     const model = portfolioAiSetting('lead', read);
     if (!key || !model) return;
+    const groq = selectedPortfolioAiProvider() === 'groq';
+    const verifier = groq ? portfolioAiSetting('verifier', read) : model;
+    if (!verifier) return;
+    const extractionTokens = groq ? 768 : 330;
+    const verificationTokens = groq ? 512 : 55;
     const attempt = await reservePortfolioAiAttempt(
       this.database.client,
       clinicId,
       conversationId,
       'LEAD_ANALYSIS',
+      groq ? extractionTokens + verificationTokens : undefined,
     );
     if (!attempt) return;
     const usage: PortfolioAiUsage = {
@@ -457,7 +466,7 @@ export class PortfolioLeadIntelligenceService
         outputFormat,
         extractionInstructions,
         { customerMessages: messages },
-        330,
+        extractionTokens,
         report,
       );
       const lead = validateLeadExtraction(raw, messages);
@@ -468,14 +477,12 @@ export class PortfolioLeadIntelligenceService
       if (lead.isLead) {
         const verified = await requestStructuredAnswer(
           key,
-          selectedPortfolioAiProvider() === 'groq'
-            ? (portfolioAiSetting('verifier', read) ?? model)
-            : model,
+          verifier,
           AbortSignal.timeout(8_000),
           validationFormat,
           validationInstructions,
           { customerMessages: messages, extractedLead: lead },
-          55,
+          verificationTokens,
           report,
         );
         const verdict = verificationSchema.safeParse(verified);
