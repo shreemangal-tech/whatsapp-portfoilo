@@ -172,6 +172,30 @@ describe('AI provider selection and privacy', () => {
 });
 
 describe('strict schema adaptation', () => {
+  it('supplies the exact Groq wire schema as instructions without moving customer data', async () => {
+    groq();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(response({ status: 'ok', note: null }));
+    vi.stubGlobal('fetch', fetchMock);
+    await request();
+    const call = fetchMock.mock.calls[0] as [string, RequestInit];
+    if (typeof call[1].body !== 'string') throw new Error('Expected JSON body');
+    const payload: unknown = JSON.parse(call[1].body);
+    expect(payload).toMatchObject({
+      messages: [
+        {
+          role: 'system',
+          content: expect.stringContaining(JSON.stringify(groqWireSchema(schema))),
+        },
+        { role: 'user', content: JSON.stringify({ sample: 'fixture' }) },
+      ],
+      response_format: {
+        json_schema: { strict: true, schema: groqWireSchema(schema) },
+      },
+    });
+  });
+
   it('omits redundant required on closed empty action inputs rejected by Groq', () => {
     const input = z.strictObject({});
     const original = z.toJSONSchema(z.strictObject({ input }));

@@ -230,3 +230,65 @@ Evidence under .tmp/groq-v2-diagnostic-results:
 Mocked regression logs: audit-groq-empty-input-{red,green}.log.
 No production configuration, timestamp/security guard, authorization rule or
 architecture change. Production release acceptance remains BLOCKED.
+
+## Groq generated-output schema adherence — 29 November 2026
+
+Starting source 2a3f061. The five-message rerun stopped at typo analysis with
+HTTP 400 / json_validate_failed: required action missing. A one-request focused
+reproduction after the server-rendered identity reply also failed, this time
+because segment.kind was outside the existing enum. The captured request
+explicitly had strict:true. Only failed-generation JSON keys/types were retained;
+no generated text/customer data or credential was logged. Thus missing action
+was not the only observed adherence failure. Provider internals are unproven;
+this report does not claim strict mode was disabled or that typo semantics alone
+caused the error.
+
+Minimal compatibility improvement: requestStructuredAnswer now adds the exact
+existing server-owned Groq wire schema to the system instructions, explicitly
+requiring nested required fields, exact enums and closed objects. The same schema
+still goes to response_format with strict:true; unchanged domain validation,
+exact-envelope independent verification and action authorization remain required.
+No missing field is auto-filled, no invalid enum is coerced, and no canned
+business reply/intent/phrase matcher was added. Customer context remains solely
+in the untrusted user message. OpenRouter's original instructions and wire
+parameters are unchanged. The extra prompt tokens are subject to the existing
+usage accounting and unchanged budget/deadline limits.
+
+Official reference: https://console.groq.com/docs/structured-outputs . It documents
+strict JSON-schema outputs, required fields, closed objects and schema-guided
+instructions. Explicit instruction reinforcement does not establish a universal
+provider guarantee; future malformed results still fail closed.
+
+Added one focused mocked regression for exact schema instructions, strict wire
+format and unchanged user-message placement. It failed before the change and
+passed afterward; complete provider file 12/12 passed. API typecheck, lint of
+the changed production transport, and whitespace checks passed. Existing unrelated
+provider-file lint findings remain as previously documented. No full suite was run.
+
+Bounded actual application verification: only identity then the original typo
+input, same synthetic V2 conversation, fresh isolated database, local recording
+Meta adapter. Identity required zero provider calls. Typo analysis by GPT-OSS
+120B returned HTTP 200, 5650 prompt/317 completion tokens, 1423 ms. Independent
+GPT-OSS 20B reply verification returned HTTP 200, replyAccepted true and unit
+accepted, 2110 prompt/63 completion tokens, 616 ms. Both finish reasons stop.
+The normal frozen reply committed and simulated delivery succeeded without
+fallback/terminal error; typo wall time 3310 ms. Total for the successful input:
+7760 prompt/380 completion tokens. No memory/booking mutation occurred; their
+full acceptance is not inferred from this informational reply.
+
+Actual reply:
+“Sure, I can help with that! Could you tell me a bit more about the website you’d
+like—such as its purpose, any specific features you need, and your preferred timeline?”
+
+Three provider requests total in this repair task (one failed reproduction and
+two successful analysis/verification calls). No repeated five-scenario run,
+background workers, live WhatsApp, production configuration, corpus or continuous
+repair loop. Key was loaded from the ignored local file, never displayed/committed;
+temporary environment was cleared/restored in finally. The user-supplied ignored
+key file remains local. Prior explicit ZDR/Free-tier confirmations were reused;
+account settings were not remotely certified.
+
+Evidence: .tmp/groq-v2-diagnostic-results/20261129_194311_2f423376.json and
+.tmp/groq-schema-fix-results/20261129_194514_e34fcb7e.json;
+audit-groq-schema-instructions-{red,units}.log. Production remains BLOCKED until
+remaining memory/booking, real-model quality and other release acceptance is met.
