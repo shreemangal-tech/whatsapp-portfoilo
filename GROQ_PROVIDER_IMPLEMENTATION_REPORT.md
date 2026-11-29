@@ -349,3 +349,73 @@ audit-groq-compact-contract-units.log. Temporary credentials/environment were
 cleared/restored by the runner. The requested optimization is committed for
 review with this failed acceptance explicitly recorded; it must not be promoted
 as verified real-model behavior. Production remains BLOCKED.
+
+## Mandatory reply evidence instruction — 29 November 2026
+
+Starting source 67e2b13. The compact outline represented evidenceIds as [string]
+and did not communicate its non-empty cardinality. The complete strict wire
+schema still required minItems 1, so Groq rejected the previous generated empty
+array. This confirmed instruction gap is the only behavior addressed here.
+
+Added a 255-character instruction only when the schema actually defines reply
+units with evidenceIds: every reply unit must cite at least one valid supplied
+evidence ID appropriate to its content; never invent IDs or attach unrelated
+evidence; unsupported units must be omitted with their requests unresolved,
+never assigned empty evidenceIds. This is a generation instruction, not a citation
+repair or execution permission. No evidence ID is attached by application code.
+The full response_format schema/minItems, domain validators, memory/provenance,
+privacy, authorization and independent exact-envelope verification are unchanged.
+Verifier/authorization schemas without reply evidence fields receive no such
+instruction. Compact schemas and model assignments are preserved.
+
+ONE focused mocked regression was executed: before fix 1 failed; after fix
+1 passed, 13 excluded by filter. It checks the exact evidence requirement and
+anti-invention instruction, unchanged wire minItems 1 and domain rejection of
+empty evidenceIds, plus no reply instruction on an unrelated schema. No broader
+suite or additional conversation scenario was executed.
+
+Only the previously failed first synthetic memory input was run in a fresh
+isolated database: My name is Rahul and my company name is ABC Fashion.
+Hard cap five requests, actual THREE; all HTTP 200 and finish_reason stop:
+
+| Stage                    | Model        | Prompt tokens | Completion tokens | Provider ms |
+| ------------------------ | ------------ | ------------: | ----------------: | ----------: |
+| Analysis                 | GPT-OSS 120B |          4087 |               623 |        2067 |
+| Composition              | GPT-OSS 120B |          1870 |               210 |         990 |
+| Independent verification | GPT-OSS 20B  |          1945 |                67 |         594 |
+
+Total actual usage 7902 prompt + 900 completion tokens across both models.
+The 120B subtotal is 6790 prompt+completion tokens; 20B subtotal 2012. No provider
+rejection or rate limit occurred. Previous full-schema-echo analysis was
+5466 prompt + 795 completion; this analysis uses 1379 fewer prompt tokens (25.2%).
+These are the same synthetic scenario with fresh IDs/time and different model
+outputs, not a bit-identical paired semantic benchmark.
+
+Compact analysis text remains 1745 characters versus original echoed JSON 7083
+(75.4% smaller); actual full system text 6979 characters versus original 12285.
+Customer context remains 2525 characters and the strict schema remains 7083.
+No customer input or memory was removed to obtain the reduction.
+
+Actual reply:
+“Hi Rahul, thank you for sharing your name and company. How can I assist you
+today? For example, would you like to learn about our services, check available
+consultation times, or something else?”
+
+The independent verifier returned replyAccepted true and accepted clarification-1;
+the reply was COMMITTED and passed frozen dispatch and simulated delivery.
+Total scenario latency 4715 ms. This verifies the observed evidence-array
+rejection did not recur in this run, not a universal provider guarantee.
+
+IMPORTANT remaining failure: persistedMemory was [], memoryFactCount 0 and
+memoryActionResults []. Both customerName/businessName persistence checks failed;
+the runner stopped with CUSTOMER_IDENTITY_MEMORY_NOT_PERSISTED. An acknowledgement
+using the current message is not durable memory. Memory write planning/validation
+was not investigated or repaired because it is outside this evidence-only task.
+No subsequent messages, retries, booking, typo test or repair loop were run.
+
+Evidence: .tmp/groq-evidence-memory-results/20261129_201841_a14acdb3.json;
+synthetic DB portfolio_groq_smoke_20261129_201841_a14acdb3_test;
+audit-groq-evidence-instruction-{red,green}.log. Credentials stayed local/ignored
+and temporary process environment was cleared/restored by finally. No live
+WhatsApp or production change. Production remains BLOCKED, including actual
+memory persistence/continuity acceptance.

@@ -78,7 +78,15 @@ export function groqStructuralContract(schema: object): string {
     if (typeof node.type === 'string') return node.type;
     throw new Error('GROQ_INVALID_STRUCTURAL_CONTRACT');
   }
-  return describe(schema);
+  const properties = record(record(schema)?.properties);
+  const unitProperties = record(
+    record(record(properties?.units)?.items)?.properties,
+  );
+  const evidenceInstruction =
+    unitProperties && Object.hasOwn(unitProperties, 'evidenceIds')
+      ? ' Every reply unit must cite at least one valid supplied evidence ID appropriate to its content. Never invent IDs or attach unrelated evidence. If no supplied evidence supports a unit, omit it and leave its request unresolved; never emit empty evidenceIds.'
+      : '';
+  return describe(schema) + evidenceInstruction;
 }
 
 /** Preserve the original domain validators. Only adapt the wire schema:

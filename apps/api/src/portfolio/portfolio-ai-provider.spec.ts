@@ -173,6 +173,26 @@ describe('AI provider selection and privacy', () => {
 });
 
 describe('strict schema adaptation', () => {
+  it('requires supplied content-appropriate evidence on reply units without weakening minItems', () => {
+    const replySchema = z.strictObject({
+      units: z.array(z.strictObject({ evidenceIds: z.array(z.string()).min(1) })),
+    });
+    const wire = groqWireSchema(z.toJSONSchema(replySchema));
+    const contract = groqStructuralContract(wire);
+    expect(contract).toContain(
+      'Every reply unit must cite at least one valid supplied evidence ID appropriate to its content.',
+    );
+    expect(contract).toContain('Never invent IDs or attach unrelated evidence.');
+    expect(wire).toHaveProperty(
+      'properties.units.items.properties.evidenceIds.minItems',
+      1,
+    );
+    expect(
+      replySchema.safeParse({ units: [{ evidenceIds: [] }] }).success,
+    ).toBe(false);
+    expect(groqStructuralContract(groqWireSchema(schema))).not.toContain('Every reply unit');
+  });
+
   it('supplies a compact contract while retaining the exact strict schema and customer data', async () => {
     groq();
     const fetchMock = vi
