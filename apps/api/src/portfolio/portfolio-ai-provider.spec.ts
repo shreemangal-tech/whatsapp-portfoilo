@@ -172,6 +172,18 @@ describe('AI provider selection and privacy', () => {
 });
 
 describe('strict schema adaptation', () => {
+  it('omits redundant required on closed empty action inputs rejected by Groq', () => {
+    const input = z.strictObject({});
+    const original = z.toJSONSchema(z.strictObject({ input }));
+    expect(groqWireSchema(original)).toHaveProperty('properties.input', {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    });
+    expect(input.safeParse({}).success).toBe(true);
+    expect(input.safeParse({ invented: true }).success).toBe(false);
+  });
+
   it('restores only optional nulls; preserves unknown and required null fields', () => {
     const original = {
       type: 'object',

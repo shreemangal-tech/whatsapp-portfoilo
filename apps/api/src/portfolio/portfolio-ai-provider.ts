@@ -104,7 +104,11 @@ export function groqWireSchema(schema: object): object {
             : { anyOf: [visit(property), { type: 'null' }] },
         ]),
       );
-      result.required = Object.keys(properties ?? {});
+      const propertyNames = Object.keys(properties ?? {});
+      // Groq treats an empty properties map as missing when required is present.
+      // A closed empty object needs no required keyword: no keys are permitted.
+      if (propertyNames.length) result.required = propertyNames;
+      else delete result.required;
     }
     if (node.items !== undefined) result.items = visit(node.items);
     if (node.$defs !== undefined) {

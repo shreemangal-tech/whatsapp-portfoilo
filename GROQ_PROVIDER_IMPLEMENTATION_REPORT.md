@@ -173,3 +173,60 @@ before committing. No browser, full workspace suite, 266-case corpus, live/paid
 AI call, architecture change or expanded audit was run. Live Groq semantics,
 account policy/quotas and broader mandatory CI acceptance remain blockers;
 production remains BLOCKED.
+
+## Confirmed V2 analysis HTTP 400 compatibility fix — 29 November 2026
+
+Inspected the exact outgoing application request using one synthetic input through
+signed ingestion and the existing V2 model pipeline. Request headers and message
+contents were omitted from the diagnostic; schema and wire parameters were saved.
+The locally supplied key was loaded without display; prior operator ZDR/Free-tier
+confirmations were checked. Flags remain operator attestations, not remote proof.
+No customer data or live WhatsApp transport was used.
+
+First synthetic Groq request: HTTP 400, type invalid_request_error, param
+response_format. Groq supplied no error.code (recorded null). Exact sanitized
+message:
+
+> invalid JSON schema for response_format: 'portfolio_turn_analysis': /properties/analysis/properties/segments/items/properties/action/anyOf/7/properties/input: 'required' present but 'properties' is missing
+
+The captured node was REQUEST_OWNER.input: type object, properties {},
+additionalProperties false, required []. The adapter added the redundant empty
+required array to closed no-argument objects (also used by NO_ACTION). Groq's
+schema parser treats the empty properties map as missing in this combination.
+This was a confirmed provider/schema compatibility rejection, not evidence of
+poor semantic understanding, missing context or unavailable credentials.
+
+Minimal fix in portfolio-ai-provider.ts: keep properties {} and
+additionalProperties false, omit required only when there are zero properties.
+Nonempty objects still require every property; strict:true, optional-null wire
+adaptation, domain validators, privacy, independent authorization and OpenRouter
+transport remain unchanged. A required empty set is vacuous; the closed object
+still prohibits every unknown key. The domain empty-object validator still rejects
+invented fields. Official Groq schema requirements for required properties and
+closed objects: https://console.groq.com/docs/structured-outputs .
+
+Added ONE focused regression in portfolio-ai-provider.spec.ts. It failed before
+fix (required: [] present) and passed afterward, asserting the exact closed-empty
+wire shape and unchanged rejection of invented domain fields. Full provider
+adapter file passed 11/11 with mocked transport; no broader suite was run.
+API typecheck and whitespace checks passed. New regression and report formatting
+were checked. Targeted lint reports seven existing diagnostics (five in the
+adapter, two in prior tests); stdin lint of the exact committed HEAD reproduces
+all seven with the same rules/locations. They are outside this confirmed HTTP 400
+fix and were not disabled or repaired. Unrelated formatter changes were reverted
+so the source diff contains only the empty-object fix and one added regression.
+
+Second synthetic request: identical application path/model/schema purpose after
+fix, HTTP 200, finish_reason stop; GPT-OSS 120B, prompt tokens 3596, completion
+tokens 589, measured provider duration 1845 ms. The diagnostic deliberately stops
+after analysis, so it does not certify composition, verification or the five-case
+conversation. Two requests total of the authorized maximum three; no third call,
+retry loop or further scenario was executed. Temporary credentials/env were
+cleared by finally; synthetic databases and sanitized reports remain local.
+
+Evidence under .tmp/groq-v2-diagnostic-results:
+20261129_190809_070053c3.json (400, exact schema/error),
+20261129_190939_cf1916ca.json (200, fixed schema/actual usage).
+Mocked regression logs: audit-groq-empty-input-{red,green}.log.
+No production configuration, timestamp/security guard, authorization rule or
+architecture change. Production release acceptance remains BLOCKED.
