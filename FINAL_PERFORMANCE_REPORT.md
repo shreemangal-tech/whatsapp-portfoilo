@@ -1,64 +1,41 @@
-# Performance and cost audit
+# Performance and cost — acceptance incomplete
 
-29 November 2026. **Performance acceptance INCOMPLETE.**
+29 November 2026. Source `400ce15`; production **BLOCKED**. No paid calls were
+made. Real-model cost/tokens, p50/p95 customer latency, throughput and paired
+baseline/candidate performance remain unmeasured. Synthetic usage is not actual
+spend; test duration is not customer response latency.
 
-No paid AI calls were authorized or made. Real-model cost, token usage, p50/p95
-customer latency, throughput and paired baseline/candidate performance are
-unmeasured. Fixture provider usage/cost fields are synthetic and must never be
-reported as actual cost. Local test duration is not product response latency.
-No cheaper model, missing context, disabled verifier or authorization shortcut
-was introduced to create apparent performance gains.
+Existing reservation 6500 tokens and turn deadline 25 seconds remain unchanged.
+No-result clarification composition is bounded to 1000 tokens; independent reply
+verification retains 1500. Four metering regressions pass with unchanged safety
+and accounting assertions, plus zero actual owner tasks for rejected REQUEST_OWNER.
+No cheaper model, omitted essential context or disabled verifier/authorizer was used.
 
-Round 2's shared booking-identity helper and result-derived obligation classifier
-add no DB/provider calls. Erasure-aware context adds one tenant-scoped receipt
-batch only when a privacy watermark exists; recent/retrieved history uses indexed
-receipt existence checks before limits. Mutation checks use the scoped source
-receipt. Five focused chronology cases assert zero external calls. These source
-and fixture observations are not a measured production latency/throughput claim.
-Round 2 suite counts/timings are recorded separately in the persistent report;
-no speedup or paired-model performance acceptance is inferred from them.
+Valid committed-result recovery now uses metered composition and independent
+verification; pending booking also needs fresh action authorization. Committed
+mutations never repeat. Invalid/stale/erased evidence fails before model calls.
+Earlier universal zero-additional-model-call recovery descriptions are superseded.
 
-R2-G01 adds actual signed-ingress/worker timing capture and two repeated local
-multi-tenant duplicate/concurrency rounds, plus a future-arrival rollback/retry
-fault. The test provider supplies clarification/verification decisions; it does
-not measure model intelligence or provider latency. Production grouping and
-20-second integration timeouts remain unchanged. Original intermittent timeout
-and clock-rejection causes remain unproven; passing stress cannot erase them.
+| Final workload                                     | Result                                   | Duration |
+| -------------------------------------------------- | ---------------------------------------- | -------- |
+| Forced serial workspace lint/typecheck/units/build | 34/34 tasks, zero cache hits; 1518 units | 5m3.012s |
+| API integration without competing builds           | 511/511, 43 files                        | 366.08s  |
+| Database integration                               | 16/16, four files                        | 2.53s    |
+| API E2E                                            | 6/6                                      | 7.55s    |
+| Offline P3/evidence checks                         | 57/57, zero skips                        | 0.29s    |
+| Inherited Chromium                                 | 104 pass / 24 intentional skips          | 6.9m     |
+| Edge/Firefox/WebKit selected cases                 | 14 pass / one failure                    | 2.1m     |
+| Portfolio Chromium                                 | 26 pass / one failure                    | 2.3m     |
 
-Source-inspected execution retains configured analyzer/verifier models,
-tenant AI reservations, the common turn deadline, bounded pre-analysis retries
-and durable post-commit no-replay. `turns/turn-model-context.ts` bounds the
-serialized context and trims optional historical matches; oversized essential
-context refuses planning. This is not a calibrated model-tokenizer guarantee
-and complete long-input/chunk acceptance remains open.
+Focused recovery/memory counts overlap the full suite. Browser failures and
+unchanged isolated passes remain recorded. Historical loaded runs had unchanged
+20-second timeouts, P2028 and grouping rejection; the quiet final suite passes
+without proving those intermittent roots fixed. No speedup/reliability percentage
+or paired-model noninferiority is supported.
 
-M06 crash execution verifies **zero additional model calls** after the booking
-commit, one booking and one durable notice across two processor recovery attempts.
-That prevents duplicate spend/action but leaves natural response reconstruction
-incomplete; it is not a successful full conversational recovery benchmark.
-Root test timing varies with concurrent local verification and cache reuse.
-
-Measured audit test runs (offline providers, disposable PostgreSQL):
-
-| Workload                                    | Actual result                     | Recorded wall time |
-| ------------------------------------------- | --------------------------------- | ------------------ |
-| M05 memory/turn-store complete integration  | 37/37                             | 30.31 s            |
-| M05 API units                               | 993/993                           | 41.52 s            |
-| M06 booking/turn-store complete integration | 65/65                             | 60.71 s            |
-| M06 focused authorization/recovery units    | 15/15                             | 0.761 s            |
-| M07 offline policy/corpus checks            | 55/55                             | 0.202 s            |
-| M08 root units, 14 Turbo tasks              | PASS; 13 cached, API 993 executed | 84.344 s           |
-| M08 API full sequential integration         | 415/415 across 43 files           | 283.96 s           |
-
-These are separately scoped runs with overlapping cases. They are not an
-identical paired baseline/candidate benchmark. Earlier M02/M03/M04 timings are
-not compared as regressions because workload, cache and concurrent load differ.
-No percentage speedup or noninferiority is supported by this evidence.
-
-The 266-case workload includes performance cases for long current input,
-long history, many obligations, worker contention and late providers. Actual
-model execution and independent performance/quality review remain 0/266.
-Release requires identical fixture digest, baseline/candidate SHAs, configured
-models, actual metering, complete trace/call counts, latency distributions,
-separate human quality review and unchanged safety/accuracy gates. Caching,
-model switching or context deletion were not used as substitutes.
+The reusable 266-case driver remains unfinished; actual outcomes/reviews are
+0/266. Serialized context limits are not a calibrated tokenizer guarantee.
+Real provider performance, full worker chaos, rollback/drain and identical paired
+quality/cost/latency acceptance remain open. See
+[readiness](FINAL_PRODUCTION_READINESS_REPORT.md) and
+[the persistent report](docs/portfolio/FINAL_ENGINEERING_AUDIT_PROGRESS.md).

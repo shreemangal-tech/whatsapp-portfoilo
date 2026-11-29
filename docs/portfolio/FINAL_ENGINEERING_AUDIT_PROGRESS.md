@@ -4,7 +4,7 @@
 Work one subsystem per milestone. No merge, deployment or paid model evaluation
 is authorized by this report.
 
-## Round 2 — architectural stabilization (active)
+## Round 2 — stabilization closed with documented limitations
 
 Instructions read from attachment 7fb66905-526b-40ac-8911-686e4d4cc85b,
 pasted-text-1.txt. Verified starting HEAD 0d3519496f66dc5989fe3bb287259680f9e987d7,
@@ -22,6 +22,34 @@ and repository cleanup are out of scope. Groq work belongs to the separate
 codex/groq-provider-integration branch / PR #16 and is not duplicated here.
 Earlier broader audit deliverables remain visible below; unfinished work will
 be disclosed rather than labelled complete at closure.
+
+### Authoritative closing status — 29 November 2026
+
+Requested clarification and pending-booking recovery fixes are committed at
+99cd573 / dcbdc18 / b07835f / befa118; remaining memory crash cases at 400ce15.
+All four metering failures pass without weaker assertions; owner-task absence is
+also asserted. Final cumulative API integration is 511/511; DB 16/16; API E2E 6/6;
+uncached workspace lint/typecheck/unit/build 34/34 tasks with 1518 units.
+No Groq PR #16 work was duplicated or included. No new feature/architecture,
+repository cleanup or V1 retirement was started. No paid call, production access,
+live messaging, destructive operation, merge or deployment occurred.
+
+Remaining engineering inventory: two observed intermittent browser failures
+with unchanged isolated passes; historical loaded integration failure roots;
+unfinished reusable 266-case driver; legacy journal/offer drain/rollback;
+unsupported conditional workflow/utility-already-sending compound recomposition;
+provider-second and legacy chronology limits; retention/historical visibility;
+five lower-severity dependency findings; full worker chaos and exhaustive sink/
+fallback acceptance. These are not all externally blocked or noncritical.
+
+External mandatory acceptance: paid real-model/paired human review (0/266), live
+Meta/pilot, successful hosted CI for current source, and original deployed engine/
+incident trace. No semantic accuracy, fallback-rate or live-cause claim is made.
+The complete engineering-versus-external inventory, browser failures, exact image
+IDs and cumulative evidence are in
+[FINAL_PRODUCTION_READINESS_REPORT.md](../../FINAL_PRODUCTION_READINESS_REPORT.md).
+Production remains BLOCKED. This closes the latest requested stabilization scope,
+not the broader M01–M08/P-001–P-008 product acceptance or every earlier proposal.
 
 ### R2-J01 — atomic authorized source ledger (implementation checkpoint)
 
@@ -818,6 +846,61 @@ created. Typecheck and lint passed; lint required an explicit non-null provider
 ACK before constructing the receipt fixture, retaining the delivery assertions.
 Changed-file formatting passed before the test-only commit. The
 cumulative workspace regression and accurate Round 2 closure follow.
+
+### R2-V01 — cumulative closure verification completed with recorded failures
+
+Code frozen at 400ce15, after verified b07835f clarification, befa118 pending
+recovery and 400ce15 remaining memory crash tests. No additional feature or
+architecture development is started. The separate Groq branch / PR #16 is not
+included, merged, duplicated or represented as tested here.
+
+Whole-workspace formatting passed (audit-r2-final-format.log). Uncached workspace
+lint/typecheck/units/production builds passed 34/34 tasks, zero cache hits, in
+5m3.012s with serial task orchestration (audit-r2-final-workspace.log). The seven
+unit suites total 1518 passing tests, including API 1067 and admin 238; do not add
+the API count again. PostgreSQL package integration passed 16/16 across four
+files; complete API integration passed 511/511 across 43 files in 366.08s; API
+E2E passed 6/6 (audit-r2-final-{database,api-integration,api-e2e}.log). No timeout,
+assertion or production serialization was relaxed. Existing offline P3
+and portfolio-evidence policy tests passed 57/57, zero skips
+(audit-r2-final-offline.log); these are not actual conversation outcome grades.
+The production dependency audit passed the high threshold: 0 high/critical,
+3 moderate and 2 low. The low-threshold audit correctly exited 1 and exposes all
+five findings: four fast-uri URI-normalization advisories and one qs stringify
+DoS advisory (audit-r2-final-security{,-all}.log). Nothing was suppressed or
+upgraded outside the closing scope. Both Compose configurations passed quiet
+validation. Nginx syntax passed with synthetic TLS; its inherited listen/http2
+syntax emits deprecation warnings. Source archive for image builds is HEAD
+400ce15, SHA256 BBC3D69FEB0C4727256697A03970AB34D0020317F656922DD204DC04720D168D.
+Browser runtimes were installed only in ignored .tmp/playwright-browsers.
+Final inherited Chromium passed 104 with 24 intentional Portfolio-only skips
+(audit-r2-final-clinic-chromium.log). Selected Edge/Firefox/WebKit passed 14/15;
+WebKit 390px deletion timed out at sign-in stability before deletion, line 52.
+Unchanged isolated rerun passed 1/1 in 11.9s (audit-r2-final-webkit-isolated.log).
+Portfolio Chromium passed 26/27; owner-resolution WCAG contrast measured 4.48
+instead of 4.5 on Confirm answered, line 734. Unchanged isolated rerun passed 1/1
+in 9.1s (audit-r2-final-contrast-isolated.log). Roots remain unproven; original
+traces and failures are retained. No assertion, timeout or click was bypassed.
+Browser fixture TypeScript and explicit Portfolio production build passed.
+
+API, migration and admin images built from the frozen archive. Read-only schema
+status found 67 migrations, none pending. First readiness harness failed on a
+startup RemoteDisconnected with an empty API log; original failed result remains.
+Same-image retry handles that startup closure within the original 30-attempt
+bound, changing no source or security policy, and passed API DB/Redis readiness,
+HTTPS enforcement, security headers and admin HTTP 200 HTML. All three image
+roles run as non-root UID 100. Disabled worker configuration was rejected; live
+jobs remained off. Exact ephemeral smoke containers were stopped; audit DB/Redis
+and original services remain. Evidence: audit-r2-final-image-{api,migration,admin},
+-migration-status, -worker-guard, -containers and -container-readiness logs;
+.tmp/r2-container-{results,readiness-results}.json preserve both outcomes.
+Image digests are recorded in FINAL_PRODUCTION_READINESS_REPORT.md.
+
+All eight reports are reconciled with actual current source/evidence. Requested
+Round 2 code/test work is CLOSED WITH DOCUMENTED LIMITATIONS; broader acceptance
+remains INCOMPLETE and production BLOCKED. The final documentation commit changes
+no application source. Earlier in-progress/remaining statements below are dated
+historical checkpoints, superseded by this closure where work was completed.
 
 ### Earlier audit environment and checkpoints
 

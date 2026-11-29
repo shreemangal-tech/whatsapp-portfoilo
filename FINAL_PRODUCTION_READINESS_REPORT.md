@@ -1,87 +1,124 @@
-# Production readiness: BLOCKED
+# Production readiness — BLOCKED
 
-29 November 2026. **Do not merge, deploy, activate a runtime or broaden a cohort.**
-All work stays on `codex/conversation-reliability-simplification` in the isolated
-audit worktree and draft PR #15. Production access and paid model calls were not
-used. This report is an evidence checkpoint, not release authorization.
+29 November 2026. Requested Round 2 stabilization is **CLOSED WITH DOCUMENTED
+LIMITATIONS**, verified source `400ce15`. Broader engineering/release acceptance
+is **INCOMPLETE**. This is not production approval. No merge, deployment, paid
+AI call, live messaging, production access or destructive data operation occurred.
+Separate Groq PR #16 was not duplicated, merged or included in these test claims.
 
-## Implemented and locally verified checkpoints
+## Completed requested work
 
-| Milestone | Result                                                                                 | Remaining acceptance                                                        |
-| --------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| M01       | Per-language answerable/false-rejection gate regression fixed                          | Independent actual language-quality evidence                                |
-| M02       | Parser, formatting, lint and real fixture provenance repaired; workspace matrix passed | Hosted CI and broader release journeys                                      |
-| M03       | Same-second history fixed; exact four-message V1/V2 fixture traces                     | Actual deployed engine/incident trace and real-model semantics              |
-| M04       | Exact visible-slot authority and tamper protection verified                            | Compound actions, older-envelope drain/rollback, live schema acceptance     |
-| M05       | Expired singleton renewal and identity resurrection fixed                              | Full erasure/retention and trusted ingress chronology                       |
-| M06       | Admitted post-commit crash accountability verified; precise recovery reason            | Complete safe natural-response reconstruction                               |
-| M07       | 266-case mandatory paired corpus/gate, offline checks pass                             | Actual scenario driver/execution and independent outcome review             |
-| M08       | Final local matrix and eight reports verified                                          | Paid quality/performance, live Meta pilot, CI and full release requirements |
+Pending booking recovery uses durable scoped arguments, fresh independent
+full-set authorization, current dependency/source checks and strict no-replay.
+Rejected/contradictory/unsupported current proposals receive eligible verified
+clarification without executing them or resolving outstanding obligations.
+Denied pending recovery can acknowledge actual committed memory and clarify
+booking. All four metering failures are resolved with original safety/accounting
+assertions retained and zero-owner-task coverage strengthened. Remaining memory
+correction/update/conflict/objective crash cases are executed. Earlier verified
+J01/J02/J03/J04/P01/M01/F01/M02/G01 improvements are preserved.
 
-Detailed root causes, paths, red/green runs and risks are in FINAL_BUG_REPORT.md
-and docs/portfolio/FINAL_ENGINEERING_AUDIT_PROGRESS.md. Checkpoint commits are
-16b338c, e197f39, b9535b1, a0a5938, f2ed44d and a06c489, preserving prior fixes.
-No business response catalog, production phrase workaround, weaker model,
-permission bypass, destructive migration or false successful evaluation was added.
+Code commits: `99cd573`, `dcbdc18`, `b07835f`, `befa118`, `400ce15`.
+All eight final reports are reconciled with current evidence. Historical
+root causes, failed runs and earlier milestone details remain in
+[the persistent report](docs/portfolio/FINAL_ENGINEERING_AUDIT_PROGRESS.md).
 
-Round 2 checkpoints add an atomic scoped journal, independently verified
-result-only reply reconstruction, fresh read recovery and compatible shared-span
-planning. Follow-ups fix expired/conflicted booking identity, preserve incomplete
-requests after delivered questions, and constrain privacy sources by their first
-signed receipt. Their actual red/green evidence is in the persistent report.
-These checkpoints preserve earlier fixes and do not complete Round 2, corpus
-replay, full cumulative acceptance or the external release requirements below.
+## Final cumulative execution
 
-## Release blockers
+| Check                                                            | Actual result                                                                                        |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Whole-workspace formatting                                       | PASS                                                                                                 |
+| Forced workspace lint/typecheck/unit/production builds           | 34/34 tasks PASS, zero cache hits; 1518 units total, including API 1067 and admin 238                |
+| Full API PostgreSQL integration                                  | 511/511 PASS across 43 files, 366.08s                                                                |
+| Database integration                                             | 16/16 PASS across four files                                                                         |
+| API E2E                                                          | 6/6 PASS                                                                                             |
+| Offline P3/portfolio evidence policy checks                      | 57/57 PASS, zero skips; not conversation outcome grades                                              |
+| Focused metering / pending recovery / memory                     | 4/4, 33/33, 28/28 PASS; overlap the full API suite                                                   |
+| Inherited Chromium                                               | 104 PASS, 24 intentional Portfolio-only skips                                                        |
+| Edge/Firefox/WebKit boundary and deletion                        | 14 PASS, one WebKit sign-in stability timeout; unchanged isolated reproduction PASS 1/1              |
+| Portfolio Chromium                                               | 26 PASS, one contrast assertion failure; unchanged isolated reproduction PASS 1/1                    |
+| Browser fixture TypeScript / explicit Portfolio production build | PASS / PASS                                                                                          |
+| Production dependency audit, high threshold                      | PASS: zero high/critical, three moderate and two low unresolved                                      |
+| Development/production Compose and synthetic-TLS Nginx syntax    | PASS; inherited listen/http2 deprecation warnings                                                    |
+| API / migration / admin images                                   | All built from tracked `400ce15` archive                                                             |
+| Migration image                                                  | UID 100, read-only status: 67 migrations, schema up to date; no migration applied                    |
+| API image readiness                                              | UID 100; audit PostgreSQL/Redis healthy, HTTPS enforced, security headers verified; workers disabled |
+| Admin image readiness                                            | UID 100; HTTP 200 HTML, security headers verified                                                    |
+| Worker role safety                                               | Disabled-worker configuration rejected as expected; no live jobs executed                            |
 
-1. Original deployed tenant engine, SHA, provider outcome and complete incident
-   trace are unknown. Deterministic six-case replay is not real semantic acceptance.
-2. Real-model and live Meta acceptance are not executed. Paid calls were explicitly
-   declined. All 266 corpus model outcomes and independent reviews remain absent;
-   accuracy and unnecessary fallback have no measured denominators.
-3. Journaled committed results now support composition/verification without
-   mutation replay, and compatible compound actions execute with resource checks.
-   Pending mutation resumption between phases, unsupported conditional operations,
-   legacy/invalid journals and the complete recovery matrix remain incomplete.
-4. Contact-memory erasure is not complete physical erasure across raw records,
-   ordinary journals, webhook payloads, audits, providers or backups. Trusted
-   first-receipt checks now protect the erasure boundary, but wider chronology,
-   internal/imported legacy data and privacy retention/replay acceptance remain open.
-5. Hosted CI at a06c489 failed run **46183769294**, both jobs with no steps.
-   Validate job **141098977334** explicitly returned an empty step list;
-   admin-browser job **141098977090** also failed. Cause remains unverified.
-   No CI gate was disabled or billing/account root cause invented.
-6. Exact visible-offer metadata changes require legacy-envelope drain/rollback
-   evidence. Subsecond causal ordering and V1 timestamp/UUID ties remain risks.
-7. Full inherited/cross-browser journeys, admin container/chaos, real template
-   consent/window tests, pilot and rollback acceptance require their actual evidence.
-   Existing 19 Portfolio Chromium journeys from M02 do not certify these.
-8. Identical baseline/candidate real-model latency/cost/quality comparison is
-   unexecuted. Synthetic provider usage is not metering evidence. Dependency
-   audit has 3 moderate and 2 low advisories despite no high/critical findings.
+Images: API `sha256:32e7736132cee98759b75a7061b24d7325570b4a8ecd05c61b40628f1eea9c2d`,
+migration `sha256:aceaead2886f11e1ab9c08da834ae1fc1a97522d3af9995e8775dba363129191`,
+admin `sha256:86f5bcf3b72ea400a9a1356c3bd803cc6d6ad8fbce9e91a55b205b327d6583fe`.
+Archive SHA256 `BBC3D69FEB0C4727256697A03970AB34D0020317F656922DD204DC04720D168D`.
+Only exact ephemeral smoke containers were stopped; original services and audit
+PostgreSQL/Redis were preserved. Readiness is local synthetic evidence, not a pilot.
 
-## Evidence interpretation
+The first readiness harness exited on RemoteDisconnected before API startup;
+its empty initial API log and failed result remain recorded. The retry used the
+same image IDs and existing 30-attempt bound, treating startup connection closure
+as retryable. It passed without changing application source or HTTPS policy.
 
-Root workspace units passed 14 Turbo tasks (13 cached; API 993 executed),
-typecheck 18 tasks (16 cached), lint 16 tasks (15 cached), and build 9 tasks
-(8 cached) in the final local run. API E2E passed 6/6; high-threshold production
-dependency audit exited 0. API/worker and migration images built. API readiness
-passed against isolated PostgreSQL/Redis; both API and migration containers ran
-as non-root UID 100. Migration execution found 67 migrations and none pending.
-The smoke API was stopped after verification. No production service was touched.
+Logs use `audit-r2-final-*`; detailed failed browser traces remain under ignored
+`apps/admin/test-results/r2-cross-browser` and `r2-portfolio`. Logs/artifacts are
+local diagnostics, not authenticated hosted release attestations. This matrix
+is deliberately not reported as all-green.
 
-The first final broad PostgreSQL run passed database 16/16 but failed API 3/415:
-two V1 four-message replay timeouts at the unchanged 20-second limit and one
-TURN_GROUP_INPUT_INVALID error in the complete same-span FAQ/calendar-read case.
-The full booking file then passed 31/31 on the separate focused audit database
-without edits. Broad verification overlapped heavy build/lint/typecheck/unit
-work; contention is a hypothesis, not a proven root cause. The full sequential
-rerun passed API **415/415 across 43 files** and database **16/16 across 4 files**,
-exit 0, with API duration 283.96 s. No timeout or assertion was relaxed.
-Intermittent failures remain a stability risk even if a later execution passes.
+## Engineering defects, incomplete verification and deferred limitations
 
-Earlier verified affected suites: M04 106/106; M05 37/37; M06 65/65 and focused
-15/15 recovery/authorization units. These overlap, so totals are not summed.
-M07 55/55 offline policy/corpus tests do not count as conversation outcomes.
-The eight requested final reports now exist with scoped evidence and explicit
-limitations; their existence does not satisfy missing release acceptance.
+1. **Observed intermittent browser failures:** WebKit 390px deletion timed out
+   before deletion at sign-in stability (`record-deletion.spec.ts:52`). Portfolio
+   resolution measured contrast 4.48 instead of 4.5 on the enabled “Confirm
+   answered” button (`portfolio-platform.spec.ts:734`). Both passed unchanged
+   isolated reruns. Their roots remain unproven; assertions/timeouts were not
+   weakened. Consistently green browser acceptance remains unmet.
+2. Historical loaded API runs exposed V1 20-second timeouts, P2028 and
+   TURN_GROUP_INPUT_INVALID. Quiet full execution now passes, but load/causality
+   roots are not proven fixed. No timestamp or timeout relaxation was made.
+3. **266-case replay driver remains unfinished engineering work.** Cases and
+   strict paired gate exist; complete deterministic application/fault mapping,
+   corpus execution and independent review are not complete. This is not merely
+   a credential blocker. Latest narrowed scope did not start a new driver.
+4. Legacy/invalid journals without required scoped arguments fail closed. Old
+   strict readers and exact-visible-offer envelope compatibility need explicit
+   drain/rollback/re-offer acceptance before rollout.
+5. Unsupported arbitrary conditional workflows clarify rather than execute.
+   Utility already SENDING/UNCERTAIN/acknowledged can block the whole natural
+   confirmation; automatic recomposition of other compound intents is absent.
+   Remaining sources stay OPEN. Existing one-objective-per-source limits remain.
+6. Provider-second timestamps cannot prove subsecond causal ordering; V1 tie
+   ordering and ambiguous same-second objective/offer updates can safely defer.
+   Internal/imported provider-ID-free chronology retains unproven assumptions.
+7. Structured erasure/model suppression is not physical erasure of raw messages,
+   webhook payloads, inquiry details, ordinary analysis/results/frozen plans,
+   audits, providers or backups. Retention, historical visibility and legacy
+   resurrection policy need explicit policy/engineering acceptance. No purge occurred.
+8. Three moderate and two low dependency advisories remain, with no allowlisting
+   or demonstrated application reachability. Full secret-scanner/pentest and
+   exhaustive output-sink/fallback matrices are not certified. Nginx deprecation
+   warnings are noncritical and unchanged.
+9. Full worker chaos, unmocked browser/API journeys, operational drain/rollback,
+   long-context/tokenizer limits and combined Groq-provider regressions after
+   separate integration still need their own acceptance. No extra architecture,
+   feature development, repository cleanup or V1 retirement was started.
+
+## Externally blocked mandatory acceptance
+
+- **Paid real-model evaluation:** user declined paid calls. Actual corpus outcomes
+  and independent human reviews are **0/266**. Naturalness, semantic accuracy,
+  per-language false rejection/unnecessary fallback and paired actual cost/latency
+  remain unmeasured. Deterministic fixture counts are not semantic grades.
+- **Meta and pilot:** no authorized live messaging/production credentials. Real
+  template/consent/24-hour-window/provider delivery/failure acceptance and pilot
+  remain unperformed. Fixture provider dispatch is not live acceptance.
+- **Hosted CI:** no successful hosted run for current source is verified. Historical
+  `a06c489` run 46183769294 failed validate 141098977334 and admin-browser
+  141098977090 with no recorded steps; cause is unknown, not assumed billing or
+  source failure. Local checks cannot replace mandatory hosted validation.
+- **Original deployed incident:** deployed SHA, tenant runtime/provider and full
+  production execution trace remain unavailable. Fixture replay does not prove
+  the original live fallback root cause.
+
+No blocker was converted to a pass by narrowing tests or weakening memory,
+security, verification, authorization or budget. Round 2 closure records the
+requested work and its limits; mandatory release acceptance remains unsatisfied.
+Production stays **BLOCKED**. No merge or deploy is authorized.
