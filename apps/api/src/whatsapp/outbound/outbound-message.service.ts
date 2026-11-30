@@ -236,6 +236,8 @@ export class OutboundMessageService {
       if (rawInput.portfolioOwnerHandoffSource && !verifiedOwnerHandoff) {
         throw new OutboundMessageError('BUSINESS_HANDOFF_SOURCE_INVALID');
       }
+      if (conversation.mode !== 'BOT' && !verifiedOwnerHandoff)
+        throw new OutboundMessageError('BUSINESS_DIRECT_REPLY_STALE');
       const enabledAnswers = z
         .array(businessAssistantItemSchema)
         .safeParse(assistant?.itemsJson);

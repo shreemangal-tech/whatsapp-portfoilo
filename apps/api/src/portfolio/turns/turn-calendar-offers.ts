@@ -137,7 +137,7 @@ export function renderCalendarOffers(
     if (offers.length === 20) break;
   }
   const text = [
-    sanitizeReplyText(unit.text),
+    sanitizeReplyText(unit.text, [...aliases.keys()]),
     ...offers.map((offer) => `• ${offer.displayText}`),
   ].join('\n');
   if (

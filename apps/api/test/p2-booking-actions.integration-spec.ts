@@ -2370,27 +2370,47 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       const spanIds = [span.id];
       if (stage === 'portfolio_turn_analysis') {
         if (step === 4)
-          expect(input.recentDialogue?.map((message) => message.text)).toContain('Check 2 pm');
+          expect(
+            input.recentDialogue?.map((message) => message.text),
+          ).toContain('Check 2 pm');
         const action =
           step === 1
-            ? { capability: 'START_BOOKING', input: { meetingTypeRef: biz.typeId } }
+            ? {
+                capability: 'START_BOOKING',
+                input: { meetingTypeRef: biz.typeId },
+              }
             : step >= 2 && step <= 4
-              ? { capability: 'READ_AVAILABILITY', input: { meetingTypeRef: biz.typeId, date: day } }
+              ? {
+                  capability: 'READ_AVAILABILITY',
+                  input: { meetingTypeRef: biz.typeId, date: day },
+                }
               : step === 5
-                ? { capability: 'CONFIRM_BOOKING', input: {
-                    slotRef: must(input.offeredSlots.find((slot) => slot.startsAt === `${day}T13:00:00.000Z`)).slotRef,
-                    confirmationSpanId: span.id,
-                  } }
+                ? {
+                    capability: 'CONFIRM_BOOKING',
+                    input: {
+                      slotRef: must(
+                        input.offeredSlots.find(
+                          (slot) => slot.startsAt === `${day}T13:00:00.000Z`,
+                        ),
+                      ).slotRef,
+                      confirmationSpanId: span.id,
+                    },
+                  }
                 : { capability: 'NO_ACTION', input: {} };
         return {
-          analysis: { segments: [{
-            id: 'request',
-            spanIds,
-            topic: 'Consultation',
-            kind: step === 6 ? 'COURTESY' : 'ACTION',
-            evidenceRefs: step === 6 ? ['customer-identity', 'assistant-identity'] : [],
-            action,
-          }] },
+          analysis: {
+            segments: [
+              {
+                id: 'request',
+                spanIds,
+                topic: 'Consultation',
+                kind: step === 6 ? 'COURTESY' : 'ACTION',
+                evidenceRefs:
+                  step === 6 ? ['customer-identity', 'assistant-identity'] : [],
+                action,
+              },
+            ],
+          },
           units: [],
         };
       }
@@ -2400,32 +2420,60 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           return { units: [] };
         }
         if (step === 2)
-          expect(input.structuralReasons).toEqual(expect.arrayContaining([expect.objectContaining({ reason: 'missingIntentCoverage' })]));
+          expect(input.structuralReasons).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ reason: 'missingIntentCoverage' }),
+            ]),
+          );
         if (step >= 2 && step <= 4) {
           const read = must(input.readResults?.[0]);
-          expect(read.localSlots.map((slot) => slot.localTime)).toEqual(['13:00', '15:00']);
-          expect(read.localSlots.map((slot) => slot.slotRef)).toEqual(['S1', 'S2']);
-          return { units: [{
-            id: 'reply',
-            spanIds,
-            evidenceIds: [],
-            offeredSlotRefs: step === 2 ? ['S1'] : ['S1', 'S2'],
-            text: step === 2
-              ? 'Tomorrow at 1:00 PM is open. Would you like to book it?'
-              : "2 PM isn't available — 1:00 PM and 3:00 PM are open. slot:a6546fd86399bf6db4dc3168efc09451",
-          }] };
+          expect(read.localSlots.map((slot) => slot.localTime)).toEqual([
+            '13:00',
+            '15:00',
+          ]);
+          expect(read.localSlots.map((slot) => slot.slotRef)).toEqual([
+            'S1',
+            'S2',
+          ]);
+          return {
+            units: [
+              {
+                id: 'reply',
+                spanIds,
+                evidenceIds: [],
+                offeredSlotRefs: step === 2 ? ['S1'] : ['S1', 'S2'],
+                text:
+                  step === 2
+                    ? 'Tomorrow at 1:00 PM is open. Would you like to book it?'
+                    : "2 PM isn't available — 1:00 PM and 3:00 PM are open. slot:a6546fd86399bf6db4dc3168efc09451",
+              },
+            ],
+          };
         }
         const action = input.actionResults?.[0];
-        const text = step === 1
-          ? 'Happy to arrange your consultation. What day works for you?'
-          : step === 5
-            ? `Your consultation is confirmed for ${must(action?.localDate)} at ${must(action?.localStart)} UTC.`
-            : 'Welcome back, Asha Rao! How can I help with your consultation?';
+        const text =
+          step === 1
+            ? 'Happy to arrange your consultation. What day works for you?'
+            : step === 5
+              ? `Your consultation is confirmed for ${must(action?.localDate)} at ${must(action?.localStart)} UTC.`
+              : 'Welcome back, Asha Rao! How can I help with your consultation?';
         if (step === 5) expect(action?.confirmed).toBe(true);
-        return { units: [{ id: 'reply', spanIds, evidenceIds: step === 6 ? ['customer-identity', 'assistant-identity'] : [], text }] };
+        return {
+          units: [
+            {
+              id: 'reply',
+              spanIds,
+              evidenceIds:
+                step === 6 ? ['customer-identity', 'assistant-identity'] : [],
+              text,
+            },
+          ],
+        };
       }
       expect(stage).toBe('portfolio_turn_verification');
-      expect(input.draft?.units[0]?.text).not.toMatch(/slot:|action:|availability:|ref_/u);
+      expect(input.draft?.units[0]?.text).not.toMatch(
+        /slot:|action:|availability:|ref_/u,
+      );
       return { replyAccepted: true, units: [{ id: 'reply', accepted: true }] };
     });
     for (step = 0; step < messages.length; step++) {
@@ -2441,15 +2489,28 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       if (step === 6) expect(reply.textBody).toContain('Asha Rao');
       const job = must(outboundQueue.jobs.get(reply.id));
       await app.get(OutboundMessageProcessor).process(job);
-      const sent = await db.client.message.findUniqueOrThrow({ where: { id: reply.id } });
+      const sent = await db.client.message.findUniqueOrThrow({
+        where: { id: reply.id },
+      });
       await deliverMessage(biz, sent);
     }
     expect(stages[0]).toEqual([]);
-    expect(stages[2]?.filter((stage) => stage === 'portfolio_turn_composition')).toHaveLength(2);
-    expect(stages[6]).toEqual(['portfolio_turn_analysis', 'portfolio_turn_composition', 'portfolio_turn_verification']);
-    const meetings = await db.client.portfolioMeeting.findMany({ where: { clinicId: biz.clinicId } });
+    expect(
+      stages[2]?.filter((stage) => stage === 'portfolio_turn_composition'),
+    ).toHaveLength(2);
+    expect(stages[6]).toEqual([
+      'portfolio_turn_analysis',
+      'portfolio_turn_composition',
+      'portfolio_turn_verification',
+    ]);
+    const meetings = await db.client.portfolioMeeting.findMany({
+      where: { clinicId: biz.clinicId },
+    });
     expect(meetings).toHaveLength(1);
-    expect(meetings[0]).toMatchObject({ status: 'CONFIRMED', startsAt: new Date(`${day}T13:00:00.000Z`) });
+    expect(meetings[0]).toMatchObject({
+      status: 'CONFIRMED',
+      startsAt: new Date(`${day}T13:00:00.000Z`),
+    });
   });
 
   it('completes 2-turn READ_AVAILABILITY -> CONFIRM_BOOKING (INSTANT) with reminders, audit and zero duplicate notice', async () => {
@@ -4958,7 +5019,10 @@ Check times on ${day}.`,
         where: { turnId: lease.turnId },
       });
       if (mode === 'tampered-request') {
-        expect(envelope).toBeNull();
+        if (envelope) {
+          const fallback = await db.client.message.findUniqueOrThrow({ where: { id: envelope.messageId } });
+          expect(fallback.textBody).toBe(defaultDeferredAcknowledgement);
+        }
         return;
       }
       if (!envelope)

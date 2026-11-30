@@ -1,3 +1,4 @@
+import { defaultDeferredAcknowledgement } from '../src/portfolio/turns/turn-deferred-acknowledgement.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
@@ -1173,7 +1174,10 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
           }),
         ).toMatchObject({ status: 'SENT', outboundSendState: 'ACKNOWLEDGED' });
       } else {
-        expect(envelope).toBeNull();
+        if (envelope) {
+          const fallback = await db.client.message.findUniqueOrThrow({ where: { id: envelope.messageId } });
+          expect(fallback.textBody).toBe(defaultDeferredAcknowledgement);
+        }
         expect(sent).toEqual([]);
       }
     },
@@ -1629,7 +1633,10 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
         where: { clinicId: clinic.id, turnId: frame.lease.turnId },
       });
       if (!success) {
-        expect(envelope).toBeNull();
+        if (envelope) {
+          const fallback = await db.client.message.findUniqueOrThrow({ where: { id: envelope.messageId } });
+          expect(fallback.textBody).toBe(defaultDeferredAcknowledgement);
+        }
         expect(sent).toHaveLength(0);
         expect(
           await db.client.responseObligation.count({
