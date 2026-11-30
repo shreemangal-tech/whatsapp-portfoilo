@@ -16,6 +16,8 @@ import { OutboundMessageService } from '../../whatsapp/outbound/outbound-message
 import { committedReplyPlanSchema } from './portfolio-frozen-reply.service.js';
 import { PortfolioTurnModelService } from './portfolio-turn-model.service.js';
 import { randomUUID } from 'node:crypto';
+import { hasNewerCommittedReply } from './turn-reply-order.js';
+import { deferredAcknowledgementPolicy, deferredAcknowledgementSchema } from './turn-deferred-acknowledgement.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service.js';
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
@@ -287,6 +289,14 @@ export class PortfolioTurnProcessorService {
             action.capability === 'REQUEST_OWNER' &&
             action.status === 'OWNER_NOTIFIED',
         );
+        if (await hasNewerCommittedReply(tx, scope, lease.turnId)) {
+          // Preserve unresolved source obligations and any committed booking notices.
+          await this.ensureUnnotifiedActionFallbacks(tx, scope.clinicId, lease.turnId, allActionResults, new Set());
+          await deferTurnWithObligations(tx, scope, lease, 'CONTEXT_BLOCKED');
+          await this.createDeferredOwnerTask(tx, scope, lease.turnId);
+          this.logger.warn({ event: 'PORTFOLIO_V2_STALE_REPLY_SUPPRESSED', turnId: lease.turnId });
+          return null;
+        }
         const fresh =
           context.status === 'READY' &&
           expectedRevisions !== null &&
@@ -630,6 +640,29 @@ export class PortfolioTurnProcessorService {
               : (failure?.reason ??
                 (proposal ? 'verification_rejected' : 'model_unavailable')),
         });
+        // Stage before releasing the lease. The exact acknowledgement is separately
+        // validated at dispatch; it never resolves an obligation or claims success.
+        const acknowledgement = !ownerRequest ? await deferredAcknowledgementPolicy(tx, scope) : null;
+        const fallback = acknowledgement
+          ? await this.outbound.stageAutomationMessage(tx, {
+              clinicId: scope.clinicId,
+              conversationId: scope.conversationId,
+              senderType: 'BOT',
+              content: { type: 'TEXT', text: acknowledgement.text },
+              portfolioTurnLease: lease,
+            })
+          : null;
+        if (fallback && acknowledgement) {
+          await tx.portfolioTurnEnvelope.create({ data: {
+            clinicId: scope.clinicId, conversationId: scope.conversationId,
+            turnId: lease.turnId, messageId: fallback.messageId,
+          } });
+          const frozen = deferredAcknowledgementSchema.parse({
+            provenance: 'PORTFOLIO_DEFERRED_ACKNOWLEDGEMENT',
+            turnId: lease.turnId, messageId: fallback.messageId, ...acknowledgement,
+          });
+          await tx.conversationTurn.update({ where: { id: lease.turnId }, data: { frozenReplyPlan: frozen } });
+        }
         await deferTurnWithObligations(
           tx,
           scope,
@@ -656,6 +689,7 @@ export class PortfolioTurnProcessorService {
             ownerRequest.handoffDueAt,
           );
         }
+        return fallback;
       },
     );
     if (job) {

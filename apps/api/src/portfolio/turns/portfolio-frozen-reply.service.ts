@@ -22,6 +22,9 @@ import { z } from 'zod';
 import { ContextBuilder } from './context-builder.js';
 import { areTurnRevisionsEqual } from './turn-foundation.js';
 import { DatabaseService } from '../../database/database.service.js';
+import { lockTurnLane } from './turn-scope.js';
+import { hasNewerCommittedReply } from './turn-reply-order.js';
+import { deferredAcknowledgementPolicy, deferredAcknowledgementSchema } from './turn-deferred-acknowledgement.js';
 
 export const committedReplyPlanSchema = z.strictObject({
   schemaVersion: z.literal(1),
@@ -71,7 +74,20 @@ export class PortfolioFrozenReplyService {
       where: { clinicId_messageId: { clinicId, messageId } },
       include: { turn: true },
     });
-    if (link?.turn.status !== 'COMMITTED') return false;
+    if (!link) return false;
+    const scope = { clinicId, conversationId: link.conversationId, contactId: link.turn.contactId };
+    if (link.turn.status === 'DEFERRED') {
+      const plan = deferredAcknowledgementSchema.safeParse(link.turn.frozenReplyPlan);
+      if (!plan.success || plan.data.turnId !== link.turnId || plan.data.messageId !== messageId || plan.data.text !== text) return false;
+      await lockTurnLane(tx, scope);
+      const current = await deferredAcknowledgementPolicy(tx, scope);
+      if (!current || current.text !== text || current.automationRevision !== plan.data.automationRevision || current.memoryEpoch !== plan.data.memoryEpoch || current.configurationRevision !== plan.data.configurationRevision) return false;
+      if (await hasNewerCommittedReply(tx, scope, link.turnId)) return false;
+      const message = await tx.message.findFirst({ where: { clinicId, conversationId: scope.conversationId, id: messageId, senderType: 'BOT', direction: 'OUTBOUND' }, select: { textBody: true, structuredPayloadJson: true } });
+      const payload = z.object({ type: z.literal('TEXT'), text: z.string(), portfolioTurnId: z.uuid() }).safeParse(message?.structuredPayloadJson);
+      return payload.success && payload.data.portfolioTurnId === link.turnId && payload.data.text === text && message?.textBody === text && (await tx.portfolioObligationEnvelope.count({ where: { clinicId, messageId } })) === 0;
+    }
+    if (link.turn.status !== 'COMMITTED') return false;
     const parsed = committedReplyPlanSchema.safeParse(
       link.turn.frozenReplyPlan,
     );
@@ -163,6 +179,7 @@ export class PortfolioFrozenReplyService {
       current.runtimePin.phase !== 'ACTIVE'
     )
       return false;
+    if (await hasNewerCommittedReply(tx, scope, link.turnId)) return false;
     if (!areTurnRevisionsEqual(parsed.data.revisions, current.revisions))
       return false;
     const stored = z
