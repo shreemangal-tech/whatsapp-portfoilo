@@ -31,6 +31,9 @@ export function deterministicGreeting(
     context.behavioralRules.trim() ||
     context.warnings.length ||
     context.objectives.length ||
+    context.customerMeetings.length ||
+    context.customerFacts.length ||
+    context.recentDialogue.length ||
     context.offeredSlots.length ||
     context.obligations.some(
       (item) =>

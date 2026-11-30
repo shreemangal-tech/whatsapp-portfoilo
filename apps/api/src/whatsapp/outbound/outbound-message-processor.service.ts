@@ -1111,6 +1111,12 @@ export class OutboundMessageProcessor {
           data: { lastErrorAt: new Date(), lastErrorCode: failureCode },
           where: { clinicId: data.clinicId, id: data.whatsappConnectionId },
         });
+        await reconcileTurnDelivery(
+          transaction,
+          data.clinicId,
+          message.id,
+          'FAILED',
+        );
         return true;
       },
     );

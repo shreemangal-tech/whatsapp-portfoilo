@@ -307,14 +307,22 @@ export function parseBookingPreference(
     ) {
       return 'AMBIGUOUS';
     }
-    if (meridiem !== 'am' && meridiem !== 'pm' && evening === morning) {
+    if (meridiem !== 'am' && meridiem !== 'pm' &&
+      (evening || afternoon) === morning) {
       return 'AMBIGUOUS';
     }
     const from =
       ((hour % 12) +
-        (meridiem === 'pm' || (meridiem !== 'am' && evening) ? 12 : 0)) *
+        (meridiem === 'pm' || (meridiem !== 'am' && (evening || afternoon))
+          ? 12
+          : 0)) *
         60 +
       minute;
+    const before = /\bbefore\s+\d/u.test(input);
+    const after = /\bafter\s+\d/u.test(input);
+    if (before && after) return 'AMBIGUOUS';
+    if (after) return from < 1439 ? { date, from, until: 1440 } : null;
+    if (before) return from > 0 ? { date, from: 0, until: from } : null;
     return { date, from, until: from + 1 };
   }
   const clock24 = /(?:^|\s)([01]\d|2[0-3]):([0-5]\d)(?=\s|[,.!?]|$)/u.exec(

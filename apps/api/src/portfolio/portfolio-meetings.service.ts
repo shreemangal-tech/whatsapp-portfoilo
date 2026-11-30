@@ -667,8 +667,10 @@ export class PortfolioMeetingsService {
               'Meeting options changed. Ask the customer to request a new time.',
             );
           }
+          // An existing request met lead time when submitted. Approval must
+          // still reject elapsed times, closed hours and changed advance limits.
           checkAvailability(
-            policy,
+            { ...policy, minimumNoticeMinutes: 0 },
             meeting.startsAt,
             meeting.endsAt,
             new Date(),

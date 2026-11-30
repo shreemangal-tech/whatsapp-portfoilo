@@ -468,7 +468,12 @@ export async function executeTurnBookingActions(
       }
 
       if (action.capability === 'RESCHEDULE_BOOKING') {
-        if (!policy || !hasBookableTimings(policy) || !customerPhone) {
+        if (
+          !policy ||
+          policy.mode !== 'INSTANT' ||
+          !hasBookableTimings(policy) ||
+          !customerPhone
+        ) {
           results.push(
             buildResult({
               turnId: lease.turnId,
@@ -490,6 +495,22 @@ export async function executeTurnBookingActions(
               segmentId: segment.id,
               capability: 'RESCHEDULE_BOOKING',
               status: 'SLOT_UNAVAILABLE',
+              previousMeetingId: action.input.meetingRef,
+              bookingMode: policy.mode,
+            }),
+          );
+          continue;
+        }
+        const previous = current.customerMeetings.find(
+          (item) => item.id === action.input.meetingRef,
+        );
+        if (!previous || previous.meetingTypeId !== slot.meetingTypeId) {
+          results.push(
+            buildResult({
+              turnId: lease.turnId,
+              segmentId: segment.id,
+              capability: 'RESCHEDULE_BOOKING',
+              status: previous ? 'SLOT_UNAVAILABLE' : 'NOT_FOUND',
               previousMeetingId: action.input.meetingRef,
               bookingMode: policy.mode,
             }),

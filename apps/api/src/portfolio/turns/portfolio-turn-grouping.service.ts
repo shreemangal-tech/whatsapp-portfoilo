@@ -101,11 +101,17 @@ export class PortfolioTurnGroupingService
           ? { createdAt: last.createdAt, messageId: last.messageId }
           : undefined;
       const lanes = new Set<string>();
-      const store = new DurableTurnStore(this.database.client);
-      for (const row of rows) {
+      const uniqueRows = rows.filter((row) => {
         const key = `${row.clinicId}/${row.conversationId}`;
-        if (lanes.has(key)) continue;
+        if (lanes.has(key)) return false;
         lanes.add(key);
+        return true;
+      });
+      const store = new DurableTurnStore(this.database.client);
+      // Bounded worker pool; one slow lane must not serialize other lanes.
+      // PostgreSQL claims remain the cross-process authority.
+      let cursor = 0;
+      const processLane = async (row: (typeof rows)[number]) => {
         try {
           await withTenantTransaction(
             this.database.client,
@@ -136,7 +142,15 @@ export class PortfolioTurnGroupingService
               : {}),
           });
         }
-      }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(5, uniqueRows.length) }, async () => {
+          while (cursor < uniqueRows.length) {
+            const row = uniqueRows[cursor++];
+            if (row) await processLane(row);
+          }
+        }),
+      );
     } finally {
       this.running = false;
     }

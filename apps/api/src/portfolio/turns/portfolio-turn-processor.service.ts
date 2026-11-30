@@ -144,30 +144,56 @@ export class PortfolioTurnProcessorService {
   }
 
   async processNext(scope: TurnScope): Promise<void> {
-    const lease = await new DurableTurnStore(this.database.client).claim(
-      scope,
-      this.workerId,
-      60_000,
-      true,
-    );
+    const store = new DurableTurnStore(this.database.client);
+    const lease = await store.claim(scope, this.workerId, 60_000, true);
     if (!lease) return;
-    const context = await new ContextBuilder(this.database.client).build(
-      scope,
-      lease,
-    );
-    const evaluation =
-      context.status === 'READY'
-        ? await this.models.evaluate(scope, context, lease).then(
-            (proposal) => ({ proposal, failure: null }),
-            (error: unknown) => ({
-              proposal: null,
-              failure:
-                error instanceof TurnModelFailure
-                  ? error
-                  : new TurnModelFailure('internal_error', false),
-            }),
-          )
-        : { proposal: null, failure: null };
+    let renewal: Promise<void> | undefined;
+    let stopped = false;
+    const heartbeat = setInterval(() => {
+      if (stopped || renewal) return;
+      renewal = store
+        .renew(scope, lease, 60_000)
+        .then((updated) => {
+          if (updated) lease.expiresAt = updated.expiresAt;
+          else stopped = true;
+        })
+        .catch(() => {
+          this.logger.warn({
+            event: 'PORTFOLIO_V2_LEASE_RENEWAL_FAILED',
+            turnId: lease.turnId,
+          });
+        })
+        .finally(() => {
+          renewal = undefined;
+        });
+    }, 20_000);
+    heartbeat.unref();
+    const { context, evaluation } = await (async () => {
+      try {
+        const context = await new ContextBuilder(this.database.client).build(
+          scope,
+          lease,
+        );
+        const evaluation =
+          context.status === 'READY'
+            ? await this.models.evaluate(scope, context, lease).then(
+                (proposal) => ({ proposal, failure: null }),
+                (error: unknown) => ({
+                  proposal: null,
+                  failure:
+                    error instanceof TurnModelFailure
+                      ? error
+                      : new TurnModelFailure('internal_error', false),
+                }),
+              )
+            : { proposal: null, failure: null };
+        return { context, evaluation };
+      } finally {
+        stopped = true;
+        clearInterval(heartbeat);
+        await renewal;
+      }
+    })();
     const { proposal, failure } = evaluation;
     const readResults = proposal
       ? proposal.readResults.filter((read) =>
@@ -245,15 +271,15 @@ export class PortfolioTurnProcessorService {
         const retryContextReady =
           current.status === 'READY' && !current.hasCommittedActionResults;
         if (
-          fresh &&
-          failure?.retryable &&
           retryContextReady &&
+          ((fresh && failure?.retryable) ||
+            (!fresh && context.status === 'READY')) &&
           (await requeueTransientTurn(tx, scope, lease))
         ) {
           this.logger.warn({
             event: 'PORTFOLIO_V2_TRANSIENT_REQUEUED',
             turnId: lease.turnId,
-            reason: failure.reason,
+            reason: failure?.reason ?? 'context_blocked',
           });
           return null;
         }
