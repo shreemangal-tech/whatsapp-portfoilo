@@ -21,7 +21,7 @@ export class PortfolioTurnGroupingService
   private readonly logger = new Logger(PortfolioTurnGroupingService.name);
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
-  private wakeTimer?: ReturnType<typeof setTimeout>;
+  private wakeTimer: ReturnType<typeof setTimeout> | undefined;
   private wakeAt = 0;
   private wakePending = false;
   private shuttingDown = false;
