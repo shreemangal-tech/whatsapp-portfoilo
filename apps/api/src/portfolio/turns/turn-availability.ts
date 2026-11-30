@@ -16,6 +16,9 @@ import type { validateAnalysis } from './analysis-contract.js';
 import { calendarOfferChoices } from './turn-calendar-offers.js';
 import type { ReadyTurnContext } from './turn-model-context.js';
 
+// Evidence still requires a fresh, exact calendar re-read before use.
+const AVAILABILITY_TTL_MS = 120_000;
+
 interface AvailabilityRequest {
   segmentId: string;
   meetingTypeId: string;
@@ -151,7 +154,7 @@ export async function readAvailabilityRequests(
       timezone: context.bookingConfiguration.timezone,
       slots,
       observedAt: now.toISOString(),
-      expiresAt: new Date(now.getTime() + 30_000).toISOString(),
+      expiresAt: new Date(now.getTime() + AVAILABILITY_TTL_MS).toISOString(),
     };
     result.push(
       availabilityReadSchema.parse({
@@ -211,7 +214,7 @@ export async function validateAvailabilityReads(
       value.timezone !== policy.data.timezone ||
       observed > now.getTime() ||
       expiry <= now.getTime() ||
-      expiry - observed !== 30_000 ||
+      expiry - observed !== AVAILABILITY_TTL_MS ||
       !policy.data.meetingTypes.some(
         (type) =>
           type.active &&

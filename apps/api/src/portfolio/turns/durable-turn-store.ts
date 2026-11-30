@@ -190,7 +190,7 @@ export class DurableTurnStore {
     );
     const [clock] = await tx.$queryRaw<
       { now: Date }[]
-    >`SELECT clock_timestamp() AS now`;
+    >`SELECT clock_timestamp()::timestamptz(3) AS now`;
     if (!clock) throw new Error('TURN_GROUP_CLOCK_UNAVAILABLE');
     const decision = selectReadyInputGroup(
       pending.map((message) => {

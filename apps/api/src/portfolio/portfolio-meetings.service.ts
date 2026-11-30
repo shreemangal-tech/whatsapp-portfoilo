@@ -137,7 +137,7 @@ function isCollision(error: unknown): boolean {
     value.code === 'P2002' ||
     value.code === '23P01' ||
     value.meta?.code === '23P01' ||
-    /exclusion constraint|portfolio_meetings_no_overlap/i.test(
+    /exclusion constraint|portfolio_meetings_no_(?:confirmed_)?overlap/i.test(
       value.message ?? '',
     )
   );

@@ -666,7 +666,21 @@ export class ContextBuilder {
           'inboundTiming',
           hash(inbound.map(({ id, receivedAt }) => ({ id, receivedAt }))),
         ],
-        ['dialogue', hash(visibleRecent)],
+        [
+          'dialogue',
+          hash(
+            visibleRecent.map(
+              ({ id, direction, senderType, textBody, createdAt, providerMessageId }) => ({
+                id,
+                direction,
+                senderType,
+                textBody,
+                createdAt,
+                providerMessageId,
+              }),
+            ),
+          ),
+        ],
         ['privacySources', hash([...sourceVisibility])],
         ['runtime', hash(runtimePin)],
         ['history', hash(historicalEvidence)],

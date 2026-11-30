@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PORTFOLIO_TURN_GROUP_POLICY,
   selectReadyInputGroup,
   TurnGroupInputError,
 } from './grouping-policy.js';
@@ -46,6 +47,19 @@ describe('P1 bounded input grouping', () => {
       }
     },
   );
+  it('groups a three-bubble burst across four seconds', () => {
+    expect(
+      selectReadyInputGroup(
+        [message('a', 0), message('b', 2000), message('c', 4000)],
+        PORTFOLIO_TURN_GROUP_POLICY,
+        now(6500),
+      ),
+    ).toEqual({
+      status: 'READY',
+      messageIds: ['a', 'b', 'c'],
+      remainingMessageIds: [],
+    });
+  });
   it('waits for trailing bubbles without punctuation assumptions', () => {
     expect(
       selectReadyInputGroup(

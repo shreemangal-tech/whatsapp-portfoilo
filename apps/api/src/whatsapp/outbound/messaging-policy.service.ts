@@ -24,7 +24,8 @@ export class WhatsAppMessagingPolicy {
     if (
       content.type === 'TEMPLATE' ||
       content.type === 'AUTHENTICATION_TEMPLATE' ||
-      content.type === 'APPOINTMENT_CONFIRMATION'
+      (content.type === 'APPOINTMENT_CONFIRMATION' &&
+        content.deliveryMode === 'TEMPLATE')
     )
       return;
     if (customerServiceWindowClosed(lastInboundAt, now)) {

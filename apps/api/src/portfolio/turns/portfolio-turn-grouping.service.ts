@@ -9,7 +9,10 @@ import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from '../../database/database.service.js';
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import { DurableTurnStore } from './durable-turn-store.js';
-import { TurnGroupInputError } from './grouping-policy.js';
+import {
+  PORTFOLIO_TURN_GROUP_POLICY,
+  TurnGroupInputError,
+} from './grouping-policy.js';
 
 @Injectable()
 export class PortfolioTurnGroupingService
@@ -115,7 +118,7 @@ export class PortfolioTurnGroupingService
                   conversationId: row.conversationId,
                   contactId: row.contactId,
                 },
-                { quietMs: 1000, maxWaitMs: 3000, maxMessages: 15 },
+                PORTFOLIO_TURN_GROUP_POLICY,
               ),
           );
           await this.processor.processNext({
