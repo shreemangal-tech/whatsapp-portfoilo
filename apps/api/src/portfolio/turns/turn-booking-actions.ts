@@ -499,8 +499,7 @@ export async function executeTurnBookingActions(
 
       if (action.capability === 'RESCHEDULE_BOOKING') {
         if (
-          !policy ||
-          policy.mode !== 'INSTANT' ||
+          policy?.mode !== 'INSTANT' ||
           !hasBookableTimings(policy) ||
           !customerPhone
         ) {
@@ -534,7 +533,7 @@ export async function executeTurnBookingActions(
         const previous = current.customerMeetings.find(
           (item) => item.id === action.input.meetingRef,
         );
-        if (!previous || previous.meetingTypeId !== slot.meetingTypeId) {
+        if (previous?.meetingTypeId !== slot.meetingTypeId) {
           results.push(
             buildResult({
               turnId: lease.turnId,

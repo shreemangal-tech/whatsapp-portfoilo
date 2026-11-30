@@ -880,3 +880,9 @@ Production remains BLOCKED. See FINAL_ENGINEERING_AUDIT_PROGRESS.md for evidence
 ## AI routing for project and capability questions
 
 The contextual planner can retain the stated project while sending the business question to the published-answer workflow. An accepted knowledge intent takes precedence over local project extraction in the menu. Planner output and its completion-token reservation share the same limit, and diagnostic events identify the proposed intent or failed planning outcome. Live verification requires the running release and production turn outcome.
+
+## PR #17 final verification — 30 November 2026
+
+Corrected the two optional-chain lint findings in booking rescheduling and the two void-expression findings in messaging-policy assertions, without changing business behavior. Changed-file formatting and 28 focused messaging-policy/recovery unit tests passed. API lint and typecheck passed after regenerating the local Prisma client and rebuilding database types for the new lead epoch; the initial stale-client errors are not source regressions. The full API unit suite was not repeated locally. Booking-action PostgreSQL integration and migration `20261130150000_portfolio_retry_metering_lead_epoch` require the new CI run; the preceding CI run skipped both after lint failed.
+
+PR remains production blocked by the existing remediation report's release gates, including outstanding acceptance, RapidRouter privacy approval and old-plan drain/reconciliation. No VPS deployment or main merge occurred. The existing redeploy script runs forward migrations before recreating API/worker, preserves environment files and database volumes, and retains application-image rollback commands; it does not create a PostgreSQL backup. Verify backup/PITR and restore evidence before deployment; application rollback must use schema-compatible images and does not reverse migrations.

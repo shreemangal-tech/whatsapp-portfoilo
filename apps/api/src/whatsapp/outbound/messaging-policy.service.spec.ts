@@ -22,7 +22,7 @@ describe('WhatsAppMessagingPolicy', () => {
 
   it('requires an open window for appointment text but permits template delivery', () => {
     const notificationId = '00000000-0000-4000-8000-000000000001';
-    expect(() =>
+    expect(() => {
       policy.assertCanSend(
         {
           type: 'APPOINTMENT_CONFIRMATION',
@@ -31,9 +31,9 @@ describe('WhatsAppMessagingPolicy', () => {
         },
         null,
         now,
-      ),
-    ).toThrow(MessagingWindowClosedError);
-    expect(() =>
+      );
+    }).toThrow(MessagingWindowClosedError);
+    expect(() => {
       policy.assertCanSend(
         {
           type: 'APPOINTMENT_CONFIRMATION',
@@ -45,8 +45,8 @@ describe('WhatsAppMessagingPolicy', () => {
         },
         null,
         now,
-      ),
-    ).not.toThrow();
+      );
+    }).not.toThrow();
   });
 
   it('requires an approved-template path outside the service window', () => {
