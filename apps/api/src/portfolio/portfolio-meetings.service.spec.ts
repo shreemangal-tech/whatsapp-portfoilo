@@ -195,6 +195,71 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
     expect(tx.portfolioMeeting.update).not.toHaveBeenCalled();
   });
 
+  it('rejects competing pending meetings and records notices on approval', async () => {
+    const { service, tx } = setup();
+    const future = new Date(Date.now() + 86_400_000);
+    future.setUTCHours(10, 0, 0, 0);
+    const end = new Date(future.getTime() + 30 * 60_000);
+    const pending = {
+      ...meeting,
+      startsAt: future,
+      endsAt: end,
+      reservedStartsAt: future,
+      reservedEndsAt: end,
+    };
+    const competing = {
+      ...pending,
+      id: 'd8d68d8d-2a48-4f92-a36e-a71628a26062',
+    };
+    tx.portfolioMeeting.findFirst
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce(null);
+    tx.portfolioCalendar.findUnique.mockResolvedValueOnce({
+      policyJson: {
+        businessId: clinicId,
+        mode: 'OWNER_APPROVAL',
+        timezone: 'UTC',
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
+        minimumNoticeMinutes: 0,
+        maximumAdvanceDays: 60,
+        meetingTypes: [
+          {
+            id: meeting.meetingTypeId,
+            name: 'Consultation',
+            durationMinutes: 30,
+            active: true,
+          },
+        ],
+        weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+          weekday,
+          windows: [{ startMinute: 540, endMinute: 1020 }],
+          breaks: [],
+        })),
+        closedDates: [],
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    tx.portfolioMeeting.findMany.mockResolvedValueOnce([{ id: competing.id }]);
+    tx.portfolioMeeting.update
+      .mockResolvedValueOnce({ ...pending, status: 'CONFIRMED' })
+      .mockResolvedValueOnce({ ...competing, status: 'REJECTED' });
+    await service.decide(clinicId, 'OWNER', meetingId, {
+      status: 'CONFIRMED',
+    });
+    expect(tx.portfolioMeeting.update).toHaveBeenCalledWith({
+      where: { id: competing.id },
+      data: { status: 'REJECTED' },
+    });
+    expect(tx.portfolioMeetingNotice.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        clinicId,
+        meetingId: competing.id,
+        kind: 'REJECTED',
+      }) as unknown,
+    });
+  });
+
   it('does not approve an already rejected meeting', async () => {
     const { service, tx } = setup();
     tx.portfolioMeeting.findFirst.mockResolvedValueOnce({
