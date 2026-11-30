@@ -670,7 +670,14 @@ export class ContextBuilder {
           'dialogue',
           hash(
             visibleRecent.map(
-              ({ id, direction, senderType, textBody, createdAt, providerMessageId }) => ({
+              ({
+                id,
+                direction,
+                senderType,
+                textBody,
+                createdAt,
+                providerMessageId,
+              }) => ({
                 id,
                 direction,
                 senderType,

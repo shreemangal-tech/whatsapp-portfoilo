@@ -307,8 +307,11 @@ export function parseBookingPreference(
     ) {
       return 'AMBIGUOUS';
     }
-    if (meridiem !== 'am' && meridiem !== 'pm' &&
-      (evening || afternoon) === morning) {
+    if (
+      meridiem !== 'am' &&
+      meridiem !== 'pm' &&
+      (evening || afternoon) === morning
+    ) {
       return 'AMBIGUOUS';
     }
     const from =
@@ -321,7 +324,7 @@ export function parseBookingPreference(
     const before = /\bbefore\s+\d/u.test(input);
     const after = /\bafter\s+\d/u.test(input);
     if (before && after) return 'AMBIGUOUS';
-    if (after) return from < 1439 ? { date, from, until: 1440 } : null;
+    if (after) return { date, from, until: 1440 };
     if (before) return from > 0 ? { date, from: 0, until: from } : null;
     return { date, from, until: from + 1 };
   }

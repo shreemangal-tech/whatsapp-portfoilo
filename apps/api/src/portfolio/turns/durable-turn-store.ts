@@ -188,6 +188,8 @@ export class DurableTurnStore {
         })
       ).map(({ eventKey, receivedAt }) => [eventKey, receivedAt]),
     );
+    // Match the persisted arrival timestamp precision; do not relax strict
+    // rejection of genuinely future input timestamps.
     const [clock] = await tx.$queryRaw<
       { now: Date }[]
     >`SELECT clock_timestamp()::timestamptz(3) AS now`;

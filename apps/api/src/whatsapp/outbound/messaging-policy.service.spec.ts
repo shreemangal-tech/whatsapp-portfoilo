@@ -24,15 +24,25 @@ describe('WhatsAppMessagingPolicy', () => {
     const notificationId = '00000000-0000-4000-8000-000000000001';
     expect(() =>
       policy.assertCanSend(
-        { type: 'APPOINTMENT_CONFIRMATION', deliveryMode: 'TEXT', notificationId },
+        {
+          type: 'APPOINTMENT_CONFIRMATION',
+          deliveryMode: 'TEXT',
+          notificationId,
+        },
         null,
         now,
       ),
     ).toThrow(MessagingWindowClosedError);
     expect(() =>
       policy.assertCanSend(
-        { type: 'APPOINTMENT_CONFIRMATION', deliveryMode: 'TEMPLATE', notificationId,
-          languageCode: 'en_US', templateName: 'appointment_confirmation', parameterMappings: [] },
+        {
+          type: 'APPOINTMENT_CONFIRMATION',
+          deliveryMode: 'TEMPLATE',
+          notificationId,
+          languageCode: 'en_US',
+          templateName: 'appointment_confirmation',
+          parameterMappings: [],
+        },
         null,
         now,
       ),
