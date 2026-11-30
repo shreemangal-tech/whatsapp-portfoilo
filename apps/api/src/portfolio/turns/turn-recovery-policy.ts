@@ -6,6 +6,7 @@ import type { PortfolioAiCallOutcome } from '../portfolio-ai-budget.js';
 import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { hasStoredActionResults } from './turn-action-authorization.js';
 import { lockTurnLane, type TurnScope } from './turn-scope.js';
+import { ensureOpenTurnObligations } from './response-obligation-store.js';
 
 export type TurnFailureReason =
   | 'deadline'
@@ -94,6 +95,7 @@ export async function requeueTransientTurn(
     select: { engineVersion: true, phase: true },
   });
   if (runtime?.engineVersion !== 2 || runtime.phase !== 'ACTIVE') return false;
+  await ensureOpenTurnObligations(tx, scope, lease);
   const updated = await tx.$executeRaw`
     UPDATE conversation_turns
     SET status = 'PENDING', terminal_reason = NULL,

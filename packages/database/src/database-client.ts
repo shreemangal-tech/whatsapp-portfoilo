@@ -8,10 +8,19 @@ export interface DatabaseClientOptions {
   maxConnections?: number;
 }
 
+function defaultPoolMax(): number {
+  const configured = process.env.DATABASE_POOL_MAX?.trim();
+  const value =
+    configured === undefined || configured === '' ? 20 : Number(configured);
+  if (!Number.isSafeInteger(value) || value < 1)
+    throw new Error('DATABASE_POOL_MAX_INVALID');
+  return value;
+}
+
 export function createDatabaseClient({
   connectionString,
-  connectionTimeoutMillis = 5_000,
-  maxConnections = 10,
+  connectionTimeoutMillis = 15_000,
+  maxConnections = defaultPoolMax(),
 }: DatabaseClientOptions): PrismaClient {
   const adapter = new PrismaPg({
     connectionString,

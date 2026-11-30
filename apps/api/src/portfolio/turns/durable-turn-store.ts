@@ -242,21 +242,33 @@ export class DurableTurnStore {
       // Prefer an existing claim, even when expired. Never jump ahead of it.
       // Database clock, not worker clock, controls lease expiry.
       const [head] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM conversation_turns
-        WHERE clinic_id = ${scope.clinicId}::uuid
-          AND conversation_id = ${scope.conversationId}::uuid
-          AND contact_id = ${scope.contactId}::uuid
-          AND status IN ('CLAIMED', 'PENDING')
+        SELECT t.id FROM conversation_turns t
+        LEFT JOIN LATERAL (
+          SELECT COALESCE(receipt.received_at, m.created_at) AS received_at, m.id
+          FROM conversation_turn_inputs i
+          JOIN messages m ON m.clinic_id = i.clinic_id
+            AND m.conversation_id = i.conversation_id AND m.id = i.message_id
+          LEFT JOIN webhook_events receipt ON receipt.clinic_id = m.clinic_id
+            AND receipt.provider = 'META' AND receipt.event_key = m.provider_message_id
+          WHERE i.clinic_id = t.clinic_id AND i.conversation_id = t.conversation_id AND i.turn_id = t.id
+          ORDER BY received_at ASC, m.id ASC LIMIT 1
+        ) first_input ON true
+        WHERE t.clinic_id = ${scope.clinicId}::uuid
+          AND t.conversation_id = ${scope.conversationId}::uuid
+          AND t.contact_id = ${scope.contactId}::uuid
+          AND t.status IN ('CLAIMED', 'PENDING')
           AND (${!admittedOnly} OR EXISTS (
             SELECT 1 FROM portfolio_turn_admissions admission
-            WHERE admission.clinic_id = conversation_turns.clinic_id
-              AND admission.conversation_id = conversation_turns.conversation_id
-              AND admission.contact_id = conversation_turns.contact_id
-              AND admission.turn_id = conversation_turns.id
+            WHERE admission.clinic_id = t.clinic_id
+              AND admission.conversation_id = t.conversation_id
+              AND admission.contact_id = t.contact_id
+              AND admission.turn_id = t.id
               AND admission.engine_version = 2 AND admission.state = 'ASSIGNED'
           ))
-        ORDER BY CASE WHEN status = 'CLAIMED' THEN 0 ELSE 1 END, created_at, id
-        LIMIT 1 FOR UPDATE
+        ORDER BY CASE WHEN t.status = 'CLAIMED' THEN 0 ELSE 1 END,
+          first_input.received_at ASC NULLS LAST, first_input.id ASC NULLS LAST,
+          t.created_at, t.id
+        LIMIT 1 FOR UPDATE OF t
       `;
       if (!head) return null;
       const [claimed] = await tx.$queryRaw<

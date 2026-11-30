@@ -21,6 +21,10 @@ export class PortfolioTurnGroupingService
   private readonly logger = new Logger(PortfolioTurnGroupingService.name);
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
+  private wakeTimer: ReturnType<typeof setTimeout> | undefined;
+  private wakeAt = 0;
+  private wakePending = false;
+  private shuttingDown = false;
   private position: { createdAt: Date; messageId: string } | undefined;
 
   constructor(
@@ -31,18 +35,45 @@ export class PortfolioTurnGroupingService
 
   onApplicationBootstrap(): void {
     if (this.config.get<string>('QUEUE_WORKERS_ENABLED') !== 'true') return;
-    const tick = () => {
-      void this.reconcile().catch(() => {
-        this.logger.error({ event: 'PORTFOLIO_TURN_GROUPING_FAILED' });
-      });
-    };
-    this.timer = setInterval(tick, 1000);
+    this.timer = setInterval(() => {
+      this.tick();
+    }, 5000);
     this.timer.unref();
-    tick();
+    this.tick();
+  }
+
+  private tick(): void {
+    void this.reconcile().catch(() => {
+      this.logger.error({ event: 'PORTFOLIO_TURN_GROUPING_FAILED' });
+    });
+  }
+
+  /** Post-commit webhook wake-up. The durable sweep still recovers lost events. */
+  requestReconcile(delayMs = PORTFOLIO_TURN_GROUP_POLICY.quietMs): void {
+    if (
+      this.shuttingDown ||
+      this.config.get<string>('QUEUE_WORKERS_ENABLED') !== 'true'
+    )
+      return;
+    const due = Date.now() + Math.max(0, delayMs);
+    if (this.wakeTimer && this.wakeAt <= due) return;
+    if (this.wakeTimer) clearTimeout(this.wakeTimer);
+    this.wakeAt = due;
+    this.wakeTimer = setTimeout(
+      () => {
+        this.wakeTimer = undefined;
+        if (this.running) this.wakePending = true;
+        else this.tick();
+      },
+      Math.max(0, due - Date.now()),
+    );
+    this.wakeTimer.unref();
   }
 
   onApplicationShutdown(): void {
+    this.shuttingDown = true;
     if (this.timer) clearInterval(this.timer);
+    if (this.wakeTimer) clearTimeout(this.wakeTimer);
   }
 
   async reconcile(): Promise<void> {
@@ -113,7 +144,7 @@ export class PortfolioTurnGroupingService
       let cursor = 0;
       const processLane = async (row: (typeof rows)[number]) => {
         try {
-          await withTenantTransaction(
+          const staged = await withTenantTransaction(
             this.database.client,
             row.clinicId,
             (tx) =>
@@ -127,6 +158,10 @@ export class PortfolioTurnGroupingService
                 PORTFOLIO_TURN_GROUP_POLICY,
               ),
           );
+          if (staged.status === 'WAIT')
+            this.requestReconcile(
+              Math.max(1, staged.readyAt.getTime() - Date.now()),
+            );
           await this.processor.processNext({
             clinicId: row.clinicId,
             conversationId: row.conversationId,
@@ -153,6 +188,10 @@ export class PortfolioTurnGroupingService
       );
     } finally {
       this.running = false;
+      if (this.wakePending) {
+        this.wakePending = false;
+        this.requestReconcile(0);
+      }
     }
   }
 }

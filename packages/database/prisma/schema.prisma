@@ -1664,6 +1664,8 @@ model PortfolioAiReplyAttempt {
   conversationId String    @map("conversation_id") @db.Uuid
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
+  turnId String? @map("turn_id") @db.Uuid
+  burstExempt Boolean @default(false) @map("burst_exempt")
   providerCalls Int @default(0) @map("provider_calls")
   meteredCalls Int @default(0) @map("metered_calls")
   promptTokens Int @default(0) @map("prompt_tokens")

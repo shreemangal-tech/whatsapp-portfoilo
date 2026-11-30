@@ -625,17 +625,6 @@ export class ContextBuilder {
       publishedPhone: business.phone,
       publishedEmail: business.email,
     };
-    const pendingAdmissions = await tx.portfolioTurnAdmission.findMany({
-      where: {
-        clinicId: scope.clinicId,
-        conversationId: scope.conversationId,
-        contactId: scope.contactId,
-        engineVersion: 2,
-        state: 'PENDING',
-      },
-      select: { messageId: true, createdAt: true },
-      orderBy: [{ createdAt: 'asc' }, { messageId: 'asc' }],
-    });
     const historicalEvidence = await new ObjectiveHistorySearch(
       this.db,
     ).searchInTransaction(
@@ -705,7 +694,6 @@ export class ContextBuilder {
         ['privacySources', hash([...sourceVisibility])],
         ['runtime', hash(runtimePin)],
         ['history', hash(historicalEvidence)],
-        ['pendingAdmissions', hash(pendingAdmissions)],
         [
           'approvedRecovery',
           hash({
