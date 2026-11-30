@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   calendarOfferChoices,
-  offeredSlotRef,
   renderCalendarOffers,
   validateCalendarOffers,
 } from './turn-calendar-offers.js';
