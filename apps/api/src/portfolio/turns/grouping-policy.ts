@@ -8,8 +8,8 @@ export interface GroupPolicy {
   maxMessages: number;
 }
 export const PORTFOLIO_TURN_GROUP_POLICY: Readonly<GroupPolicy> = {
-  quietMs: 2500,
-  maxWaitMs: 8000,
+  quietMs: 1500,
+  maxWaitMs: 5000,
   maxMessages: 15,
 };
 

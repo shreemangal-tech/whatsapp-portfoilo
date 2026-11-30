@@ -159,11 +159,11 @@ describe('AI provider selection and privacy', () => {
     expect(await request()).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it('keeps the original deadline for existing providers', () => {
+  it('allows 40 seconds for OpenRouter and Groq', () => {
     vi.stubEnv('AI_PROVIDER', 'openrouter');
-    expect(portfolioV2DeadlineMs()).toBe(25000);
+    expect(portfolioV2DeadlineMs()).toBe(40000);
     groq();
-    expect(portfolioV2DeadlineMs()).toBe(25000);
+    expect(portfolioV2DeadlineMs()).toBe(40000);
   });
   it('describes original V2 action unions, literals and optional references without changing the schema', () => {
     const original = z.toJSONSchema(analysisSchema);

@@ -47,12 +47,12 @@ describe('P1 bounded input grouping', () => {
       }
     },
   );
-  it('groups a three-bubble burst across four seconds', () => {
+  it('groups a three-bubble burst across two seconds', () => {
     expect(
       selectReadyInputGroup(
-        [message('a', 0), message('b', 2000), message('c', 4000)],
+        [message('a', 0), message('b', 1000), message('c', 2000)],
         PORTFOLIO_TURN_GROUP_POLICY,
-        now(6500),
+        now(3500),
       ),
     ).toEqual({
       status: 'READY',

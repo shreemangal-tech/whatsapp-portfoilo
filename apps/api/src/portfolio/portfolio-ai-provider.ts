@@ -25,7 +25,7 @@ export function rapidrouterPrivacyApproved(): boolean {
   );
 }
 export function portfolioV2DeadlineMs(): number {
-  return selectedPortfolioAiProvider() === 'rapidrouter' ? 45_000 : 25_000;
+  return selectedPortfolioAiProvider() === 'rapidrouter' ? 45_000 : 40_000;
 }
 
 /** Groq ZDR is an organization setting, not an inference request parameter.

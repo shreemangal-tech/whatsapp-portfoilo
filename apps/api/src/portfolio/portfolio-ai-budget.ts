@@ -116,6 +116,7 @@ export async function reservePortfolioAiAttempt(
     | 'INTENT_COMPILATION'
     | 'OWNER_PREVIEW' = 'CUSTOMER_REPLY',
   callCompletionTokens = defaultReservedCompletionTokens(),
+  turnId?: string,
 ): Promise<string | null> {
   const deny = (reason: string): null => {
     const diagnostic = {
@@ -142,7 +143,7 @@ export async function reservePortfolioAiAttempt(
   const daily = positiveLimit(process.env.PORTFOLIO_AI_DAILY_ATTEMPTS, 100);
   const burst = positiveLimit(
     process.env.PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE,
-    3,
+    12,
   );
   const concurrent = positiveLimit(
     process.env.PORTFOLIO_AI_CONCURRENT_ATTEMPTS,
@@ -199,6 +200,20 @@ export async function reservePortfolioAiAttempt(
       DELETE FROM portfolio_ai_reply_attempts
       WHERE clinic_id = ${clinicId}::uuid AND created_at < clock_timestamp() - interval '30 days'
     `;
+    // Only a durable retry of a previously reserved V2 turn is exempt from burst accounting.
+    // All retries still reserve daily, concurrent, token and cost capacity.
+    const retry = purpose === 'CUSTOMER_REPLY' && turnId !== undefined
+      ? (await tx.$queryRaw<{ retry: boolean }[]>`
+          SELECT EXISTS (
+            SELECT 1 FROM conversation_turns t
+            JOIN portfolio_ai_reply_attempts a ON a.turn_id = t.id
+              AND a.clinic_id = t.clinic_id AND a.conversation_id = t.conversation_id
+            WHERE t.id = ${turnId}::uuid AND t.clinic_id = ${clinicId}::uuid
+              AND t.conversation_id = ${conversationId}::uuid
+              AND t.status = 'CLAIMED' AND t.replan_count > 0
+          ) AS retry
+        `)[0]?.retry === true
+      : false;
     const [counts] = await tx.$queryRaw<
       {
         daily: number;
@@ -213,6 +228,7 @@ export async function reservePortfolioAiAttempt(
       SELECT count(*)::int AS daily,
              count(*) FILTER (
                WHERE conversation_id = ${conversationId}::uuid
+               AND NOT burst_exempt
                AND created_at >= clock_timestamp() - interval '1 minute'
              )::int AS burst,
              count(*) FILTER (
@@ -250,7 +266,7 @@ export async function reservePortfolioAiAttempt(
     const isPlanning = purpose === 'CONTEXT_PLANNING';
     if (!counts) return deny('usage_snapshot_unavailable');
     if (counts.daily >= limit) return deny('daily_attempt_limit');
-    if (counts.burst >= burst) return deny('conversation_burst_limit');
+    if (!retry && counts.burst >= burst) return deny('conversation_burst_limit');
     if (counts.active >= concurrent) return deny('concurrent_attempt_limit');
     if (counts.promptThresholdReached) return deny('prompt_threshold');
     if (counts.costThresholdReached) return deny('cost_threshold');
@@ -283,8 +299,8 @@ export async function reservePortfolioAiAttempt(
     }
     const id = randomUUID();
     await tx.$executeRaw`
-      INSERT INTO portfolio_ai_reply_attempts (id, clinic_id, conversation_id, created_at, reserved_completion_tokens, reserved_prompt_tokens, reserved_cost_micros)
-      VALUES (${id}::uuid, ${clinicId}::uuid, ${conversationId}::uuid, clock_timestamp(), ${callCompletionTokens}, ${estimate.promptTokens}, ${estimate.costMicros})
+      INSERT INTO portfolio_ai_reply_attempts (id, clinic_id, conversation_id, created_at, reserved_completion_tokens, reserved_prompt_tokens, reserved_cost_micros, turn_id, burst_exempt)
+      VALUES (${id}::uuid, ${clinicId}::uuid, ${conversationId}::uuid, clock_timestamp(), ${callCompletionTokens}, ${estimate.promptTokens}, ${estimate.costMicros}, ${turnId ?? null}::uuid, ${retry})
     `;
     return id;
   });
