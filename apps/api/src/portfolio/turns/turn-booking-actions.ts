@@ -31,7 +31,10 @@ import { ContextBuilder } from './context-builder.js';
 import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { areTurnRevisionsEqual, type TurnRevision } from './turn-foundation.js';
 import { lockTurnLane, type TurnScope } from './turn-scope.js';
-import { customerRecallEvidence, safeCustomerName } from './turn-model-context.js';
+import {
+  customerRecallEvidence,
+  safeCustomerName,
+} from './turn-model-context.js';
 
 export const bookingActionResultSchema = z.strictObject({
   evidenceId: z.string(),
@@ -313,19 +316,25 @@ export async function executeTurnBookingActions(
         }
         // Use registered contact data only within the tenant transaction.
         const contact = await tx.patient.findFirst({
-          where: { clinicId: scope.clinicId, id: scope.contactId, deletedAt: null },
+          where: {
+            clinicId: scope.clinicId,
+            id: scope.contactId,
+            deletedAt: null,
+          },
           select: { email: true },
         });
         const email = z.email().max(254).safeParse(contact?.email);
-        const customerEmail = email.success && !current.rawSourceWatermark
-          ? email.data
-          : undefined;
+        const customerEmail =
+          email.success && !current.rawSourceWatermark ? email.data : undefined;
         // Only a specifically cited verified requirement is eligible.
         const purposes = customerRecallEvidence(current).filter(
-          (fact) => fact.field === 'requirement' && fact.inquiryId !== null &&
+          (fact) =>
+            fact.field === 'requirement' &&
+            fact.inquiryId !== null &&
             segment.evidenceRefs.includes(fact.evidenceId),
         );
-        const candidatePurpose = purposes.length === 1 ? purposes[0]?.text : undefined;
+        const candidatePurpose =
+          purposes.length === 1 ? purposes[0]?.text : undefined;
         const purpose =
           candidatePurpose && candidatePurpose.length <= 500
             ? candidatePurpose
