@@ -4,10 +4,14 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { createDatabaseClient } from './database-client.js';
 
 vi.mock('@prisma/adapter-pg', () => ({
-  PrismaPg: vi.fn(function () {}),
+  PrismaPg: vi.fn(function () {
+    return {};
+  }),
 }));
 vi.mock('./generated/client.js', () => ({
-  PrismaClient: vi.fn(function () {}),
+  PrismaClient: vi.fn(function () {
+    return {};
+  }),
 }));
 
 const connectionString = 'postgresql://test:test@localhost:5432/test';
