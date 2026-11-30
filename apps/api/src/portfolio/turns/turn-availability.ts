@@ -13,7 +13,10 @@ import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { areTurnRevisionsEqual, type TurnRevision } from './turn-foundation.js';
 import type { TurnScope } from './turn-scope.js';
 import type { validateAnalysis } from './analysis-contract.js';
-import { calendarOfferChoices, type CalendarOffer } from './turn-calendar-offers.js';
+import {
+  calendarOfferChoices,
+  type CalendarOffer,
+} from './turn-calendar-offers.js';
 import type { ReadyTurnContext } from './turn-model-context.js';
 
 // Evidence still requires a fresh, exact calendar re-read before use.

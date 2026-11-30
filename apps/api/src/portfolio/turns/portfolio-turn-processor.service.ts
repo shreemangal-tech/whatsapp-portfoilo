@@ -159,7 +159,10 @@ export class PortfolioTurnProcessorService {
       select: { userId: true },
     });
     if (!owner) {
-      this.logger.warn({ event: 'PORTFOLIO_V2_DEFERRED_OWNER_UNAVAILABLE', turnId });
+      this.logger.warn({
+        event: 'PORTFOLIO_V2_DEFERRED_OWNER_UNAVAILABLE',
+        turnId,
+      });
       return;
     }
     const clinic = await tx.clinic.findUniqueOrThrow({
@@ -175,13 +178,15 @@ export class PortfolioTurnProcessorService {
     // Same fenced transaction as terminal deferral. No customer text or
     // invented handoff promise is copied into the task.
     await tx.portfolioTask.createMany({
-      data: [{
-        id: turnId,
-        clinicId: scope.clinicId,
-        ownerId: owner.userId,
-        day: new Date(day),
-        title: `Review unanswered WhatsApp conversation ${scope.conversationId}`,
-      }],
+      data: [
+        {
+          id: turnId,
+          clinicId: scope.clinicId,
+          ownerId: owner.userId,
+          day: new Date(day),
+          title: `Review unanswered WhatsApp conversation ${scope.conversationId}`,
+        },
+      ],
       skipDuplicates: true,
     });
   }
@@ -298,7 +303,8 @@ export class PortfolioTurnProcessorService {
             scope.clinicId,
             lease.turnId,
             readResults,
-            proposal?.candidates.flatMap((unit) => unit.calendarOffers ?? []) ?? [],
+            proposal?.candidates.flatMap((unit) => unit.calendarOffers ?? []) ??
+              [],
           )) &&
           (await validateBookingActionResults(
             tx,

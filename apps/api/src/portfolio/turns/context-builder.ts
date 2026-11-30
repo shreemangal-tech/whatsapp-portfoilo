@@ -144,7 +144,9 @@ export class ContextBuilder {
     const latestWatermark = (rows: typeof tombstones) =>
       rows.reduce<Date | null>(
         (latest, row) =>
-          !latest || row.sourceWatermark > latest ? row.sourceWatermark : latest,
+          !latest || row.sourceWatermark > latest
+            ? row.sourceWatermark
+            : latest,
         null,
       );
     // Only full-contact erasure invalidates structured calendar evidence.
@@ -529,16 +531,23 @@ export class ContextBuilder {
     for (const offer of offeredSlots) {
       const key = `${offer.meetingTypeId}:${offer.localDate}`;
       if (!liveSlotsByDay.has(key)) {
-        liveSlotsByDay.set(key, new Set(await PortfolioMeetingsService.slotsInTransaction(
-          tx,
-          scope.clinicId,
-          { meetingTypeId: offer.meetingTypeId, date: offer.localDate },
-          now,
-        )));
+        liveSlotsByDay.set(
+          key,
+          new Set(
+            await PortfolioMeetingsService.slotsInTransaction(
+              tx,
+              scope.clinicId,
+              { meetingTypeId: offer.meetingTypeId, date: offer.localDate },
+              now,
+            ),
+          ),
+        );
       }
     }
     const availableOffers = offeredSlots.filter((offer) =>
-      liveSlotsByDay.get(`${offer.meetingTypeId}:${offer.localDate}`)?.has(offer.startsAt),
+      liveSlotsByDay
+        .get(`${offer.meetingTypeId}:${offer.localDate}`)
+        ?.has(offer.startsAt),
     );
     const earliest = prior
       .flatMap(({ inputs }) => inputs.map(({ message }) => message.createdAt))

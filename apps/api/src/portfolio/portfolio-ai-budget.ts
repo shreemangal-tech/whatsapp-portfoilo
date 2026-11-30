@@ -87,15 +87,20 @@ export function shouldDeferLeadAnalysis(
  * estimate with the attempt so changing providers cannot reprice history. */
 export function estimatePortfolioAiReservation(completionTokens: number) {
   const provider = selectedPortfolioAiProvider();
-  const promptTokens = positiveLimit(
-    process.env.PORTFOLIO_AI_RESERVED_PROMPT_TOKENS,
-    completionTokens >= 6500 ? 32_000 : 12_000,
-  ) || 32_000;
+  const promptTokens =
+    positiveLimit(
+      process.env.PORTFOLIO_AI_RESERVED_PROMPT_TOKENS,
+      completionTokens >= 6500 ? 32_000 : 12_000,
+    ) || 32_000;
   const inputMicrosPerToken = provider === 'rapidrouter' ? 0.15 : 10;
   const outputMicrosPerToken = provider === 'rapidrouter' ? 0.6 : 30;
-  const costMicros = provider === 'groq' && groqPrivacyApproved()
-    ? 0
-    : Math.ceil(promptTokens * inputMicrosPerToken + completionTokens * outputMicrosPerToken);
+  const costMicros =
+    provider === 'groq' && groqPrivacyApproved()
+      ? 0
+      : Math.ceil(
+          promptTokens * inputMicrosPerToken +
+            completionTokens * outputMicrosPerToken,
+        );
   return { promptTokens, costMicros };
 }
 

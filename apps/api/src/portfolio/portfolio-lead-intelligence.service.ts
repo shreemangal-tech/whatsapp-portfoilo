@@ -343,7 +343,11 @@ export class PortfolioLeadIntelligenceService
     });
     const assistant = await this.database.client.portfolioAssistant.findUnique({
       where: { clinicId },
-      select: { leadAnalysisEnabled: true, aiEnabled: true, leadAnalysisEnabledAt: true },
+      select: {
+        leadAnalysisEnabled: true,
+        aiEnabled: true,
+        leadAnalysisEnabledAt: true,
+      },
     });
     if (
       !conversation ||
@@ -546,12 +550,17 @@ export class PortfolioLeadIntelligenceService
       if (lease.length !== 1) return;
       const enabled = await tx.portfolioAssistant.findUnique({
         where: { clinicId },
-        select: { leadAnalysisEnabled: true, aiEnabled: true, leadAnalysisEnabledAt: true },
+        select: {
+          leadAnalysisEnabled: true,
+          aiEnabled: true,
+          leadAnalysisEnabledAt: true,
+        },
       });
       if (
         !enabled?.aiEnabled ||
         !enabled.leadAnalysisEnabled ||
-        enabled.leadAnalysisEnabledAt?.getTime() !== assistantEnabledAt.getTime()
+        enabled.leadAnalysisEnabledAt?.getTime() !==
+          assistantEnabledAt.getTime()
       )
         return;
       const current = await tx.conversation.findFirst({

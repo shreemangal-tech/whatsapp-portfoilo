@@ -82,22 +82,20 @@ describe('AI provider selection and privacy', () => {
   }
   it('routes native RapidRouter calls to Together with original schema and no privacy-parameter assumptions', async () => {
     rapidrouter();
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            provider: 'together',
-            choices: [
-              {
-                finish_reason: 'stop',
-                message: { content: '{"status":"ok"}' },
-              },
-            ],
-            usage: { prompt_tokens: 20, completion_tokens: 30, cost: 0.0001 },
-          }),
-        ),
-      );
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          provider: 'together',
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: '{"status":"ok"}' },
+            },
+          ],
+          usage: { prompt_tokens: 20, completion_tokens: 30, cost: 0.0001 },
+        }),
+      ),
+    );
     vi.stubGlobal('fetch', fetchMock);
     expect(portfolioAiSetting('key')).toBe('synthetic-rapidrouter-key');
     for (const setting of ['default', 'analyzer', 'verifier', 'lead'] as const)
@@ -132,21 +130,19 @@ describe('AI provider selection and privacy', () => {
     rapidrouter();
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(
-            JSON.stringify({
-              provider: 'other',
-              choices: [
-                {
-                  finish_reason: 'stop',
-                  message: { content: '{"status":"ok"}' },
-                },
-              ],
-            }),
-          ),
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            provider: 'other',
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: { content: '{"status":"ok"}' },
+              },
+            ],
+          }),
         ),
+      ),
     );
     expect(await request()).toBeNull();
   });

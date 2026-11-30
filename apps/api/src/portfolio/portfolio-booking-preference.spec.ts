@@ -246,10 +246,16 @@ describe('Portfolio booking preferences', () => {
       date: '2026-11-20',
     });
     expect(parseBookingPreference('parso subah', now, 'Asia/Kolkata')).toEqual({
-      date: '2026-11-20', from: 0, until: 720,
+      date: '2026-11-20',
+      from: 0,
+      until: 720,
     });
-    expect(parseBookingPreference('kal dopahar 3 baje', now, 'Asia/Kolkata')).toEqual({
-      date: '2026-11-19', from: 900, until: 901,
+    expect(
+      parseBookingPreference('kal dopahar 3 baje', now, 'Asia/Kolkata'),
+    ).toEqual({
+      date: '2026-11-19',
+      from: 900,
+      until: 901,
     });
     expect(parseBookingPreference('25/11/2026', now, 'Asia/Kolkata')).toEqual({
       date: '2026-11-25',
