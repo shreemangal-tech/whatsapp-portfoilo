@@ -1377,19 +1377,25 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       const turn = await db.client.conversationTurn.findFirstOrThrow({
         where: { clinicId: biz.clinicId, conversationId: first.conversationId },
       });
-      expect(turn.status).toBe(status === 503 ? 'PENDING' : 'DEFERRED');
-      expect(turn.replanCount).toBe(status === 503 ? 1 : 0);
+      expect(turn.status).toBe('PENDING');
+      expect(turn.replanCount).toBe(1);
+      await app.get(PortfolioTurnGroupingService).reconcile();
+      expect(provider).toHaveBeenCalledTimes(1);
+      await db.client.conversationTurn.update({
+        where: { id: turn.id },
+        data: { updatedAt: new Date(Date.now() - 11_000) },
+      });
       await app.get(PortfolioTurnGroupingService).reconcile();
       const after = await db.client.conversationTurn.findUniqueOrThrow({
         where: { id: turn.id },
       });
-      expect(after.status).toBe(status === 503 ? 'COMMITTED' : 'DEFERRED');
-      expect(provider).toHaveBeenCalledTimes(status === 503 ? 3 : 1);
+      expect(after.status).toBe('COMMITTED');
+      expect(provider).toHaveBeenCalledTimes(3);
       expect(
         await db.client.portfolioAiReplyAttempt.count({
           where: { clinicId: biz.clinicId },
         }),
-      ).toBe(status === 503 ? 2 : 1);
+      ).toBe(2);
     },
   );
 

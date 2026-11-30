@@ -104,6 +104,11 @@ describe('Durable business WhatsApp notices (code-only tests)', () => {
       state: 'QUEUED',
       messageId: 'message-id',
     });
+    expect(tx.conversation.findFirst).toHaveBeenCalledWith({
+      where: { clinicId, patientId: 'patient-id' },
+      orderBy: [{ lastInboundAt: 'desc' }, { id: 'asc' }],
+      select: { id: true },
+    });
     expect(outbound.stageMessage).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({

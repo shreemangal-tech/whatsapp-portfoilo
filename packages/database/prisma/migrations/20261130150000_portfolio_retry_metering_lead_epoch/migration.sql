@@ -21,7 +21,7 @@ BEGIN
   IF NOT (NEW.ai_enabled AND NEW.lead_analysis_enabled) THEN
     NEW.lead_analysis_enabled_at := NULL;
   ELSIF TG_OP = 'INSERT' THEN
-    NEW.lead_analysis_enabled_at := clock_timestamp();
+    NEW.lead_analysis_enabled_at := NEW.updated_at;
   ELSIF NOT (OLD.ai_enabled AND OLD.lead_analysis_enabled) OR OLD.lead_analysis_enabled_at IS NULL THEN
     NEW.lead_analysis_enabled_at := clock_timestamp();
   ELSE

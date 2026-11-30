@@ -186,7 +186,20 @@ export class PortfolioMeetingsService {
     transaction?: Prisma.TransactionClient,
     observedAt?: Date,
   ) {
-    const client = transaction ?? this.database.client;
+    return PortfolioMeetingsService.slotsInTransaction(
+      transaction ?? this.database.client,
+      clinicId,
+      raw,
+      observedAt,
+    );
+  }
+
+  static async slotsInTransaction(
+    client: Prisma.TransactionClient,
+    clinicId: string,
+    raw: unknown,
+    observedAt?: Date,
+  ) {
     const parsed = slotsQuerySchema.safeParse(raw);
     if (!parsed.success)
       throw new BadRequestException(z.flattenError(parsed.error));
@@ -367,7 +380,7 @@ export class PortfolioMeetingsService {
       policy.mode === 'INSTANT' || options.ownerConfirmed
         ? 'CONFIRMED'
         : 'PENDING';
-    if (status === 'CONFIRMED') {
+    {
       const collision = await tx.portfolioMeeting.findFirst({
         where: {
           clinicId,

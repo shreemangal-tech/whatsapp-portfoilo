@@ -5,6 +5,7 @@ import {
   memoryRedactedSource,
 } from './source-chronology.js';
 import { ObjectiveHistorySearch } from '../objectives/objective-history-search.js';
+import { PortfolioMeetingsService } from '../portfolio-meetings.service.js';
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient, type MessageModel } from '@clinic/database';
 
@@ -140,11 +141,19 @@ export class ContextBuilder {
         reason: 'MEMORY_REDACTION_REQUIRED',
       };
     }
-    const tombstoneWatermark = tombstones.reduce<Date | null>(
-      (latest, row) =>
-        !latest || row.sourceWatermark > latest ? row.sourceWatermark : latest,
-      null,
+    const latestWatermark = (rows: typeof tombstones) =>
+      rows.reduce<Date | null>(
+        (latest, row) =>
+          !latest || row.sourceWatermark > latest ? row.sourceWatermark : latest,
+        null,
+      );
+    // Only full-contact erasure invalidates structured calendar evidence.
+    // Raw history has no reliable field-level lineage: never expose older
+    // free text after any erasure until field-level redaction is available.
+    const tombstoneWatermark = latestWatermark(
+      tombstones.filter((row) => row.field === null || row.field === '*'),
     );
+    const rawSourceWatermark = latestWatermark(tombstones);
     const business = await tx.clinic.findFirstOrThrow({
       where: { id: scope.clinicId, deletedAt: null },
       select: {
@@ -514,7 +523,23 @@ export class ContextBuilder {
         }
       }
     }
+    // A prior acknowledged offer is not a reservation. Recheck live slots.
+    const liveSlotsByDay = new Map<string, Set<string>>();
     const offeredSlots = [...offeredSlotMap.values()];
+    for (const offer of offeredSlots) {
+      const key = `${offer.meetingTypeId}:${offer.localDate}`;
+      if (!liveSlotsByDay.has(key)) {
+        liveSlotsByDay.set(key, new Set(await PortfolioMeetingsService.slotsInTransaction(
+          tx,
+          scope.clinicId,
+          { meetingTypeId: offer.meetingTypeId, date: offer.localDate },
+          now,
+        )));
+      }
+    }
+    const availableOffers = offeredSlots.filter((offer) =>
+      liveSlotsByDay.get(`${offer.meetingTypeId}:${offer.localDate}`)?.has(offer.startsAt),
+    );
     const earliest = prior
       .flatMap(({ inputs }) => inputs.map(({ message }) => message.createdAt))
       .reduce((oldest, date) => (date < oldest ? date : oldest), firstCurrent);
@@ -544,13 +569,13 @@ export class ContextBuilder {
         AND m.created_at <= ${firstCurrent}::timestamptz
         AND m.message_type = 'TEXT'
         AND (m.direction = 'INBOUND' OR (m.direction = 'OUTBOUND' AND m.status IN ('DELIVERED', 'READ')))
-        AND (${tombstoneWatermark}::timestamptz IS NULL OR (
-          m.created_at > ${tombstoneWatermark}::timestamptz
+        AND (${rawSourceWatermark}::timestamptz IS NULL OR (
+          m.created_at > ${rawSourceWatermark}::timestamptz
           AND (m.direction = 'OUTBOUND' OR m.provider_message_id IS NULL OR EXISTS (
             SELECT 1 FROM webhook_events receipt
             WHERE receipt.clinic_id = m.clinic_id AND receipt.provider = 'META'
               AND receipt.event_key = m.provider_message_id
-              AND receipt.received_at > ${tombstoneWatermark}::timestamptz
+              AND receipt.received_at > ${rawSourceWatermark}::timestamptz
           ))
         ))
       ORDER BY m.created_at DESC, m.id DESC LIMIT 16
@@ -560,13 +585,13 @@ export class ContextBuilder {
       ...obligationRows.map(({ sourceInput }) => sourceInput.message),
       ...recent,
     ];
-    const sourceArrivals = tombstoneWatermark
+    const sourceArrivals = rawSourceWatermark
       ? await loadSourceArrivals(tx, scope.clinicId, privacySources)
       : new Map<string, Date>();
     const sourceVisibility = new Map(
       privacySources.map((message) => [
         message.id,
-        isSourceAfterErasure(message, tombstoneWatermark, sourceArrivals),
+        isSourceAfterErasure(message, rawSourceWatermark, sourceArrivals),
       ]),
     );
     const visibleRecent = recent.filter((message) =>
@@ -701,7 +726,7 @@ export class ContextBuilder {
           }),
         ],
         ['customerMeetings', hash(customerMeetings)],
-        ['offeredSlots', hash(offeredSlots)],
+        ['offeredSlots', hash(availableOffers)],
         ['customerName', hash(customerName)],
         ['memoryEpoch', String(lane.patient.memoryEpoch)],
       ]),
@@ -716,6 +741,7 @@ export class ContextBuilder {
       revisions,
       patientMemoryEpoch: lane.patient.memoryEpoch,
       tombstoneWatermark,
+      rawSourceWatermark,
       businessIdentity,
       // Published configuration describes capabilities, never live availability
       // or a committed appointment. Tools must still read and authorize those.
@@ -731,7 +757,7 @@ export class ContextBuilder {
         hasPhone: Boolean(lane.patient.whatsappE164),
       },
       customerMeetings,
-      offeredSlots,
+      offeredSlots: availableOffers,
       publishedFacts,
       behavioralRules: configuration.businessInstructions,
       // Server-only operational authority; not included in the model prompt.
