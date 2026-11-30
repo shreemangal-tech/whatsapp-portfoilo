@@ -88,8 +88,11 @@ export function calendarSlotAliases(
   reads: readonly CalendarReadSource[],
 ): Map<string, string> {
   return new Map(
-    [...new Set(calendarOfferChoices(scope, reads).map((choice) => choice.slotRef))]
-      .map((ref, index) => [`S${String(index + 1)}`, ref]),
+    [
+      ...new Set(
+        calendarOfferChoices(scope, reads).map((choice) => choice.slotRef),
+      ),
+    ].map((ref, index) => [`S${String(index + 1)}`, ref]),
   );
 }
 

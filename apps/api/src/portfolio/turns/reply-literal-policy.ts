@@ -50,9 +50,14 @@ export function unsupportedLiteralTokens(
   customerEcho: readonly string[] = [],
 ): string[] {
   // Echo sources support requested times/dates and ordinary numbers, never new contact details or links.
-  const echo = customerEcho.flatMap(literalTokens).filter((token) =>
-    clockMinutes(token) !== null || /^\d{4}-\d{2}-\d{2}$/u.test(token) || (/^\d{1,6}$/u.test(token)),
-  );
+  const echo = customerEcho
+    .flatMap(literalTokens)
+    .filter(
+      (token) =>
+        clockMinutes(token) !== null ||
+        /^\d{4}-\d{2}-\d{2}$/u.test(token) ||
+        /^\d{1,6}$/u.test(token),
+    );
   const known = new Set([...evidence.flatMap(literalTokens), ...echo]);
   const numbers = new Set<string>();
   const times = new Set<number>();

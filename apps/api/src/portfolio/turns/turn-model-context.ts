@@ -283,10 +283,16 @@ export function fitTurnModelContext<T extends ProjectedContext>(
     // Preserve highest-ranked historical evidence first.
     let low = 0;
     let high = history.matches.length;
-    let best = { ...context, historicalEvidence: { ...history, matches: [] } };
+    let best: T = { ...context, historicalEvidence: { ...history, matches: [] } };
     while (low <= high) {
       const middle = Math.floor((low + high) / 2);
-      const candidate = { ...context, historicalEvidence: { ...history, matches: history.matches.slice(0, middle) } };
+      const candidate = {
+        ...context,
+        historicalEvidence: {
+          ...history,
+          matches: history.matches.slice(0, middle),
+        },
+      };
       if (size(candidate) <= maxBytes) {
         best = candidate;
         low = middle + 1;
@@ -300,19 +306,50 @@ export function fitTurnModelContext<T extends ProjectedContext>(
     fitted = { ...fitted, recentDialogue: fitted.recentDialogue.slice(1) };
   // Never trim published facts already referenced by a plan or draft.
   const protectedIds = new Set<string>();
-  const extra = fitted as T & { analysis?: unknown; validatedAnalysis?: unknown; draft?: unknown; informationalDraft?: unknown; proposedActions?: unknown };
-  const referenced = JSON.stringify([extra.analysis, extra.validatedAnalysis, extra.draft, extra.informationalDraft, extra.proposedActions]);
+  const extra = fitted as T & {
+    analysis?: unknown;
+    validatedAnalysis?: unknown;
+    draft?: unknown;
+    informationalDraft?: unknown;
+    proposedActions?: unknown;
+  };
+  const referenced = JSON.stringify([
+    extra.analysis,
+    extra.validatedAnalysis,
+    extra.draft,
+    extra.informationalDraft,
+    extra.proposedActions,
+  ]);
   for (const fact of fitted.publishedFacts)
     if (referenced.includes(JSON.stringify(fact.id))) protectedIds.add(fact.id);
-  const query = [...fitted.currentInputs, ...fitted.recentDialogue.filter((message) => message.direction === 'INBOUND')].map((message) => message.text).join(' ').toLowerCase();
+  const query = [
+    ...fitted.currentInputs,
+    ...fitted.recentDialogue.filter(
+      (message) => message.direction === 'INBOUND',
+    ),
+  ]
+    .map((message) => message.text)
+    .join(' ')
+    .toLowerCase();
   const words = new Set(query.match(/[\p{L}\p{N}]{3,}/gu) ?? []);
-  const ranked = fitted.publishedFacts.map((fact, index) => ({
-    fact, index, score: (fact.question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((word) => words.has(word)).length,
-  })).sort((a, b) => a.score - b.score || b.index - a.index);
+  const ranked = fitted.publishedFacts
+    .map((fact, index) => ({
+      fact,
+      index,
+      score: (
+        fact.question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
+      ).filter((word) => words.has(word)).length,
+    }))
+    .sort((a, b) => a.score - b.score || b.index - a.index);
   for (const { fact } of ranked) {
     if (size(fitted) <= maxBytes) break;
     if (!protectedIds.has(fact.id))
-      fitted = { ...fitted, publishedFacts: fitted.publishedFacts.filter((item) => item.id !== fact.id) };
+      fitted = {
+        ...fitted,
+        publishedFacts: fitted.publishedFacts.filter(
+          (item) => item.id !== fact.id,
+        ),
+      };
   }
   // An exceptionally large mandatory payload cannot be sent safely.
   return size(fitted) <= maxBytes ? fitted : null;
