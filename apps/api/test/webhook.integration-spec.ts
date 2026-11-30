@@ -1,3 +1,4 @@
+import { defaultDeferredAcknowledgement } from '../src/portfolio/turns/turn-deferred-acknowledgement.js';
 import {
   readTurnAvailability,
   type AvailabilityRead,
@@ -2176,6 +2177,8 @@ describe('WhatsApp webhook verification and deduplication', () => {
     'RECOVERY_DISABLED_BEFORE_SEND',
     'RECOVERY_VERSION_CHANGED_BEFORE_SEND',
     'RECOVERY_NOT_ENABLED',
+    'RECOVERY_DEFAULT_OPT_IN',
+    'RECOVERY_DEFAULT_DISABLED_BEFORE_SEND',
   ] as const)(
     'enforces owner-approved recovery copy through V2 frozen dispatch without resolving open obligations: %s',
     async (scenario) => {
@@ -2187,6 +2190,8 @@ describe('WhatsApp webhook verification and deduplication', () => {
             'RECOVERY_DISABLED_BEFORE_SEND',
             'RECOVERY_VERSION_CHANGED_BEFORE_SEND',
             'RECOVERY_NOT_ENABLED',
+            'RECOVERY_DEFAULT_OPT_IN',
+            'RECOVERY_DEFAULT_DISABLED_BEFORE_SEND',
           ].indexOf(scenario),
         );
       const original = await database.client.clinic.findUniqueOrThrow({
@@ -2212,6 +2217,8 @@ describe('WhatsApp webhook verification and deduplication', () => {
       const recoveryText =
         'Our business owner received your question and will reply shortly.';
       const enabled = scenario !== 'RECOVERY_NOT_ENABLED';
+      const defaultAck = scenario.startsWith('RECOVERY_DEFAULT_');
+      const approved = enabled && !defaultAck;
       await database.client.portfolioAssistant.upsert({
         where: { clinicId },
         create: {
@@ -2219,18 +2226,18 @@ describe('WhatsApp webhook verification and deduplication', () => {
           aiEnabled: true,
           welcomeText: 'Fixture greeting',
           fallbackText: 'Owner custom fallback wording.',
-          recoveryVersion: enabled ? 1 : 0,
+          recoveryVersion: approved ? 1 : 0,
           recoveryEnabled: enabled,
-          recoveryText: enabled ? recoveryText : null,
-          recoveryApprovedAt: enabled ? new Date() : null,
+          recoveryText: approved ? recoveryText : null,
+          recoveryApprovedAt: approved ? new Date() : null,
           itemsJson: [],
         },
         update: {
           aiEnabled: true,
-          recoveryVersion: enabled ? 1 : 0,
+          recoveryVersion: approved ? 1 : 0,
           recoveryEnabled: enabled,
-          recoveryText: enabled ? recoveryText : null,
-          recoveryApprovedAt: enabled ? new Date() : null,
+          recoveryText: approved ? recoveryText : null,
+          recoveryApprovedAt: approved ? new Date() : null,
           itemsJson: [],
         },
       });
@@ -2288,14 +2295,17 @@ describe('WhatsApp webhook verification and deduplication', () => {
           await database.client.conversationTurn.findUniqueOrThrow({
             where: { id: admission.turnId },
           }),
-        ).toMatchObject({ status: 'COMMITTED' });
+        ).toMatchObject({ status: defaultAck ? 'DEFERRED' : 'COMMITTED' });
         const envelope =
           await database.client.portfolioTurnEnvelope.findFirstOrThrow({
             where: { clinicId, turnId: admission.turnId },
           });
         const outboundJob = outboundQueue.jobs.get(envelope.messageId);
         if (!outboundJob) throw new Error('Expected committed recovery job');
-        if (scenario === 'RECOVERY_DISABLED_BEFORE_SEND') {
+        if (
+          scenario === 'RECOVERY_DISABLED_BEFORE_SEND' ||
+          scenario === 'RECOVERY_DEFAULT_DISABLED_BEFORE_SEND'
+        ) {
           await database.client.portfolioAssistant.update({
             where: { clinicId },
             data: { recoveryEnabled: false, recoveryVersion: 2 },
@@ -2313,7 +2323,10 @@ describe('WhatsApp webhook verification and deduplication', () => {
         }
         const sends = sentProviderIds.length;
         await app.get(OutboundMessageProcessor).process(outboundJob);
-        if (scenario !== 'RECOVERY_VALID_OUTAGE') {
+        if (
+          scenario !== 'RECOVERY_VALID_OUTAGE' &&
+          scenario !== 'RECOVERY_DEFAULT_OPT_IN'
+        ) {
           expect(sentProviderIds).toHaveLength(sends);
           expect(
             await database.client.message.findUniqueOrThrow({
@@ -2331,7 +2344,12 @@ describe('WhatsApp webhook verification and deduplication', () => {
         const sent = await database.client.message.findUniqueOrThrow({
           where: { id: envelope.messageId },
         });
-        expect(sent).toMatchObject({ status: 'SENT', textBody: recoveryText });
+        expect(sent).toMatchObject({
+          status: 'SENT',
+          textBody: defaultAck ? defaultDeferredAcknowledgement : recoveryText,
+        });
+        await app.get(OutboundMessageProcessor).process(outboundJob);
+        expect(sentProviderIds).toHaveLength(sends + 1);
         if (!sent.providerMessageId)
           throw new Error('Expected provider message ID');
         await signedPost(
@@ -2365,7 +2383,7 @@ describe('WhatsApp webhook verification and deduplication', () => {
           await database.client.conversationTurn.findUniqueOrThrow({
             where: { id: admission.turnId },
           }),
-        ).toMatchObject({ status: 'COMMITTED' });
+        ).toMatchObject({ status: defaultAck ? 'DEFERRED' : 'COMMITTED' });
       } finally {
         model.mockRestore();
         await database.client.portfolioAssistant.updateMany({

@@ -50,7 +50,6 @@ import {
   offeredSlotRef,
 } from '../src/portfolio/turns/context-builder.js';
 import { DurableTurnStore } from '../src/portfolio/turns/durable-turn-store.js';
-import { PortfolioTurnGroupingService } from '../src/portfolio/turns/portfolio-turn-grouping.service.js';
 import { PortfolioTurnProcessorService } from '../src/portfolio/turns/portfolio-turn-processor.service.js';
 import { PortfolioTurnModelService } from '../src/portfolio/turns/portfolio-turn-model.service.js';
 import { OutboundMessageService } from '../src/whatsapp/outbound/outbound-message.service.js';
@@ -224,6 +223,60 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     // close the implicit shared server between duplicate webhook deliveries.
     await app.listen(0, '127.0.0.1');
     db = app.get(DatabaseService);
+  });
+
+  it('claims receipt order even when concurrent staging timestamps are reversed', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const timestamp = Math.floor(Date.now() / 1000);
+    const first = await replaySignedMetaInput({
+      app,
+      business: biz,
+      jobs: webhookQueue.jobs,
+      text: 'First source',
+      providerTimestamp: timestamp,
+    });
+    const second = await replaySignedMetaInput({
+      app,
+      business: biz,
+      jobs: webhookQueue.jobs,
+      text: 'Second source',
+      providerTimestamp: timestamp,
+    });
+    const firstMessage = must(first.message);
+    const secondMessage = must(second.message);
+    expect(firstMessage.createdAt).toEqual(secondMessage.createdAt);
+    const scope = {
+      clinicId: biz.clinicId,
+      conversationId: firstMessage.conversationId,
+      contactId: biz.patientId,
+    };
+    const store = new DurableTurnStore(db.client);
+    const policy = { quietMs: 0, maxWaitMs: 0, maxMessages: 15 };
+    const earlier = await store.stageReadyGroup(
+      scope,
+      [firstMessage.id],
+      policy,
+    );
+    const later = await store.stageReadyGroup(
+      scope,
+      [secondMessage.id],
+      policy,
+    );
+    if (earlier.status !== 'READY' || later.status !== 'READY')
+      throw new Error('Expected staged sources');
+    await db.client.conversationTurn.update({
+      where: { id: earlier.turnId },
+      data: { createdAt: new Date(Date.now() + 1000) },
+    });
+    await db.client.conversationTurn.update({
+      where: { id: later.turnId },
+      data: { createdAt: new Date(Date.now() - 1000) },
+    });
+    const claimed = await store.claim(scope, 'receipt-order-fixture', 60_000);
+    expect(claimed?.turnId).toBe(earlier.turnId);
+    await expect(
+      store.claim(scope, 'competing-fixture', 60_000),
+    ).resolves.toBeNull();
   });
 
   afterEach(() => {
@@ -1398,17 +1451,36 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       });
       expect(turn.status).toBe('PENDING');
       expect(turn.replanCount).toBe(1);
-      await app.get(PortfolioTurnGroupingService).reconcile();
+      const obligations = await db.client.responseObligation.findMany({
+        where: { clinicId: biz.clinicId, sourceTurnId: turn.id },
+        select: { id: true, state: true },
+      });
+      expect(obligations).toHaveLength(1);
+      expect(obligations[0]?.state).toBe('OPEN');
+      const retryScope = {
+        clinicId: biz.clinicId,
+        conversationId: first.conversationId,
+        contactId: biz.patientId,
+      };
+      await app.get(PortfolioTurnProcessorService).processNext(retryScope);
       expect(provider).toHaveBeenCalledTimes(1);
       await db.client.conversationTurn.update({
         where: { id: turn.id },
         data: { updatedAt: new Date(Date.now() - 11_000) },
       });
-      await app.get(PortfolioTurnGroupingService).reconcile();
+      await app.get(PortfolioTurnProcessorService).processNext(retryScope);
       const after = await db.client.conversationTurn.findUniqueOrThrow({
         where: { id: turn.id },
       });
       expect(after.status).toBe('COMMITTED');
+      expect(
+        await db.client.responseObligation.findMany({
+          where: { clinicId: biz.clinicId, sourceTurnId: turn.id },
+          select: { id: true, state: true },
+        }),
+      ).toEqual(
+        obligations.map((obligation) => ({ ...obligation, state: 'PLANNED' })),
+      );
       expect(provider).toHaveBeenCalledTimes(3);
       expect(
         await db.client.portfolioAiReplyAttempt.count({

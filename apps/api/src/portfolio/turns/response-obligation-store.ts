@@ -4,34 +4,13 @@ import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { buildTurnSpans } from './turn-foundation.js';
 import { lockTurnLane, type TurnScope } from './turn-scope.js';
 
-/**
- * Safe terminal recovery for experimental turns that cannot be answered.
- * Every source span has a durable OPEN obligation, including non-text input.
- * Caller owns the transaction; no customer reply or external action here.
- */
-export async function deferTurnWithObligations(
+/** Caller owns the lane lock and current lease. Retries and terminal failures
+ * retain the same idempotent source obligations in their fenced transaction. */
+export async function ensureOpenTurnObligations(
   tx: Prisma.TransactionClient,
-  rawScope: TurnScope,
+  scope: TurnScope,
   lease: TurnLease,
-  reason:
-    | 'VERIFICATION_FAILED'
-    | 'CONTEXT_BLOCKED'
-    | 'MODEL_UNAVAILABLE'
-    | 'ACTION_RECOVERY_REQUIRED'
-    | 'REHEARSAL_NOT_AUTHORIZED',
 ): Promise<void> {
-  if (
-    ![
-      'VERIFICATION_FAILED',
-      'CONTEXT_BLOCKED',
-      'MODEL_UNAVAILABLE',
-      'ACTION_RECOVERY_REQUIRED',
-      'REHEARSAL_NOT_AUTHORIZED',
-    ].includes(reason)
-  )
-    throw new Error('TURN_DEFER_REASON_INVALID');
-  const { scope } = await lockTurnLane(tx, rawScope);
-  await assertCurrentLease(tx, scope, lease);
   const turn = await tx.conversationTurn.findFirstOrThrow({
     where: { ...scope, id: lease.turnId },
     select: {
@@ -61,6 +40,37 @@ export async function deferTurnWithObligations(
     })),
     skipDuplicates: true,
   });
+}
+
+/**
+ * Safe terminal recovery for experimental turns that cannot be answered.
+ * Every source span has a durable OPEN obligation, including non-text input.
+ * Caller owns the transaction; no customer reply or external action here.
+ */
+export async function deferTurnWithObligations(
+  tx: Prisma.TransactionClient,
+  rawScope: TurnScope,
+  lease: TurnLease,
+  reason:
+    | 'VERIFICATION_FAILED'
+    | 'CONTEXT_BLOCKED'
+    | 'MODEL_UNAVAILABLE'
+    | 'ACTION_RECOVERY_REQUIRED'
+    | 'REHEARSAL_NOT_AUTHORIZED',
+): Promise<void> {
+  if (
+    ![
+      'VERIFICATION_FAILED',
+      'CONTEXT_BLOCKED',
+      'MODEL_UNAVAILABLE',
+      'ACTION_RECOVERY_REQUIRED',
+      'REHEARSAL_NOT_AUTHORIZED',
+    ].includes(reason)
+  )
+    throw new Error('TURN_DEFER_REASON_INVALID');
+  const { scope } = await lockTurnLane(tx, rawScope);
+  await assertCurrentLease(tx, scope, lease);
+  await ensureOpenTurnObligations(tx, scope, lease);
   // Final conditional update uses database clock and fence. On any mismatch,
   // throw so the transaction rolls back newly staged obligations as well.
   const updated = await tx.$executeRaw`

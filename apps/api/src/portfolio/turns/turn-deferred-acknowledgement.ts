@@ -59,14 +59,16 @@ export async function deferredAcknowledgementPolicy(
       updatedAt: true,
     },
   });
+  // Recovery is an owner control. Missing custom copy must not turn a disabled
+  // recovery setting into permission to send the operational default.
   if (
     runtime?.engineVersion !== 2 ||
     runtime.phase !== 'ACTIVE' ||
-    !config?.aiEnabled
+    !config?.aiEnabled ||
+    !config.recoveryEnabled
   )
     return null;
   const approved =
-    config.recoveryEnabled &&
     config.recoveryVersion > 0 &&
     config.recoveryApprovedAt &&
     config.recoveryText?.trim();

@@ -1,8 +1,9 @@
 import type { Prisma } from '@clinic/database';
 import type { TurnScope } from './turn-scope.js';
 
-/** Caller holds the tenant conversation lane lock. Compare the persisted
- * input order, not retry timestamps or worker clocks. */
+/** Caller holds the tenant conversation lane lock. Use the same persisted
+ * receipt order as grouping. Provider timestamps have only second precision;
+ * ordering their ties by random message UUIDs can suppress a current reply. */
 export async function hasNewerCommittedReply(
   tx: Prisma.TransactionClient,
   scope: TurnScope,
@@ -10,14 +11,16 @@ export async function hasNewerCommittedReply(
 ): Promise<boolean> {
   const [result] = await tx.$queryRaw<{ stale: boolean }[]>`
     WITH latest AS (
-      SELECT m.created_at, m.id
+      SELECT COALESCE(receipt.received_at, m.created_at) AS received_at, m.id
       FROM conversation_turn_inputs i
       JOIN messages m ON m.clinic_id = i.clinic_id
         AND m.conversation_id = i.conversation_id AND m.id = i.message_id
+      LEFT JOIN webhook_events receipt ON receipt.clinic_id = m.clinic_id
+        AND receipt.provider = 'META' AND receipt.event_key = m.provider_message_id
       WHERE i.clinic_id = ${scope.clinicId}::uuid
         AND i.conversation_id = ${scope.conversationId}::uuid
         AND i.turn_id = ${turnId}::uuid
-      ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+      ORDER BY received_at DESC, m.id DESC LIMIT 1
     )
     SELECT EXISTS (
       SELECT 1 FROM conversation_turns t
@@ -29,6 +32,8 @@ export async function hasNewerCommittedReply(
         AND i.conversation_id = t.conversation_id AND i.turn_id = t.id
       JOIN messages m ON m.clinic_id = i.clinic_id
         AND m.conversation_id = i.conversation_id AND m.id = i.message_id
+      LEFT JOIN webhook_events receipt ON receipt.clinic_id = m.clinic_id
+        AND receipt.provider = 'META' AND receipt.event_key = m.provider_message_id
       CROSS JOIN latest l
       WHERE t.clinic_id = ${scope.clinicId}::uuid
         AND t.conversation_id = ${scope.conversationId}::uuid
@@ -36,8 +41,8 @@ export async function hasNewerCommittedReply(
         AND t.id <> ${turnId}::uuid
         AND t.status IN ('COMMITTED', 'COMPLETED')
         AND o.direction = 'OUTBOUND' AND o.status <> 'FAILED'
-        AND o.created_at >= l.created_at
-        AND (m.created_at, m.id) > (l.created_at, l.id)
+        AND o.created_at >= l.received_at
+        AND (COALESCE(receipt.received_at, m.created_at), m.id) > (l.received_at, l.id)
     ) AS stale
   `;
   return result?.stale === true;

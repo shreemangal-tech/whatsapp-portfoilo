@@ -28,7 +28,7 @@ describe('V2 timing and recovery policies', () => {
       ];
       expect(sql.join('')).toContain("t.status IN ('COMMITTED', 'COMPLETED')");
       expect(sql.join('')).toContain(
-        '(m.created_at, m.id) > (l.created_at, l.id)',
+        '(COALESCE(receipt.received_at, m.created_at), m.id) > (l.received_at, l.id)',
       );
       expect(values).toEqual(
         expect.arrayContaining([
@@ -57,7 +57,7 @@ describe('V2 timing and recovery policies', () => {
     portfolioAssistant: {
       findUnique: vi.fn().mockResolvedValue({
         aiEnabled: true,
-        recoveryEnabled: false,
+        recoveryEnabled: true,
         recoveryVersion: 0,
         recoveryText: null,
         recoveryApprovedAt: null,
@@ -96,6 +96,21 @@ describe('V2 timing and recovery policies', () => {
       (await deferredAcknowledgementPolicy(tx as never, scope))?.text,
     ).toBe('Thank you for your message.');
     tx.portfolioAssistant.findUnique.mockResolvedValue({ aiEnabled: false });
+    await expect(
+      deferredAcknowledgementPolicy(tx as never, scope),
+    ).resolves.toBeNull();
+  });
+
+  it('does not send a default acknowledgement when recovery is disabled', async () => {
+    const tx = fixture();
+    tx.portfolioAssistant.findUnique.mockResolvedValue({
+      aiEnabled: true,
+      recoveryEnabled: false,
+      recoveryVersion: 0,
+      recoveryText: null,
+      recoveryApprovedAt: null,
+      updatedAt: new Date(),
+    });
     await expect(
       deferredAcknowledgementPolicy(tx as never, scope),
     ).resolves.toBeNull();
