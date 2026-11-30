@@ -47,8 +47,13 @@ function clockLabel(minutes: number): string {
 export function unsupportedLiteralTokens(
   text: string,
   evidence: readonly string[],
+  customerEcho: readonly string[] = [],
 ): string[] {
-  const known = new Set(evidence.flatMap(literalTokens));
+  // Echo sources support requested times/dates and ordinary numbers, never new contact details or links.
+  const echo = customerEcho.flatMap(literalTokens).filter((token) =>
+    clockMinutes(token) !== null || /^\d{4}-\d{2}-\d{2}$/u.test(token) || (/^\d{1,6}$/u.test(token)),
+  );
+  const known = new Set([...evidence.flatMap(literalTokens), ...echo]);
   const numbers = new Set<string>();
   const times = new Set<number>();
   const clockLabels = new Set<string>();
@@ -95,6 +100,7 @@ export function unsupportedLiteralTokens(
 export function supportedLiteralTokens(
   text: string,
   evidence: readonly string[],
+  customerEcho: readonly string[] = [],
 ): boolean {
-  return unsupportedLiteralTokens(text, evidence).length === 0;
+  return unsupportedLiteralTokens(text, evidence, customerEcho).length === 0;
 }
