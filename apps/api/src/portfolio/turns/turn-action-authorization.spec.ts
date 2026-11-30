@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Analysis, validateAnalysis } from './analysis-contract.js';
 import {
   applyActionAuthorization,
+  canAuthorizeIntakeLocally,
   assertAuthorizedActionPlan,
   hasStoredActionResults,
 } from './turn-action-authorization.js';
@@ -164,6 +165,16 @@ describe('V2 action authorization and recovery boundary', () => {
       assertAuthorizedActionPlan(input, scope, lease);
     }).not.toThrow();
     expect(review(input, null)).toBe(input);
+  });
+
+  it('only fast-paths scoped intake proposals, never irreversible actions', () => {
+    const current = new Set(['span-one']);
+    const start = segment('start', { capability: 'START_BOOKING', input: { meetingTypeRef: 'type' } });
+    expect(canAuthorizeIntakeLocally(start, current)).toBe(true);
+    expect(canAuthorizeIntakeLocally(start, new Set(['other']))).toBe(false);
+    expect(canAuthorizeIntakeLocally(booking(), current)).toBe(false);
+    const inquiry = segment('private', { capability: 'CREATE_INQUIRY', input: { sourceSpanId: 'span-one', subject: 'private@example.test' } });
+    expect(canAuthorizeIntakeLocally(inquiry, current)).toBe(false);
   });
 
   it('blocks replay of stored stages, including malformed result fields', () => {

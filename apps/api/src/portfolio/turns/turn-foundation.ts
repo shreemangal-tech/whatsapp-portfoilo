@@ -164,9 +164,11 @@ export function areTurnRevisionsEqual(
     observed.leaseFence !== current.leaseFence
   )
     return false;
-  const keys = Object.keys(observed.entityRevisions);
+  // Ignore the retired non-authoritative admission hash, including in
+  // frozen plans committed before this deployment.
+  const keys = Object.keys(observed.entityRevisions).filter((id) => id !== 'pendingAdmissions');
   return (
-    keys.length === Object.keys(current.entityRevisions).length &&
+    keys.length === Object.keys(current.entityRevisions).filter((id) => id !== 'pendingAdmissions').length &&
     keys.every(
       (id) =>
         Object.hasOwn(current.entityRevisions, id) &&

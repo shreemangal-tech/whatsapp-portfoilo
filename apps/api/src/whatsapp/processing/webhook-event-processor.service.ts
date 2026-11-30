@@ -7,6 +7,7 @@ import {
 } from '../../portfolio/portfolio-turn-planner.service.js';
 import { latestPortfolioInbound } from '../outbound/portfolio-latest-inbound.js';
 import { findOutboundReceiptMessage } from './outbound-receipt-correlation.js';
+import { PortfolioTurnGroupingService } from '../../portfolio/turns/portfolio-turn-grouping.service.js';
 import { DurableTurnStore } from '../../portfolio/turns/durable-turn-store.js';
 import { PORTFOLIO_TURN_GROUP_POLICY } from '../../portfolio/turns/grouping-policy.js';
 import { TurnGroupInputError } from '../../portfolio/turns/grouping-policy.js';
@@ -73,6 +74,7 @@ export class WebhookEventProcessor {
     @Inject(READ_RECEIPT_QUEUE)
     private readonly readReceipts: ReadReceiptQueue,
     @Optional() private readonly turnPlanner?: PortfolioTurnPlannerService,
+    @Optional() private readonly turnGrouping?: PortfolioTurnGroupingService,
   ) {}
 
   async process(data: WebhookJobData): Promise<void> {
@@ -353,6 +355,7 @@ export class WebhookEventProcessor {
         webhookEvent.payloadJson,
       );
       if (processedProviderEvent.type === 'INBOUND_MESSAGE') {
+        if (routingPin?.engineVersion === 2) this.turnGrouping?.requestReconcile();
         try {
           await this.readReceipts.enqueue({
             clinicId: data.clinicId,

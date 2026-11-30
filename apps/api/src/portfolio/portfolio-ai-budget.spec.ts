@@ -203,6 +203,27 @@ describe('Every model call receives its own accurate reservation', () => {
     },
   );
 
+  it('admits six rapid customer reservations under the default burst cap', async () => {
+    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', undefined);
+    try {
+      for (let burst = 0; burst < 6; burst++) {
+        const { client, tx } = setup();
+        tx.$queryRaw.mockReset().mockResolvedValueOnce([]).mockResolvedValueOnce([{ daily: burst, burst, active: 0, completion: 0n, promptThresholdReached: false, costThresholdReached: false }]);
+        await expect(reservePortfolioAiAttempt(client as never, clinicId, clinicId)).resolves.toBeTypeOf('string');
+      }
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('exempts previously reserved durable retries from burst but not daily quota', async () => {
+    vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', '3');
+    try {
+      const { client, tx } = setup();
+      tx.$queryRaw.mockReset().mockResolvedValueOnce([]).mockResolvedValueOnce([{ retry: true }]).mockResolvedValueOnce([{ daily: 3, burst: 3, active: 0, completion: 0n, promptThresholdReached: false, costThresholdReached: false }]);
+      await expect(reservePortfolioAiAttempt(client as never, clinicId, clinicId, 'CUSTOMER_REPLY', 1000, clinicId)).resolves.toBeTypeOf('string');
+      expect(tx.$executeRaw.mock.calls[1]).toContain(true);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('rejects invalid per-call reservations instead of silently undercounting', async () => {
     const { client } = setup();
     await expect(
