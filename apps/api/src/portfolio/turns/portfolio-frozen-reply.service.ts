@@ -215,6 +215,7 @@ export class PortfolioFrozenReplyService {
         clinicId,
         link.turnId,
         reads,
+        envelopes.flatMap((envelope) => envelope.calendarOffers ?? []),
       ))
     )
       return false;

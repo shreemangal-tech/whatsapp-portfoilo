@@ -13,7 +13,7 @@ import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { areTurnRevisionsEqual, type TurnRevision } from './turn-foundation.js';
 import type { TurnScope } from './turn-scope.js';
 import type { validateAnalysis } from './analysis-contract.js';
-import { calendarOfferChoices } from './turn-calendar-offers.js';
+import { calendarOfferChoices, type CalendarOffer } from './turn-calendar-offers.js';
 import type { ReadyTurnContext } from './turn-model-context.js';
 
 // Evidence still requires a fresh, exact calendar re-read before use.
@@ -181,6 +181,20 @@ export async function readAvailabilityRequests(
   return result;
 }
 
+/** Exact offered choices must all remain open. A read without displayed choices
+ * may make an aggregate or no-availability claim: retain the complete snapshot.
+ */
+export function availabilityStillValid(
+  observed: readonly string[],
+  live: readonly string[],
+  offered: readonly string[],
+): boolean {
+  if (!offered.length) return JSON.stringify(observed) === JSON.stringify(live);
+  const observedSet = new Set(observed);
+  const liveSet = new Set(live);
+  return offered.every((slot) => observedSet.has(slot) && liveSet.has(slot));
+}
+
 /** Re-read under the caller's commit/send transaction; stored digests alone grant nothing. */
 export async function validateAvailabilityReads(
   database: DatabaseService,
@@ -188,6 +202,7 @@ export async function validateAvailabilityReads(
   clinicId: string,
   turnId: string,
   reads: readonly AvailabilityRead[],
+  offers: readonly CalendarOffer[] = [],
 ): Promise<boolean> {
   if (!reads.length) return true;
   const calendar = await tx.portfolioCalendar.findUnique({
@@ -231,7 +246,10 @@ export async function validateAvailabilityReads(
       tx,
       now,
     );
-    if (JSON.stringify(slots) !== JSON.stringify(value.slots)) return false;
+    const offered = offers
+      .filter((offer) => offer.readEvidenceId === id)
+      .map((offer) => offer.startsAt);
+    if (!availabilityStillValid(value.slots, slots, offered)) return false;
   }
   return true;
 }

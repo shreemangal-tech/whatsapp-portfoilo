@@ -13,7 +13,7 @@ export const calendarOfferSchema = z.strictObject({
 });
 export type CalendarOffer = z.infer<typeof calendarOfferSchema>;
 export const calendarOfferInstructions =
-  ' For a unit offering available times, select only the desired localSlots.slotRef values in offeredSlotRefs. Do not write the slot list into free prose: the server appends the exact selected calendar choices before independent verification. An availability read alone is not a customer-visible offer. Use no offeredSlotRefs when there are no available choices.';
+  ' For a unit offering available times, select only the desired localSlots.slotRef values in offeredSlotRefs. Do not claim counts, earliest/latest times, exclusive availability or other unselected slots in free prose when offering choices. Do not write the slot list into free prose: the server appends the exact selected calendar choices before independent verification. An availability read alone is not a customer-visible offer. Use no offeredSlotRefs when there are no available choices.';
 
 interface CalendarReadSource {
   evidenceId: string;

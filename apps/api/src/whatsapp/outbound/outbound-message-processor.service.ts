@@ -106,6 +106,9 @@ export class OutboundMessageProcessor {
             whatsappPhoneNumberId: true,
             automationRevision: true,
             mode: true,
+            handoffReason: true,
+            handoffRequestedAt: true,
+            takenOverAt: true,
           },
         },
         reminder: { select: { id: true } },
@@ -486,7 +489,12 @@ export class OutboundMessageProcessor {
           .array(businessAssistantItemSchema)
           .safeParse(assistant?.itemsJson);
         const directIsHandoff =
-          typeof rawPayload.portfolioOwnerHandoffSource === 'string';
+          typeof rawPayload.portfolioOwnerHandoffSource === 'string' &&
+          message.conversation.mode === 'HUMAN' &&
+          message.conversation.handoffRequestedAt != null &&
+          message.conversation.takenOverAt === null &&
+          rawPayload.portfolioOwnerHandoffRevision ===
+            message.conversation.automationRevision;
         // Explicit source/revision stamps are required for every directly
         // authorized text, including greetings and owner-authored FAQs.
         // Old queued messages with no stamps are rejected rather than sent
@@ -509,6 +517,8 @@ export class OutboundMessageProcessor {
           ) &&
           canSendDirectPortfolioBotText({
             verifiedGreeting: rawPayload.portfolioDirectReplyGreeting === true,
+            verifiedOwnerHandoff: directIsHandoff,
+            handoffReason: message.conversation.handoffReason,
             text: parsed.data.text,
             introductionText: assistantIntroduction(message.clinic.name),
             welcomeText: assistantWelcome(message.clinic.name),
@@ -527,6 +537,7 @@ export class OutboundMessageProcessor {
     // manual staff takeover, or a BOT resume. Unlike verified AI, this reply
     // is permitted in HUMAN mode only because that handoff is already saved.
     const rawHandoff = message.structuredPayloadJson;
+    let verifiedDirectHandoff = false;
     if (
       businessBot &&
       rawHandoff &&
@@ -575,6 +586,7 @@ export class OutboundMessageProcessor {
         await this.fail(message.id, 'BUSINESS_HANDOFF_REPLY_SUPERSEDED');
         return;
       }
+      verifiedDirectHandoff = true;
     }
     let accessToken: string;
     try {
@@ -693,7 +705,16 @@ export class OutboundMessageProcessor {
         ...(message.senderType === 'BOT'
           ? {
               conversation: {
-                mode: message.conversation.mode,
+                ...(businessBot &&
+                message.conversation.mode === 'HUMAN' &&
+                (verifiedDirectHandoff || frozenReply)
+                  ? {
+                      mode: 'HUMAN' as const,
+                      takenOverAt: null,
+                      handoffRequestedAt: { not: null },
+                      handoffReason: message.conversation.handoffReason,
+                    }
+                  : { mode: 'BOT' as const }),
                 automationRevision: message.conversation.automationRevision,
                 patient: { deletedAt: null },
                 clinic: { status: 'ACTIVE', deletedAt: null },

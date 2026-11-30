@@ -255,6 +255,7 @@ export class PortfolioTurnProcessorService {
             scope.clinicId,
             lease.turnId,
             readResults,
+            proposal?.candidates.flatMap((unit) => unit.calendarOffers ?? []) ?? [],
           )) &&
           (await validateBookingActionResults(
             tx,

@@ -113,14 +113,14 @@ describe('Portfolio customer replies are never canned outside greetings', () => 
     ).toBe(false);
   });
 
-  it('allows an owner-authored fallback but not the shipped fallback', () => {
+  it('requires verified handoff for an owner-authored fallback and rejects the shipped fallback', () => {
     expect(
       canSendDirectPortfolioBotText({
         ...context,
         text: 'Our owner will respond when available.',
         ownerFallbackText: 'Our owner will respond when available.',
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       canSendDirectPortfolioBotText({
         ...context,

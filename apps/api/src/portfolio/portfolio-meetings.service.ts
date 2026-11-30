@@ -699,6 +699,27 @@ export class PortfolioMeetingsService {
           data: { ...reservation, status: parsed.data },
         });
         await recordPortfolioMeetingTransition(tx, updated);
+        if (updated.status === 'CONFIRMED') {
+          // The clinic row lock serializes decisions and new requests. Reject
+          // competing pending requests and persist their utility notices atomically.
+          const conflicts = await tx.portfolioMeeting.findMany({
+            where: {
+              clinicId,
+              id: { not: updated.id },
+              status: 'PENDING',
+              reservedStartsAt: { lt: updated.reservedEndsAt },
+              reservedEndsAt: { gt: updated.reservedStartsAt },
+            },
+            select: { id: true },
+          });
+          for (const conflict of conflicts) {
+            const rejected = await tx.portfolioMeeting.update({
+              where: { id: conflict.id },
+              data: { status: 'REJECTED' },
+            });
+            await recordPortfolioMeetingTransition(tx, rejected);
+          }
+        }
         return { meeting: updated, changed: true as const };
       });
     } catch (error) {

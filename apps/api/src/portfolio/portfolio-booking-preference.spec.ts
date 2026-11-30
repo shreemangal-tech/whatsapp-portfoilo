@@ -227,9 +227,9 @@ describe('Portfolio booking preferences', () => {
     expect(parseBookingPreference('2026-12-01?', now, 'Asia/Kolkata')).toEqual({
       date: '2026-12-01',
     });
-    expect(parseBookingPreference('kal?', now, 'Asia/Kolkata')).toBe(
-      'AMBIGUOUS',
-    );
+    expect(parseBookingPreference('kal?', now, 'Asia/Kolkata')).toEqual({
+      date: '2026-11-19',
+    });
     expect(parseBookingPreference('tomorrow?', now, 'Asia/Kolkata')).toEqual({
       date: '2026-11-19',
     });
@@ -245,9 +245,12 @@ describe('Portfolio booking preferences', () => {
     ).toEqual({
       date: '2026-11-20',
     });
-    expect(parseBookingPreference('parso subah', now, 'Asia/Kolkata')).toBe(
-      'AMBIGUOUS',
-    );
+    expect(parseBookingPreference('parso subah', now, 'Asia/Kolkata')).toEqual({
+      date: '2026-11-20', from: 0, until: 720,
+    });
+    expect(parseBookingPreference('kal dopahar 3 baje', now, 'Asia/Kolkata')).toEqual({
+      date: '2026-11-19', from: 900, until: 901,
+    });
     expect(parseBookingPreference('25/11/2026', now, 'Asia/Kolkata')).toEqual({
       date: '2026-11-25',
     });

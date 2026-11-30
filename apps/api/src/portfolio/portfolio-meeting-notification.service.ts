@@ -513,7 +513,7 @@ export class PortfolioMeetingNotificationService
         'No WhatsApp customer is registered for this meeting.',
       );
     const conversation = await tx.conversation.findFirst({
-      where: { clinicId, patientId: patient.id, status: 'OPEN' },
+      where: { clinicId, patientId: patient.id },
       orderBy: [{ lastInboundAt: 'desc' }, { id: 'asc' }],
       select: { id: true },
     });
@@ -522,7 +522,7 @@ export class PortfolioMeetingNotificationService
         tx,
         id,
         'MANUAL_REQUIRED',
-        'No open WhatsApp conversation exists.',
+        'No WhatsApp conversation exists.',
       );
     const [calendar, clinic] = await Promise.all([
       tx.portfolioCalendar.findUnique({

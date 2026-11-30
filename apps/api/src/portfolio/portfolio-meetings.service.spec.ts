@@ -26,6 +26,7 @@ const setup = () => {
     $queryRaw: vi.fn().mockResolvedValue([]),
     portfolioMeeting: {
       findUnique: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
       findFirst: vi.fn().mockResolvedValue(meeting),
       create: vi.fn().mockResolvedValue(meeting),
       update: vi

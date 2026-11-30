@@ -273,10 +273,15 @@ export function parseBookingPreference(
         days: 8 - today.weekday + weekdays.indexOf(weekday[2]),
       });
     else day = today.plus({ days: delta });
-  } else if (
-    /(?:^|\s)(?:kal|कल|parso|parson|परसों)(?=\s|[,.!?]|$)/u.test(input)
-  ) {
-    return 'AMBIGUOUS';
+  } else if (/(?:^|\s)(?:kal|कल)(?=\s|[,.!?]|$)/u.test(input)) {
+    // This parser is for future booking preferences, not general history.
+    if (/\b(?:yesterday|ago|was|were|tha|thi|the)\b/u.test(input))
+      return 'AMBIGUOUS';
+    day = today.plus({ days: 1 });
+  } else if (/(?:^|\s)(?:parso|parson|परसों)(?=\s|[,.!?]|$)/u.test(input)) {
+    if (/\b(?:yesterday|ago|was|were|tha|thi|the)\b/u.test(input))
+      return 'AMBIGUOUS';
+    day = today.plus({ days: 2 });
   } else if (!/(?:^|\s)(?:today|aaj|आज)(?=\s|[,.!?]|$)/u.test(input))
     return null;
 
