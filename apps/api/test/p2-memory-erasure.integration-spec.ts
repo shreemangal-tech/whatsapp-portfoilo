@@ -1175,7 +1175,9 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
         ).toMatchObject({ status: 'SENT', outboundSendState: 'ACKNOWLEDGED' });
       } else {
         if (envelope) {
-          const fallback = await db.client.message.findUniqueOrThrow({ where: { id: envelope.messageId } });
+          const fallback = await db.client.message.findUniqueOrThrow({
+            where: { id: envelope.messageId },
+          });
           expect(fallback.textBody).toBe(defaultDeferredAcknowledgement);
         }
         expect(sent).toEqual([]);
@@ -1634,7 +1636,9 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
       });
       if (!success) {
         if (envelope) {
-          const fallback = await db.client.message.findUniqueOrThrow({ where: { id: envelope.messageId } });
+          const fallback = await db.client.message.findUniqueOrThrow({
+            where: { id: envelope.messageId },
+          });
           expect(fallback.textBody).toBe(defaultDeferredAcknowledgement);
         }
         expect(sent).toHaveLength(0);

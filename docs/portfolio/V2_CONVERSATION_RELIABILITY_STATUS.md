@@ -14,13 +14,13 @@ Branch: `codex/v2-zero-bug-smart-conversation`. Base: merged PR #19 (`4c6dbe9`).
 
 ## Verification inventory
 
-| Level | Tests / location | Evidence status |
-| --- | --- | --- |
-| Unit | literal policy, calendar alias and sanitizer, alias codec, progressive fitting, fallback policy, ten-reservation burst | New/extended tests; hosted API suite runs them |
-| PostgreSQL | p1-turn-store, p2-booking-actions, p2-memory-erasure, portfolio-leads, webhook integration | Existing fixtures and new regression assertions; full hosted verification required |
-| Scripted customer journey | p2-booking-actions: greeting, scheduling, misspelled tomorrow, requested unavailable time, recent-message nudge, confirmation and personalized return | New scripted real ingress/DB/dispatch test; not a live model benchmark |
-| Existing journey regression | multilingual four-turn incident, two-turn confirmation/reminders, FAQ + calendar, reschedule/cancel, owner-approval pending, memory correction/erasure and handoff | Existing scripted coverage; do not equate this with all twelve exact requested transcripts |
-| Chaos | p2-booking-actions HTTP 402 terminal acknowledgement and owner task, existing HTTP 429/503 retry, existing receipt-order and recovery suites, database pool regression | New 402 fixture and existing tests; complete exhausted-outage/load matrix still required |
+| Level                       | Tests / location                                                                                                                                                       | Evidence status                                                                            |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Unit                        | literal policy, calendar alias and sanitizer, alias codec, progressive fitting, fallback policy, ten-reservation burst                                                 | New/extended tests; hosted API suite runs them                                             |
+| PostgreSQL                  | p1-turn-store, p2-booking-actions, p2-memory-erasure, portfolio-leads, webhook integration                                                                             | Existing fixtures and new regression assertions; full hosted verification required         |
+| Scripted customer journey   | p2-booking-actions: greeting, scheduling, misspelled tomorrow, requested unavailable time, recent-message nudge, confirmation and personalized return                  | New scripted real ingress/DB/dispatch test; not a live model benchmark                     |
+| Existing journey regression | multilingual four-turn incident, two-turn confirmation/reminders, FAQ + calendar, reschedule/cancel, owner-approval pending, memory correction/erasure and handoff     | Existing scripted coverage; do not equate this with all twelve exact requested transcripts |
+| Chaos                       | p2-booking-actions HTTP 402 terminal acknowledgement and owner task, existing HTTP 429/503 retry, existing receipt-order and recovery suites, database pool regression | New 402 fixture and existing tests; complete exhausted-outage/load matrix still required   |
 
 ## Release gate and limitations
 

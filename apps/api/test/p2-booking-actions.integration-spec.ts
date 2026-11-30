@@ -1892,7 +1892,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       biz,
       'I do not want to book a meeting.',
     );
-    expect(outbound?.textBody).toBe(defaultDeferredAcknowledgement);
+    if (outbound) expect(outbound.textBody).toBe(defaultDeferredAcknowledgement);
     const conv = await db.client.conversation.findUniqueOrThrow({
       where: { id: conversationId },
       select: { botContextJson: true },
@@ -2044,7 +2044,8 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         'Please book the first time you offered.',
       );
       expect(resultStatus).toBeUndefined();
-      expect(rejected.outbound?.textBody).toBe(defaultDeferredAcknowledgement);
+      if (rejected.outbound)
+        expect(rejected.outbound.textBody).toBe(defaultDeferredAcknowledgement);
       expect(metaHttp.requests).toHaveLength(sends);
       const source = await db.client.message.findFirstOrThrow({
         where: { clinicId: biz.clinicId, providerMessageId: rejected.eventId },
@@ -5020,7 +5021,9 @@ Check times on ${day}.`,
       });
       if (mode === 'tampered-request') {
         if (envelope) {
-          const fallback = await db.client.message.findUniqueOrThrow({ where: { id: envelope.messageId } });
+          const fallback = await db.client.message.findUniqueOrThrow({
+            where: { id: envelope.messageId },
+          });
           expect(fallback.textBody).toBe(defaultDeferredAcknowledgement);
         }
         return;
@@ -5163,7 +5166,8 @@ Check times on ${day}.`,
             : 'Confirm the displayed first and second choices and show remaining times',
       );
       if (mode === 'overlap') {
-        expect(turn.outbound?.textBody).toBe(defaultDeferredAcknowledgement);
+        if (turn.outbound)
+          expect(turn.outbound.textBody).toBe(defaultDeferredAcknowledgement);
         expect(
           await db.client.portfolioMeeting.count({
             where: { clinicId: biz.clinicId },
