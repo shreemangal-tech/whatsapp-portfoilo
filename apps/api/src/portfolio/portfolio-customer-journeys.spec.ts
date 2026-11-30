@@ -106,6 +106,8 @@ describe('Business WhatsApp customer journey patterns', () => {
   it.each([
     ['2026-12-01 3 PM', { date: '2026-12-01', from: 900, until: 901 }],
     ['tomorrow afternoon', { date: '2026-11-20', from: 720, until: 1020 }],
+    ['kal 3pm', { date: '2026-11-20', from: 900, until: 901 }],
+    ['parso 3pm', { date: '2026-11-21', from: 900, until: 901 }],
     ['2026-12-01 15:30', { date: '2026-12-01', from: 930, until: 931 }],
   ] as const)('parses a clear preferred meeting time %s', (message, value) => {
     expect(parseBookingPreference(message, now, 'Asia/Kolkata')).toMatchObject(
@@ -114,7 +116,7 @@ describe('Business WhatsApp customer journey patterns', () => {
   });
 
   it.each([
-    ['kal 3pm', 'AMBIGUOUS'],
+    ['kal 3 baje', 'AMBIGUOUS'],
     ['2026-12-01 or 2026-12-02', 'AMBIGUOUS'],
     ['2026-11-18 3 PM', null],
     ['yesterday 3 PM', null],

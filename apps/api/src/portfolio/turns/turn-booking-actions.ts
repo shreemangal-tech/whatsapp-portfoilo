@@ -325,7 +325,11 @@ export async function executeTurnBookingActions(
           (fact) => fact.field === 'requirement' && fact.inquiryId !== null &&
             segment.evidenceRefs.includes(fact.evidenceId),
         );
-        const purpose = purposes.length === 1 ? purposes[0]?.text : undefined;
+        const candidatePurpose = purposes.length === 1 ? purposes[0]?.text : undefined;
+        const purpose =
+          candidatePurpose && candidatePurpose.length <= 500
+            ? candidatePurpose
+            : undefined;
         try {
           const meeting = await runWithSavepoint(
             tx,

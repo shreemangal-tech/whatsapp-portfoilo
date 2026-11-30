@@ -2032,6 +2032,8 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
     );
     expect(built3.status).toBe('READY');
     if (built3.status === 'READY') {
+      expect(built3.tombstoneWatermark).toBeNull();
+      expect(built3.rawSourceWatermark).toBeInstanceOf(Date);
       expect(built3.customerFacts.some((f) => f.field === 'businessName')).toBe(
         false,
       );

@@ -52,3 +52,20 @@ Source was inspected through the GitHub connector. Local clone failed (DNS unava
 2. Implement and verify all remaining partial/open IDs; replay all ten acceptance scenarios from the supplied playbook and negative cases (owner takeover, privacy erasure, cross-tenant isolation, stale bookings, missing metering, worker crash).
 3. Correlate sanitized production logs to confirm actual causes; test synthetic Meta adapter and authorized live WhatsApp on a non-production tenant, with provider costs and p50/p95 latency.
 4. Resolve RapidRouter privacy approval; drain/reconcile old frozen plans and reads before rolling out changed revision/TTL format. No production deployment or merge until gates pass.
+
+## Second pass — requested reliability fixes
+
+| ID | Source disposition | Remaining verification or limitation |
+| --- | --- | --- |
+| V2-05 | Replaced blanket unknown-usage latch with persisted finite prompt/cost reservations. Concurrent unfinished rows are counted for 60 seconds. | Missing usage remains charged as a finite estimate for the daily window; legitimate exhausted quotas still deny calls. Migration and price assumptions require validation. |
+| V2-04 | Three bounded retries (10/30/65 seconds) for rate limit, timeout, transport and abort; committed actions and staged envelopes cannot be replayed. Terminal deferral creates an idempotent owner task in the fenced transaction. | No invented customer acknowledgement; if no active owner exists, durable obligations remain and a warning is logged. Recovery after committed mutations remains open. |
+| KM-01 | Full-contact watermark now uses only null or wildcard fields. Structured unaffected memory and prior calendar offers survive field erasure. | Raw dialogue, historical retrieval and unstructured objective text retain the conservative erasure boundary: erased provenance cannot reliably identify every occurrence of the removed fact. Full field-specific raw-text redaction remains open. |
+| V2-08 | All explicitly offered slots must remain live; availability-only reads with no explicit offered slots retain exact-set verification. | Test final dispatch fence against concurrent bookings. |
+| BK-01 | Approval atomically rejects overlapping pending meetings and records utility notices; new pending requests cannot overlap confirmed reservations. | Run PostgreSQL concurrency and delivery integration tests. |
+| BK-02 | Kal/parso resolve to future dates in business timezone; missing AM/PM and conflicting dates still clarify. | Shared parser applies to both engines. Broader date ranges remain open. |
+| BK-05 | Live revalidation of prior offers; registered contact email and uniquely cited verified requirement passed to booking when eligible. | No new arbitrary email extraction; email withheld after erasure, ambiguous or oversized purpose omitted. Verify recovery and stale-offer races. |
+| HD-01/HD-04 | No unconditional fallback; direct handoff authorization checked; automated dispatch requires BOT except verified HUMAN_PENDING acknowledgement. | Integration takeover/retry races remain a release gate. |
+| HD-05 | Latest customer conversation may be closed for approved utility reminders. | Meta template approval and tenant/connection consent checks remain in force. |
+| KM-02 | Dedicated lead enable epoch with migration and database trigger; assistant edits no longer reset lead eligibility. | Run migration and enable/disable transition integration tests. |
+
+Dedicated GitHub Actions run 46389173358 at commit 056b6116 passed the exact API typecheck command after formatting and dependency build. Unit tests reported 1125 passed and 4 failed, all legacy expectations for kal 3pm ambiguity. This follow-up uses genuinely unclear dates/missing meridiem and adds positive future-date coverage. Final tests and formatting remain to be verified. No production change or merge. Unlisted Open/Partial IDs in the original matrix remain unresolved.
