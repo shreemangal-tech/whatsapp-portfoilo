@@ -70,7 +70,10 @@ export async function deferredAcknowledgementPolicy(
     config.recoveryVersion > 0 &&
     config.recoveryApprovedAt &&
     config.recoveryText?.trim();
-  const text = approved || defaultDeferredAcknowledgement;
+  const text =
+    typeof approved === 'string' && approved.length > 0
+      ? approved
+      : defaultDeferredAcknowledgement;
   if (text.length > 4096) return null;
   return {
     text,

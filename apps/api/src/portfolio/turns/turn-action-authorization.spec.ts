@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Analysis, validateAnalysis } from './analysis-contract.js';
 import {
   applyActionAuthorization,
-  canAuthorizeIntakeLocally,
+  requiresActionAuthorization,
   assertAuthorizedActionPlan,
   hasStoredActionResults,
 } from './turn-action-authorization.js';
@@ -167,21 +167,44 @@ describe('V2 action authorization and recovery boundary', () => {
     expect(review(input, null)).toBe(input);
   });
 
-  it('only fast-paths scoped intake proposals, never irreversible actions', () => {
-    const current = new Set(['span-one']);
-    const start = segment('start', {
-      capability: 'START_BOOKING',
-      input: { meetingTypeRef: 'type' },
-    });
-    expect(canAuthorizeIntakeLocally(start, current)).toBe(true);
-    expect(canAuthorizeIntakeLocally(start, new Set(['other']))).toBe(false);
-    expect(canAuthorizeIntakeLocally(booking(), current)).toBe(false);
-    const inquiry = segment('private', {
+  it.each<Segment['action']>([
+    { capability: 'START_BOOKING', input: { meetingTypeRef: 'type' } },
+    {
+      capability: 'RECORD_MEMORY',
+      input: {
+        field: 'customerName',
+        sourceSpanId: 'span-one',
+        messageId: 'source',
+        startUtf16: 0,
+        endUtf16: 4,
+        quote: 'Asha',
+      },
+    },
+    {
       capability: 'CREATE_INQUIRY',
-      input: { sourceSpanId: 'span-one', subject: 'private@example.test' },
-    });
-    expect(canAuthorizeIntakeLocally(inquiry, current)).toBe(false);
-  });
+      input: { sourceSpanId: 'span-one', subject: 'New project' },
+    },
+    {
+      capability: 'UPDATE_INQUIRY',
+      input: {
+        sourceSpanId: 'span-one',
+        objectiveRef: 'objective',
+      },
+    },
+  ])(
+    'requires independent consent for current-span intake: $capability',
+    (action) => {
+      const intake = segment('intake', action);
+      expect(requiresActionAuthorization(intake)).toBe(true);
+      expect(review(plan(intake), null)).toEqual({
+        accepted: [],
+        unresolvedSpanIds: ['span-one'],
+      });
+      expect(
+        review(plan(intake), { decisions: [decision('intake', false)] }),
+      ).toEqual({ accepted: [], unresolvedSpanIds: ['span-one'] });
+    },
+  );
 
   it('blocks replay of stored stages, including malformed result fields', () => {
     const memory = {

@@ -35,7 +35,9 @@ export class PortfolioTurnGroupingService
 
   onApplicationBootstrap(): void {
     if (this.config.get<string>('QUEUE_WORKERS_ENABLED') !== 'true') return;
-    this.timer = setInterval(() => this.tick(), 5000);
+    this.timer = setInterval(() => {
+      this.tick();
+    }, 5000);
     this.timer.unref();
     this.tick();
   }
