@@ -1178,13 +1178,15 @@ describe('P1 durable turn and context staging integration', () => {
               const tool = input.readResults[0];
               if (!tool?.localSlots[0])
                 throw new Error('Expected scoped public read in composer');
-              composedText = `Availability: ${tool.date} ${tool.localSlots[0].localTime} UTC; no reservation created.`;
+              expect(tool.localSlots[0].localTime).toBe('09:00');
+              composedText =
+                'Availability: 9:00 AM UTC; no reservation created.';
               value = {
                 units: [
                   {
                     id: 'availability-unit',
                     spanIds: [firstSpan.id],
-                    evidenceIds: [tool.evidenceId],
+                    evidenceIds: ['invented-evidence-id'],
                     text: composedText,
                   },
                 ],
@@ -1239,6 +1241,9 @@ describe('P1 durable turn and context staging integration', () => {
           expect(result?.deliveryAuthorized).toBe(false);
           expect(result?.candidates).toHaveLength(1);
           expect(result?.candidates[0]?.text).toBe(composedText);
+          expect(result?.candidates[0]?.evidenceIds).toEqual([
+            result?.readResults[0]?.evidenceId,
+          ]);
           expect(result?.readResults).toHaveLength(1);
           expect(fetch).toHaveBeenCalledTimes(3);
           expect(

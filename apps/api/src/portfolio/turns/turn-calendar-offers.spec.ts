@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   calendarOfferChoices,
-  offeredSlotRef,
   renderCalendarOffers,
   validateCalendarOffers,
 } from './turn-calendar-offers.js';
@@ -44,19 +43,18 @@ describe('exact server-rendered calendar offers', () => {
     expect(rendered?.text).toBe(unit.text);
   });
 
-  it('rejects unknown, duplicate and uncited slot proposals', () => {
-    const ref = offeredSlotRef(
-      scope.clinicId,
-      scope.conversationId,
-      read.meetingTypeId,
-      read.slots[0] ?? '',
-    );
-    for (const proposal of [
-      { ...unit, offeredSlotRefs: ['not-from-read'] },
-      { ...unit, offeredSlotRefs: [ref, ref] },
-      { ...unit, evidenceIds: ['another-read'], offeredSlotRefs: [ref] },
-    ])
-      expect(renderCalendarOffers(scope, [read], proposal)).toBeNull();
+  it('hydrates evidence and ignores invalid or duplicate slot references', () => {
+    const choice = calendarOfferChoices(scope, [read])[0];
+    if (!choice) throw new Error('Expected choice');
+    const rendered = renderCalendarOffers(scope, [read], {
+      ...unit,
+      evidenceIds: [],
+      offeredSlotRefs: ['not-from-read', choice.slotRef, choice.slotRef],
+    });
+    expect(rendered?.evidenceIds).toEqual([read.evidenceId]);
+    expect(rendered?.calendarOffers).toEqual([choice]);
+    if (!rendered) throw new Error('Expected rendered unit');
+    expect(validateCalendarOffers(scope, [read], rendered)).toBe(true);
   });
 
   it('rejects a choice from another tenant or conversation', () => {
@@ -70,8 +68,8 @@ describe('exact server-rendered calendar offers', () => {
         renderCalendarOffers(other, [read], {
           ...unit,
           offeredSlotRefs: [choice.slotRef],
-        }),
-      ).toBeNull();
+        })?.calendarOffers,
+      ).toBeUndefined();
       expect(
         validateCalendarOffers(other, [read], {
           ...unit,

@@ -13,7 +13,7 @@ export const calendarOfferSchema = z.strictObject({
 });
 export type CalendarOffer = z.infer<typeof calendarOfferSchema>;
 export const calendarOfferInstructions =
-  ' For a unit offering available times, select only the desired localSlots.slotRef values in offeredSlotRefs. Do not claim counts, earliest/latest times, exclusive availability or other unselected slots in free prose when offering choices. Do not write the slot list into free prose: the server appends the exact selected calendar choices before independent verification. An availability read alone is not a customer-visible offer. Use no offeredSlotRefs when there are no available choices.';
+  ' For a unit offering available times, select only the desired localSlots.slotRef values in offeredSlotRefs. Do not claim counts, earliest/latest times, exclusive availability or other unselected slots in free prose when offering choices. For a single selected matching requested time, a brief friendly 12-hour mention is permitted; do not repeat a list of choices in free prose. The server appends the exact selected calendar choices before independent verification. An availability read alone is not a customer-visible offer. Use no offeredSlotRefs when there are no available choices.';
 
 interface CalendarReadSource {
   evidenceId: string;
@@ -105,18 +105,17 @@ export function renderCalendarOffers(
   unit: ProposedUnit,
 ): RenderedCalendarUnit | null {
   const refs = unit.offeredSlotRefs ?? [];
-  if (refs.length > 20 || new Set(refs).size !== refs.length) return null;
   const choices = new Map(
-    calendarOfferChoices(
-      scope,
-      reads.filter((read) => unit.evidenceIds.includes(read.evidenceId)),
-    ).map((choice) => [choice.slotRef, choice]),
+    calendarOfferChoices(scope, reads).map((choice) => [
+      choice.slotRef,
+      choice,
+    ]),
   );
   const offers: CalendarOffer[] = [];
-  for (const ref of refs) {
+  for (const ref of new Set(refs)) {
     const choice = choices.get(ref);
-    if (!choice) return null;
-    offers.push(choice);
+    if (choice) offers.push(choice);
+    if (offers.length === 20) break;
   }
   const text = [
     unit.text,
@@ -126,7 +125,12 @@ export function renderCalendarOffers(
   return {
     id: unit.id,
     spanIds: unit.spanIds,
-    evidenceIds: unit.evidenceIds,
+    evidenceIds: [
+      ...new Set([
+        ...unit.evidenceIds,
+        ...offers.map((offer) => offer.readEvidenceId),
+      ]),
+    ],
     text,
     ...(offers.length ? { calendarOffers: offers } : {}),
   };

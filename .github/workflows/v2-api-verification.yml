@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   api:
-    if: github.head_ref == 'codex/v2-conversation-playbook-20261130' || github.head_ref == 'codex/v2-timing-reliability-20261130'
+    if: github.head_ref == 'codex/v2-conversation-playbook-20261130' || github.head_ref == 'codex/v2-timing-reliability-20261130' || github.head_ref == 'codex/v2-conversation-grounding-20261130'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
