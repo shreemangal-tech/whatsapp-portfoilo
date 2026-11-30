@@ -23,25 +23,58 @@ export async function deferredAcknowledgementPolicy(
 ) {
   const lane = await tx.conversation.findFirst({
     where: {
-      clinicId: scope.clinicId, id: scope.conversationId,
-      patientId: scope.contactId, mode: 'BOT',
+      clinicId: scope.clinicId,
+      id: scope.conversationId,
+      patientId: scope.contactId,
+      mode: 'BOT',
       patient: { deletedAt: null },
-      clinic: { status: 'ACTIVE', deletedAt: null, portfolioActivatedAt: { not: null } },
+      clinic: {
+        status: 'ACTIVE',
+        deletedAt: null,
+        portfolioActivatedAt: { not: null },
+      },
     },
-    select: { automationRevision: true, lastInboundAt: true, patient: { select: { memoryEpoch: true } } },
+    select: {
+      automationRevision: true,
+      lastInboundAt: true,
+      patient: { select: { memoryEpoch: true } },
+    },
   });
-  if (!lane?.lastInboundAt || customerServiceWindowClosed(lane.lastInboundAt, new Date())) return null;
-  const runtime = await tx.portfolioAutomationRuntime.findUnique({ where: { clinicId: scope.clinicId } });
+  if (
+    !lane?.lastInboundAt ||
+    customerServiceWindowClosed(lane.lastInboundAt, new Date())
+  )
+    return null;
+  const runtime = await tx.portfolioAutomationRuntime.findUnique({
+    where: { clinicId: scope.clinicId },
+  });
   const config = await tx.portfolioAssistant.findUnique({
     where: { clinicId: scope.clinicId },
-    select: { aiEnabled: true, recoveryEnabled: true, recoveryVersion: true, recoveryText: true, recoveryApprovedAt: true, updatedAt: true },
+    select: {
+      aiEnabled: true,
+      recoveryEnabled: true,
+      recoveryVersion: true,
+      recoveryText: true,
+      recoveryApprovedAt: true,
+      updatedAt: true,
+    },
   });
-  if (runtime?.engineVersion !== 2 || runtime.phase !== 'ACTIVE' || !config?.aiEnabled) return null;
-  const approved = config.recoveryEnabled && config.recoveryVersion > 0 && config.recoveryApprovedAt && config.recoveryText?.trim();
+  if (
+    runtime?.engineVersion !== 2 ||
+    runtime.phase !== 'ACTIVE' ||
+    !config?.aiEnabled
+  )
+    return null;
+  const approved =
+    config.recoveryEnabled &&
+    config.recoveryVersion > 0 &&
+    config.recoveryApprovedAt &&
+    config.recoveryText?.trim();
   const text = approved || defaultDeferredAcknowledgement;
   if (text.length > 4096) return null;
   return {
-    text, automationRevision: lane.automationRevision,
+    text,
+    automationRevision: lane.automationRevision,
     memoryEpoch: lane.patient.memoryEpoch,
     configurationRevision: config.updatedAt.toISOString(),
   };

@@ -45,11 +45,21 @@ export function requiresActionAuthorization(segment: Segment): boolean {
 /** Structural intake fast path. The caller supplies a validated plan and the
  * current server-owned spans. Corrective/destructive actions always need
  * independent semantic authorization. */
-export function canAuthorizeIntakeLocally(segment: Segment, currentSpans: ReadonlySet<string>): boolean {
-  return ['START_BOOKING', 'RECORD_MEMORY', 'CREATE_INQUIRY', 'UPDATE_INQUIRY'].includes(segment.action.capability)
-    && segment.spanIds.length > 0
-    && segment.spanIds.every((id) => currentSpans.has(id))
-    && safeActionProposal(segment);
+export function canAuthorizeIntakeLocally(
+  segment: Segment,
+  currentSpans: ReadonlySet<string>,
+): boolean {
+  return (
+    [
+      'START_BOOKING',
+      'RECORD_MEMORY',
+      'CREATE_INQUIRY',
+      'UPDATE_INQUIRY',
+    ].includes(segment.action.capability) &&
+    segment.spanIds.length > 0 &&
+    segment.spanIds.every((id) => currentSpans.has(id)) &&
+    safeActionProposal(segment)
+  );
 }
 
 /** Model-generated quotes and subjects can contain identifiers. Do not send

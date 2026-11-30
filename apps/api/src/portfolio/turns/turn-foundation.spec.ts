@@ -134,9 +134,28 @@ describe('P1 lossless turn foundation', () => {
   });
 
   it('does not invalidate a reply when a later admission changes', () => {
-    const prior = { ...revision, entityRevisions: { ...revision.entityRevisions, pendingAdmissions: 'before' } };
+    const prior = {
+      ...revision,
+      entityRevisions: {
+        ...revision.entityRevisions,
+        pendingAdmissions: 'before',
+      },
+    };
     expect(isTurnRevisionCurrent(prior, revision, expires, now)).toBe(true);
-    expect(isTurnRevisionCurrent(prior, { ...prior, entityRevisions: { ...prior.entityRevisions, pendingAdmissions: 'after' } }, expires, now)).toBe(true);
+    expect(
+      isTurnRevisionCurrent(
+        prior,
+        {
+          ...prior,
+          entityRevisions: {
+            ...prior.entityRevisions,
+            pendingAdmissions: 'after',
+          },
+        },
+        expires,
+        now,
+      ),
+    ).toBe(true);
   });
 
   it('fences expired workers, erasure, config changes and objective changes', () => {

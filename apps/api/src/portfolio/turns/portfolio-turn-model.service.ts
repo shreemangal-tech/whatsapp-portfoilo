@@ -272,14 +272,22 @@ export class PortfolioTurnModelService {
         let analysis = proposed;
         if (mutations.length) {
           const currentSpans = new Set(context.inbound.map((span) => span.id));
-          const local = recovery ? [] : mutations.filter((segment) => canAuthorizeIntakeLocally(segment, currentSpans));
+          const local = recovery
+            ? []
+            : mutations.filter((segment) =>
+                canAuthorizeIntakeLocally(segment, currentSpans),
+              );
           const localIds = new Set(local.map((segment) => segment.id));
-          const independent = mutations.filter((segment) => !localIds.has(segment.id));
+          const independent = mutations.filter(
+            (segment) => !localIds.has(segment.id),
+          );
           const safe = independent.every(safeActionProposal);
-          const authorizationInput = independent.length ? fitTurnModelContext({
-            ...authorizationContext,
-            proposedActions: independent,
-          }) : null;
+          const authorizationInput = independent.length
+            ? fitTurnModelContext({
+                ...authorizationContext,
+                proposedActions: independent,
+              })
+            : null;
           // Do not call the verifier with oversized or contact-bearing proposals.
           const verdict =
             safe && authorizationInput
@@ -305,14 +313,33 @@ export class PortfolioTurnModelService {
           // scope checks, executor revalidation, or independent reply verification.
           const parsedVerdict = actionAuthorizationSchema.safeParse(verdict);
           const expected = new Set(independent.map((segment) => segment.id));
-          const decisions = parsedVerdict.success ? parsedVerdict.data.decisions : [];
-          const exact = decisions.length === expected.size && new Set(decisions.map((decision) => decision.segmentId)).size === expected.size && decisions.every((decision) => expected.has(decision.segmentId));
-          analysis = applyActionAuthorization(proposed, {
-            decisions: [
-              ...local.map((segment) => ({ segmentId: segment.id, authorized: true })),
-              ...(exact ? decisions : independent.map((segment) => ({ segmentId: segment.id, authorized: false }))),
-            ],
-          }, scope, lease);
+          const decisions = parsedVerdict.success
+            ? parsedVerdict.data.decisions
+            : [];
+          const exact =
+            decisions.length === expected.size &&
+            new Set(decisions.map((decision) => decision.segmentId)).size ===
+              expected.size &&
+            decisions.every((decision) => expected.has(decision.segmentId));
+          analysis = applyActionAuthorization(
+            proposed,
+            {
+              decisions: [
+                ...local.map((segment) => ({
+                  segmentId: segment.id,
+                  authorized: true,
+                })),
+                ...(exact
+                  ? decisions
+                  : independent.map((segment) => ({
+                      segmentId: segment.id,
+                      authorized: false,
+                    }))),
+              ],
+            },
+            scope,
+            lease,
+          );
           if (
             mutations.some(
               (segment) =>

@@ -9,7 +9,7 @@ export interface DatabaseClientOptions {
 }
 
 function defaultPoolMax(): number {
-  const value = Number(process.env.DATABASE_POOL_MAX ?? 20);
+  const value = Number(process.env.DATABASE_POOL_MAX?.trim() || '20');
   if (!Number.isSafeInteger(value) || value < 1)
     throw new Error('DATABASE_POOL_MAX_INVALID');
   return value;

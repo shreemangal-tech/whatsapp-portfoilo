@@ -169,11 +169,17 @@ describe('V2 action authorization and recovery boundary', () => {
 
   it('only fast-paths scoped intake proposals, never irreversible actions', () => {
     const current = new Set(['span-one']);
-    const start = segment('start', { capability: 'START_BOOKING', input: { meetingTypeRef: 'type' } });
+    const start = segment('start', {
+      capability: 'START_BOOKING',
+      input: { meetingTypeRef: 'type' },
+    });
     expect(canAuthorizeIntakeLocally(start, current)).toBe(true);
     expect(canAuthorizeIntakeLocally(start, new Set(['other']))).toBe(false);
     expect(canAuthorizeIntakeLocally(booking(), current)).toBe(false);
-    const inquiry = segment('private', { capability: 'CREATE_INQUIRY', input: { sourceSpanId: 'span-one', subject: 'private@example.test' } });
+    const inquiry = segment('private', {
+      capability: 'CREATE_INQUIRY',
+      input: { sourceSpanId: 'span-one', subject: 'private@example.test' },
+    });
     expect(canAuthorizeIntakeLocally(inquiry, current)).toBe(false);
   });
 

@@ -143,7 +143,9 @@ export function turnContextEvidence(context: ReadyTurnContext) {
 }
 
 /** Dialogue is already tenant-scoped, chronological and privacy-redacted. */
-export function unansweredPreviousInboundId(dialogue: readonly { id: string; direction: string }[]): string | null {
+export function unansweredPreviousInboundId(
+  dialogue: readonly { id: string; direction: string }[],
+): string | null {
   const last = dialogue.at(-1);
   return last?.direction === 'INBOUND' ? last.id : null;
 }
@@ -253,7 +255,9 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
     })),
     obligations: context.obligations,
     recentDialogue: context.recentDialogue,
-    unansweredPreviousInboundId: unansweredPreviousInboundId(context.recentDialogue),
+    unansweredPreviousInboundId: unansweredPreviousInboundId(
+      context.recentDialogue,
+    ),
     historicalEvidence,
     workflowText: JSON.stringify(workflow),
     warnings: context.warnings,

@@ -202,8 +202,10 @@ export async function reservePortfolioAiAttempt(
     `;
     // Only a durable retry of a previously reserved V2 turn is exempt from burst accounting.
     // All retries still reserve daily, concurrent, token and cost capacity.
-    const retry = purpose === 'CUSTOMER_REPLY' && turnId !== undefined
-      ? (await tx.$queryRaw<{ retry: boolean }[]>`
+    const retry =
+      purpose === 'CUSTOMER_REPLY' && turnId !== undefined
+        ? (
+            await tx.$queryRaw<{ retry: boolean }[]>`
           SELECT EXISTS (
             SELECT 1 FROM conversation_turns t
             JOIN portfolio_ai_reply_attempts a ON a.turn_id = t.id
@@ -212,8 +214,9 @@ export async function reservePortfolioAiAttempt(
               AND t.conversation_id = ${conversationId}::uuid
               AND t.status = 'CLAIMED' AND t.replan_count > 0
           ) AS retry
-        `)[0]?.retry === true
-      : false;
+        `
+          )[0]?.retry === true
+        : false;
     const [counts] = await tx.$queryRaw<
       {
         daily: number;
@@ -266,7 +269,8 @@ export async function reservePortfolioAiAttempt(
     const isPlanning = purpose === 'CONTEXT_PLANNING';
     if (!counts) return deny('usage_snapshot_unavailable');
     if (counts.daily >= limit) return deny('daily_attempt_limit');
-    if (!retry && counts.burst >= burst) return deny('conversation_burst_limit');
+    if (!retry && counts.burst >= burst)
+      return deny('conversation_burst_limit');
     if (counts.active >= concurrent) return deny('concurrent_attempt_limit');
     if (counts.promptThresholdReached) return deny('prompt_threshold');
     if (counts.costThresholdReached) return deny('cost_threshold');

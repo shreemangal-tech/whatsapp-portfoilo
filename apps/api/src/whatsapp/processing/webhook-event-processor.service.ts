@@ -355,7 +355,8 @@ export class WebhookEventProcessor {
         webhookEvent.payloadJson,
       );
       if (processedProviderEvent.type === 'INBOUND_MESSAGE') {
-        if (routingPin?.engineVersion === 2) this.turnGrouping?.requestReconcile();
+        if (routingPin?.engineVersion === 2)
+          this.turnGrouping?.requestReconcile();
         try {
           await this.readReceipts.enqueue({
             clinicId: data.clinicId,
