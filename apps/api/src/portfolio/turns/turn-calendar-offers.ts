@@ -105,18 +105,14 @@ export function renderCalendarOffers(
   unit: ProposedUnit,
 ): RenderedCalendarUnit | null {
   const refs = unit.offeredSlotRefs ?? [];
-  if (refs.length > 20 || new Set(refs).size !== refs.length) return null;
   const choices = new Map(
-    calendarOfferChoices(
-      scope,
-      reads.filter((read) => unit.evidenceIds.includes(read.evidenceId)),
-    ).map((choice) => [choice.slotRef, choice]),
+    calendarOfferChoices(scope, reads).map((choice) => [choice.slotRef, choice]),
   );
   const offers: CalendarOffer[] = [];
-  for (const ref of refs) {
+  for (const ref of new Set(refs)) {
     const choice = choices.get(ref);
-    if (!choice) return null;
-    offers.push(choice);
+    if (choice) offers.push(choice);
+    if (offers.length === 20) break;
   }
   const text = [
     unit.text,
@@ -126,7 +122,7 @@ export function renderCalendarOffers(
   return {
     id: unit.id,
     spanIds: unit.spanIds,
-    evidenceIds: unit.evidenceIds,
+    evidenceIds: [...new Set([...unit.evidenceIds, ...offers.map((offer) => offer.readEvidenceId)])],
     text,
     ...(offers.length ? { calendarOffers: offers } : {}),
   };
