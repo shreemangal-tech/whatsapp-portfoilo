@@ -203,10 +203,10 @@ describe('Every model call receives its own accurate reservation', () => {
     },
   );
 
-  it('admits six rapid customer reservations under the default burst cap', async () => {
+  it('admits ten rapid customer reservations under the default burst cap', async () => {
     vi.stubEnv('PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE', undefined);
     try {
-      for (let burst = 0; burst < 6; burst++) {
+      for (let burst = 0; burst < 10; burst++) {
         const { client, tx } = setup();
         tx.$queryRaw
           .mockReset()

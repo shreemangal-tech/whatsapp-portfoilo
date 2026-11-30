@@ -306,7 +306,8 @@ export function fitTurnModelContext<T extends ProjectedContext>(
   if (size(fitted) <= maxBytes) return fitted;
   // Retain at least eight recent inbound messages and their subsequent replies.
   while (
-    fitted.recentDialogue.filter((message) => message.direction === 'INBOUND').length > 8 &&
+    fitted.recentDialogue.filter((message) => message.direction === 'INBOUND')
+      .length > 8 &&
     size(fitted) > maxBytes
   )
     fitted = { ...fitted, recentDialogue: fitted.recentDialogue.slice(1) };
@@ -362,7 +363,9 @@ export function fitTurnModelContext<T extends ProjectedContext>(
 }
 
 /** Prefer a compact optional-context budget; preserve mandatory evidence up to the hard ceiling. */
-export function fitCompactTurnModelContext<T extends ProjectedContext>(context: T): T | null {
+export function fitCompactTurnModelContext<T extends ProjectedContext>(
+  context: T,
+): T | null {
   return fitTurnModelContext(context, 48_000) ?? fitTurnModelContext(context);
 }
 

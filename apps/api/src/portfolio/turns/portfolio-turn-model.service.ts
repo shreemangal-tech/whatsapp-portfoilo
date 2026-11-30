@@ -256,7 +256,9 @@ export class PortfolioTurnModelService {
     const deadlineAt = performance.now() + deadline;
     const signal = AbortSignal.timeout(deadline);
     const aliases = new TurnModelAliases();
-    const callModel = async (...args: Parameters<typeof requestStructuredAnswer>): Promise<unknown> => {
+    const callModel = async (
+      ...args: Parameters<typeof requestStructuredAnswer>
+    ): Promise<unknown> => {
       args[5] = aliases.encode(args[5]);
       return aliases.decode(await requestStructuredAnswer(...args));
     };
@@ -574,7 +576,9 @@ export class PortfolioTurnModelService {
               const nextInput =
                 refreshed.status === 'READY' &&
                 areTurnRevisionsEqual(postActionRevisions, refreshed.revisions)
-                  ? fitCompactTurnModelContext(projectTurnModelContext(refreshed))
+                  ? fitCompactTurnModelContext(
+                      projectTurnModelContext(refreshed),
+                    )
                   : null;
               if (refreshed.status !== 'READY' || !nextInput) {
                 usage.replyOutcome = 'verification_rejected';
@@ -772,9 +776,21 @@ export class PortfolioTurnModelService {
         }
         const composedSchema = draftSchema.omit({ analysis: true });
         // Do not spend unreserved output tokens on a repair or starve verification.
-        const normalLimit = mutations.length ? 1500 : intentResults.length ? 2500 : 1000;
-        const maxTokens = structuralReasons ? Math.min(1000, 6500 - usage.completionTokens - 1500) : normalLimit;
-        if (structuralReasons && (maxTokens < 256 || usage.meteredCalls !== usage.providerCalls || deadlineAt - performance.now() < 3000)) return false;
+        const normalLimit = mutations.length
+          ? 1500
+          : intentResults.length
+            ? 2500
+            : 1000;
+        const maxTokens = structuralReasons
+          ? Math.min(1000, 6500 - usage.completionTokens - 1500)
+          : normalLimit;
+        if (
+          structuralReasons &&
+          (maxTokens < 256 ||
+            usage.meteredCalls !== usage.providerCalls ||
+            deadlineAt - performance.now() < 3000)
+        )
+          return false;
         const composed = composedSchema.safeParse(
           await callModel(
             key,

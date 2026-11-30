@@ -18,24 +18,32 @@ describe('turn-scoped model reference aliases', () => {
     expect(encoded).toEqual({
       spans: [{ id: 'ref_1', text: 'Check my meeting' }],
       requiredEvidenceBySpan: { ref_1: ['ref_2'] },
-      readResults: [{ evidenceId: 'ref_2', localSlots: [{ slotRef: 'ref_3' }] }],
+      readResults: [
+        { evidenceId: 'ref_2', localSlots: [{ slotRef: 'ref_3' }] },
+      ],
     });
-    expect(aliases.decode({
-      units: [{
-        id: 'unit',
-        spanIds: ['ref_1'],
-        evidenceIds: ['ref_2', 'ref_999'],
-        offeredSlotRefs: ['ref_3'],
-        text: 'ref_1 is literal customer text',
-      }],
-    })).toEqual({
-      units: [{
-        id: 'unit',
-        spanIds: [span],
-        evidenceIds: [read, 'ref_999'],
-        offeredSlotRefs: [slot],
-        text: 'ref_1 is literal customer text',
-      }],
+    expect(
+      aliases.decode({
+        units: [
+          {
+            id: 'unit',
+            spanIds: ['ref_1'],
+            evidenceIds: ['ref_2', 'ref_999'],
+            offeredSlotRefs: ['ref_3'],
+            text: 'ref_1 is literal customer text',
+          },
+        ],
+      }),
+    ).toEqual({
+      units: [
+        {
+          id: 'unit',
+          spanIds: [span],
+          evidenceIds: [read, 'ref_999'],
+          offeredSlotRefs: [slot],
+          text: 'ref_1 is literal customer text',
+        },
+      ],
     });
   });
 });

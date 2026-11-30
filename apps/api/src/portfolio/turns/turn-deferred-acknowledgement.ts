@@ -72,7 +72,10 @@ export async function deferredAcknowledgementPolicy(
     config.recoveryApprovedAt &&
     config.recoveryText?.trim();
   const text =
-    typeof approved === 'string' && approved.length > 0 && approved.length <= 4096 && !containsInternalReplyReference(approved)
+    typeof approved === 'string' &&
+    approved.length > 0 &&
+    approved.length <= 4096 &&
+    !containsInternalReplyReference(approved)
       ? approved
       : defaultDeferredAcknowledgement;
   return {

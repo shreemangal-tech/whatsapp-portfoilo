@@ -2278,7 +2278,10 @@ describe('WhatsApp webhook verification and deduplication', () => {
           await database.client.conversationTurn.findUniqueOrThrow({
             where: { id: admission.turnId },
           }),
-        ).toMatchObject({ status: scenario === 'RECOVERY_NOT_ENABLED' ? 'DEFERRED' : 'COMMITTED' });
+        ).toMatchObject({
+          status:
+            scenario === 'RECOVERY_NOT_ENABLED' ? 'DEFERRED' : 'COMMITTED',
+        });
         const envelope =
           await database.client.portfolioTurnEnvelope.findFirstOrThrow({
             where: { clinicId, turnId: admission.turnId },
@@ -2308,7 +2311,8 @@ describe('WhatsApp webhook verification and deduplication', () => {
         await app.get(OutboundMessageProcessor).process(outboundJob);
         if (
           scenario !== 'RECOVERY_VALID_OUTAGE' &&
-          scenario !== 'RECOVERY_DEFAULT_OPT_IN' && scenario !== 'RECOVERY_NOT_ENABLED'
+          scenario !== 'RECOVERY_DEFAULT_OPT_IN' &&
+          scenario !== 'RECOVERY_NOT_ENABLED'
         ) {
           expect(sentProviderIds).toHaveLength(sends);
           expect(
@@ -2329,7 +2333,10 @@ describe('WhatsApp webhook verification and deduplication', () => {
         });
         expect(sent).toMatchObject({
           status: 'SENT',
-          textBody: scenario === 'RECOVERY_NOT_ENABLED' ? defaultDeferredAcknowledgement : recoveryText,
+          textBody:
+            scenario === 'RECOVERY_NOT_ENABLED'
+              ? defaultDeferredAcknowledgement
+              : recoveryText,
         });
         await app.get(OutboundMessageProcessor).process(outboundJob);
         expect(sentProviderIds).toHaveLength(sends + 1);
@@ -2366,7 +2373,10 @@ describe('WhatsApp webhook verification and deduplication', () => {
           await database.client.conversationTurn.findUniqueOrThrow({
             where: { id: admission.turnId },
           }),
-        ).toMatchObject({ status: scenario === 'RECOVERY_NOT_ENABLED' ? 'DEFERRED' : 'COMMITTED' });
+        ).toMatchObject({
+          status:
+            scenario === 'RECOVERY_NOT_ENABLED' ? 'DEFERRED' : 'COMMITTED',
+        });
       } finally {
         model.mockRestore();
         await database.client.portfolioAssistant.updateMany({
