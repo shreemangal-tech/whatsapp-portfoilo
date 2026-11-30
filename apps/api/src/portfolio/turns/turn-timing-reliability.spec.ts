@@ -56,7 +56,7 @@ describe('V2 timing and recovery policies', () => {
   it('provides the unanswered booking source when What happen ? arrives', () => {
     const dialogue = [{ id: 'booking', direction: 'INBOUND', text: 'Tommorow at 1 pm' }];
     expect(unansweredPreviousInboundId(dialogue)).toBe('booking');
-    expect(unansweredPreviousInboundId([...dialogue, { id: 'reply', direction: 'OUTBOUND', text: 'Available' }])).toBeNull();
+    expect(unansweredPreviousInboundId([...dialogue, { id: 'reply', direction: 'OUTBOUND' }])).toBeNull();
     expect(unansweredPreviousInboundId([])).toBeNull();
   });
 });
