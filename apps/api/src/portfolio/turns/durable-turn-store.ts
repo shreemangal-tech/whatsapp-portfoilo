@@ -269,7 +269,13 @@ export class DurableTurnStore {
           lease_fence = lease_fence + 1, updated_at = clock_timestamp()
         WHERE id = ${head.id}::uuid AND clinic_id = ${scope.clinicId}::uuid
           AND conversation_id = ${scope.conversationId}::uuid AND contact_id = ${scope.contactId}::uuid
-          AND (status = 'PENDING' OR (status = 'CLAIMED' AND lease_expires_at <= clock_timestamp()))
+          AND ((status = 'PENDING' AND (
+            replan_count = 0 OR updated_at + CASE replan_count
+              WHEN 1 THEN interval '10 seconds'
+              WHEN 2 THEN interval '30 seconds'
+              ELSE interval '65 seconds'
+            END <= clock_timestamp()
+          )) OR (status = 'CLAIMED' AND lease_expires_at <= clock_timestamp()))
         RETURNING id, lease_fence, lease_expires_at
       `;
       return claimed

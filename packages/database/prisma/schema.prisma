@@ -1520,6 +1520,7 @@ model PortfolioAssistant {
   recoveryApprovedBy User? @relation("PortfolioRecoveryApprover", fields: [recoveryApprovedById], references: [id], onDelete: SetNull, map: "portfolio_assistants_recovery_approver_fkey")
   aiEnabled    Boolean  @default(false) @map("ai_enabled")
   leadAnalysisEnabled Boolean @default(false) @map("lead_analysis_enabled")
+  leadAnalysisEnabledAt DateTime? @map("lead_analysis_enabled_at") @db.Timestamptz(3)
   clinicId     String   @id @map("clinic_id") @db.Uuid
   welcomeText  String   @map("welcome_text")
   responseTargetMinutes Int? @map("response_target_minutes")
@@ -1668,6 +1669,8 @@ model PortfolioAiReplyAttempt {
   promptTokens Int @default(0) @map("prompt_tokens")
   completionTokens Int @default(0) @map("completion_tokens")
   reservedCompletionTokens Int @default(760) @map("reserved_completion_tokens")
+  reservedPromptTokens Int @default(12000) @map("reserved_prompt_tokens")
+  reservedCostMicros Int @default(150000) @map("reserved_cost_micros")
   costReportedCalls Int @default(0) @map("cost_reported_calls")
   providerCostCredits Decimal @default(0) @map("provider_cost_credits") @db.Decimal(18, 9)
   generationDurationMs   Int?     @map("generation_duration_ms")

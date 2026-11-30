@@ -143,6 +143,49 @@ export class PortfolioTurnProcessorService {
     });
   }
 
+  private async createDeferredOwnerTask(
+    tx: Prisma.TransactionClient,
+    scope: TurnScope,
+    turnId: string,
+  ): Promise<void> {
+    const owner = await tx.clinicUser.findFirst({
+      where: {
+        clinicId: scope.clinicId,
+        role: 'OWNER',
+        status: 'ACTIVE',
+        user: { status: 'ACTIVE' },
+      },
+      orderBy: [{ createdAt: 'asc' }],
+      select: { userId: true },
+    });
+    if (!owner) {
+      this.logger.warn({ event: 'PORTFOLIO_V2_DEFERRED_OWNER_UNAVAILABLE', turnId });
+      return;
+    }
+    const clinic = await tx.clinic.findUniqueOrThrow({
+      where: { id: scope.clinicId },
+      select: { timezone: true },
+    });
+    const day = new Intl.DateTimeFormat('en-CA', {
+      timeZone: clinic.timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    // Same fenced transaction as terminal deferral. No customer text or
+    // invented handoff promise is copied into the task.
+    await tx.portfolioTask.createMany({
+      data: [{
+        id: turnId,
+        clinicId: scope.clinicId,
+        ownerId: owner.userId,
+        day: new Date(day),
+        title: `Review unanswered WhatsApp conversation ${scope.conversationId}`,
+      }],
+      skipDuplicates: true,
+    });
+  }
+
   async processNext(scope: TurnScope): Promise<void> {
     const store = new DurableTurnStore(this.database.client);
     const lease = await store.claim(scope, this.workerId, 60_000, true);
@@ -479,6 +522,8 @@ export class PortfolioTurnProcessorService {
               data: { state: 'DELIVERY_FAILED_NEEDS_RECOVERY' },
             });
             await deferTurnWithObligations(tx, scope, lease, 'CONTEXT_BLOCKED');
+            if (!ownerRequest?.taskId)
+              await this.createDeferredOwnerTask(tx, scope, lease.turnId);
             if (ownerRequest) {
               await this.markOwnerRequestedHandoff(
                 tx,
@@ -591,6 +636,8 @@ export class PortfolioTurnProcessorService {
                 ? 'VERIFICATION_FAILED'
                 : 'MODEL_UNAVAILABLE',
         );
+        if (!ownerRequest?.taskId)
+          await this.createDeferredOwnerTask(tx, scope, lease.turnId);
         if (ownerRequest) {
           const [{ now }] = await tx.$queryRaw<[{ now: Date }]>`
             SELECT clock_timestamp() AS now

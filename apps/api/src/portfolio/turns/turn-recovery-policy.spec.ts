@@ -111,7 +111,7 @@ describe('V2 bounded recovery policy', () => {
       ),
     ).toEqual([]);
   });
-  it('only retries transient initial analysis failures', () => {
+  it('classifies transient failures while leaving mutation replay to the durable gate', () => {
     const stage = 'portfolio_turn_analysis';
     expect(
       classifyTurnFailure(stage, 'transport_error', false, false),
@@ -124,7 +124,6 @@ describe('V2 bounded recovery policy', () => {
       retryable: true,
     });
     for (const outcome of [
-      'rate_limited',
       'provider_rejected',
       'invalid_response',
       'response_received',
@@ -135,7 +134,9 @@ describe('V2 bounded recovery policy', () => {
     }
     expect(
       classifyTurnFailure(stage, 'transport_error', true, false).retryable,
-    ).toBe(false);
+    ).toBe(true);
+    expect(classifyTurnFailure(stage, 'rate_limited', false, false).retryable).toBe(true);
+    expect(classifyTurnFailure(undefined, undefined, false, true).retryable).toBe(true);
     expect(
       classifyTurnFailure(
         'portfolio_turn_composition',
@@ -143,7 +144,7 @@ describe('V2 bounded recovery policy', () => {
         true,
         false,
       ).retryable,
-    ).toBe(false);
+    ).toBe(true);
     expect(
       classifyTurnFailure(
         'portfolio_turn_verification',
@@ -153,9 +154,11 @@ describe('V2 bounded recovery policy', () => {
       ).reason,
     ).toBe('verification_unusable');
   });
-  it('does not requeue after an earlier retry, persisted actions or staged delivery', () => {
+  it('bounds retries and never requeues persisted actions or staged delivery', () => {
     expect(mayRetryTurn(0, null, 0)).toBe(true);
-    expect(mayRetryTurn(1, null, 0)).toBe(false);
+    expect(mayRetryTurn(1, null, 0)).toBe(true);
+    expect(mayRetryTurn(2, null, 0)).toBe(true);
+    expect(mayRetryTurn(3, null, 0)).toBe(false);
     expect(mayRetryTurn(0, { actionResults: [{}] }, 0)).toBe(false);
     expect(mayRetryTurn(0, { memoryActionResults: [{}] }, 0)).toBe(false);
     expect(mayRetryTurn(0, { actionResults: null }, 0)).toBe(false);

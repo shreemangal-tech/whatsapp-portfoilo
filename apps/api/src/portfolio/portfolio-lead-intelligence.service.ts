@@ -259,8 +259,8 @@ export class PortfolioLeadIntelligenceService
           )
           -- Do not unexpectedly backfill old conversations when a business
           -- owner enables AI lead summaries. Only new inbound activity
-          -- following the latest published assistant configuration is scanned.
-          AND c.last_inbound_at >= assistant.updated_at
+          -- following the most recent lead-analysis opt-in is scanned.
+          AND c.last_inbound_at >= assistant.lead_analysis_enabled_at
           AND c.last_inbound_at IS NOT NULL
           AND c.last_inbound_at <= ${cutoff}
           AND (lead_cursor.analyzed_through IS NULL OR lead_cursor.analyzed_through < c.last_inbound_at)
@@ -343,12 +343,13 @@ export class PortfolioLeadIntelligenceService
     });
     const assistant = await this.database.client.portfolioAssistant.findUnique({
       where: { clinicId },
-      select: { leadAnalysisEnabled: true, aiEnabled: true, updatedAt: true },
+      select: { leadAnalysisEnabled: true, aiEnabled: true, leadAnalysisEnabledAt: true },
     });
     if (
       !conversation ||
       !assistant?.aiEnabled ||
       !assistant.leadAnalysisEnabled ||
+      !assistant.leadAnalysisEnabledAt ||
       !conversation.lastInboundAt ||
       conversation.patient.memoryEpoch !== candidate.memoryEpoch
     )
@@ -381,10 +382,10 @@ export class PortfolioLeadIntelligenceService
         messageType: 'TEXT',
         textBody: { not: null },
         // Opt-in applies only to messages received after this business's
-        // latest assistant publication; no older contact data is extracted.
+        // latest lead-analysis opt-in; no older contact data is extracted.
         createdAt: {
-          gte: assistant.updatedAt,
-          ...(maxWatermark && maxWatermark >= assistant.updatedAt
+          gte: assistant.leadAnalysisEnabledAt,
+          ...(maxWatermark && maxWatermark >= assistant.leadAnalysisEnabledAt
             ? { gt: maxWatermark }
             : {}),
         },
@@ -508,7 +509,7 @@ export class PortfolioLeadIntelligenceService
         conversation.patient,
         lead,
         now,
-        assistant.updatedAt,
+        assistant.leadAnalysisEnabledAt,
       );
       valid = true;
       usage.replyOutcome = 'verified';
@@ -528,7 +529,7 @@ export class PortfolioLeadIntelligenceService
     patient: { whatsappE164: string; name: string | null },
     lead: LeadExtraction,
     now: Date,
-    assistantUpdatedAt: Date,
+    assistantEnabledAt: Date,
   ): Promise<void> {
     const { clinicId, conversationId, contactId, memoryEpoch, lastInboundAt } =
       candidate;
@@ -545,12 +546,12 @@ export class PortfolioLeadIntelligenceService
       if (lease.length !== 1) return;
       const enabled = await tx.portfolioAssistant.findUnique({
         where: { clinicId },
-        select: { leadAnalysisEnabled: true, aiEnabled: true, updatedAt: true },
+        select: { leadAnalysisEnabled: true, aiEnabled: true, leadAnalysisEnabledAt: true },
       });
       if (
         !enabled?.aiEnabled ||
         !enabled.leadAnalysisEnabled ||
-        enabled.updatedAt.getTime() !== assistantUpdatedAt.getTime()
+        enabled.leadAnalysisEnabledAt?.getTime() !== assistantEnabledAt.getTime()
       )
         return;
       const current = await tx.conversation.findFirst({

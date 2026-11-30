@@ -168,6 +168,7 @@ describe('Background lead processing safety', () => {
         findUnique: vi.fn().mockResolvedValue({
           aiEnabled: true,
           leadAnalysisEnabled: true,
+          leadAnalysisEnabledAt: new Date('2026-11-01T00:00:00.000Z'),
         }),
       },
       customerMemoryTombstone: {

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
 import {
+  estimatePortfolioAiReservation,
   reservePortfolioAiAttempt,
   shouldDeferLeadAnalysis,
 } from './portfolio-ai-budget.js';
@@ -69,6 +70,23 @@ describe('Every model call receives its own accurate reservation', () => {
     };
     return { tx, client };
   };
+
+  it('reserves finite cost estimates for missing usage and zero for attested free Groq', () => {
+    try {
+      vi.stubEnv('AI_PROVIDER', 'rapidrouter');
+      vi.stubEnv('PORTFOLIO_AI_RESERVED_PROMPT_TOKENS', '32000');
+      expect(estimatePortfolioAiReservation(6500)).toEqual({
+        promptTokens: 32000,
+        costMicros: 8700,
+      });
+      vi.stubEnv('AI_PROVIDER', 'groq');
+      vi.stubEnv('GROQ_ZDR_CONFIRMED', 'true');
+      vi.stubEnv('GROQ_FREE_TIER_CONFIRMED', 'true');
+      expect(estimatePortfolioAiReservation(6500).costMicros).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('reserves the actual 2400 tokens for each individual compilation batch', async () => {
     const { client, tx } = setup();
