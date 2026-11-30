@@ -1,3 +1,4 @@
+import { defaultDeferredAcknowledgement } from '../src/portfolio/turns/turn-deferred-acknowledgement.js';
 import { eraseContactMemory } from '../src/portfolio/turns/memory-store.js';
 import { deferNoticeToActionReply } from '../src/portfolio/turns/turn-delivery-reconciliation.js';
 import { replaySignedMetaInput } from './helpers/signed-meta-replay.js';
@@ -1402,7 +1403,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         expect(reply.type === 'TEXT' && reply.text).toContain('500 USD');
         expect(reply.type === 'TEXT' && reply.text).toContain(day);
       } else {
-        expect(outbound).toBeNull();
+        expect(outbound?.textBody).toBe(defaultDeferredAcknowledgement);
       }
       expect(
         await db.client.portfolioMeeting.count({
@@ -1411,6 +1412,28 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       ).toBe(0);
     },
   );
+
+  it('stages one truthful terminal fallback and owner task on HTTP 402 without custom recovery', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const provider = stubOpenRouter(() => {
+      throw new Error('Unexpected follow-up model call');
+    });
+    provider.mockResolvedValueOnce(new Response('{}', { status: 402 }));
+    const result = await ingestAndProcessTurn(biz, 'Could you help with a consultation');
+    const reply = must(result.outbound);
+    expect(reply.textBody).toBe(defaultDeferredAcknowledgement);
+    const turn = await db.client.conversationTurn.findFirstOrThrow({
+      where: { clinicId: biz.clinicId, conversationId: result.conversationId },
+    });
+    expect(turn.status).toBe('DEFERRED');
+    expect(await db.client.portfolioTask.findUnique({ where: { id: turn.id } })).toMatchObject({ clinicId: biz.clinicId });
+    expect(await db.client.responseObligation.count({ where: { sourceTurnId: turn.id, state: 'OPEN' } })).toBeGreaterThan(0);
+    const job = must(outboundQueue.jobs.get(reply.id));
+    await app.get(OutboundMessageProcessor).process(job);
+    await app.get(OutboundMessageProcessor).process(job);
+    expect(metaHttp.requests).toHaveLength(1);
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
 
   it.each([503, 429])(
     'bounds pre-analysis provider recovery for HTTP %s',
@@ -1744,7 +1767,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           where: { clinicId: biz.clinicId, sourceTurnId: turn.id },
         }),
       ).toEqual([expect.objectContaining({ state: 'OPEN' })]);
-      if (mode === 'reply-rejected') expect(turnInput.outbound).toBeNull();
+      if (mode === 'reply-rejected') expect(turnInput.outbound?.textBody).toBe(defaultDeferredAcknowledgement);
       else {
         const reply = must(
           turnInput.outbound,
@@ -1854,7 +1877,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       biz,
       'I do not want to book a meeting.',
     );
-    expect(outbound).toBeNull();
+    expect(outbound?.textBody).toBe(defaultDeferredAcknowledgement);
     const conv = await db.client.conversation.findUniqueOrThrow({
       where: { id: conversationId },
       select: { botContextJson: true },
@@ -2006,7 +2029,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         'Please book the first time you offered.',
       );
       expect(resultStatus).toBeUndefined();
-      expect(rejected.outbound).toBeNull();
+      expect(rejected.outbound?.textBody).toBe(defaultDeferredAcknowledgement);
       expect(metaHttp.requests).toHaveLength(sends);
       const source = await db.client.message.findFirstOrThrow({
         where: { clinicId: biz.clinicId, providerMessageId: rejected.eventId },
@@ -2477,7 +2500,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
 
     await sendAvailabilityOffer(biz, `Slots on ${day}?`);
     const turn2Blocked = await ingestAndProcessTurn(biz, 'Book first slot');
-    expect(turn2Blocked.outbound).toBeNull();
+    expect(turn2Blocked.outbound?.textBody).toBe(defaultDeferredAcknowledgement);
     const pendingMeetings = await db.client.portfolioMeeting.findMany({
       where: { clinicId: biz.clinicId },
     });
@@ -2815,7 +2838,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       });
       let outbound = turn.outbound;
       if (mode === 'composition-failure') {
-        expect(outbound).toBeNull();
+        expect(outbound?.textBody).toBe(defaultDeferredAcknowledgement);
         const saved = await db.client.conversationTurn.findUniqueOrThrow({
           where: { id: input.turnId },
         });
@@ -2824,7 +2847,12 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           memoryActionResults: [{ status: 'RECORDED' }],
           actionResults: [{ status: 'NEEDS_CUSTOMER_NAME' }],
         });
-        // Explicit fault-harness reclaim; this does not assert automatic retry.
+        // Recreate the pre-acknowledgement crash boundary in this fault fixture.
+        // Production never replays a staged acknowledgement automatically.
+        const fallbackId = must(outbound).id;
+        await db.client.portfolioTurnEnvelope.deleteMany({ where: { turnId: input.turnId, messageId: fallbackId } });
+        await db.client.message.delete({ where: { id: fallbackId } });
+        outboundQueue.jobs.delete(fallbackId);
         await db.client.conversationTurn.update({
           where: { id: input.turnId },
           data: { status: 'PENDING' },
@@ -2867,7 +2895,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       });
       expect(obligation.state).toBe('OPEN');
       if (mode === 'verifier-rejected') {
-        expect(outbound).toBeNull();
+        expect(outbound?.textBody).toBe(defaultDeferredAcknowledgement);
         expect(metaHttp.requests).toHaveLength(1);
         return;
       }
@@ -4943,7 +4971,7 @@ Check times on ${day}.`,
             : 'Confirm the displayed first and second choices and show remaining times',
       );
       if (mode === 'overlap') {
-        expect(turn.outbound).toBeNull();
+        expect(turn.outbound?.textBody).toBe(defaultDeferredAcknowledgement);
         expect(
           await db.client.portfolioMeeting.count({
             where: { clinicId: biz.clinicId },

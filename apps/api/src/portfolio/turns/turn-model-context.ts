@@ -283,7 +283,10 @@ export function fitTurnModelContext<T extends ProjectedContext>(
     // Preserve highest-ranked historical evidence first.
     let low = 0;
     let high = history.matches.length;
-    let best: T = { ...context, historicalEvidence: { ...history, matches: [] } };
+    let best: T = {
+      ...context,
+      historicalEvidence: { ...history, matches: [] },
+    };
     while (low <= high) {
       const middle = Math.floor((low + high) / 2);
       const candidate = {
@@ -301,8 +304,11 @@ export function fitTurnModelContext<T extends ProjectedContext>(
     fitted = best;
   }
   if (size(fitted) <= maxBytes) return fitted;
-  // Keep the most recent eight messages; all current sources remain separately.
-  while (fitted.recentDialogue.length > 8 && size(fitted) > maxBytes)
+  // Retain at least eight recent inbound messages and their subsequent replies.
+  while (
+    fitted.recentDialogue.filter((message) => message.direction === 'INBOUND').length > 8 &&
+    size(fitted) > maxBytes
+  )
     fitted = { ...fitted, recentDialogue: fitted.recentDialogue.slice(1) };
   // Never trim published facts already referenced by a plan or draft.
   const protectedIds = new Set<string>();
@@ -353,6 +359,11 @@ export function fitTurnModelContext<T extends ProjectedContext>(
   }
   // An exceptionally large mandatory payload cannot be sent safely.
   return size(fitted) <= maxBytes ? fitted : null;
+}
+
+/** Prefer a compact optional-context budget; preserve mandatory evidence up to the hard ceiling. */
+export function fitCompactTurnModelContext<T extends ProjectedContext>(context: T): T | null {
+  return fitTurnModelContext(context, 48_000) ?? fitTurnModelContext(context);
 }
 
 /** Current server-owned structural/resource references; never a model authority. */

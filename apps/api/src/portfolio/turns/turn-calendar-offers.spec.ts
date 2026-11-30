@@ -181,6 +181,8 @@ describe('short slot references and customer-safe rendering', () => {
       { ...unit, evidenceIds: [], offeredSlotRefs: ['S1', 'S3'] },
       aliases,
     );
-    expect(result?.calendarOffers).toEqual(calendarOfferChoices(scope, [second]));
+    expect(result?.calendarOffers).toEqual(
+      calendarOfferChoices(scope, [second]),
+    );
   });
 });

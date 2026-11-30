@@ -1,4 +1,7 @@
-import { containsInternalReplyReference, sanitizeReplyText } from './reply-text-sanitizer.js';
+import {
+  containsInternalReplyReference,
+  sanitizeReplyText,
+} from './reply-text-sanitizer.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { TurnScope } from './turn-scope.js';
@@ -137,7 +140,12 @@ export function renderCalendarOffers(
     sanitizeReplyText(unit.text),
     ...offers.map((offer) => `• ${offer.displayText}`),
   ].join('\n');
-  if (!text.trim() || text.length > 4096 || containsInternalReplyReference(text)) return null;
+  if (
+    !text.trim() ||
+    text.length > 4096 ||
+    containsInternalReplyReference(text)
+  )
+    return null;
   return {
     id: unit.id,
     spanIds: unit.spanIds,

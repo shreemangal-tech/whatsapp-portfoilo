@@ -7,7 +7,7 @@ import { memoryRedactedSource } from './source-chronology.js';
 import {
   turnAnalysisReferences,
   customerRecallEvidence,
-  fitTurnModelContext,
+  fitCompactTurnModelContext,
   projectTurnModelContext,
   turnContextEvidence,
   type ReadyTurnContext,
@@ -189,7 +189,7 @@ export class PortfolioTurnModelService {
       return null;
     }
     const inbound = context.inbound;
-    const input = fitTurnModelContext(projectTurnModelContext(context));
+    const input = fitCompactTurnModelContext(projectTurnModelContext(context));
     if (!input) {
       this.logger.warn({
         event: 'PORTFOLIO_V2_MODEL_UNAVAILABLE',
@@ -251,7 +251,9 @@ export class PortfolioTurnModelService {
         usage.providerCostCredits += call.usage.cost;
       }
     };
-    const signal = AbortSignal.timeout(portfolioV2DeadlineMs());
+    const deadline = portfolioV2DeadlineMs();
+    const deadlineAt = performance.now() + deadline;
+    const signal = AbortSignal.timeout(deadline);
     try {
       const spans = new Set([
         ...inbound.map((span) => span.id),
@@ -272,7 +274,7 @@ export class PortfolioTurnModelService {
         let analysis = proposed;
         if (mutations.length) {
           const safe = mutations.every(safeActionProposal);
-          const authorizationInput = fitTurnModelContext({
+          const authorizationInput = fitCompactTurnModelContext({
             ...authorizationContext,
             proposedActions: mutations,
           });
@@ -409,7 +411,7 @@ export class PortfolioTurnModelService {
                 )
               )
                 return noReply();
-              const nextInput = fitTurnModelContext(
+              const nextInput = fitCompactTurnModelContext(
                 projectTurnModelContext(fresh),
               );
               if (!nextInput) return noReply();
@@ -566,7 +568,7 @@ export class PortfolioTurnModelService {
               const nextInput =
                 refreshed.status === 'READY' &&
                 areTurnRevisionsEqual(postActionRevisions, refreshed.revisions)
-                  ? fitTurnModelContext(projectTurnModelContext(refreshed))
+                  ? fitCompactTurnModelContext(projectTurnModelContext(refreshed))
                   : null;
               if (refreshed.status !== 'READY' || !nextInput) {
                 usage.replyOutcome = 'verification_rejected';
@@ -738,7 +740,7 @@ export class PortfolioTurnModelService {
           tokens?: string[];
         }[],
       ) => {
-        const compositionInput = fitTurnModelContext({
+        const compositionInput = fitCompactTurnModelContext({
           ...responseInput,
           analysis,
           readResults: modelReadEvidence,
@@ -763,7 +765,11 @@ export class PortfolioTurnModelService {
           return false;
         }
         const composedSchema = draftSchema.omit({ analysis: true });
-        draft.units = composedSchema.parse(
+        // Do not spend unreserved output tokens on a repair or starve verification.
+        const normalLimit = mutations.length ? 1500 : intentResults.length ? 2500 : 1000;
+        const maxTokens = structuralReasons ? Math.min(1000, 6500 - usage.completionTokens - 1500) : normalLimit;
+        if (structuralReasons && (maxTokens < 256 || usage.meteredCalls !== usage.providerCalls || deadlineAt - performance.now() < 3000)) return false;
+        const composed = composedSchema.safeParse(
           await requestStructuredAnswer(
             key,
             analyzer,
@@ -780,10 +786,12 @@ export class PortfolioTurnModelService {
               calendarOfferInstructions +
               ' Use the short slot aliases only in offeredSlotRefs; never output identifiers in customer text. If structuralReasons is provided, repair exactly those failures without changing or repeating any action.',
             compositionInput,
-            mutations.length ? 1500 : intentResults.length ? 2500 : 1000,
+            maxTokens,
             report,
           ),
-        ).units;
+        );
+        if (!composed.success) return false;
+        draft.units = composed.data.units;
         return true;
       };
       if (needsComposition && !(await compose())) draft.units = [];
@@ -945,8 +953,14 @@ export class PortfolioTurnModelService {
       let { envelopeUnits, rejections } = filterDraft();
       // One response-only repair, never rerun tools or change the authorized plan.
       if (rejections.length && analysis.accepted.length && !signal.aborted) {
-        if (await compose(rejections))
-          ({ envelopeUnits, rejections } = filterDraft());
+        const previous = draft.units;
+        if (await compose(rejections)) {
+          const repaired = filterDraft();
+          // A failed response-only repair must not erase a grounded subset.
+          if (repaired.envelopeUnits.length >= envelopeUnits.length) {
+            ({ envelopeUnits, rejections } = repaired);
+          } else draft.units = previous;
+        }
       }
       if (rejections.length || !envelopeUnits.length) {
         this.logger.warn({
@@ -977,7 +991,7 @@ export class PortfolioTurnModelService {
       const coveredSpans = new Set(
         envelopeUnits.flatMap((unit) => unit.spanIds),
       );
-      const verificationInput = fitTurnModelContext({
+      const verificationInput = fitCompactTurnModelContext({
         ...responseInput,
         verificationRisk,
         nonResolvingSpanIds: nonResolvingSpans(
@@ -1062,7 +1076,7 @@ export class PortfolioTurnModelService {
         !signal.aborted
       ) {
         const retained = new Set(accepted.flatMap((unit) => unit.spanIds));
-        const repairInput = fitTurnModelContext({
+        const repairInput = fitCompactTurnModelContext({
           ...responseInput,
           verificationRisk: replyRisk(accepted, new Set()),
           nonResolvingSpanIds: nonResolvingSpans(analysis.accepted, accepted, [
