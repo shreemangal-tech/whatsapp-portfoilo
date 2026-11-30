@@ -159,6 +159,7 @@ class RecordingMetaHttpClient implements MetaHttpClient {
 interface AnalyzerTurnInput {
   analysis?: ResponseAnalysis;
   validatedAnalysis?: ResponseAnalysis;
+  draft?: { units: { id: string; evidenceIds: string[]; text: string }[] };
   customerIdentity: { name: string | null };
   nonResolvingSpanIds?: string[];
   proposedActions?: { id: string }[];
@@ -2101,6 +2102,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
 
   it('START_BOOKING updates botContextJson without creating a meeting', async () => {
     const biz = await setupBusiness({ mode: 'INSTANT' });
+    let verifierReached = false;
     stubOpenRouter((schemaName, input) => {
       const span = must(input.spans[0]);
       if (schemaName === 'portfolio_turn_analysis') {
@@ -2137,12 +2139,15 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
             {
               id: 'u1',
               spanIds: [span.id],
-              evidenceIds: [action.evidenceId],
+              evidenceIds: [],
               text: `I can help book your ${action.meetingTypeName ?? 'Consultation'}. Which date works for you (${action.timezone ?? 'UTC'})?`,
             },
           ],
         };
       }
+      expect(schemaName).toBe('portfolio_turn_verification');
+      expect(input.draft?.units[0]?.evidenceIds).toEqual([must(input.actionResults?.[0]).evidenceId]);
+      verifierReached = true;
       return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
     });
 
@@ -2150,6 +2155,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       biz,
       'I want to book a consultation',
     );
+    expect(verifierReached).toBe(true);
     expect(outbound).not.toBeNull();
     const conv = await db.client.conversation.findUniqueOrThrow({
       where: { id: conversationId },
@@ -2187,6 +2193,43 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         })
       ).state,
     ).toBe('OPEN');
+  });
+
+  it('hydrates availability evidence and verifies a friendly selected slot despite extra bad refs', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const day = futureDayIso(3);
+    let verifierReached = false;
+    stubOpenRouter((schemaName, input) => {
+      if (schemaName === 'portfolio_turn_composition') {
+        const span = must(input.spans[0]);
+        const read = must(input.readResults?.[0]);
+        const slot = must(read.localSlots[0]);
+        const [hour, minute] = slot.localTime.split(':').map(Number);
+        if (hour === undefined || minute === undefined) throw new Error('Expected local time');
+        const friendly = `${String(hour % 12 || 12)}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
+        return {
+          units: [{
+            id: 'u-read',
+            spanIds: [span.id],
+            evidenceIds: ['unknown-id'],
+            offeredSlotRefs: [must(slot.slotRef), 'invalid-slot', must(slot.slotRef)],
+            text: `The requested date has an opening at ${friendly}. Would you like to proceed?`,
+          }],
+        };
+      }
+      if (schemaName === 'portfolio_turn_verification') {
+        const unit = must(input.draft?.units[0]);
+        expect(unit.evidenceIds).toEqual([must(input.readResults?.[0]).evidenceId]);
+        expect(unit.text).toContain('Would you like to proceed?');
+        expect(unit.text.split('• ')).toHaveLength(2);
+        verifierReached = true;
+      }
+      return buildReadAvailabilityReply(schemaName, input, biz.typeId, day, 1);
+    });
+    const { outbound } = await ingestAndProcessTurn(biz, `Please check availability on ${day}`);
+    expect(verifierReached).toBe(true);
+    expect(outbound?.textBody).toContain('Would you like to proceed?');
+    expect(await db.client.portfolioMeeting.count({ where: { clinicId: biz.clinicId } })).toBe(0);
   });
 
   it('does not treat an unsent calendar response as an offered slot', async () => {

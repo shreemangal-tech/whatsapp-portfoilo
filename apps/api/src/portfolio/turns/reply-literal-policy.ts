@@ -4,7 +4,7 @@ function literalTokens(value: string): string[] {
     value
       .normalize('NFKC')
       .replace(/^\s*\d+[.)][ \t]+/gmu, '')
-      .match(/https?:\/\/[^\s<>]+|(?:GMT|UTC)[+-]\d{2}:\d{2}|[+-]?[\p{Sc}]?\p{Nd}+(?:[.,:/-]\p{Nd}+)*(?:[ \t]*(?:am|pm)\b)?/giu) ?? []
+      .match(/https?:\/\/[^\s<>]+|(?:GMT|UTC)[+-]\d{2}:\d{2}|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[0-9a-f]{32,64}\b|[+-]?[\p{Sc}]?\p{Nd}+(?:[.,:/-]\p{Nd}+)*(?:[ \t]*(?:am|pm)\b)?/giu) ?? []
   );
 }
 
@@ -31,7 +31,7 @@ function normalizedNumber(token: string): string | null {
 }
 
 function clockLabel(minutes: number): string {
-  return (Math.floor(minutes / 60) % 12 || 12) + ':' + String(minutes % 60).padStart(2, '0');
+  return `${String(Math.floor(minutes / 60) % 12 || 12)}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
 /** Report the actual unsupported literals, without broadening date/URL matching.
@@ -48,6 +48,7 @@ export function unsupportedLiteralTokens(
   const clockLabels = new Set<string>();
   const wholeHours = new Set<string>();
   for (const token of known) {
+    if (/^[0-9a-f]{32,64}$/iu.test(token)) continue;
     const number = normalizedNumber(token);
     if (number !== null) numbers.add(number);
     const minutes = clockMinutes(token);

@@ -27,6 +27,8 @@ describe('grounded literal equivalence', () => {
     ['2026-12-02', '2026-12-01'],
     ['+919876543210', '35000'],
     ['https://fake.example', 'https://real.example'],
+    ['₹99,000', 'availability:99000abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234'],
+    ['₹35,000', '11111111-1111-4111-8111-350001111111'],
   ])('rejects %s against %s', (reply, evidence) => {
     expect(unsupportedLiteralTokens(reply, [evidence])).toEqual([reply]);
   });
