@@ -43,13 +43,11 @@ describe('V2 timing and recovery policies', () => {
 
   const fixture = () => ({
     conversation: {
-      findFirst: vi
-        .fn()
-        .mockResolvedValue({
-          automationRevision: 1,
-          lastInboundAt: new Date(),
-          patient: { memoryEpoch: 2 },
-        }),
+      findFirst: vi.fn().mockResolvedValue({
+        automationRevision: 1,
+        lastInboundAt: new Date(),
+        patient: { memoryEpoch: 2 },
+      }),
     },
     portfolioAutomationRuntime: {
       findUnique: vi
@@ -57,16 +55,14 @@ describe('V2 timing and recovery policies', () => {
         .mockResolvedValue({ engineVersion: 2, phase: 'ACTIVE' }),
     },
     portfolioAssistant: {
-      findUnique: vi
-        .fn()
-        .mockResolvedValue({
-          aiEnabled: true,
-          recoveryEnabled: false,
-          recoveryVersion: 0,
-          recoveryText: null,
-          recoveryApprovedAt: null,
-          updatedAt: new Date(),
-        }),
+      findUnique: vi.fn().mockResolvedValue({
+        aiEnabled: true,
+        recoveryEnabled: false,
+        recoveryVersion: 0,
+        recoveryText: null,
+        recoveryApprovedAt: null,
+        updatedAt: new Date(),
+      }),
     },
   });
 
