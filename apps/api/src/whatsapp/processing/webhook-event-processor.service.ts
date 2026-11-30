@@ -8,6 +8,7 @@ import {
 import { latestPortfolioInbound } from '../outbound/portfolio-latest-inbound.js';
 import { findOutboundReceiptMessage } from './outbound-receipt-correlation.js';
 import { DurableTurnStore } from '../../portfolio/turns/durable-turn-store.js';
+import { PORTFOLIO_TURN_GROUP_POLICY } from '../../portfolio/turns/grouping-policy.js';
 import { TurnGroupInputError } from '../../portfolio/turns/grouping-policy.js';
 import {
   customerServiceWindowClosed,
@@ -596,7 +597,7 @@ export class WebhookEventProcessor {
         ).stageAdmittedGroupInTransaction(
           transaction,
           { clinicId, conversationId: conversation.id, contactId: patient.id },
-          { quietMs: 1000, maxWaitMs: 3000, maxMessages: 15 },
+          PORTFOLIO_TURN_GROUP_POLICY,
         );
       }
       // V2 owns this input even while paused. Never fall back to V1.

@@ -24,13 +24,12 @@ export class TurnModelFailure extends Error {
   }
 }
 
-/** Retry only a temporary first analyzer failure, before accepting any plan.
- * A rate limit is not an invitation to immediately retry.
- */
+/** Classify transient provider failures at any stage. The durable retry gate
+ * separately prevents replay of committed actions or staged delivery. */
 export function classifyTurnFailure(
   stage: string | undefined,
   outcome: PortfolioAiCallOutcome | undefined,
-  analysisReceived: boolean,
+  _analysisReceived: boolean,
   aborted: boolean,
 ): TurnModelFailure {
   const verification = stage?.includes('verification') ?? false;
@@ -48,9 +47,10 @@ export function classifyTurnFailure(
             : 'internal_error';
   return new TurnModelFailure(
     reason,
-    !analysisReceived &&
-      stage === 'portfolio_turn_analysis' &&
-      (outcome === 'transport_error' || outcome === 'timeout'),
+    aborted ||
+      outcome === 'transport_error' ||
+      outcome === 'timeout' ||
+      outcome === 'rate_limited',
   );
 }
 
@@ -61,7 +61,8 @@ export function mayRetryTurn(
 ): boolean {
   // This operational bound is not a business rule or response template.
   return (
-    replanCount === 0 &&
+    replanCount >= 0 &&
+    replanCount < 3 &&
     !hasStoredActionResults(segments) &&
     envelopeCount === 0
   );
@@ -102,7 +103,7 @@ export async function requeueTransientTurn(
     WHERE id = ${lease.turnId}::uuid AND clinic_id = ${scope.clinicId}::uuid
       AND conversation_id = ${scope.conversationId}::uuid AND contact_id = ${scope.contactId}::uuid
       AND status = 'CLAIMED' AND lease_owner = ${lease.workerId} AND lease_fence = ${lease.fence}
-      AND lease_expires_at > clock_timestamp() AND replan_count = 0
+      AND lease_expires_at > clock_timestamp() AND replan_count < 3
   `;
   if (updated !== 1) throw new Error('TURN_LEASE_LOST');
   return true;

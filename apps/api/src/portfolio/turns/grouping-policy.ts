@@ -7,6 +7,12 @@ export interface GroupPolicy {
   maxWaitMs: number;
   maxMessages: number;
 }
+export const PORTFOLIO_TURN_GROUP_POLICY: Readonly<GroupPolicy> = {
+  quietMs: 2500,
+  maxWaitMs: 8000,
+  maxMessages: 15,
+};
+
 export type GroupDecision =
   | { status: 'EMPTY' }
   | { status: 'WAIT'; readyAt: Date }

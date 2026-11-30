@@ -1375,7 +1375,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
   });
 
   it.each([
-    'kal 3pm',
+    'kal 3 baje',
     '2026-12-01',
     '2026-11-01 3 PM',
     'today 1 AM',
@@ -2154,7 +2154,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     expect(inquiries.completeGuidedInquiry).not.toHaveBeenCalled();
   });
 
-  it.each(['Actually 2020-01-01 3 pm', 'Actually kal 3 pm'])(
+  it.each(['Actually 2020-01-01 3 pm', 'Actually kal 3 baje'])(
     'clarifies an invalid time correction instead of submitting it as purpose: %s',
     async (text) => {
       const { service, tx, inquiries } = setup();
@@ -3230,7 +3230,7 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
     },
   );
 
-  it('answers owner name and guides configured bookings by type name, haan date confirmation, kal 3pm meridiem check, and closest slot fallback', async () => {
+  it('answers owner name and guides configured bookings by type name, haan date confirmation, conflicting dates, meridiem check, and closest slot fallback', async () => {
     const { service, tx, meetings } = setup();
     meetings.slots.mockResolvedValue([
       '2026-11-11T04:30:00.000Z',
@@ -3315,9 +3315,9 @@ describe('Verified business WhatsApp flow (tests written only)', () => {
           updatedAt: now.toISOString(),
         },
       },
-      { type: 'TEXT', text: 'kal 3pm' },
+      { type: 'TEXT', text: '2026-12-01 or 2026-12-02' },
       now,
-      'wamid.slot.kal3pm',
+      'wamid.slot.conflicting-dates',
     );
     expect(ambig?.response).toHaveProperty(
       'text',

@@ -1,7 +1,10 @@
 import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@clinic/database';
-import { selectedPortfolioAiProvider } from './portfolio-ai-provider.js';
+import {
+  groqPrivacyApproved,
+  selectedPortfolioAiProvider,
+} from './portfolio-ai-provider.js';
 
 // Leave room for a single reply covering several independently verified topics.
 export const generationCompletionLimit = 720;
@@ -80,6 +83,27 @@ export function shouldDeferLeadAnalysis(
   );
 }
 
+/** Finite estimates for missing usage, not measured charges. Persist the
+ * estimate with the attempt so changing providers cannot reprice history. */
+export function estimatePortfolioAiReservation(completionTokens: number) {
+  const provider = selectedPortfolioAiProvider();
+  const promptTokens =
+    positiveLimit(
+      process.env.PORTFOLIO_AI_RESERVED_PROMPT_TOKENS,
+      completionTokens >= 6500 ? 32_000 : 12_000,
+    ) || 32_000;
+  const inputMicrosPerToken = provider === 'rapidrouter' ? 0.15 : 10;
+  const outputMicrosPerToken = provider === 'rapidrouter' ? 0.6 : 30;
+  const costMicros =
+    provider === 'groq' && groqPrivacyApproved()
+      ? 0
+      : Math.ceil(
+          promptTokens * inputMicrosPerToken +
+            completionTokens * outputMicrosPerToken,
+        );
+  return { promptTokens, costMicros };
+}
+
 /** Count attempts before calling the provider, including failed and retried calls. */
 export async function reservePortfolioAiAttempt(
   client: PrismaClient,
@@ -114,6 +138,7 @@ export async function reservePortfolioAiAttempt(
     return deny('invalid_token_reservation');
   // Planning shares the exact same customer-reply allowance as generation.
   // A feature flag must never silently increase the business's spend ceiling.
+  const estimate = estimatePortfolioAiReservation(callCompletionTokens);
   const daily = positiveLimit(process.env.PORTFOLIO_AI_DAILY_ATTEMPTS, 100);
   const burst = positiveLimit(
     process.env.PORTFOLIO_AI_CONTACT_ATTEMPTS_PER_MINUTE,
@@ -191,7 +216,7 @@ export async function reservePortfolioAiAttempt(
                AND created_at >= clock_timestamp() - interval '1 minute'
              )::int AS burst,
              count(*) FILTER (
-               WHERE finished_at IS NULL AND created_at >= clock_timestamp() - interval '30 seconds'
+               WHERE finished_at IS NULL AND created_at >= clock_timestamp() - interval '60 seconds'
              )::int AS active,
              COALESCE(sum(CASE
                WHEN finished_at IS NOT NULL AND provider_calls > 0
@@ -200,12 +225,18 @@ export async function reservePortfolioAiAttempt(
                ELSE GREATEST(completion_tokens, reserved_completion_tokens)
              END), 0) AS completion,
              CASE WHEN ${promptThreshold}::int IS NULL THEN false
-               ELSE COALESCE(sum(prompt_tokens), 0) >= ${promptThreshold}::int
-                 OR bool_or(finished_at IS NULL OR metered_calls < provider_calls) IS TRUE
+               ELSE COALESCE(sum(CASE
+                 WHEN finished_at IS NOT NULL AND metered_calls = provider_calls
+                   THEN prompt_tokens
+                 ELSE GREATEST(prompt_tokens, reserved_prompt_tokens)
+               END), 0) >= ${promptThreshold}::int
              END AS "promptThresholdReached",
              CASE WHEN ${costThreshold}::int IS NULL THEN false
-               ELSE COALESCE(sum(provider_cost_credits), 0) >= ${costThreshold}::numeric / 1000000
-                 OR bool_or(finished_at IS NULL OR cost_reported_calls < provider_calls) IS TRUE
+               ELSE COALESCE(sum(CASE
+                 WHEN finished_at IS NOT NULL AND cost_reported_calls = provider_calls
+                   THEN provider_cost_credits
+                 ELSE GREATEST(provider_cost_credits, reserved_cost_micros::numeric / 1000000)
+               END), 0) >= ${costThreshold}::numeric / 1000000
              END AS "costThresholdReached"
       FROM portfolio_ai_reply_attempts
       WHERE clinic_id = ${clinicId}::uuid
@@ -252,8 +283,8 @@ export async function reservePortfolioAiAttempt(
     }
     const id = randomUUID();
     await tx.$executeRaw`
-      INSERT INTO portfolio_ai_reply_attempts (id, clinic_id, conversation_id, created_at, reserved_completion_tokens)
-      VALUES (${id}::uuid, ${clinicId}::uuid, ${conversationId}::uuid, clock_timestamp(), ${callCompletionTokens})
+      INSERT INTO portfolio_ai_reply_attempts (id, clinic_id, conversation_id, created_at, reserved_completion_tokens, reserved_prompt_tokens, reserved_cost_micros)
+      VALUES (${id}::uuid, ${clinicId}::uuid, ${conversationId}::uuid, clock_timestamp(), ${callCompletionTokens}, ${estimate.promptTokens}, ${estimate.costMicros})
     `;
     return id;
   });

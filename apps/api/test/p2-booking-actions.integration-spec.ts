@@ -2,7 +2,10 @@ import { eraseContactMemory } from '../src/portfolio/turns/memory-store.js';
 import { deferNoticeToActionReply } from '../src/portfolio/turns/turn-delivery-reconciliation.js';
 import { replaySignedMetaInput } from './helpers/signed-meta-replay.js';
 import { withTenantTransaction } from '../src/database/tenant-transaction-context.js';
-import { TurnGroupInputError } from '../src/portfolio/turns/grouping-policy.js';
+import {
+  PORTFOLIO_TURN_GROUP_POLICY,
+  TurnGroupInputError,
+} from '../src/portfolio/turns/grouping-policy.js';
 import { actionJournalSchema } from '../src/portfolio/turns/turn-action-journal.js';
 import {
   validateAnalysis,
@@ -217,7 +220,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       .compile();
     app = module.createNestApplication({ rawBody: true });
     configureApplication(app);
-    await app.init();
+    // Keep one listener alive: concurrent supertest requests must not race to
+    // close the implicit shared server between duplicate webhook deliveries.
+    await app.listen(0, '127.0.0.1');
     db = app.get(DatabaseService);
   });
 
@@ -433,11 +438,25 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       where: { clinicId: business.clinicId, state: 'PENDING' },
       data: { createdAt: aged },
     });
-    await app.get(PortfolioTurnGroupingService).reconcile();
     const inboundMsg = await db.client.message.findFirstOrThrow({
       where: { clinicId: business.clinicId, providerMessageId: eventId },
       select: { conversationId: true },
     });
+    const scope = {
+      clinicId: business.clinicId,
+      conversationId: inboundMsg.conversationId,
+      contactId: business.patientId,
+    };
+    // This fixture advances only its own lane. Prior negative cases can retain
+    // bounded retries; running their model callbacks under this case is invalid.
+    await withTenantTransaction(db.client, business.clinicId, (tx) =>
+      new DurableTurnStore(db.client).stageAdmittedGroupInTransaction(
+        tx,
+        scope,
+        PORTFOLIO_TURN_GROUP_POLICY,
+      ),
+    );
+    await app.get(PortfolioTurnProcessorService).processNext(scope);
     const turnInput = await db.client.conversationTurnInput.findFirst({
       where: {
         clinicId: business.clinicId,
@@ -1377,19 +1396,25 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       const turn = await db.client.conversationTurn.findFirstOrThrow({
         where: { clinicId: biz.clinicId, conversationId: first.conversationId },
       });
-      expect(turn.status).toBe(status === 503 ? 'PENDING' : 'DEFERRED');
-      expect(turn.replanCount).toBe(status === 503 ? 1 : 0);
+      expect(turn.status).toBe('PENDING');
+      expect(turn.replanCount).toBe(1);
+      await app.get(PortfolioTurnGroupingService).reconcile();
+      expect(provider).toHaveBeenCalledTimes(1);
+      await db.client.conversationTurn.update({
+        where: { id: turn.id },
+        data: { updatedAt: new Date(Date.now() - 11_000) },
+      });
       await app.get(PortfolioTurnGroupingService).reconcile();
       const after = await db.client.conversationTurn.findUniqueOrThrow({
         where: { id: turn.id },
       });
-      expect(after.status).toBe(status === 503 ? 'COMMITTED' : 'DEFERRED');
-      expect(provider).toHaveBeenCalledTimes(status === 503 ? 3 : 1);
+      expect(after.status).toBe('COMMITTED');
+      expect(provider).toHaveBeenCalledTimes(3);
       expect(
         await db.client.portfolioAiReplyAttempt.count({
           where: { clinicId: biz.clinicId },
         }),
-      ).toBe(status === 503 ? 2 : 1);
+      ).toBe(2);
     },
   );
 
@@ -4516,11 +4541,13 @@ Check times on ${day}.`,
           const read = availabilityReadSchema.parse(
             Array.isArray(raw.readResults) ? raw.readResults[0] : undefined,
           );
+          const staleByMs =
+            Date.parse(read.expiresAt) - Date.parse(read.observedAt) + 1000;
           read.observedAt = new Date(
-            Date.parse(read.observedAt) - 60_000,
+            Date.parse(read.observedAt) - staleByMs,
           ).toISOString();
           read.expiresAt = new Date(
-            Date.parse(read.expiresAt) - 60_000,
+            Date.parse(read.expiresAt) - staleByMs,
           ).toISOString();
           const { evidenceId: priorId, ...value } = read;
           expect(priorId).toBeTruthy();

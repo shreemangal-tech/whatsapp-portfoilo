@@ -140,11 +140,21 @@ export class ContextBuilder {
         reason: 'MEMORY_REDACTION_REQUIRED',
       };
     }
-    const tombstoneWatermark = tombstones.reduce<Date | null>(
-      (latest, row) =>
-        !latest || row.sourceWatermark > latest ? row.sourceWatermark : latest,
-      null,
+    const latestWatermark = (rows: typeof tombstones) =>
+      rows.reduce<Date | null>(
+        (latest, row) =>
+          !latest || row.sourceWatermark > latest
+            ? row.sourceWatermark
+            : latest,
+        null,
+      );
+    // Only full-contact erasure invalidates structured calendar evidence.
+    // Raw history has no reliable field-level lineage: never expose older
+    // free text after any erasure until field-level redaction is available.
+    const tombstoneWatermark = latestWatermark(
+      tombstones.filter((row) => row.field === null || row.field === '*'),
     );
+    const rawSourceWatermark = latestWatermark(tombstones);
     const business = await tx.clinic.findFirstOrThrow({
       where: { id: scope.clinicId, deletedAt: null },
       select: {
@@ -514,6 +524,10 @@ export class ContextBuilder {
         }
       }
     }
+    // Preserve what the customer actually saw, including a slot that has since
+    // become busy. The booking executor rechecks live availability under the
+    // transaction lock and returns SLOT_UNAVAILABLE instead of losing the
+    // referent or treating the old offer as a reservation.
     const offeredSlots = [...offeredSlotMap.values()];
     const earliest = prior
       .flatMap(({ inputs }) => inputs.map(({ message }) => message.createdAt))
@@ -544,13 +558,13 @@ export class ContextBuilder {
         AND m.created_at <= ${firstCurrent}::timestamptz
         AND m.message_type = 'TEXT'
         AND (m.direction = 'INBOUND' OR (m.direction = 'OUTBOUND' AND m.status IN ('DELIVERED', 'READ')))
-        AND (${tombstoneWatermark}::timestamptz IS NULL OR (
-          m.created_at > ${tombstoneWatermark}::timestamptz
+        AND (${rawSourceWatermark}::timestamptz IS NULL OR (
+          m.created_at > ${rawSourceWatermark}::timestamptz
           AND (m.direction = 'OUTBOUND' OR m.provider_message_id IS NULL OR EXISTS (
             SELECT 1 FROM webhook_events receipt
             WHERE receipt.clinic_id = m.clinic_id AND receipt.provider = 'META'
               AND receipt.event_key = m.provider_message_id
-              AND receipt.received_at > ${tombstoneWatermark}::timestamptz
+              AND receipt.received_at > ${rawSourceWatermark}::timestamptz
           ))
         ))
       ORDER BY m.created_at DESC, m.id DESC LIMIT 16
@@ -560,13 +574,13 @@ export class ContextBuilder {
       ...obligationRows.map(({ sourceInput }) => sourceInput.message),
       ...recent,
     ];
-    const sourceArrivals = tombstoneWatermark
+    const sourceArrivals = rawSourceWatermark
       ? await loadSourceArrivals(tx, scope.clinicId, privacySources)
       : new Map<string, Date>();
     const sourceVisibility = new Map(
       privacySources.map((message) => [
         message.id,
-        isSourceAfterErasure(message, tombstoneWatermark, sourceArrivals),
+        isSourceAfterErasure(message, rawSourceWatermark, sourceArrivals),
       ]),
     );
     const visibleRecent = recent.filter((message) =>
@@ -666,7 +680,28 @@ export class ContextBuilder {
           'inboundTiming',
           hash(inbound.map(({ id, receivedAt }) => ({ id, receivedAt }))),
         ],
-        ['dialogue', hash(visibleRecent)],
+        [
+          'dialogue',
+          hash(
+            visibleRecent.map(
+              ({
+                id,
+                direction,
+                senderType,
+                textBody,
+                createdAt,
+                providerMessageId,
+              }) => ({
+                id,
+                direction,
+                senderType,
+                textBody,
+                createdAt,
+                providerMessageId,
+              }),
+            ),
+          ),
+        ],
         ['privacySources', hash([...sourceVisibility])],
         ['runtime', hash(runtimePin)],
         ['history', hash(historicalEvidence)],
@@ -695,6 +730,7 @@ export class ContextBuilder {
       revisions,
       patientMemoryEpoch: lane.patient.memoryEpoch,
       tombstoneWatermark,
+      rawSourceWatermark,
       businessIdentity,
       // Published configuration describes capabilities, never live availability
       // or a committed appointment. Tools must still read and authorize those.

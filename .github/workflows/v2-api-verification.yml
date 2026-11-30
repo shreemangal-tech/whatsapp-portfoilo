@@ -1,0 +1,32 @@
+name: V2 API verification
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  api:
+    if: github.head_ref == 'codex/v2-conversation-playbook-20261130'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - name: Format diagnostics
+        run: |
+          pnpm exec prettier --write .
+          echo V2_FORMAT_PATCH_BEGIN
+          git -c color.ui=never --no-pager diff --no-ext-diff --no-color --no-renames
+          echo V2_FORMAT_PATCH_END
+      - run: pnpm exec turbo run build --filter='@clinic/api^...'
+      - name: API typecheck
+        run: pnpm --filter @clinic/api typecheck
+      - name: API unit tests
+        if: always()
+        run: pnpm --filter @clinic/api test

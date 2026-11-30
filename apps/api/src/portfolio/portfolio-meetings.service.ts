@@ -137,7 +137,7 @@ function isCollision(error: unknown): boolean {
     value.code === 'P2002' ||
     value.code === '23P01' ||
     value.meta?.code === '23P01' ||
-    /exclusion constraint|portfolio_meetings_no_overlap/i.test(
+    /exclusion constraint|portfolio_meetings_no_(?:confirmed_)?overlap/i.test(
       value.message ?? '',
     )
   );
@@ -186,7 +186,20 @@ export class PortfolioMeetingsService {
     transaction?: Prisma.TransactionClient,
     observedAt?: Date,
   ) {
-    const client = transaction ?? this.database.client;
+    return PortfolioMeetingsService.slotsInTransaction(
+      transaction ?? this.database.client,
+      clinicId,
+      raw,
+      observedAt,
+    );
+  }
+
+  static async slotsInTransaction(
+    client: Prisma.TransactionClient,
+    clinicId: string,
+    raw: unknown,
+    observedAt?: Date,
+  ) {
     const parsed = slotsQuerySchema.safeParse(raw);
     if (!parsed.success)
       throw new BadRequestException(z.flattenError(parsed.error));
@@ -367,7 +380,7 @@ export class PortfolioMeetingsService {
       policy.mode === 'INSTANT' || options.ownerConfirmed
         ? 'CONFIRMED'
         : 'PENDING';
-    if (status === 'CONFIRMED') {
+    {
       const collision = await tx.portfolioMeeting.findFirst({
         where: {
           clinicId,
@@ -667,8 +680,10 @@ export class PortfolioMeetingsService {
               'Meeting options changed. Ask the customer to request a new time.',
             );
           }
+          // An existing request met lead time when submitted. Approval must
+          // still reject elapsed times, closed hours and changed advance limits.
           checkAvailability(
-            policy,
+            { ...policy, minimumNoticeMinutes: 0 },
             meeting.startsAt,
             meeting.endsAt,
             new Date(),
@@ -697,6 +712,27 @@ export class PortfolioMeetingsService {
           data: { ...reservation, status: parsed.data },
         });
         await recordPortfolioMeetingTransition(tx, updated);
+        if (updated.status === 'CONFIRMED') {
+          // The clinic row lock serializes decisions and new requests. Reject
+          // competing pending requests and persist their utility notices atomically.
+          const conflicts = await tx.portfolioMeeting.findMany({
+            where: {
+              clinicId,
+              id: { not: updated.id },
+              status: 'PENDING',
+              reservedStartsAt: { lt: updated.reservedEndsAt },
+              reservedEndsAt: { gt: updated.reservedStartsAt },
+            },
+            select: { id: true },
+          });
+          for (const conflict of conflicts) {
+            const rejected = await tx.portfolioMeeting.update({
+              where: { id: conflict.id },
+              data: { status: 'REJECTED' },
+            });
+            await recordPortfolioMeetingTransition(tx, rejected);
+          }
+        }
         return { meeting: updated, changed: true as const };
       });
     } catch (error) {

@@ -9,7 +9,10 @@ import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from '../../database/database.service.js';
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import { DurableTurnStore } from './durable-turn-store.js';
-import { TurnGroupInputError } from './grouping-policy.js';
+import {
+  PORTFOLIO_TURN_GROUP_POLICY,
+  TurnGroupInputError,
+} from './grouping-policy.js';
 
 @Injectable()
 export class PortfolioTurnGroupingService
@@ -98,11 +101,17 @@ export class PortfolioTurnGroupingService
           ? { createdAt: last.createdAt, messageId: last.messageId }
           : undefined;
       const lanes = new Set<string>();
-      const store = new DurableTurnStore(this.database.client);
-      for (const row of rows) {
+      const uniqueRows = rows.filter((row) => {
         const key = `${row.clinicId}/${row.conversationId}`;
-        if (lanes.has(key)) continue;
+        if (lanes.has(key)) return false;
         lanes.add(key);
+        return true;
+      });
+      const store = new DurableTurnStore(this.database.client);
+      // Bounded worker pool; one slow lane must not serialize other lanes.
+      // PostgreSQL claims remain the cross-process authority.
+      let cursor = 0;
+      const processLane = async (row: (typeof rows)[number]) => {
         try {
           await withTenantTransaction(
             this.database.client,
@@ -115,7 +124,7 @@ export class PortfolioTurnGroupingService
                   conversationId: row.conversationId,
                   contactId: row.contactId,
                 },
-                { quietMs: 1000, maxWaitMs: 3000, maxMessages: 15 },
+                PORTFOLIO_TURN_GROUP_POLICY,
               ),
           );
           await this.processor.processNext({
@@ -133,7 +142,15 @@ export class PortfolioTurnGroupingService
               : {}),
           });
         }
-      }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(5, uniqueRows.length) }, async () => {
+          while (cursor < uniqueRows.length) {
+            const row = uniqueRows[cursor++];
+            if (row) await processLane(row);
+          }
+        }),
+      );
     } finally {
       this.running = false;
     }

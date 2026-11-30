@@ -143,31 +143,105 @@ export class PortfolioTurnProcessorService {
     });
   }
 
+  private async createDeferredOwnerTask(
+    tx: Prisma.TransactionClient,
+    scope: TurnScope,
+    turnId: string,
+  ): Promise<void> {
+    const owner = await tx.clinicUser.findFirst({
+      where: {
+        clinicId: scope.clinicId,
+        role: 'OWNER',
+        status: 'ACTIVE',
+        user: { status: 'ACTIVE' },
+      },
+      orderBy: [{ createdAt: 'asc' }],
+      select: { userId: true },
+    });
+    if (!owner) {
+      this.logger.warn({
+        event: 'PORTFOLIO_V2_DEFERRED_OWNER_UNAVAILABLE',
+        turnId,
+      });
+      return;
+    }
+    const clinic = await tx.clinic.findUniqueOrThrow({
+      where: { id: scope.clinicId },
+      select: { timezone: true },
+    });
+    const day = new Intl.DateTimeFormat('en-CA', {
+      timeZone: clinic.timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    // Same fenced transaction as terminal deferral. No customer text or
+    // invented handoff promise is copied into the task.
+    await tx.portfolioTask.createMany({
+      data: [
+        {
+          id: turnId,
+          clinicId: scope.clinicId,
+          ownerId: owner.userId,
+          day: new Date(day),
+          title: `Review unanswered WhatsApp conversation ${scope.conversationId}`,
+        },
+      ],
+      skipDuplicates: true,
+    });
+  }
+
   async processNext(scope: TurnScope): Promise<void> {
-    const lease = await new DurableTurnStore(this.database.client).claim(
-      scope,
-      this.workerId,
-      60_000,
-      true,
-    );
+    const store = new DurableTurnStore(this.database.client);
+    const lease = await store.claim(scope, this.workerId, 60_000, true);
     if (!lease) return;
-    const context = await new ContextBuilder(this.database.client).build(
-      scope,
-      lease,
-    );
-    const evaluation =
-      context.status === 'READY'
-        ? await this.models.evaluate(scope, context, lease).then(
-            (proposal) => ({ proposal, failure: null }),
-            (error: unknown) => ({
-              proposal: null,
-              failure:
-                error instanceof TurnModelFailure
-                  ? error
-                  : new TurnModelFailure('internal_error', false),
-            }),
-          )
-        : { proposal: null, failure: null };
+    let renewal: Promise<void> | undefined;
+    let stopped = false;
+    const heartbeat = setInterval(() => {
+      if (stopped || renewal) return;
+      renewal = store
+        .renew(scope, lease, 60_000)
+        .then((updated) => {
+          if (updated) lease.expiresAt = updated.expiresAt;
+          else stopped = true;
+        })
+        .catch(() => {
+          this.logger.warn({
+            event: 'PORTFOLIO_V2_LEASE_RENEWAL_FAILED',
+            turnId: lease.turnId,
+          });
+        })
+        .finally(() => {
+          renewal = undefined;
+        });
+    }, 20_000);
+    heartbeat.unref();
+    const { context, evaluation } = await (async () => {
+      try {
+        const context = await new ContextBuilder(this.database.client).build(
+          scope,
+          lease,
+        );
+        const evaluation =
+          context.status === 'READY'
+            ? await this.models.evaluate(scope, context, lease).then(
+                (proposal) => ({ proposal, failure: null }),
+                (error: unknown) => ({
+                  proposal: null,
+                  failure:
+                    error instanceof TurnModelFailure
+                      ? error
+                      : new TurnModelFailure('internal_error', false),
+                }),
+              )
+            : { proposal: null, failure: null };
+        return { context, evaluation };
+      } finally {
+        stopped = true;
+        clearInterval(heartbeat);
+        await renewal;
+      }
+    })();
     const { proposal, failure } = evaluation;
     const readResults = proposal
       ? proposal.readResults.filter((read) =>
@@ -229,6 +303,8 @@ export class PortfolioTurnProcessorService {
             scope.clinicId,
             lease.turnId,
             readResults,
+            proposal?.candidates.flatMap((unit) => unit.calendarOffers ?? []) ??
+              [],
           )) &&
           (await validateBookingActionResults(
             tx,
@@ -245,15 +321,15 @@ export class PortfolioTurnProcessorService {
         const retryContextReady =
           current.status === 'READY' && !current.hasCommittedActionResults;
         if (
-          fresh &&
-          failure?.retryable &&
           retryContextReady &&
+          ((fresh && failure?.retryable) ||
+            (!fresh && context.status === 'READY')) &&
           (await requeueTransientTurn(tx, scope, lease))
         ) {
           this.logger.warn({
             event: 'PORTFOLIO_V2_TRANSIENT_REQUEUED',
             turnId: lease.turnId,
-            reason: failure.reason,
+            reason: failure?.reason ?? 'context_blocked',
           });
           return null;
         }
@@ -452,6 +528,8 @@ export class PortfolioTurnProcessorService {
               data: { state: 'DELIVERY_FAILED_NEEDS_RECOVERY' },
             });
             await deferTurnWithObligations(tx, scope, lease, 'CONTEXT_BLOCKED');
+            if (!ownerRequest?.taskId)
+              await this.createDeferredOwnerTask(tx, scope, lease.turnId);
             if (ownerRequest) {
               await this.markOwnerRequestedHandoff(
                 tx,
@@ -564,6 +642,8 @@ export class PortfolioTurnProcessorService {
                 ? 'VERIFICATION_FAILED'
                 : 'MODEL_UNAVAILABLE',
         );
+        if (!ownerRequest?.taskId)
+          await this.createDeferredOwnerTask(tx, scope, lease.turnId);
         if (ownerRequest) {
           const [{ now }] = await tx.$queryRaw<[{ now: Date }]>`
             SELECT clock_timestamp() AS now

@@ -114,7 +114,7 @@ describe('P2 calendar release gates', () => {
     ).toBe(1);
   }, 60_000);
 
-  it('allows pending requests to coexist and exactly one owner approval to occupy the slot', async () => {
+  it('allows pending requests to coexist and atomically rejects the loser after one owner approval', async () => {
     const f = await fixture('OWNER_APPROVAL');
     const first = await meetings.request(f.clinicId, f.payload());
     const second = await meetings.request(f.clinicId, f.payload());
@@ -134,6 +134,15 @@ describe('P2 calendar release gates', () => {
     expect(
       await db.portfolioMeeting.count({
         where: { clinicId: f.clinicId, status: 'PENDING' },
+      }),
+    ).toBe(0);
+    const loser = await db.portfolioMeeting.findFirstOrThrow({
+      where: { clinicId: f.clinicId, status: 'REJECTED' },
+    });
+    expect([first.id, second.id]).toContain(loser.id);
+    expect(
+      await db.portfolioMeetingNotice.count({
+        where: { clinicId: f.clinicId, meetingId: loser.id, kind: 'REJECTED' },
       }),
     ).toBe(1);
   });

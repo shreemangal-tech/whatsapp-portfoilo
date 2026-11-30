@@ -294,6 +294,32 @@ describe('PostgreSQL leads and background analysis', () => {
     await f.service().reconcile(f.now);
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('retains opt-in and active lead after assistant edits during inference', async () => {
+    const f = await fixture();
+    const before = await db.client.portfolioAssistant.findUniqueOrThrow({
+      where: { clinicId: f.business.id },
+    });
+    const fetch = model(async () => {
+      await db.client.portfolioAssistant.update({
+        where: { clinicId: f.business.id },
+        data: { welcomeText: 'Edited greeting', updatedAt: f.now },
+      });
+    });
+    await f.service().reconcile(f.now);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const after = await db.client.portfolioAssistant.findUniqueOrThrow({
+      where: { clinicId: f.business.id },
+    });
+    expect(after.leadAnalysisEnabledAt).toEqual(before.leadAnalysisEnabledAt);
+    expect(
+      await db.client.portfolioInquiry.count({
+        where: {
+          clinicId: f.business.id,
+          status: { in: ['NEW', 'FOLLOW_UP'] },
+        },
+      }),
+    ).toBe(1);
+  });
   it.each([
     'consent',
     'deleted customer',
@@ -307,7 +333,7 @@ describe('PostgreSQL leads and background analysis', () => {
         if (change === 'consent')
           await db.client.portfolioAssistant.update({
             where: { clinicId: f.business.id },
-            data: { updatedAt: f.now },
+            data: { leadAnalysisEnabled: false },
           });
         if (change === 'deleted customer')
           await db.client.patient.update({

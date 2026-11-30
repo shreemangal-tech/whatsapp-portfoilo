@@ -18,6 +18,18 @@ import {
 describe('Portfolio booking preferences', () => {
   const now = new Date('2026-11-17T20:00:00.000Z');
 
+  it('preserves explicit before/after windows and afternoon baje', () => {
+    expect(
+      parseBookingPreference('tomorrow after 5pm', now, 'Asia/Kolkata'),
+    ).toEqual({ date: '2026-11-19', from: 1020, until: 1440 });
+    expect(
+      parseBookingPreference('tomorrow before 3pm', now, 'Asia/Kolkata'),
+    ).toEqual({ date: '2026-11-19', from: 0, until: 900 });
+    expect(
+      parseBookingPreference('tomorrow dopahar 3 baje', now, 'Asia/Kolkata'),
+    ).toEqual({ date: '2026-11-19', from: 900, until: 901 });
+  });
+
   it('retains broad time windows and rejects elapsed same-day requests', () => {
     expect(
       formatBookingPreference({ date: '2026-11-18', from: 720, until: 1020 }),
@@ -215,9 +227,9 @@ describe('Portfolio booking preferences', () => {
     expect(parseBookingPreference('2026-12-01?', now, 'Asia/Kolkata')).toEqual({
       date: '2026-12-01',
     });
-    expect(parseBookingPreference('kal?', now, 'Asia/Kolkata')).toBe(
-      'AMBIGUOUS',
-    );
+    expect(parseBookingPreference('kal?', now, 'Asia/Kolkata')).toEqual({
+      date: '2026-11-19',
+    });
     expect(parseBookingPreference('tomorrow?', now, 'Asia/Kolkata')).toEqual({
       date: '2026-11-19',
     });
@@ -233,9 +245,18 @@ describe('Portfolio booking preferences', () => {
     ).toEqual({
       date: '2026-11-20',
     });
-    expect(parseBookingPreference('parso subah', now, 'Asia/Kolkata')).toBe(
-      'AMBIGUOUS',
-    );
+    expect(parseBookingPreference('parso subah', now, 'Asia/Kolkata')).toEqual({
+      date: '2026-11-20',
+      from: 0,
+      until: 720,
+    });
+    expect(
+      parseBookingPreference('kal dopahar 3 baje', now, 'Asia/Kolkata'),
+    ).toEqual({
+      date: '2026-11-19',
+      from: 900,
+      until: 901,
+    });
     expect(parseBookingPreference('25/11/2026', now, 'Asia/Kolkata')).toEqual({
       date: '2026-11-25',
     });

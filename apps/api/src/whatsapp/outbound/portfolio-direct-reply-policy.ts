@@ -91,7 +91,5 @@ export function canSendDirectPortfolioBotText({
     text.trim() === acknowledgement
   )
     return true;
-  // Compare the normalized owner value with the normalized shipped example.
-  // Legacy whitespace around the example must not become owner approval.
-  return acknowledgement !== null && text.trim() === acknowledgement;
+  return false;
 }
