@@ -1111,7 +1111,14 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
       ).toBe(inquiriesBeforeRecovery);
       expect(
         await db.client.portfolioTask.count({ where: { clinicId: clinic.id } }),
-      ).toBe(tasksBeforeRecovery);
+      ).toBe(tasksBeforeRecovery + (!success && mode !== 'takeover' ? 1 : 0));
+      if (!success && mode !== 'takeover') {
+        expect(
+          await db.client.portfolioTask.findUnique({
+            where: { id: lease.turnId },
+          }),
+        ).toMatchObject({ clinicId: clinic.id });
+      }
       expect(
         await db.client.patient.findUniqueOrThrow({
           where: { id: contactId },
@@ -1596,15 +1603,22 @@ describe('P2 memory, objective, erasure & owner memory control integration', () 
           where: { clinicId: clinic.id },
         }),
       ).toBe(0);
-      expect(
-        await db.client.portfolioTask.count({ where: { clinicId: clinic.id } }),
-      ).toBe(0);
       const success = ![
         'correction-superseded',
         'conflict-superseded',
         'objective-erased',
         'objective-result-tamper',
       ].includes(mode);
+      expect(
+        await db.client.portfolioTask.count({ where: { clinicId: clinic.id } }),
+      ).toBe(success ? 0 : 1);
+      if (!success) {
+        expect(
+          await db.client.portfolioTask.findUnique({
+            where: { id: frame.lease.turnId },
+          }),
+        ).toMatchObject({ clinicId: clinic.id });
+      }
       expect(calls).toEqual(success ? ['compose', 'verify'] : []);
       expect(
         router.mock.calls.filter(

@@ -2029,22 +2029,34 @@ describe('outbound WhatsApp persistence and dispatch', () => {
         where: { id: connectionId },
         data: { connectionStatus: 'ERROR' },
       });
+      await expect(
+        database.client.$transaction((tx) =>
+          service.stageAutomationMessage(tx, {
+            clinicId,
+            conversationId,
+            senderType: 'BOT',
+            content: {
+              type: 'TEXT',
+              text: 'The owner can help with that.',
+            },
+          }),
+        ),
+      ).rejects.toThrow('BUSINESS_DYNAMIC_REPLY_REQUIRED');
+      // A published answer remains eligible for manual recovery when Meta is
+      // unavailable; an unverified handoff acknowledgement grants no authority.
       const staged = await database.client.$transaction((tx) =>
         service.stageAutomationMessage(tx, {
           clinicId,
           conversationId,
           senderType: 'BOT',
-          content: {
-            type: 'TEXT',
-            text: 'The owner can help with that.',
-          },
+          content: { type: 'TEXT', text: 'We accept UPI.' },
         }),
       );
       expect(staged).toBeNull();
       const manual = await database.client.message.findFirstOrThrow({
         where: {
           clinicId,
-          textBody: 'The owner can help with that.',
+          textBody: 'We accept UPI.',
           status: 'FAILED',
         },
       });

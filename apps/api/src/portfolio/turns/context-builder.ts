@@ -5,7 +5,6 @@ import {
   memoryRedactedSource,
 } from './source-chronology.js';
 import { ObjectiveHistorySearch } from '../objectives/objective-history-search.js';
-import { PortfolioMeetingsService } from '../portfolio-meetings.service.js';
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient, type MessageModel } from '@clinic/database';
 
@@ -525,30 +524,11 @@ export class ContextBuilder {
         }
       }
     }
-    // A prior acknowledged offer is not a reservation. Recheck live slots.
-    const liveSlotsByDay = new Map<string, Set<string>>();
+    // Preserve what the customer actually saw, including a slot that has since
+    // become busy. The booking executor rechecks live availability under the
+    // transaction lock and returns SLOT_UNAVAILABLE instead of losing the
+    // referent or treating the old offer as a reservation.
     const offeredSlots = [...offeredSlotMap.values()];
-    for (const offer of offeredSlots) {
-      const key = `${offer.meetingTypeId}:${offer.localDate}`;
-      if (!liveSlotsByDay.has(key)) {
-        liveSlotsByDay.set(
-          key,
-          new Set(
-            await PortfolioMeetingsService.slotsInTransaction(
-              tx,
-              scope.clinicId,
-              { meetingTypeId: offer.meetingTypeId, date: offer.localDate },
-              now,
-            ),
-          ),
-        );
-      }
-    }
-    const availableOffers = offeredSlots.filter((offer) =>
-      liveSlotsByDay
-        .get(`${offer.meetingTypeId}:${offer.localDate}`)
-        ?.has(offer.startsAt),
-    );
     const earliest = prior
       .flatMap(({ inputs }) => inputs.map(({ message }) => message.createdAt))
       .reduce((oldest, date) => (date < oldest ? date : oldest), firstCurrent);
@@ -735,7 +715,7 @@ export class ContextBuilder {
           }),
         ],
         ['customerMeetings', hash(customerMeetings)],
-        ['offeredSlots', hash(availableOffers)],
+        ['offeredSlots', hash(offeredSlots)],
         ['customerName', hash(customerName)],
         ['memoryEpoch', String(lane.patient.memoryEpoch)],
       ]),
@@ -766,7 +746,7 @@ export class ContextBuilder {
         hasPhone: Boolean(lane.patient.whatsappE164),
       },
       customerMeetings,
-      offeredSlots: availableOffers,
+      offeredSlots,
       publishedFacts,
       behavioralRules: configuration.businessInstructions,
       // Server-only operational authority; not included in the model prompt.
