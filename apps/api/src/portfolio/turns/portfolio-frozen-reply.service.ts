@@ -1,3 +1,4 @@
+import { containsInternalReplyReference } from './reply-text-sanitizer.js';
 import { turnContextEvidence } from './turn-model-context.js';
 import { deterministicGreeting } from './turn-reply-verification.js';
 import {
@@ -73,6 +74,8 @@ export class PortfolioFrozenReplyService {
     messageId: string,
     text: string,
   ): Promise<boolean> {
+    // Never mutate independently verified text at dispatch. Reject leaked references.
+    if (containsInternalReplyReference(text)) return false;
     const link = await tx.portfolioTurnEnvelope.findUnique({
       where: { clinicId_messageId: { clinicId, messageId } },
       include: { turn: true },

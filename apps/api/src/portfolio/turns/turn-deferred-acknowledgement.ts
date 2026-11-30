@@ -52,20 +52,18 @@ export async function deferredAcknowledgementPolicy(
     where: { clinicId: scope.clinicId },
     select: {
       aiEnabled: true,
-      recoveryEnabled: true,
       recoveryVersion: true,
       recoveryText: true,
       recoveryApprovedAt: true,
       updatedAt: true,
     },
   });
-  // Recovery is an owner control. Missing custom copy must not turn a disabled
-  // recovery setting into permission to send the operational default.
+  // Terminal operational acknowledgements are distinct from optional custom
+  // recovery messages. AI disable, pause, handoff and service window remain gates.
   if (
     runtime?.engineVersion !== 2 ||
     runtime.phase !== 'ACTIVE' ||
-    !config?.aiEnabled ||
-    !config.recoveryEnabled
+    !config?.aiEnabled
   )
     return null;
   const approved =

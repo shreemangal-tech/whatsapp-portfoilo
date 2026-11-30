@@ -655,7 +655,7 @@ export class PortfolioTurnProcessorService {
         // Stage before releasing the lease. The exact acknowledgement is separately
         // validated at dispatch; it never resolves an obligation or claims success.
         const acknowledgement =
-          !ownerRequest && fresh && !current.hasCommittedActionResults
+          !ownerRequest
             ? await deferredAcknowledgementPolicy(tx, scope)
             : null;
         const fallback = acknowledgement

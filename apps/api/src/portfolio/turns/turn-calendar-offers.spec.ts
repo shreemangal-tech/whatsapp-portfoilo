@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   calendarOfferChoices,
+  calendarSlotAliases,
   renderCalendarOffers,
   validateCalendarOffers,
 } from './turn-calendar-offers.js';
@@ -141,5 +142,45 @@ describe('exact server-rendered calendar offers', () => {
         offeredSlotRefs: [choice.slotRef],
       }),
     ).toBeNull();
+  });
+});
+
+describe('short slot references and customer-safe rendering', () => {
+  it('resolves aliases and raw references to the same exact deduplicated offer', () => {
+    const aliases = calendarSlotAliases(scope, [read]);
+    const first = calendarOfferChoices(scope, [read])[0];
+    if (!first) throw new Error('Expected slot');
+    const result = renderCalendarOffers(
+      scope,
+      [read],
+      {
+        ...unit,
+        evidenceIds: [],
+        offeredSlotRefs: ['S1', first.slotRef, 'unknown'],
+        text: 'Available option – slot:a6546fd86399bf6db4dc3168efc09451',
+      },
+      aliases,
+    );
+    if (!result) throw new Error('Expected rendered offer');
+    expect(result.calendarOffers).toEqual([first]);
+    expect(result.text).not.toContain('slot:');
+    expect(result.text).toContain('Available option\n');
+    expect(validateCalendarOffers(scope, [read], result)).toBe(true);
+  });
+
+  it('never interprets an alias against a different scoped subset', () => {
+    const second = {
+      ...read,
+      evidenceId: 'read-b',
+      slots: ['2026-12-01T12:00:00.000Z'],
+    };
+    const aliases = calendarSlotAliases(scope, [read, second]);
+    const result = renderCalendarOffers(
+      scope,
+      [second],
+      { ...unit, evidenceIds: [], offeredSlotRefs: ['S1', 'S3'] },
+      aliases,
+    );
+    expect(result?.calendarOffers).toEqual(calendarOfferChoices(scope, [second]));
   });
 });
