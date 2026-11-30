@@ -135,8 +135,12 @@ describe('V2 bounded recovery policy', () => {
     expect(
       classifyTurnFailure(stage, 'transport_error', true, false).retryable,
     ).toBe(true);
-    expect(classifyTurnFailure(stage, 'rate_limited', false, false).retryable).toBe(true);
-    expect(classifyTurnFailure(undefined, undefined, false, true).retryable).toBe(true);
+    expect(
+      classifyTurnFailure(stage, 'rate_limited', false, false).retryable,
+    ).toBe(true);
+    expect(
+      classifyTurnFailure(undefined, undefined, false, true).retryable,
+    ).toBe(true);
     expect(
       classifyTurnFailure(
         'portfolio_turn_composition',

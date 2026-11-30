@@ -20,11 +20,11 @@ RapidRouter's original request used 4,786 system-instruction characters, the sam
 
 Three Together analysis requests shared an identical non-reasoning payload SHA256: bd17a8c7605df7a335e007df1178581cc8584d88d3789dcb5987663f927552f8.
 
-| Effort | Input | Output | Reasoning (included in output) | Latency | USD | RECORD_MEMORY |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| low | 1704 | 287 | 45 | 3.303s | 0.0004278 | none |
-| medium | 1704 | 1357 | 821 | 11.843s | 0.0010698 | none |
-| high | 1704 | 1829 | 1501 | 15.303s | 0.001353 | none |
+| Effort | Input | Output | Reasoning (included in output) | Latency |       USD | RECORD_MEMORY |
+| ------ | ----: | -----: | -----------------------------: | ------: | --------: | ------------- |
+| low    |  1704 |    287 |                             45 |  3.303s | 0.0004278 | none          |
+| medium |  1704 |   1357 |                            821 | 11.843s | 0.0010698 | none          |
+| high   |  1704 |   1829 |                           1501 | 15.303s |  0.001353 | none          |
 
 All returned HTTP 200 from Together. The returned reasoning usage strongly supports that effort affected generation; an upstream request trace proving the provider's internal setting is unavailable. Higher effort alone did not correct the omission. Provider prompt caching was reported; full-response caching was disabled and no Idempotency-Key was supplied. The separately disclosed disconnected-response retention uncertainty remains accepted only for synthetic evaluation.
 

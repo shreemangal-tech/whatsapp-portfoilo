@@ -311,9 +311,14 @@ describe('PostgreSQL leads and background analysis', () => {
       where: { clinicId: f.business.id },
     });
     expect(after.leadAnalysisEnabledAt).toEqual(before.leadAnalysisEnabledAt);
-    expect(await db.client.portfolioInquiry.count({
-      where: { clinicId: f.business.id, status: { in: ['NEW', 'FOLLOW_UP'] } },
-    })).toBe(1);
+    expect(
+      await db.client.portfolioInquiry.count({
+        where: {
+          clinicId: f.business.id,
+          status: { in: ['NEW', 'FOLLOW_UP'] },
+        },
+      }),
+    ).toBe(1);
   });
   it.each([
     'consent',

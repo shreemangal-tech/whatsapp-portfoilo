@@ -22,10 +22,10 @@ The final recovery dispatched only composition and independent verification, whi
 
 Accepted reply: “Your request for an ecommerce website with a budget of 30000 has been recorded, and an inquiry titled ‘ecommerce website project’ has been created.” The raw report uses typographic double quotation marks around the inquiry title.
 
-| Stage | Input | Output | Reasoning included in output | Latency | USD |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| recovery composition | 4118 | 285 | 31 | 3.286s | 0.0007887 |
-| independent verification | 3903 | 87 | 42 | 1.477s | 0.00063765 |
+| Stage                    | Input | Output | Reasoning included in output | Latency |        USD |
+| ------------------------ | ----: | -----: | ---------------------------: | ------: | ---------: |
+| recovery composition     |  4118 |    285 |                           31 |  3.286s |  0.0007887 |
+| independent verification |  3903 |     87 |                           42 |  1.477s | 0.00063765 |
 
 The frozen recovered reply was sent through the recording Meta adapter and its synthetic delivery callback before subsequent messages. No real WhatsApp message was sent.
 
@@ -33,10 +33,10 @@ The frozen recovered reply was sent through the recording Meta adapter and its s
 
 The same retained synthetic conversation contained customerName=Rahul, businessName=ABC Fashion, requirement=ecommerce website and budget=30000. Requirement and budget share the same inquiry.
 
-* Recall passed: “Your name is Rahul, your company name is ABC Fashion, your budget is 30000, and your website requirement is an ecommerce website.” Independent verification accepted it; memory unchanged. 7.242s; 7074 input, 627 output, 101 reasoning tokens; USD 0.0014373.
-* Multiple intents passed: “Your name is Rahul and your website requirement is an ecommerce website. We offer website design and development services, including ecommerce sites, as described in our service overview.” Independent verification accepted it; memory unchanged. 8.459s; 8747 input, 647 output, 178 reasoning tokens; USD 0.00170025.
-* Correction acceptance FAILED: the first explicit correction proposed RECORD_MEMORY instead of CORRECT_MEMORY. The backend preserved existing active values and stored XYZ Studio and 35000 as CONFLICT rows. The composed clarification was independently accepted: “I see there’s a conflict with the updated information you provided. Could you confirm which company name and budget you’d like to keep?” 18.623s; 15029 input, 1633 output, 653 reasoning tokens; USD 0.00323415.
-* A generic analyzer instruction was corrected to distinguish new facts from explicit corrections using supplied factRef values. Its follow-up live request still returned NO_ACTION and a repeated conflict clarification. No accepted reply was sent; correction remains unresolved. 4.241s; 4267 input, 314 output, 60 reasoning tokens; USD 0.00082845. Do not claim this instruction change establishes reliable correction acceptance.
+- Recall passed: “Your name is Rahul, your company name is ABC Fashion, your budget is 30000, and your website requirement is an ecommerce website.” Independent verification accepted it; memory unchanged. 7.242s; 7074 input, 627 output, 101 reasoning tokens; USD 0.0014373.
+- Multiple intents passed: “Your name is Rahul and your website requirement is an ecommerce website. We offer website design and development services, including ecommerce sites, as described in our service overview.” Independent verification accepted it; memory unchanged. 8.459s; 8747 input, 647 output, 178 reasoning tokens; USD 0.00170025.
+- Correction acceptance FAILED: the first explicit correction proposed RECORD_MEMORY instead of CORRECT_MEMORY. The backend preserved existing active values and stored XYZ Studio and 35000 as CONFLICT rows. The composed clarification was independently accepted: “I see there’s a conflict with the updated information you provided. Could you confirm which company name and budget you’d like to keep?” 18.623s; 15029 input, 1633 output, 653 reasoning tokens; USD 0.00323415.
+- A generic analyzer instruction was corrected to distinguish new facts from explicit corrections using supplied factRef values. Its follow-up live request still returned NO_ACTION and a repeated conflict clarification. No accepted reply was sent; correction remains unresolved. 4.241s; 4267 input, 314 output, 60 reasoning tokens; USD 0.00082845. Do not claim this instruction change establishes reliable correction acceptance.
 
 A fresh identity reproduction also failed exact-value acceptance: the model proposed full introductory phrases as values (rather than just the name/company). Those quotes were authorized and persisted in that separate synthetic database. That accuracy limitation was not hidden or “fixed” with name-specific extraction rules. Identity success from the preceding verified baseline remains preserved, but fresh-run identity reliability is not universally proven.
 

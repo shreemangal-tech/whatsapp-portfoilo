@@ -61,7 +61,8 @@ export function mayRetryTurn(
 ): boolean {
   // This operational bound is not a business rule or response template.
   return (
-    replanCount >= 0 && replanCount < 3 &&
+    replanCount >= 0 &&
+    replanCount < 3 &&
     !hasStoredActionResults(segments) &&
     envelopeCount === 0
   );
