@@ -1370,9 +1370,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
                 id: 'combined',
                 spanIds: [span.id],
                 evidenceIds:
-                  scenario === 'complete'
-                    ? [faqId, read.evidenceId]
-                    : [faqId],
+                  scenario === 'complete' ? [faqId, read.evidenceId] : [faqId],
                 text:
                   scenario === 'missing-answer'
                     ? 'Consultations start at 500 USD.'
