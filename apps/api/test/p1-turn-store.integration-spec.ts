@@ -1478,7 +1478,8 @@ describe('P1 durable turn and context staging integration', () => {
         if (typeof body !== 'string')
           throw new Error('Expected provider request body');
         expect(body).toContain('+15551234567');
-        expect(body).toContain(span.id);
+        expect(body).not.toContain(span.id);
+        expect(body).toContain('ref_1');
         expect(body).toContain('assistant-identity');
         expect(body).toContain('Mishti');
         expect(body).not.toContain('author@example.test');
@@ -1691,7 +1692,7 @@ describe('P1 durable turn and context staging integration', () => {
         })
         .parse(JSON.parse(wire.messages[1]?.content ?? '{}'));
       expect(input.composedText).toBe(supported.text);
-      expect(input.omittedSpanIds).toContain(second.id);
+      expect(input.omittedSpanIds).toEqual(['ref_2']);
       expect(input.verificationRisk).toBe('GROUNDED_INFORMATION');
     } finally {
       fetch.mockRestore();

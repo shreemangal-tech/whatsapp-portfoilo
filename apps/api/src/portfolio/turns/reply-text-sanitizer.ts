@@ -1,6 +1,6 @@
 /** Internal references are transport metadata, never customer-visible prose. */
 const internalReference =
-  /\b(?:slot|action|availability|fact|memory|memact|objective|customer-memory):[a-z0-9_-]{8,}(?::[a-z0-9_-]+)?\b/giu;
+  /\b(?:slot|action|availability|fact|memory|memact|objective|customer-memory):[a-z0-9_-]{8,}(?::[a-z0-9_-]+)?\b|\b[a-f0-9]{32,64}\b|\bref_\d+\b/giu;
 
 export function sanitizeReplyText(text: string): string {
   return text

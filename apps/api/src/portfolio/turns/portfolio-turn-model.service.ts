@@ -34,6 +34,7 @@ import {
   type ResponseAnalysis,
 } from './analysis-contract.js';
 import { unsupportedLiteralTokens } from './reply-literal-policy.js';
+import { TurnModelAliases } from './turn-model-aliases.js';
 import {
   deterministicGreeting,
   exactReplyVerdict,
@@ -254,6 +255,11 @@ export class PortfolioTurnModelService {
     const deadline = portfolioV2DeadlineMs();
     const deadlineAt = performance.now() + deadline;
     const signal = AbortSignal.timeout(deadline);
+    const aliases = new TurnModelAliases();
+    const callModel = async (...args: Parameters<typeof requestStructuredAnswer>): Promise<unknown> => {
+      args[5] = aliases.encode(args[5]);
+      return aliases.decode(await requestStructuredAnswer(...args));
+    };
     try {
       const spans = new Set([
         ...inbound.map((span) => span.id),
@@ -281,7 +287,7 @@ export class PortfolioTurnModelService {
           // Do not call the verifier with oversized or contact-bearing proposals.
           const verdict =
             safe && authorizationInput
-              ? await requestStructuredAnswer(
+              ? await callModel(
                   key,
                   verifier,
                   signal,
@@ -446,7 +452,7 @@ export class PortfolioTurnModelService {
             // existing strict action validator reject unsupported analysis as
             // unresolved source, rather than bypassing it with a parse exception.
             const draft = draftSchema.extend({ analysis: z.unknown() }).parse(
-              await requestStructuredAnswer(
+              await callModel(
                 key,
                 analyzer,
                 signal,
@@ -770,7 +776,7 @@ export class PortfolioTurnModelService {
         const maxTokens = structuralReasons ? Math.min(1000, 6500 - usage.completionTokens - 1500) : normalLimit;
         if (structuralReasons && (maxTokens < 256 || usage.meteredCalls !== usage.providerCalls || deadlineAt - performance.now() < 3000)) return false;
         const composed = composedSchema.safeParse(
-          await requestStructuredAnswer(
+          await callModel(
             key,
             analyzer,
             signal,
@@ -1026,7 +1032,7 @@ export class PortfolioTurnModelService {
         };
       }
       const verdict = verdictSchema.parse(
-        await requestStructuredAnswer(
+        await callModel(
           key,
           verifier,
           signal,
@@ -1090,7 +1096,7 @@ export class PortfolioTurnModelService {
         });
         const repaired = verdictSchema.safeParse(
           repairInput
-            ? await requestStructuredAnswer(
+            ? await callModel(
                 key,
                 verifier,
                 signal,
