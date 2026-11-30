@@ -677,9 +677,19 @@ export class PortfolioTurnModelService {
         publishedEvidence.set(action.evidenceId, JSON.stringify(action));
       }
       const requiredEvidenceBySpan = Object.fromEntries(
-        [...new Set(analysis.accepted.flatMap((segment) => segment.spanIds))].map((spanId) => [
+        [
+          ...new Set(analysis.accepted.flatMap((segment) => segment.spanIds)),
+        ].map((spanId) => [
           spanId,
-          intentResults.filter((result) => analysis.accepted.some((segment) => segment.id === result.segmentId && segment.spanIds.includes(spanId))).map((result) => result.evidenceId),
+          intentResults
+            .filter((result) =>
+              analysis.accepted.some(
+                (segment) =>
+                  segment.id === result.segmentId &&
+                  segment.spanIds.includes(spanId),
+              ),
+            )
+            .map((result) => result.evidenceId),
         ]),
       );
       if (
@@ -704,7 +714,11 @@ export class PortfolioTurnModelService {
           requiredEvidenceBySpan,
         });
         if (!compositionInput) {
-          this.logger.warn({ event: 'PORTFOLIO_V2_COMPOSITION_STRUCTURAL_REJECTED', turnId: lease.turnId, reasons: [{ reason: 'contextTooLarge', stage: 'composition' }] });
+          this.logger.warn({
+            event: 'PORTFOLIO_V2_COMPOSITION_STRUCTURAL_REJECTED',
+            turnId: lease.turnId,
+            reasons: [{ reason: 'contextTooLarge', stage: 'composition' }],
+          });
           usage.replyOutcome = 'verification_rejected';
           return {
             analysis,
@@ -772,44 +786,81 @@ export class PortfolioTurnModelService {
         for (const id of unit.spanIds)
           counts.set(id, (counts.get(id) ?? 0) + 1);
       }
-      const rejections: { unitIndex?: number; reason: string; tokens?: string[] }[] = [];
+      const rejections: {
+        unitIndex?: number;
+        reason: string;
+        tokens?: string[];
+      }[] = [];
       const renderedUnits = draft.units.flatMap((unit, unitIndex) => {
         const scopedReads = readResults.filter((read) =>
-          unit.spanIds.some((span) => readSpans.get(read.evidenceId)?.has(span)),
+          unit.spanIds.some((span) =>
+            readSpans.get(read.evidenceId)?.has(span),
+          ),
         );
         const hydrated = {
           ...unit,
-          evidenceIds: [...new Set([
-            ...unit.evidenceIds.filter((id) => evidence.has(id)),
-            ...unit.spanIds.flatMap((span) => Object.hasOwn(requiredEvidenceBySpan, span) ? (requiredEvidenceBySpan[span] ?? []) : []),
-          ])],
+          evidenceIds: [
+            ...new Set([
+              ...unit.evidenceIds.filter((id) => evidence.has(id)),
+              ...unit.spanIds.flatMap((span) =>
+                Object.hasOwn(requiredEvidenceBySpan, span)
+                  ? (requiredEvidenceBySpan[span] ?? [])
+                  : [],
+              ),
+            ]),
+          ],
         };
         const rendered = renderCalendarOffers(scope, scopedReads, hydrated);
         if (!rendered) {
           rejections.push({ unitIndex, reason: 'renderCalendarOffersFailed' });
           return [];
         }
-        if (unitCounts.get(unit.id) !== 1 || !unit.spanIds.every((id) => counts.get(id) === 1)) {
+        if (
+          unitCounts.get(unit.id) !== 1 ||
+          !unit.spanIds.every((id) => counts.get(id) === 1)
+        ) {
           rejections.push({ unitIndex, reason: 'duplicateUnitOrSpan' });
           return [];
         }
-        if (!unitCoversIntentSegments(analysis.accepted, rendered, intentResults)) {
+        if (
+          !unitCoversIntentSegments(analysis.accepted, rendered, intentResults)
+        ) {
           rejections.push({ unitIndex, reason: 'missingIntentCoverage' });
           return [];
         }
-        if (!rendered.evidenceIds.length || !rendered.evidenceIds.every((id) =>
-          evidence.has(id) &&
-          (!readSpans.has(id) || unit.spanIds.some((span) => readSpans.get(id)?.has(span))) &&
-          (!actionSpans.has(id) || unit.spanIds.some((span) => actionSpans.get(id)?.has(span))) &&
-          (!memoryActionSpans.has(id) || unit.spanIds.some((span) => memoryActionSpans.get(id)?.has(span))),
-        )) {
+        if (
+          !rendered.evidenceIds.length ||
+          !rendered.evidenceIds.every(
+            (id) =>
+              evidence.has(id) &&
+              (!readSpans.has(id) ||
+                unit.spanIds.some((span) => readSpans.get(id)?.has(span))) &&
+              (!actionSpans.has(id) ||
+                unit.spanIds.some((span) => actionSpans.get(id)?.has(span))) &&
+              (!memoryActionSpans.has(id) ||
+                unit.spanIds.some((span) =>
+                  memoryActionSpans.get(id)?.has(span),
+                )),
+          )
+        ) {
           rejections.push({ unitIndex, reason: 'invalidEvidenceIds' });
           return [];
         }
-        const unsupported = unsupportedLiteralTokens(rendered.text, rendered.evidenceIds.map((id) => publishedEvidence.get(id) ?? ''));
+        const unsupported = unsupportedLiteralTokens(
+          rendered.text,
+          rendered.evidenceIds.map((id) => publishedEvidence.get(id) ?? ''),
+        );
         if (unsupported.length) {
           // Do not copy direct contact identifiers or URL secrets into production logs.
-          rejections.push({ unitIndex, reason: 'unsupportedLiteralTokens', tokens: unsupported.map((token) => /^https?:/iu.test(token) ? '[url]' : redactConversationContacts(token)) });
+          rejections.push({
+            unitIndex,
+            reason: 'unsupportedLiteralTokens',
+            tokens: unsupported.map((token) =>
+              /^https?:/iu.test(token)
+                ? '[url]'
+                : redactConversationContacts(token),
+            ),
+          });
           return [];
         }
         return [rendered];
@@ -820,7 +871,12 @@ export class PortfolioTurnModelService {
         const nextLength =
           envelopeLength + (envelopeUnits.length ? 2 : 0) + unit.text.length;
         if (nextLength > 4096) {
-          rejections.push({ unitIndex: draft.units.findIndex((draftUnit) => draftUnit.id === unit.id), reason: 'contextTooLarge' });
+          rejections.push({
+            unitIndex: draft.units.findIndex(
+              (draftUnit) => draftUnit.id === unit.id,
+            ),
+            reason: 'contextTooLarge',
+          });
           break;
         }
         envelopeUnits.push(unit);
@@ -830,7 +886,9 @@ export class PortfolioTurnModelService {
         this.logger.warn({
           event: 'PORTFOLIO_V2_COMPOSITION_STRUCTURAL_REJECTED',
           turnId: lease.turnId,
-          reasons: rejections.length ? rejections : [{ reason: 'missingIntentCoverage' }],
+          reasons: rejections.length
+            ? rejections
+            : [{ reason: 'missingIntentCoverage' }],
           retainedUnits: envelopeUnits.length,
         });
       }
@@ -871,7 +929,11 @@ export class PortfolioTurnModelService {
         composedText: envelopeUnits.map((unit) => unit.text).join('\n\n'),
       });
       if (!verificationInput) {
-        this.logger.warn({ event: 'PORTFOLIO_V2_COMPOSITION_STRUCTURAL_REJECTED', turnId: lease.turnId, reasons: [{ reason: 'contextTooLarge', stage: 'verification' }] });
+        this.logger.warn({
+          event: 'PORTFOLIO_V2_COMPOSITION_STRUCTURAL_REJECTED',
+          turnId: lease.turnId,
+          reasons: [{ reason: 'contextTooLarge', stage: 'verification' }],
+        });
         usage.replyOutcome = 'verification_rejected';
         return {
           analysis,

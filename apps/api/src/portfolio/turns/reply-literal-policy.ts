@@ -4,7 +4,9 @@ function literalTokens(value: string): string[] {
     value
       .normalize('NFKC')
       .replace(/^\s*\d+[.)][ \t]+/gmu, '')
-      .match(/https?:\/\/[^\s<>]+|(?:GMT|UTC)[+-]\d{2}:\d{2}|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[0-9a-f]{32,64}\b|[+-]?[\p{Sc}]?\p{Nd}+(?:[.,:/-]\p{Nd}+)*(?:[ \t]*(?:am|pm)\b)?/giu) ?? []
+      .match(
+        /https?:\/\/[^\s<>]+|(?:GMT|UTC)[+-]\d{2}:\d{2}|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[0-9a-f]{32,64}\b|[+-]?[\p{Sc}]?\p{Nd}+(?:[.,:/-]\p{Nd}+)*(?:[ \t]*(?:am|pm)\b)?/giu,
+      ) ?? []
   );
 }
 
@@ -17,7 +19,7 @@ function clockMinutes(token: string): number | null {
   if (minute > 59 || (!match[2] && !meridiem)) return null;
   if (meridiem) {
     if (hour < 1 || hour > 12) return null;
-    return (hour % 12 + (meridiem === 'pm' ? 12 : 0)) * 60 + minute;
+    return ((hour % 12) + (meridiem === 'pm' ? 12 : 0)) * 60 + minute;
   }
   return hour <= 23 ? hour * 60 + minute : null;
 }
@@ -25,7 +27,11 @@ function clockMinutes(token: string): number | null {
 function normalizedNumber(token: string): string | null {
   const number = token.replace(/^\p{Sc}/u, '');
   // Only normalize valid Western or Indian grouping, not arbitrary punctuation.
-  if (!/^\d+(?:\.\d+)?$|^\d{1,3}(?:,\d{3})+(?:\.\d+)?$|^\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d+)?$/u.test(number))
+  if (
+    !/^\d+(?:\.\d+)?$|^\d{1,3}(?:,\d{3})+(?:\.\d+)?$|^\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d+)?$/u.test(
+      number,
+    )
+  )
     return null;
   return number.replaceAll(',', '');
 }
@@ -60,18 +66,30 @@ export function unsupportedLiteralTokens(
       wholeHours.add(String(Math.floor(minutes / 60) % 12 || 12));
     }
   }
-  return [...new Set(literalTokens(text).filter((token) => {
-    if (known.has(token)) return false;
-    const minutes = clockMinutes(token);
-    if (minutes !== null) {
-      if (times.has(minutes)) return false;
-      // A bare twelve-hour label can be rendered from a 24-hour source;
-      // explicit AM/PM must match the actual clock instant.
-      return /(?:am|pm)$/iu.test(token) || Number(token.split(':')[0]) > 12 || !clockLabels.has(clockLabel(minutes));
-    }
-    const number = normalizedNumber(token);
-    return number === null || (!numbers.has(number) && !(/^\d{1,2}$/u.test(token) && wholeHours.has(token)));
-  }))];
+  return [
+    ...new Set(
+      literalTokens(text).filter((token) => {
+        if (known.has(token)) return false;
+        const minutes = clockMinutes(token);
+        if (minutes !== null) {
+          if (times.has(minutes)) return false;
+          // A bare twelve-hour label can be rendered from a 24-hour source;
+          // explicit AM/PM must match the actual clock instant.
+          return (
+            /(?:am|pm)$/iu.test(token) ||
+            Number(token.split(':')[0]) > 12 ||
+            !clockLabels.has(clockLabel(minutes))
+          );
+        }
+        const number = normalizedNumber(token);
+        return (
+          number === null ||
+          (!numbers.has(number) &&
+            !(/^\d{1,2}$/u.test(token) && wholeHours.has(token)))
+        );
+      }),
+    ),
+  ];
 }
 
 export function supportedLiteralTokens(

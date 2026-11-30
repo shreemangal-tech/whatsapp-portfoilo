@@ -1305,9 +1305,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     },
   );
 
-  it.each([true, false])(
-    'keeps a same-span FAQ and calendar read together (complete evidence=%s)',
-    async (completeEvidence) => {
+  it.each(['complete', 'missing-id', 'missing-answer'] as const)(
+    'keeps a same-span FAQ and calendar read together (%s)',
+    async (scenario) => {
       const faqId = randomUUID();
       const biz = await setupBusiness({
         mode: 'INSTANT',
@@ -1369,27 +1369,35 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
               {
                 id: 'combined',
                 spanIds: [span.id],
-                evidenceIds: completeEvidence
-                  ? [faqId, read.evidenceId]
-                  : [faqId],
-                text: completeEvidence
-                  ? `Consultations start at 500 USD. Available on ${slot.localDate} at ${slot.localTime} UTC.`
-                  : 'Consultations start at 500 USD.',
+                evidenceIds:
+                  scenario === 'complete'
+                    ? [faqId, read.evidenceId]
+                    : [faqId],
+                text:
+                  scenario === 'missing-answer'
+                    ? 'Consultations start at 500 USD.'
+                    : `Consultations start at 500 USD. Available on ${slot.localDate} at ${slot.localTime} UTC.`,
               },
             ],
           };
         }
-        // Even an overly permissive verifier cannot waive missing tool evidence.
+        expect(schemaName).toBe('portfolio_turn_verification');
+        expect(input.draft?.units[0]?.evidenceIds).toEqual([
+          faqId,
+          must(input.readResults?.[0]).evidenceId,
+        ]);
+        // Hydration repairs citations, not missing answers. The independent
+        // verifier must still reject an omitted intent in the composed text.
         return {
-          replyAccepted: true,
-          units: [{ id: 'combined', accepted: true }],
+          replyAccepted: scenario !== 'missing-answer',
+          units: [{ id: 'combined', accepted: scenario !== 'missing-answer' }],
         };
       });
       const { outbound } = await ingestAndProcessTurn(
         biz,
         `What is the fee and are you available on ${day}?`,
       );
-      if (completeEvidence) {
+      if (scenario !== 'missing-answer') {
         const reply = outboundMessageContentSchema.parse(
           must(outbound).structuredPayloadJson,
         );
@@ -2146,7 +2154,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         };
       }
       expect(schemaName).toBe('portfolio_turn_verification');
-      expect(input.draft?.units[0]?.evidenceIds).toEqual([must(input.actionResults?.[0]).evidenceId]);
+      expect(input.draft?.units[0]?.evidenceIds).toEqual([
+        must(input.actionResults?.[0]).evidenceId,
+      ]);
       verifierReached = true;
       return { replyAccepted: true, units: [{ id: 'u1', accepted: true }] };
     });
@@ -2205,31 +2215,47 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         const read = must(input.readResults?.[0]);
         const slot = must(read.localSlots[0]);
         const [hour, minute] = slot.localTime.split(':').map(Number);
-        if (hour === undefined || minute === undefined) throw new Error('Expected local time');
+        if (hour === undefined || minute === undefined)
+          throw new Error('Expected local time');
         const friendly = `${String(hour % 12 || 12)}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
         return {
-          units: [{
-            id: 'u-read',
-            spanIds: [span.id],
-            evidenceIds: ['unknown-id'],
-            offeredSlotRefs: [must(slot.slotRef), 'invalid-slot', must(slot.slotRef)],
-            text: `The requested date has an opening at ${friendly}. Would you like to proceed?`,
-          }],
+          units: [
+            {
+              id: 'u-read',
+              spanIds: [span.id],
+              evidenceIds: ['unknown-id'],
+              offeredSlotRefs: [
+                must(slot.slotRef),
+                'invalid-slot',
+                must(slot.slotRef),
+              ],
+              text: `The requested date has an opening at ${friendly}. Would you like to proceed?`,
+            },
+          ],
         };
       }
       if (schemaName === 'portfolio_turn_verification') {
         const unit = must(input.draft?.units[0]);
-        expect(unit.evidenceIds).toEqual([must(input.readResults?.[0]).evidenceId]);
+        expect(unit.evidenceIds).toEqual([
+          must(input.readResults?.[0]).evidenceId,
+        ]);
         expect(unit.text).toContain('Would you like to proceed?');
         expect(unit.text.split('• ')).toHaveLength(2);
         verifierReached = true;
       }
       return buildReadAvailabilityReply(schemaName, input, biz.typeId, day, 1);
     });
-    const { outbound } = await ingestAndProcessTurn(biz, `Please check availability on ${day}`);
+    const { outbound } = await ingestAndProcessTurn(
+      biz,
+      `Please check availability on ${day}`,
+    );
     expect(verifierReached).toBe(true);
     expect(outbound?.textBody).toContain('Would you like to proceed?');
-    expect(await db.client.portfolioMeeting.count({ where: { clinicId: biz.clinicId } })).toBe(0);
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId },
+      }),
+    ).toBe(0);
   });
 
   it('does not treat an unsent calendar response as an offered slot', async () => {
