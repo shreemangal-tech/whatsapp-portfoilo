@@ -58,15 +58,15 @@ describe('V2 timing and recovery policies', () => {
       findUnique: vi.fn().mockResolvedValue({
         aiEnabled: true,
         recoveryEnabled: true,
-        recoveryVersion: 0,
-        recoveryText: null,
-        recoveryApprovedAt: null,
+        recoveryVersion: 1,
+        recoveryText: defaultDeferredAcknowledgement,
+        recoveryApprovedAt: new Date(),
         updatedAt: new Date(),
       }),
     },
   });
 
-  it('provides a bounded default acknowledgement on terminal deferral', async () => {
+  it('provides a bounded owner-approved operational acknowledgement', async () => {
     const policy = await deferredAcknowledgementPolicy(
       fixture() as never,
       scope,

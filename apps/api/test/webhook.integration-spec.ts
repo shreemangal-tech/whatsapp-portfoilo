@@ -2214,11 +2214,13 @@ describe('WhatsApp webhook verification and deduplication', () => {
         where: { id: connectionId },
         data: { connectionStatus: 'CONNECTED' },
       });
-      const recoveryText =
-        'Our business owner received your question and will reply shortly.';
+      const recoveryText = scenario.startsWith('RECOVERY_DEFAULT_')
+        ? defaultDeferredAcknowledgement
+        : 'Our business owner received your question and will reply shortly.';
       const enabled = scenario !== 'RECOVERY_NOT_ENABLED';
-      const defaultAck = scenario.startsWith('RECOVERY_DEFAULT_');
-      const approved = enabled && !defaultAck;
+      // The operational default requires the same persisted owner approval as
+      // custom recovery copy. Keep the production approval constraint intact.
+      const approved = enabled;
       await database.client.portfolioAssistant.upsert({
         where: { clinicId },
         create: {
@@ -2295,7 +2297,7 @@ describe('WhatsApp webhook verification and deduplication', () => {
           await database.client.conversationTurn.findUniqueOrThrow({
             where: { id: admission.turnId },
           }),
-        ).toMatchObject({ status: defaultAck ? 'DEFERRED' : 'COMMITTED' });
+        ).toMatchObject({ status: 'COMMITTED' });
         const envelope =
           await database.client.portfolioTurnEnvelope.findFirstOrThrow({
             where: { clinicId, turnId: admission.turnId },
@@ -2346,7 +2348,7 @@ describe('WhatsApp webhook verification and deduplication', () => {
         });
         expect(sent).toMatchObject({
           status: 'SENT',
-          textBody: defaultAck ? defaultDeferredAcknowledgement : recoveryText,
+          textBody: recoveryText,
         });
         await app.get(OutboundMessageProcessor).process(outboundJob);
         expect(sentProviderIds).toHaveLength(sends + 1);
@@ -2383,7 +2385,7 @@ describe('WhatsApp webhook verification and deduplication', () => {
           await database.client.conversationTurn.findUniqueOrThrow({
             where: { id: admission.turnId },
           }),
-        ).toMatchObject({ status: defaultAck ? 'DEFERRED' : 'COMMITTED' });
+        ).toMatchObject({ status: 'COMMITTED' });
       } finally {
         model.mockRestore();
         await database.client.portfolioAssistant.updateMany({
