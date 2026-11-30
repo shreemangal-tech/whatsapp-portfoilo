@@ -2044,6 +2044,10 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       ).rejects.toThrow('BUSINESS_DYNAMIC_REPLY_REQUIRED');
       // A published answer remains eligible for manual recovery when Meta is
       // unavailable; an unverified handoff acknowledgement grants no authority.
+      const previousMessages = await database.client.message.findMany({
+        where: { clinicId, conversationId },
+        select: { id: true },
+      });
       const staged = await database.client.$transaction((tx) =>
         service.stageAutomationMessage(tx, {
           clinicId,
@@ -2056,6 +2060,8 @@ describe('outbound WhatsApp persistence and dispatch', () => {
       const manual = await database.client.message.findFirstOrThrow({
         where: {
           clinicId,
+          conversationId,
+          id: { notIn: previousMessages.map((message) => message.id) },
           textBody: 'We accept UPI.',
           status: 'FAILED',
         },
