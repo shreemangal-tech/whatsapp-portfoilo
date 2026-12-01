@@ -371,8 +371,7 @@ export class PortfolioLeadIntelligenceService
       !assistant?.aiEnabled ||
       !assistant.leadAnalysisEnabled ||
       !assistant.leadAnalysisEnabledAt ||
-      !conversation.lastInboundAt ||
-      conversation.lastInboundAt.getTime() !== lastInboundAt.getTime() ||
+      conversation.lastInboundAt?.getTime() !== lastInboundAt.getTime() ||
       conversation.patient.memoryEpoch !== candidate.memoryEpoch
     )
       return;
@@ -463,12 +462,12 @@ export class PortfolioLeadIntelligenceService
       providerCostCredits: 0,
     };
     let valid = false;
-    let paymentRequired = false;
+    const providerFailure = { paymentRequired: false };
     try {
       const report: NonNullable<
         Parameters<typeof requestStructuredAnswer>[7]
       > = (call) => {
-        if (call.httpStatus === 402) paymentRequired = true;
+        if (call.httpStatus === 402) providerFailure.paymentRequired = true;
         if (call.dispatched !== false) usage.providerCalls += 1;
         if (call.stage === 'portfolio_lead_extraction') {
           usage.generationOutcome = call.outcome;
@@ -538,7 +537,7 @@ export class PortfolioLeadIntelligenceService
       valid = true;
       usage.replyOutcome = 'verified';
     } finally {
-      if (paymentRequired) {
+      if (providerFailure.paymentRequired) {
         const blockedUntil = new Date(
           Math.max(Date.now(), now.getTime()) + 15 * 60_000,
         );

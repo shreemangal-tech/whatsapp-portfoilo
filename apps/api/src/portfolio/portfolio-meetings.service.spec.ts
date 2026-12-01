@@ -359,7 +359,7 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
         where: expect.objectContaining({
           clinicId,
           status: { in: ['CONFIRMED', 'PENDING'] },
-        }),
+        }) as unknown,
       }),
     );
   });

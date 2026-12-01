@@ -1537,8 +1537,8 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     const provider = stubOpenRouter(() => {
       throw new Error('Unexpected provider response');
     });
-    provider.mockImplementation(
-      async () => new Response('{}', { status: 402 }),
+    provider.mockImplementation(() =>
+      Promise.resolve(new Response('{}', { status: 402 })),
     );
     const first = await ingestAndProcessTurn(biz, 'Please check our project');
     await app

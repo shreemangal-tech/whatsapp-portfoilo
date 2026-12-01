@@ -417,7 +417,9 @@ describe('PostgreSQL leads and background analysis', () => {
   });
   it('caps failed extraction at three durable claims and resets only for newer inbound', async () => {
     const f = await fixture();
-    const provider = vi.fn(async () => new Response('{}', { status: 500 }));
+    const provider = vi.fn(() =>
+      Promise.resolve(new Response('{}', { status: 500 })),
+    );
     vi.stubGlobal('fetch', provider);
     for (const minutes of [0, 6, 17, 30, 45])
       await f.service().reconcile(new Date(f.now.getTime() + minutes * 60_000));
@@ -456,12 +458,13 @@ describe('PostgreSQL leads and background analysis', () => {
 
   it('pauses background lead calls across restarted workers for fifteen minutes on 402', async () => {
     const f = await fixture();
-    const provider = vi.fn(
-      async () =>
+    const provider = vi.fn(() =>
+      Promise.resolve(
         new Response(
           JSON.stringify({ error: { message: 'Insufficient credits' } }),
           { status: 402 },
         ),
+      ),
     );
     vi.stubGlobal('fetch', provider);
     await f.service().reconcile(f.now);
