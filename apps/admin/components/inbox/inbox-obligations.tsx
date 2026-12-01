@@ -107,11 +107,12 @@ export function InboxObligations({
     <details
       className="inbox-request-tracking"
       aria-label="Customer request tracking"
+      open={openCount > 0 || undefined}
     >
       <summary className="inbox-obligations-summary">
         <span>Request tracking</span>
         {!loading && !error && openCount > 0 && (
-          <span className="inbox-obligations-badge">{openCount} open</span>
+          <span className="inbox-obligations-badge">{openCount} open on loaded pages</span>
         )}
       </summary>
       <div className="inbox-obligations-body">

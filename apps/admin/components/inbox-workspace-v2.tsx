@@ -377,6 +377,11 @@ export function InboxWorkspace({
         if (!response.ok || response.body === null) {
           throw new Error('LIVE_UNAVAILABLE');
         }
+        if (isDisposed()) return;
+        if (retryAttempt > 0) {
+          setListReload((value) => value + 1);
+          setThreadReload((value) => value + 1);
+        }
         retryAttempt = 0;
         setLiveState('live');
         await consumeEventStream(response.body, scheduleRefresh);
@@ -862,17 +867,20 @@ async function consumeEventStream(
   for (;;) {
     const { done, value } = await reader.read();
     if (done) return;
-    buffer += decoder.decode(value, { stream: true }).replaceAll('\r\n', '\n');
+    buffer += decoder.decode(value, { stream: true });
+    buffer = buffer.replaceAll('\r\n', '\n');
     const chunks = buffer.split('\n\n');
     buffer = chunks.pop() ?? '';
     for (const chunk of chunks) {
-      const dataLine = chunk
+      const data = chunk
         .split('\n')
-        .find((line) => line.startsWith('data:'));
-      if (dataLine === undefined) continue;
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).replace(/^ /, ''))
+        .join('\n');
+      if (!data) continue;
       try {
         const parsed = conversationLiveEventSchema.safeParse(
-          JSON.parse(dataLine.slice(5).trim()),
+          JSON.parse(data),
         );
         if (parsed.success) onEvent(parsed.data);
       } catch {
