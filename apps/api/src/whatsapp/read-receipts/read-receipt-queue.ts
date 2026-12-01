@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
 import {
@@ -26,6 +26,7 @@ export interface ReadReceiptQueue {
 export class BullMqReadReceiptQueue
   implements ReadReceiptQueue, OnApplicationShutdown
 {
+  private readonly logger = new Logger(BullMqReadReceiptQueue.name);
   private queue: Queue<ReadReceiptJobData> | undefined;
   private readonly connection;
 
@@ -54,10 +55,15 @@ export class BullMqReadReceiptQueue
   }
 
   private getQueue(): Queue<ReadReceiptJobData> {
-    this.queue ??= new Queue(READ_RECEIPT_QUEUE_NAME, {
-      connection: this.connection,
-      prefix: BULLMQ_PREFIX,
-    });
+    if (!this.queue) {
+      this.queue = new Queue(READ_RECEIPT_QUEUE_NAME, {
+        connection: this.connection,
+        prefix: BULLMQ_PREFIX,
+      });
+      this.queue.on('error', () => {
+        this.logger.error('QUEUE_PRODUCER_CONNECTION_ERROR');
+      });
+    }
     return this.queue;
   }
 }

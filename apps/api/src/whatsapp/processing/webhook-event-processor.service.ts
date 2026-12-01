@@ -77,6 +77,23 @@ export class WebhookEventProcessor {
     @Optional() private readonly turnGrouping?: PortfolioTurnGroupingService,
   ) {}
 
+  async markRetryExhausted(data: WebhookJobData): Promise<void> {
+    // Preserve a completed/ignored event and the more specific persisted failure.
+    await this.database.client.webhookEvent.updateMany({
+      where: {
+        clinicId: data.clinicId,
+        id: data.webhookEventId,
+        whatsappConnectionId: data.whatsappConnectionId,
+        processingStatus: 'RECEIVED',
+      },
+      data: {
+        processingStatus: 'FAILED',
+        error: 'WEBHOOK_RETRY_EXHAUSTED',
+        retryCount: { increment: 1 },
+      },
+    });
+  }
+
   async process(data: WebhookJobData): Promise<void> {
     const webhookEvent = await this.database.client.webhookEvent.findFirst({
       where: {

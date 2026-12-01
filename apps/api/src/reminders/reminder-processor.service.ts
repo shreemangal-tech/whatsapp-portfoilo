@@ -35,7 +35,7 @@ export class ReminderProcessor {
           lastError: 'PLAN_FEATURE_NOT_AVAILABLE',
           status: 'CANCELLED',
         },
-        where: { id: data.reminderId, status: 'SCHEDULED' },
+        where: { clinicId: data.clinicId, id: data.reminderId, status: 'SCHEDULED' },
       });
       return;
     }
@@ -48,10 +48,23 @@ export class ReminderProcessor {
     } catch (error: unknown) {
       await this.database.client.reminderRecord.updateMany({
         data: { lastError: 'OUTBOUND_QUEUE_UNAVAILABLE' },
-        where: { id: data.reminderId, status: 'SCHEDULED' },
+        where: { clinicId: data.clinicId, id: data.reminderId, status: 'SCHEDULED' },
       });
       throw error;
     }
+  }
+
+  /** A staged outbound is recovered by the outbound dispatcher, not failed here. */
+  async markRetryExhausted(data: ReminderJobData): Promise<void> {
+    await this.database.client.reminderRecord.updateMany({
+      where: {
+        clinicId: data.clinicId,
+        id: data.reminderId,
+        status: 'SCHEDULED',
+        OR: [{ messageId: null }, { message: { is: { status: 'FAILED' } } }],
+      },
+      data: { lastError: 'REMINDER_RETRY_EXHAUSTED', status: 'FAILED' },
+    });
   }
 
   private async stage(

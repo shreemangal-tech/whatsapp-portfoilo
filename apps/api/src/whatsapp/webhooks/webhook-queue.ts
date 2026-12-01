@@ -1,4 +1,4 @@
-import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
 import {
@@ -23,6 +23,7 @@ export interface WebhookQueue {
 
 @Injectable()
 export class BullMqWebhookQueue implements WebhookQueue, OnApplicationShutdown {
+  private readonly logger = new Logger(BullMqWebhookQueue.name);
   private queue: Queue<WebhookJobData> | undefined;
   private readonly connection;
 
@@ -38,7 +39,7 @@ export class BullMqWebhookQueue implements WebhookQueue, OnApplicationShutdown {
       backoff: { delay: 1_000, jitter: 0.25, type: 'exponential' },
       jobId: data.webhookEventId,
       removeOnComplete: { age: 86_400, count: 10_000 },
-      removeOnFail: false,
+      removeOnFail: { age: 604_800, count: 10_000 },
     });
   }
 
@@ -66,10 +67,15 @@ export class BullMqWebhookQueue implements WebhookQueue, OnApplicationShutdown {
   }
 
   private getQueue(): Queue<WebhookJobData> {
-    this.queue ??= new Queue<WebhookJobData>(WEBHOOK_QUEUE_NAME, {
-      connection: this.connection,
-      prefix: BULLMQ_PREFIX,
-    });
+    if (!this.queue) {
+      this.queue = new Queue<WebhookJobData>(WEBHOOK_QUEUE_NAME, {
+        connection: this.connection,
+        prefix: BULLMQ_PREFIX,
+      });
+      this.queue.on('error', () => {
+        this.logger.error('QUEUE_PRODUCER_CONNECTION_ERROR');
+      });
+    }
     return this.queue;
   }
 }

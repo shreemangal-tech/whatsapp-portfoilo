@@ -1,4 +1,4 @@
-import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
 import {
@@ -24,6 +24,7 @@ export interface ReminderQueue {
 export class BullMqReminderQueue
   implements ReminderQueue, OnApplicationShutdown
 {
+  private readonly logger = new Logger(BullMqReminderQueue.name);
   private queue: Queue<ReminderJobData> | undefined;
   private readonly connection;
 
@@ -40,7 +41,7 @@ export class BullMqReminderQueue
       delay: Math.max(0, scheduledFor.getTime() - Date.now()),
       jobId: data.reminderId,
       removeOnComplete: { age: 86_400, count: 10_000 },
-      removeOnFail: false,
+      removeOnFail: { age: 604_800, count: 10_000 },
     });
   }
 
@@ -56,10 +57,15 @@ export class BullMqReminderQueue
   }
 
   private getQueue(): Queue<ReminderJobData> {
-    this.queue ??= new Queue<ReminderJobData>(REMINDER_QUEUE_NAME, {
-      connection: this.connection,
-      prefix: BULLMQ_PREFIX,
-    });
+    if (!this.queue) {
+      this.queue = new Queue<ReminderJobData>(REMINDER_QUEUE_NAME, {
+        connection: this.connection,
+        prefix: BULLMQ_PREFIX,
+      });
+      this.queue.on('error', () => {
+        this.logger.error('QUEUE_PRODUCER_CONNECTION_ERROR');
+      });
+    }
     return this.queue;
   }
 }

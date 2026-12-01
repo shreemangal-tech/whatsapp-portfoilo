@@ -20,7 +20,7 @@ export class TenancyService {
     if (user.platformRole === 'PLATFORM_OWNER') {
       const clinics = await this.database.client.clinic.findMany({
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
-        where: { status: ClinicStatus.ACTIVE },
+        where: { status: ClinicStatus.ACTIVE, deletedAt: null },
       });
       return clinics.map((clinic) =>
         clinicMembershipSchema.parse({
@@ -52,7 +52,7 @@ export class TenancyService {
         role: true,
       },
       where: {
-        clinic: { status: ClinicStatus.ACTIVE },
+        clinic: { status: ClinicStatus.ACTIVE, deletedAt: null },
         status: MembershipStatus.ACTIVE,
         userId,
       },
