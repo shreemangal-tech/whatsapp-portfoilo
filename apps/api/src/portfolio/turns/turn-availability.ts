@@ -226,6 +226,14 @@ export async function diagnoseRequestedTime(
     const parts = Object.fromEntries(
       formatter.formatToParts(instant).map((part) => [part.type, part.value]),
     );
+    if (
+      !parts.year ||
+      !parts.month ||
+      !parts.day ||
+      !parts.hour ||
+      !parts.minute
+    )
+      continue;
     if (`${parts.year}-${parts.month}-${parts.day}` !== request.date) continue;
     weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(
       parts.weekday ?? '',
