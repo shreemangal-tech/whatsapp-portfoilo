@@ -245,6 +245,13 @@ export async function deletionPreview(
     relatedRecords.payments = await tx.payment.count({
       where: { clinicId: id },
     });
+    relatedRecords.businessPayments = await tx.businessPayment.count({
+      where: { businessId: id },
+    });
+    relatedRecords.businessSubscriptions = await tx.businessSubscription.count({
+      where: { businessId: id },
+    });
+    relatedRecords.payments += relatedRecords.businessPayments;
     if (relatedRecords.payments > 0)
       blockers.push(
         'Payment receipts are immutable. Keep this clinic reversibly deleted.',

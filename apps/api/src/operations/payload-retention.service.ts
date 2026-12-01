@@ -31,7 +31,7 @@ export class PayloadRetentionService
   }
 
   onApplicationBootstrap(): void {
-    if (!this.enabled()) return;
+    if (!this.enabled() || this.config.get<string>('QUEUE_WORKERS_ENABLED') !== 'true') return;
     void this.run().catch((error: unknown) => {
       this.logger.error({ err: error }, 'Provider payload retention failed');
     });
@@ -54,7 +54,8 @@ export class PayloadRetentionService
         data: { payloadJson: { retained: false } },
         where: {
           ...(clinicId === undefined ? {} : { clinicId }),
-          processingStatus: { in: ['IGNORED', 'PROCESSED'] },
+          processingStatus: { in: ['IGNORED', 'PROCESSED', 'FAILED'] },
+          NOT: { payloadJson: { equals: { retained: false } } },
           receivedAt: { lt: cutoff },
         },
       }),

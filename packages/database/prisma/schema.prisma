@@ -560,10 +560,21 @@ model AuthSession {
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spentTokens      AuthRefreshTokenRotation[]
 
   @@index([userId, revokedAt])
   @@index([expiresAt])
   @@map("auth_sessions")
+}
+
+model AuthRefreshTokenRotation {
+  sessionId String      @map("session_id") @db.Uuid
+  tokenHash String      @map("token_hash")
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  session   AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, tokenHash])
+  @@map("auth_refresh_token_rotations")
 }
 
 model PasswordResetToken {
@@ -1171,6 +1182,8 @@ model ConversationTurn {
   @@unique([clinicId, conversationId, id], map: "conversation_turns_scope_key")
   @@index([status, leaseExpiresAt, createdAt], map: "conversation_turns_recovery_idx")
   @@index([clinicId, conversationId, createdAt], map: "conversation_turns_lane_idx")
+  @@index([clinicId, conversationId, status], map: "conversation_turns_lane_status_idx")
+  @@index([clinicId, contactId], map: "conversation_turns_contact_idx")
   @@map("conversation_turns")
 }
 
@@ -1265,6 +1278,8 @@ model ResponseObligation {
   @@unique([clinicId, sourceTurnId, sourceSpanId], map: "response_obligations_source_key")
   @@index([clinicId, contactId, state, createdAt], map: "response_obligations_contact_state_idx")
   @@index([clinicId, conversationId, createdAt(sort: Desc), id(sort: Desc)], map: "response_obligations_conversation_page_idx")
+  @@index([clinicId, conversationId, state], map: "response_obligations_lane_state_idx")
+  @@index([clinicId, inquiryId], map: "response_obligations_inquiry_idx")
   @@map("response_obligations")
   envelopes PortfolioObligationEnvelope[]
   @@unique([clinicId, conversationId, id], map: "response_obligations_envelope_scope_key")
@@ -1366,6 +1381,7 @@ model ReminderRecord {
 
   @@unique([appointmentId, reminderType, scheduledFor])
   @@index([clinicId, status, scheduledFor])
+  @@index([status, scheduledFor], map: "reminder_records_status_schedule_idx")
   @@map("reminder_records")
 }
 
@@ -1716,9 +1732,11 @@ model PortfolioTurnAdmission {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   conversation Conversation @relation(fields: [clinicId, conversationId, contactId], references: [clinicId, id, patientId], onDelete: Cascade, onUpdate: NoAction)
   message Message @relation(fields: [clinicId, conversationId, messageId, direction], references: [clinicId, conversationId, id, direction], onDelete: Cascade, onUpdate: NoAction)
-  turn ConversationTurn? @relation(fields: [clinicId, conversationId, turnId], references: [clinicId, conversationId, id], onDelete: Restrict, onUpdate: NoAction)
+  turn ConversationTurn? @relation(fields: [clinicId, conversationId, turnId], references: [clinicId, conversationId, id], onDelete: Cascade, onUpdate: NoAction, map: "portfolio_turn_admissions_turn_fkey")
   @@id([clinicId, messageId])
   @@index([engineVersion, state, createdAt, messageId], map: "portfolio_turn_admissions_recovery_idx")
+  @@index([clinicId, conversationId, state], map: "portfolio_admissions_lane_state_idx")
+  @@index([clinicId, conversationId, turnId], map: "portfolio_admissions_lane_turn_idx")
   @@map("portfolio_turn_admissions")
 }
 
