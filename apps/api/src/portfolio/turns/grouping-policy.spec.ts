@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PORTFOLIO_TURN_GROUP_POLICY,
+  resolveTurnGroupPolicy,
   selectReadyInputGroup,
   TurnGroupInputError,
 } from './grouping-policy.js';
@@ -51,14 +51,46 @@ describe('P1 bounded input grouping', () => {
     expect(
       selectReadyInputGroup(
         [message('a', 0), message('b', 1000), message('c', 2000)],
-        PORTFOLIO_TURN_GROUP_POLICY,
-        now(3500),
+        resolveTurnGroupPolicy({}),
+        now(5000),
       ),
     ).toEqual({
       status: 'READY',
       messageIds: ['a', 'b', 'c'],
       remainingMessageIds: [],
     });
+  });
+  it('combines time and date fragments arriving 2.9 seconds apart', () => {
+    const grouping = resolveTurnGroupPolicy({});
+    const input = [message('5 pm', 0), message('Tommorow', 2900)];
+    expect(selectReadyInputGroup(input, grouping, now(3000))).toEqual({
+      status: 'WAIT',
+      readyAt: now(5900),
+    });
+    expect(selectReadyInputGroup(input, grouping, now(5900))).toEqual({
+      status: 'READY',
+      messageIds: ['5 pm', 'Tommorow'],
+      remainingMessageIds: [],
+    });
+  });
+  it('validates configurable grouping windows', () => {
+    expect(resolveTurnGroupPolicy({})).toEqual({
+      quietMs: 3000,
+      maxWaitMs: 10000,
+      maxMessages: 15,
+    });
+    expect(
+      resolveTurnGroupPolicy({
+        PORTFOLIO_TURN_QUIET_MS: '4000',
+        PORTFOLIO_TURN_MAX_WAIT_MS: '12000',
+      }),
+    ).toEqual({ quietMs: 4000, maxWaitMs: 12000, maxMessages: 15 });
+    expect(() =>
+      resolveTurnGroupPolicy({ PORTFOLIO_TURN_QUIET_MS: '-1' }),
+    ).toThrow('TURN_GROUP_POLICY_INVALID');
+    expect(() =>
+      resolveTurnGroupPolicy({ PORTFOLIO_TURN_MAX_WAIT_MS: '2000' }),
+    ).toThrow('TURN_GROUP_POLICY_INVALID');
   });
   it('waits for trailing bubbles without punctuation assumptions', () => {
     expect(
