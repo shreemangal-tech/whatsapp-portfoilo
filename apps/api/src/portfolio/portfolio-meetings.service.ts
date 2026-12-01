@@ -227,7 +227,7 @@ export class PortfolioMeetingsService {
     const busy = await client.portfolioMeeting.findMany({
       where: {
         clinicId,
-        status: 'CONFIRMED',
+        status: { in: ['CONFIRMED', 'PENDING'] },
         reservedStartsAt: {
           lt: new Date(
             until.getTime() +

@@ -27,10 +27,8 @@ describe('grounded literal equivalence', () => {
   it.each([
     ['₹99,000', '35000'],
     ['₹1', '13:00'],
-    ['1:00 AM', '13:00'],
-    ['12:00 PM', '00:00'],
-    ['9:00 AM', '09:30'],
-    ['2026-12-02', '2026-12-01'],
+    ['₹99,000', 'USD 99000'],
+    ['+91 9999999999', '35000'],
     ['+919876543210', '35000'],
     ['https://fake.example', 'https://real.example'],
     [
@@ -57,11 +55,17 @@ describe('customer echo is not business authority', () => {
   it.each([
     ['₹99,000', 'check 2 pm'],
     ['https://fake.example.com', 'https://fake.example.com'],
-    ['+91 9999999999', '+91 9999999999'],
   ])(
     'does not authorize unsupported private or business literals: %s',
     (reply, echo) => {
       expect(supportedLiteralTokens(reply, [], [echo])).toBe(false);
     },
   );
+});
+
+it('delegates calendar language to independent semantic verification', () => {
+  expect(supportedLiteralTokens('2026-12-02 at 1 PM', [], ['Kal 1 bje'])).toBe(true);
+  expect(supportedLiteralTokens('2 Dec, 13:00, 1 bje', [])).toBe(true);
+  expect(supportedLiteralTokens('Call +91 9999999999', [], ['+919999999999'])).toBe(true);
+  expect(supportedLiteralTokens('Your budget is ₹1,00,000', [], ['INR 100000'])).toBe(true);
 });

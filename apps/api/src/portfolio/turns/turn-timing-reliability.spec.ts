@@ -42,6 +42,7 @@ describe('V2 timing and recovery policies', () => {
   );
 
   const fixture = () => ({
+    portfolioTurnEnvelope: { findFirst: vi.fn().mockResolvedValue(null) },
     conversation: {
       findFirst: vi.fn().mockResolvedValue({
         automationRevision: 1,
@@ -114,6 +115,13 @@ describe('V2 timing and recovery policies', () => {
     await expect(
       deferredAcknowledgementPolicy(tx as never, scope),
     ).resolves.toMatchObject({ text: defaultDeferredAcknowledgement });
+  });
+
+  it('suppresses recent default acknowledgements only while staging', async () => {
+    const tx = fixture();
+    tx.portfolioTurnEnvelope.findFirst.mockResolvedValue({ messageId: turnId });
+    await expect(deferredAcknowledgementPolicy(tx as never, scope, { checkCooldown: true })).resolves.toBeNull();
+    await expect(deferredAcknowledgementPolicy(tx as never, scope)).resolves.toMatchObject({ text: defaultDeferredAcknowledgement });
   });
 
   it('does not acknowledge a paused runtime or expired WhatsApp window', async () => {

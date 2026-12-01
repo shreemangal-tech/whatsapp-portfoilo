@@ -21,6 +21,7 @@ export const deferredAcknowledgementSchema = z.strictObject({
 export async function deferredAcknowledgementPolicy(
   tx: Prisma.TransactionClient,
   scope: TurnScope,
+  options: { checkCooldown?: boolean } = {},
 ) {
   const lane = await tx.conversation.findFirst({
     where: {
@@ -78,6 +79,14 @@ export async function deferredAcknowledgementPolicy(
     !containsInternalReplyReference(approved)
       ? approved
       : defaultDeferredAcknowledgement;
+  // Staging only: dispatch revalidates the already frozen acknowledgement.
+  if (options.checkCooldown && text === defaultDeferredAcknowledgement) {
+    const recent = await tx.portfolioTurnEnvelope.findFirst({
+      where: { clinicId: scope.clinicId, conversationId: scope.conversationId, turn: { status: 'DEFERRED', frozenReplyPlan: { path: ['provenance'], equals: 'PORTFOLIO_DEFERRED_ACKNOWLEDGEMENT' } }, message: { textBody: text, OR: [{ status: { in: ['SENT', 'DELIVERED', 'READ'] }, outboundSendStartedAt: { gte: new Date(Date.now() - 600_000) } }, { status: 'QUEUED', createdAt: { gte: new Date(Date.now() - 600_000) } }] } },
+      select: { messageId: true },
+    });
+    if (recent) return null;
+  }
   return {
     text,
     automationRevision: lane.automationRevision,
