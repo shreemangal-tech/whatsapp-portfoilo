@@ -49,7 +49,8 @@ describe('booking action evidence receipts', () => {
         validateBookingActionResults(tx, clinicId, turnId, [
           {
             ...result,
-            existingStatus: existingStatus === 'PENDING' ? 'CONFIRMED' : 'PENDING',
+            existingStatus:
+              existingStatus === 'PENDING' ? 'CONFIRMED' : 'PENDING',
           },
         ]),
       ).resolves.toBe(false);

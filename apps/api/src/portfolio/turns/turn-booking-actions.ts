@@ -238,8 +238,7 @@ export async function executeTurnBookingActions(
     const results: BookingActionResult[] = [];
     const buildResult = (
       base: Omit<BookingActionResult, 'evidenceId'>,
-    ): BookingActionResult =>
-      buildBookingActionResult(scope.clinicId, base);
+    ): BookingActionResult => buildBookingActionResult(scope.clinicId, base);
 
     for (const [index, segment] of segments.entries()) {
       const action = segment.action;
