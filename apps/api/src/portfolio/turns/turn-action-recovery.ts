@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import type { DatabaseService } from '../../database/database.service.js';
-import { readAvailabilityRequests } from './turn-availability.js';
+import {
+  collisionAvailabilityRequests,
+  readAvailabilityRequests,
+} from './turn-availability.js';
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
 import {
   actionJournalSchema,
@@ -254,7 +257,9 @@ export async function loadTurnActionRecovery(
       scope,
       lease,
       current,
-      pendingBooking ? [] : requests,
+      pendingBooking
+        ? []
+        : [...requests, ...collisionAvailabilityRequests(actionResults)],
     );
     return {
       analysis,

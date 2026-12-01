@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { hasNewerCommittedReply } from './turn-reply-order.js';
 import {
   defaultDeferredAcknowledgement,
+  mediaDeferredAcknowledgement,
   deferredAcknowledgementPolicy,
   deferredAcknowledgementSchema,
 } from './turn-deferred-acknowledgement.js';
@@ -42,6 +43,8 @@ describe('V2 timing and recovery policies', () => {
   );
 
   const fixture = () => ({
+    conversationTurnInput: { findFirst: vi.fn().mockResolvedValue(null) },
+    portfolioTurnEnvelope: { findFirst: vi.fn().mockResolvedValue(null) },
     conversation: {
       findFirst: vi.fn().mockResolvedValue({
         automationRevision: 1,
@@ -111,6 +114,32 @@ describe('V2 timing and recovery policies', () => {
       recoveryApprovedAt: null,
       updatedAt: new Date(),
     });
+    await expect(
+      deferredAcknowledgementPolicy(tx as never, scope),
+    ).resolves.toMatchObject({ text: defaultDeferredAcknowledgement });
+  });
+
+  it('provides a truthful media receipt without claiming to understand the attachment', async () => {
+    const tx = fixture();
+    tx.conversationTurnInput.findFirst.mockResolvedValue({
+      messageId: scope.contactId,
+    });
+    await expect(
+      deferredAcknowledgementPolicy(tx as never, scope, {
+        turnId,
+        checkCooldown: true,
+      }),
+    ).resolves.toMatchObject({ text: mediaDeferredAcknowledgement });
+  });
+
+  it('suppresses recent default acknowledgements only while staging', async () => {
+    const tx = fixture();
+    tx.portfolioTurnEnvelope.findFirst.mockResolvedValue({ messageId: turnId });
+    await expect(
+      deferredAcknowledgementPolicy(tx as never, scope, {
+        checkCooldown: true,
+      }),
+    ).resolves.toBeNull();
     await expect(
       deferredAcknowledgementPolicy(tx as never, scope),
     ).resolves.toMatchObject({ text: defaultDeferredAcknowledgement });

@@ -402,7 +402,7 @@ describe('PostgreSQL leads and background analysis', () => {
     ).toBe(2);
     const recovered = model();
     // A restarted worker can reclaim a failed lease after its timeout.
-    await f.service().reconcile(new Date(f.now.getTime() + 6 * 60_000));
+    await f.service().reconcile(new Date(f.now.getTime() + 11 * 60_000));
     expect(recovered).toHaveBeenCalledTimes(2);
     expect(
       await db.client.portfolioInquiry.count({
@@ -415,6 +415,78 @@ describe('PostgreSQL leads and background analysis', () => {
       }),
     ).toBe(3);
   });
+  it('caps failed extraction at three durable claims and resets only for newer inbound', async () => {
+    const f = await fixture();
+    const provider = vi.fn(() =>
+      Promise.resolve(new Response('{}', { status: 500 })),
+    );
+    vi.stubGlobal('fetch', provider);
+    for (const minutes of [0, 6, 17, 30, 45])
+      await f.service().reconcile(new Date(f.now.getTime() + minutes * 60_000));
+    expect(provider).toHaveBeenCalledTimes(3);
+    const where = {
+      clinicId_conversationId: {
+        clinicId: f.business.id,
+        conversationId: f.conversation.id,
+      },
+    };
+    expect(
+      await db.client.portfolioLeadAnalysisCursor.findUniqueOrThrow({ where }),
+    ).toMatchObject({ retryCount: 3, retryWatermark: f.received });
+    const newer = new Date(f.now.getTime() + 46 * 60_000);
+    await db.client.conversation.update({
+      where: { id: f.conversation.id },
+      data: { lastInboundAt: newer },
+    });
+    const previous = f.messages.at(-1);
+    if (!previous) throw new Error('Expected source message');
+    await db.client.message.create({
+      data: {
+        ...previous,
+        id: randomUUID(),
+        providerMessageId: `wamid.${randomUUID()}`,
+        createdAt: newer,
+        textBody: 'New request for a website.',
+      },
+    });
+    await f.service().reconcile(new Date(newer.getTime() + 60_000));
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(
+      await db.client.portfolioLeadAnalysisCursor.findUniqueOrThrow({ where }),
+    ).toMatchObject({ retryCount: 1, retryWatermark: newer });
+  });
+
+  it('pauses background lead calls across restarted workers for fifteen minutes on 402', async () => {
+    const f = await fixture();
+    const provider = vi.fn(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ error: { message: 'Insufficient credits' } }),
+          { status: 402 },
+        ),
+      ),
+    );
+    vi.stubGlobal('fetch', provider);
+    await f.service().reconcile(f.now);
+    expect(provider).toHaveBeenCalledTimes(1);
+    const cursor =
+      await db.client.portfolioLeadAnalysisCursor.findUniqueOrThrow({
+        where: {
+          clinicId_conversationId: {
+            clinicId: f.business.id,
+            conversationId: f.conversation.id,
+          },
+        },
+      });
+    expect(cursor.providerBlockedUntil?.getTime()).toBeGreaterThanOrEqual(
+      f.now.getTime() + 15 * 60_000,
+    );
+    await f.service().reconcile(new Date(f.now.getTime() + 10 * 60_000));
+    expect(provider).toHaveBeenCalledTimes(1);
+    await f.service().reconcile(new Date(f.now.getTime() + 16 * 60_000));
+    expect(provider).toHaveBeenCalledTimes(2);
+  });
+
   async function login(
     clinicId: string,
     role: 'OWNER' | 'RECEPTIONIST' | 'PLATFORM_OWNER',

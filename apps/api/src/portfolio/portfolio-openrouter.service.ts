@@ -77,6 +77,7 @@ interface ProviderCall {
   usage: ProviderUsage | null;
   /** False means the local policy/circuit rejected the request before dispatch. */
   dispatched?: false;
+  httpStatus?: number;
 }
 type ReportCall = (call: ProviderCall) => void;
 
@@ -926,6 +927,20 @@ const verificationInstructions = [
   'If unsure, set supported to false.',
 ].join(' ');
 
+/** Accept only a single enclosing JSON fence, not surrounding prose. */
+export function parseStructuredJson(content: string): unknown {
+  const text = content.trim();
+  const fence = /^```(?:json)?\s*\n?([\s\S]*?)\n?```$/iu.exec(text);
+  return JSON.parse(fence?.[1] ?? text) as unknown;
+}
+
+export function safeProviderErrorSnippet(message: string): string | undefined {
+  const phrases = message.match(
+    /\b(?:insufficient (?:credits?|funds|balance|quota)|(?:credits?|balance|quota) (?:exhausted|depleted|too low)|payment required|rate limit(?:ed| exceeded)?|invalid (?:api key|model|request|schema)|model (?:unavailable|not found)|context length exceeded|maximum context length|server error|service unavailable|bad request|unauthorized|forbidden)\b/giu,
+  );
+  return phrases?.join('; ').slice(0, 200);
+}
+
 export async function requestStructuredAnswer(
   key: string,
   model: string,
@@ -946,6 +961,7 @@ export async function requestStructuredAnswer(
   let outcome: PortfolioAiCallOutcome = 'transport_error';
   let usage: ProviderUsage | null = null;
   let dispatched = false;
+  let httpStatus: number | undefined;
   try {
     const rapidrouter = provider === 'rapidrouter';
     if (
@@ -1052,6 +1068,19 @@ export async function requestStructuredAnswer(
     );
     signal.throwIfAborted();
     if (!response.ok) {
+      httpStatus = response.status;
+      let errorSnippet: string | undefined;
+      try {
+        // Provider error payloads may echo customer content or secrets. Log only
+        // recognized operational phrases, never arbitrary body text.
+        const payload = z
+          .object({ error: z.object({ message: z.string() }) })
+          .safeParse(await response.json());
+        if (payload.success)
+          errorSnippet = safeProviderErrorSnippet(payload.data.error.message);
+      } catch {
+        /* Non-JSON errors retain the HTTP status. */
+      }
       if (groq)
         recordGroqFailure(
           key,
@@ -1069,6 +1098,7 @@ export async function requestStructuredAnswer(
         stage,
         outcome,
         status: response.status,
+        ...(errorSnippet ? { errorSnippet } : {}),
       });
       return null;
     }
@@ -1123,7 +1153,9 @@ export async function requestStructuredAnswer(
     }
     let result: unknown;
     try {
-      result = JSON.parse(output.data.choices[0]?.message.content ?? '');
+      result = parseStructuredJson(
+        output.data.choices[0]?.message.content ?? '',
+      );
     } catch {
       logger.warn({
         event: 'BUSINESS_AI_PROVIDER_FAILURE',
@@ -1148,6 +1180,7 @@ export async function requestStructuredAnswer(
     reportCall?.({
       ...metrics,
       usage,
+      ...(httpStatus === undefined ? {} : { httpStatus }),
       ...(dispatched ? {} : { dispatched: false as const }),
     });
     logger.debug(metrics);

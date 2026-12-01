@@ -188,6 +188,7 @@ export class PortfolioLeadIntelligenceService
   private readonly logger = new Logger(PortfolioLeadIntelligenceService.name);
   private timer?: NodeJS.Timeout;
   private running = false;
+  private providerBlockedUntil = 0;
 
   constructor(
     private readonly database: DatabaseService,
@@ -214,7 +215,7 @@ export class PortfolioLeadIntelligenceService
   }
 
   async reconcile(now = new Date()): Promise<void> {
-    if (this.running) return;
+    if (this.running || now.getTime() < this.providerBlockedUntil) return;
     this.running = true;
     const debounceMs = positiveInt(
       this.config.get<string>('PORTFOLIO_LEADS_DEBOUNCE_MS'),
@@ -268,13 +269,17 @@ export class PortfolioLeadIntelligenceService
             lead_cursor.analyzed_through IS NULL
             OR lead_cursor.updated_at <= ${cooldownBefore}
           )
+          AND (lead_cursor.retry_watermark IS DISTINCT FROM c.last_inbound_at OR lead_cursor.retry_count < 3)
           AND (lead_cursor.claimed_at IS NULL OR lead_cursor.claimed_at < ${leaseBefore})
+          AND (lead_cursor.retry_watermark IS DISTINCT FROM c.last_inbound_at OR lead_cursor.claimed_at IS NULL OR lead_cursor.retry_count < 2 OR lead_cursor.claimed_at < ${new Date(now.getTime() - 2 * leaseMs)})
+          AND NOT EXISTS (SELECT 1 FROM portfolio_lead_analysis_cursors blocked WHERE blocked.provider_blocked_until > ${now})
         ORDER BY c.last_inbound_at ASC, c.id ASC
         LIMIT 12
       `;
       for (const candidate of candidates) {
         try {
           await this.process(candidate, now, leaseBefore);
+          if (now.getTime() < this.providerBlockedUntil) break;
         } catch (error) {
           this.logger.warn(
             {
@@ -307,16 +312,28 @@ export class PortfolioLeadIntelligenceService
       { conversationId: string }[]
     >`
       INSERT INTO portfolio_lead_analysis_cursors
-        (clinic_id, conversation_id, claimed_at, updated_at)
-      VALUES (${clinicId}::uuid, ${conversationId}::uuid, ${now}, ${now})
+        (clinic_id, conversation_id, claimed_at, updated_at, retry_watermark, retry_count)
+      SELECT ${clinicId}::uuid, ${conversationId}::uuid, ${now}, ${now}, ${lastInboundAt}, 1
+      WHERE NOT EXISTS (SELECT 1 FROM portfolio_lead_analysis_cursors blocked WHERE blocked.provider_blocked_until > ${now})
+        AND EXISTS (SELECT 1 FROM conversations c WHERE c.clinic_id = ${clinicId}::uuid AND c.id = ${conversationId}::uuid AND c.last_inbound_at = ${lastInboundAt})
       ON CONFLICT (clinic_id, conversation_id) DO UPDATE
-        SET claimed_at = EXCLUDED.claimed_at, updated_at = EXCLUDED.updated_at
+        SET claimed_at = EXCLUDED.claimed_at, updated_at = EXCLUDED.updated_at,
+          retry_count = CASE WHEN portfolio_lead_analysis_cursors.retry_watermark = EXCLUDED.retry_watermark THEN portfolio_lead_analysis_cursors.retry_count + 1 ELSE 1 END,
+          retry_watermark = EXCLUDED.retry_watermark
       WHERE (
         portfolio_lead_analysis_cursors.claimed_at IS NULL
         OR portfolio_lead_analysis_cursors.claimed_at < ${leaseBefore}
       ) AND (
         portfolio_lead_analysis_cursors.analyzed_through IS NULL
         OR portfolio_lead_analysis_cursors.analyzed_through < ${lastInboundAt}
+      ) AND (
+        portfolio_lead_analysis_cursors.retry_watermark IS DISTINCT FROM ${lastInboundAt}
+        OR portfolio_lead_analysis_cursors.retry_count < 3
+      ) AND (
+        portfolio_lead_analysis_cursors.retry_watermark IS DISTINCT FROM ${lastInboundAt}
+        OR portfolio_lead_analysis_cursors.claimed_at IS NULL
+        OR portfolio_lead_analysis_cursors.retry_count < 2
+        OR portfolio_lead_analysis_cursors.claimed_at < ${new Date(2 * leaseBefore.getTime() - now.getTime())}
       )
       RETURNING conversation_id AS "conversationId"
     `;
@@ -354,7 +371,7 @@ export class PortfolioLeadIntelligenceService
       !assistant?.aiEnabled ||
       !assistant.leadAnalysisEnabled ||
       !assistant.leadAnalysisEnabledAt ||
-      !conversation.lastInboundAt ||
+      conversation.lastInboundAt?.getTime() !== lastInboundAt.getTime() ||
       conversation.patient.memoryEpoch !== candidate.memoryEpoch
     )
       return;
@@ -426,14 +443,14 @@ export class PortfolioLeadIntelligenceService
     );
     const verifier = groq ? portfolioAiSetting('verifier', read) : model;
     if (!verifier) return;
-    const extractionTokens = groq ? 768 : 330;
+    const extractionTokens = 1200;
     const verificationTokens = groq ? 512 : 55;
     const attempt = await reservePortfolioAiAttempt(
       this.database.client,
       clinicId,
       conversationId,
       'LEAD_ANALYSIS',
-      groq ? extractionTokens + verificationTokens : undefined,
+      extractionTokens + verificationTokens,
     );
     if (!attempt) return;
     const usage: PortfolioAiUsage = {
@@ -445,10 +462,12 @@ export class PortfolioLeadIntelligenceService
       providerCostCredits: 0,
     };
     let valid = false;
+    const providerFailure = { paymentRequired: false };
     try {
       const report: NonNullable<
         Parameters<typeof requestStructuredAnswer>[7]
       > = (call) => {
+        if (call.httpStatus === 402) providerFailure.paymentRequired = true;
         if (call.dispatched !== false) usage.providerCalls += 1;
         if (call.stage === 'portfolio_lead_extraction') {
           usage.generationOutcome = call.outcome;
@@ -518,6 +537,20 @@ export class PortfolioLeadIntelligenceService
       valid = true;
       usage.replyOutcome = 'verified';
     } finally {
+      if (providerFailure.paymentRequired) {
+        const blockedUntil = new Date(
+          Math.max(Date.now(), now.getTime()) + 15 * 60_000,
+        );
+        this.providerBlockedUntil = blockedUntil.getTime();
+        try {
+          await this.database.client.portfolioLeadAnalysisCursor.updateMany({
+            where: { clinicId, conversationId, claimedAt: now },
+            data: { providerBlockedUntil: blockedUntil },
+          });
+        } catch {
+          this.logger.warn('Could not persist lead-provider cooldown');
+        }
+      }
       if (!valid) usage.replyOutcome ??= 'generation_unusable';
       await finishPortfolioAiAttempt(
         this.database.client,

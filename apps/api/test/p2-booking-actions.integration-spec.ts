@@ -1,6 +1,7 @@
 import { Prisma } from '@clinic/database';
 import {
   defaultDeferredAcknowledgement,
+  mediaDeferredAcknowledgement,
   deferredAcknowledgementSchema,
 } from '../src/portfolio/turns/turn-deferred-acknowledgement.js';
 import { eraseContactMemory } from '../src/portfolio/turns/memory-store.js';
@@ -489,6 +490,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
   async function ingestAndProcessTurn(
     business: Awaited<ReturnType<typeof setupBusiness>>,
     text: string,
+    attachment = false,
   ) {
     const eventId = `wamid.in.${randomUUID()}`;
     const previousJobs = new Set(outboundQueue.jobs.keys());
@@ -505,11 +507,19 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
                   {
                     from: business.customerPhone.replace(/^\+/, ''),
                     id: eventId,
-                    text: { body: text },
+                    ...(attachment
+                      ? {
+                          image: {
+                            id: 'fixture-media-id',
+                            mime_type: 'image/jpeg',
+                            sha256: 'fixture-digest',
+                          },
+                        }
+                      : { text: { body: text } }),
                     // Model a later provider second: a customer cannot select
                     // an offer whose send starts after this input timestamp.
                     timestamp: Math.ceil(Date.now() / 1_000).toString(),
-                    type: 'text',
+                    type: attachment ? 'image' : 'text',
                   },
                 ],
               },
@@ -1498,6 +1508,56 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     await app.get(OutboundMessageProcessor).process(job);
     expect(metaHttp.requests).toHaveLength(1);
     expect(provider).toHaveBeenCalledTimes(1);
+  });
+
+  it('acknowledges media without calling AI and creates an owner task', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const provider = stubOpenRouter(() => {
+      throw new Error('Media must not be sent to the text model');
+    });
+    const result = await ingestAndProcessTurn(biz, '', true);
+    const reply = must(result.outbound);
+    expect(reply.textBody).toBe(mediaDeferredAcknowledgement);
+    const turn = await db.client.conversationTurn.findFirstOrThrow({
+      where: { clinicId: biz.clinicId, conversationId: result.conversationId },
+    });
+    expect(turn.status).toBe('DEFERRED');
+    expect(
+      await db.client.portfolioTask.findUnique({ where: { id: turn.id } }),
+    ).toMatchObject({ clinicId: biz.clinicId });
+    await app
+      .get(OutboundMessageProcessor)
+      .process(must(outboundQueue.jobs.get(reply.id)));
+    expect(metaHttp.requests).toHaveLength(1);
+    expect(provider).not.toHaveBeenCalled();
+  });
+
+  it('suppresses a second terminal credit-failure reply within ten minutes but keeps the owner task', async () => {
+    const biz = await setupBusiness({ mode: 'INSTANT' });
+    const provider = stubOpenRouter(() => {
+      throw new Error('Unexpected provider response');
+    });
+    provider.mockImplementation(() =>
+      Promise.resolve(new Response('{}', { status: 402 })),
+    );
+    const first = await ingestAndProcessTurn(biz, 'Please check our project');
+    await app
+      .get(OutboundMessageProcessor)
+      .process(must(outboundQueue.jobs.get(must(first.outbound).id)));
+    const second = await ingestAndProcessTurn(biz, 'Any update on my project?');
+    expect(second.outbound).toBeNull();
+    const turns = await db.client.conversationTurn.findMany({
+      where: { clinicId: biz.clinicId, conversationId: first.conversationId },
+      select: { id: true, status: true },
+    });
+    expect(turns).toHaveLength(2);
+    expect(turns.every((turn) => turn.status === 'DEFERRED')).toBe(true);
+    expect(
+      await db.client.portfolioTask.count({
+        where: { id: { in: turns.map((turn) => turn.id) } },
+      }),
+    ).toBe(2);
+    expect(metaHttp.requests).toHaveLength(1);
   });
 
   it.each([503, 429])(
@@ -2715,8 +2775,13 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       }
       if (schemaName === 'portfolio_turn_composition') {
         const action = must(input.actionResults?.[0]);
-        expect(action.status).toBe('PENDING_OWNER_APPROVAL');
+        expect(action.status).toBe(
+          rejectFalseConfirm
+            ? 'PENDING_OWNER_APPROVAL'
+            : 'ALREADY_BOOKED_BY_CUSTOMER',
+        );
         expect(action.confirmed).toBe(false);
+        if (!rejectFalseConfirm) expect(action.existingStatus).toBe('PENDING');
         const localDate = must(action.localDate);
         const localStart = must(action.localStart);
         return {
@@ -2748,6 +2813,13 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     });
     expect(pendingMeetings).toHaveLength(1);
     expect(pendingMeetings[0]?.status).toBe('PENDING');
+    const slots = await app.get(PortfolioMeetingsService).slots(biz.clinicId, {
+      meetingTypeId: biz.typeId,
+      date: day,
+    });
+    expect(slots).not.toContain(
+      must(pendingMeetings[0]).startsAt.toISOString(),
+    );
 
     rejectFalseConfirm = false;
     const turn3 = await ingestAndProcessTurn(biz, 'Please book first slot');
@@ -2758,6 +2830,11 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     expect(reply.type === 'TEXT' ? reply.text : '').toContain(
       'pending owner approval',
     );
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId },
+      }),
+    ).toBe(1);
     expect(
       await db.client.portfolioMeeting.count({
         where: { clinicId: biz.clinicId, status: 'CONFIRMED' },
@@ -3251,13 +3328,20 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       if (schemaName === 'portfolio_turn_composition') {
         const action = must(input.actionResults?.[0]);
         expect(action.status).toBe('SLOT_UNAVAILABLE');
+        const alternatives = must(input.readResults?.[0]);
+        expect(alternatives.segmentId).toBe('s-book');
+        expect(alternatives.slots).not.toContain(capturedSlotStartsAt);
+        expect(alternatives.localSlots.length).toBeGreaterThan(0);
         return {
           units: [
             {
               id: 'u-book',
               spanIds: [bookSpan.id],
-              evidenceIds: [action.evidenceId],
-              text: 'Sorry, that Consultation slot is no longer available.',
+              evidenceIds: [action.evidenceId, alternatives.evidenceId],
+              offeredSlotRefs: alternatives.localSlots
+                .slice(0, 2)
+                .map((slot) => must(slot.slotRef)),
+              text: 'Sorry, that Consultation slot is no longer available. Here are other times.',
             },
             {
               id: 'u-faq',

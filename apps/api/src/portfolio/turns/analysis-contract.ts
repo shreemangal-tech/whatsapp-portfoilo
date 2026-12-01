@@ -222,7 +222,12 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
       const input = action.input;
       const source = known.currentSourceRanges.get(input.sourceSpanId);
       if (!source || !anchored(input.sourceSpanId)) return false;
-      const resolved = resolveSourceQuote(input.quote, input.messageId, source);
+      const resolved = resolveSourceQuote(
+        input.quote,
+        input.messageId,
+        source,
+        { startUtf16: input.startUtf16, endUtf16: input.endUtf16 },
+      );
       if (!resolved) return false;
       // Zod parsed a separate proposal object. Normalize before semantic review;
       // never alter the raw response, source, quote, field or authorization.

@@ -50,6 +50,7 @@ export const bookingActionResultSchema = z.strictObject({
     'READY',
     'CONFIRMED',
     'PENDING_OWNER_APPROVAL',
+    'ALREADY_BOOKED_BY_CUSTOMER',
     'CANCELLED',
     'RESCHEDULED',
     'SLOT_UNAVAILABLE',
@@ -59,6 +60,7 @@ export const bookingActionResultSchema = z.strictObject({
   ]),
   meetingId: z.uuid().optional(),
   previousMeetingId: z.uuid().optional(),
+  existingStatus: z.enum(['CONFIRMED', 'PENDING']).optional(),
   meetingTypeId: z.uuid().optional(),
   meetingTypeName: z.string().min(1).optional(),
   startsAt: z.iso.datetime().optional(),
@@ -71,16 +73,33 @@ export const bookingActionResultSchema = z.strictObject({
 });
 export type BookingActionResult = z.infer<typeof bookingActionResultSchema>;
 
+const bookingActionEvidenceSchema = bookingActionResultSchema.omit({
+  evidenceId: true,
+});
+
 function actionEvidenceId(
   clinicId: string,
   value: Omit<BookingActionResult, 'evidenceId'>,
 ): string {
+  // Hash schema-ordered fields at both issuance and validation. This preserves
+  // existing valid receipts and makes new receipts independent of key order.
+  const canonical = bookingActionEvidenceSchema.parse(value);
   return (
     'action:' +
     createHash('sha256')
-      .update(JSON.stringify([clinicId, value]))
+      .update(JSON.stringify([clinicId, canonical]))
       .digest('hex')
   );
+}
+
+export function buildBookingActionResult(
+  clinicId: string,
+  value: Omit<BookingActionResult, 'evidenceId'>,
+): BookingActionResult {
+  return bookingActionResultSchema.parse({
+    evidenceId: actionEvidenceId(clinicId, value),
+    ...value,
+  });
 }
 
 function formatLocal(instant: Date, timezone: string) {
@@ -219,11 +238,7 @@ export async function executeTurnBookingActions(
     const results: BookingActionResult[] = [];
     const buildResult = (
       base: Omit<BookingActionResult, 'evidenceId'>,
-    ): BookingActionResult =>
-      bookingActionResultSchema.parse({
-        evidenceId: actionEvidenceId(scope.clinicId, base),
-        ...base,
-      });
+    ): BookingActionResult => buildBookingActionResult(scope.clinicId, base);
 
     for (const [index, segment] of segments.entries()) {
       const action = segment.action;
@@ -314,6 +329,42 @@ export async function executeTurnBookingActions(
           );
           continue;
         }
+        // Serialize the duplicate check with every meeting mutation for this tenant.
+        await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${scope.clinicId}::uuid FOR UPDATE`;
+        const existing = await tx.portfolioMeeting.findFirst({
+          where: {
+            clinicId: scope.clinicId,
+            customerPhone,
+            startsAt: new Date(slot.startsAt),
+            status: { in: ['CONFIRMED', 'PENDING'] },
+          },
+        });
+        if (
+          existing &&
+          (existing.status === 'CONFIRMED' || existing.status === 'PENDING')
+        ) {
+          const start = formatLocal(existing.startsAt, timezone);
+          const end = formatLocal(existing.endsAt, timezone);
+          results.push(
+            buildResult({
+              turnId: lease.turnId,
+              segmentId: segment.id,
+              capability: 'CONFIRM_BOOKING',
+              status: 'ALREADY_BOOKED_BY_CUSTOMER',
+              existingStatus: existing.status,
+              meetingId: existing.id,
+              meetingTypeId: existing.meetingTypeId,
+              startsAt: existing.startsAt.toISOString(),
+              endsAt: existing.endsAt.toISOString(),
+              timezone,
+              localDate: start.localDate,
+              localStart: start.localTime,
+              localEnd: end.localTime,
+              bookingMode: policy.mode,
+            }),
+          );
+          continue;
+        }
         // Use registered contact data only within the tenant transaction.
         const contact = await tx.patient.findFirst({
           where: {
@@ -356,7 +407,7 @@ export async function executeTurnBookingActions(
                   startsAt: slot.startsAt,
                   idempotencyKey: `v2-confirm:${lease.turnId}:${segment.id}`,
                 },
-                { customerAlreadyNotified: true },
+                { customerAlreadyNotified: true, holdPending: true },
               ),
           );
           if (audit) {
@@ -410,6 +461,8 @@ export async function executeTurnBookingActions(
               meetingTypeId: slot.meetingTypeId,
               meetingTypeName: meetingType.name,
               timezone,
+              localDate: slot.localDate,
+              localStart: slot.localTime,
               bookingMode: policy.mode,
             }),
           );
@@ -628,6 +681,10 @@ export async function executeTurnBookingActions(
               capability: 'RESCHEDULE_BOOKING',
               status: 'SLOT_UNAVAILABLE',
               previousMeetingId: action.input.meetingRef,
+              meetingTypeId: slot.meetingTypeId,
+              localDate: slot.localDate,
+              localStart: slot.localTime,
+              timezone,
               bookingMode: policy.mode,
             }),
           );
@@ -691,10 +748,16 @@ export async function validateBookingActionResults(
       return false;
     seen.add(evidenceId);
     if (
+      rest.status === 'ALREADY_BOOKED_BY_CUSTOMER' &&
+      (!rest.meetingId || !rest.existingStatus)
+    )
+      return false;
+    if (
       rest.meetingId &&
       [
         'CONFIRMED',
         'PENDING_OWNER_APPROVAL',
+        'ALREADY_BOOKED_BY_CUSTOMER',
         'CANCELLED',
         'RESCHEDULED',
       ].includes(rest.status)
@@ -705,11 +768,13 @@ export async function validateBookingActionResults(
       });
       if (!meeting) return false;
       const expectedStatus =
-        rest.status === 'CONFIRMED' || rest.status === 'RESCHEDULED'
-          ? 'CONFIRMED'
-          : rest.status === 'PENDING_OWNER_APPROVAL'
-            ? 'PENDING'
-            : 'CANCELLED';
+        rest.status === 'ALREADY_BOOKED_BY_CUSTOMER'
+          ? rest.existingStatus
+          : rest.status === 'CONFIRMED' || rest.status === 'RESCHEDULED'
+            ? 'CONFIRMED'
+            : rest.status === 'PENDING_OWNER_APPROVAL'
+              ? 'PENDING'
+              : 'CANCELLED';
       if (
         meeting.status !== expectedStatus ||
         (rest.startsAt && meeting.startsAt.toISOString() !== rest.startsAt) ||
@@ -741,7 +806,14 @@ export function bookingActionProjection(result: BookingActionResult) {
   return {
     ...result,
     ...localTimes12h,
-    confirmed: result.status === 'CONFIRMED' || result.status === 'RESCHEDULED',
-    pendingOwnerApproval: result.status === 'PENDING_OWNER_APPROVAL',
+    confirmed:
+      result.status === 'CONFIRMED' ||
+      result.status === 'RESCHEDULED' ||
+      (result.status === 'ALREADY_BOOKED_BY_CUSTOMER' &&
+        result.existingStatus === 'CONFIRMED'),
+    pendingOwnerApproval:
+      result.status === 'PENDING_OWNER_APPROVAL' ||
+      (result.status === 'ALREADY_BOOKED_BY_CUSTOMER' &&
+        result.existingStatus === 'PENDING'),
   };
 }

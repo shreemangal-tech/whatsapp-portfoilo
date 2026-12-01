@@ -186,13 +186,13 @@ describe('Deterministic authorized source quotation resolution', () => {
     },
   );
 
-  it('does not let a model hint disambiguate repeated quotations', () => {
+  it('accepts exact verified offsets for a repeated quotation', () => {
     const segment = proposal('Alice');
     segment.action.input.endUtf16 = 5;
     expect(
       validateAnalysis({ segments: [segment] }, references('Alice and Alice'))
-        .accepted,
-    ).toEqual([]);
+        .accepted[0]?.action.input,
+    ).toMatchObject({ startUtf16: 0, endUtf16: 5, quote: 'Alice' });
   });
 
   it.each([

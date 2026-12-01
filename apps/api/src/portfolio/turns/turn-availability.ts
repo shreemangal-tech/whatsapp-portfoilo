@@ -17,6 +17,7 @@ import {
   calendarOfferChoices,
   type CalendarOffer,
 } from './turn-calendar-offers.js';
+import type { BookingActionResult } from './turn-booking-actions.js';
 import type { ReadyTurnContext } from './turn-model-context.js';
 
 // Evidence still requires a fresh, exact calendar re-read before use.
@@ -61,11 +62,13 @@ export async function readTurnAvailability(
   lease: TurnLease,
   analysis: ReturnType<typeof validateAnalysis>,
   expected: TurnRevision,
+  actionResults: readonly BookingActionResult[] = [],
 ): Promise<AvailabilityRead[]> {
   const requests = analysis.accepted.filter(
     (segment) => segment.action.capability === 'READ_AVAILABILITY',
   );
-  if (!requests.length) return [];
+  const alternatives = collisionAvailabilityRequests(actionResults);
+  if (!requests.length && !alternatives.length) return [];
   return withTenantTransaction(database.client, scope.clinicId, async (tx) => {
     const context = await new ContextBuilder(
       database.client,
@@ -79,13 +82,8 @@ export async function readTurnAvailability(
       !hasBookableTimings(context.bookingConfiguration.policy)
     )
       return [];
-    return readAvailabilityRequests(
-      database,
-      tx,
-      scope,
-      lease,
-      context,
-      requests.flatMap((segment) =>
+    return readAvailabilityRequests(database, tx, scope, lease, context, [
+      ...requests.flatMap((segment) =>
         segment.action.capability === 'READ_AVAILABILITY'
           ? [
               {
@@ -96,8 +94,28 @@ export async function readTurnAvailability(
             ]
           : [],
       ),
-    );
+      ...alternatives,
+    ]);
   });
+}
+
+/** Derive alternative reads solely from committed, server-generated collision results. */
+export function collisionAvailabilityRequests(
+  results: readonly BookingActionResult[],
+): AvailabilityRequest[] {
+  return results.flatMap((result) =>
+    result.status === 'SLOT_UNAVAILABLE' &&
+    result.meetingTypeId &&
+    result.localDate
+      ? [
+          {
+            segmentId: result.segmentId,
+            meetingTypeId: result.meetingTypeId,
+            date: result.localDate,
+          },
+        ]
+      : [],
+  );
 }
 
 /** Internal non-mutating calendar operation; never restores an action receipt.
