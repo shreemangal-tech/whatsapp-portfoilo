@@ -300,6 +300,7 @@ export class PortfolioMeetingsService {
     options: {
       customerAlreadyNotified?: boolean;
       ownerConfirmed?: boolean;
+      holdPending?: boolean;
     } = {},
   ) {
     return this.createInTransaction(tx, clinicId, raw, options);
@@ -312,6 +313,7 @@ export class PortfolioMeetingsService {
     options: {
       customerAlreadyNotified?: boolean;
       ownerConfirmed?: boolean;
+      holdPending?: boolean;
       replaces?: PortfolioMeetingModel;
     },
   ) {
@@ -384,7 +386,9 @@ export class PortfolioMeetingsService {
       const collision = await tx.portfolioMeeting.findFirst({
         where: {
           clinicId,
-          status: 'CONFIRMED',
+          status: options.holdPending
+            ? { in: ['CONFIRMED', 'PENDING'] }
+            : 'CONFIRMED',
           ...(options.replaces ? { id: { not: options.replaces.id } } : {}),
           reservedStartsAt: { lt: reservedEndsAt },
           reservedEndsAt: { gt: reservedStartsAt },

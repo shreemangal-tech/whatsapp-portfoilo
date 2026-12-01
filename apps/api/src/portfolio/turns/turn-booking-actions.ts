@@ -394,7 +394,7 @@ export async function executeTurnBookingActions(
                   startsAt: slot.startsAt,
                   idempotencyKey: `v2-confirm:${lease.turnId}:${segment.id}`,
                 },
-                { customerAlreadyNotified: true },
+                { customerAlreadyNotified: true, holdPending: true },
               ),
           );
           if (audit) {

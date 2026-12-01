@@ -271,6 +271,7 @@ export class PortfolioLeadIntelligenceService
           )
           AND (lead_cursor.retry_watermark IS DISTINCT FROM c.last_inbound_at OR lead_cursor.retry_count < 3)
           AND (lead_cursor.claimed_at IS NULL OR lead_cursor.claimed_at < ${leaseBefore})
+          AND (lead_cursor.retry_watermark IS DISTINCT FROM c.last_inbound_at OR lead_cursor.claimed_at IS NULL OR lead_cursor.retry_count < 2 OR lead_cursor.claimed_at < ${new Date(now.getTime() - 2 * leaseMs)})
           AND NOT EXISTS (SELECT 1 FROM portfolio_lead_analysis_cursors blocked WHERE blocked.provider_blocked_until > ${now})
         ORDER BY c.last_inbound_at ASC, c.id ASC
         LIMIT 12
@@ -314,6 +315,7 @@ export class PortfolioLeadIntelligenceService
         (clinic_id, conversation_id, claimed_at, updated_at, retry_watermark, retry_count)
       SELECT ${clinicId}::uuid, ${conversationId}::uuid, ${now}, ${now}, ${lastInboundAt}, 1
       WHERE NOT EXISTS (SELECT 1 FROM portfolio_lead_analysis_cursors blocked WHERE blocked.provider_blocked_until > ${now})
+        AND EXISTS (SELECT 1 FROM conversations c WHERE c.clinic_id = ${clinicId}::uuid AND c.id = ${conversationId}::uuid AND c.last_inbound_at = ${lastInboundAt})
       ON CONFLICT (clinic_id, conversation_id) DO UPDATE
         SET claimed_at = EXCLUDED.claimed_at, updated_at = EXCLUDED.updated_at,
           retry_count = CASE WHEN portfolio_lead_analysis_cursors.retry_watermark = EXCLUDED.retry_watermark THEN portfolio_lead_analysis_cursors.retry_count + 1 ELSE 1 END,
@@ -327,6 +329,11 @@ export class PortfolioLeadIntelligenceService
       ) AND (
         portfolio_lead_analysis_cursors.retry_watermark IS DISTINCT FROM ${lastInboundAt}
         OR portfolio_lead_analysis_cursors.retry_count < 3
+      ) AND (
+        portfolio_lead_analysis_cursors.retry_watermark IS DISTINCT FROM ${lastInboundAt}
+        OR portfolio_lead_analysis_cursors.claimed_at IS NULL
+        OR portfolio_lead_analysis_cursors.retry_count < 2
+        OR portfolio_lead_analysis_cursors.claimed_at < ${new Date(2 * leaseBefore.getTime() - now.getTime())}
       )
       RETURNING conversation_id AS "conversationId"
     `;
@@ -365,6 +372,7 @@ export class PortfolioLeadIntelligenceService
       !assistant.leadAnalysisEnabled ||
       !assistant.leadAnalysisEnabledAt ||
       !conversation.lastInboundAt ||
+      conversation.lastInboundAt.getTime() !== lastInboundAt.getTime() ||
       conversation.patient.memoryEpoch !== candidate.memoryEpoch
     )
       return;
@@ -443,7 +451,7 @@ export class PortfolioLeadIntelligenceService
       clinicId,
       conversationId,
       'LEAD_ANALYSIS',
-      groq ? extractionTokens + verificationTokens : undefined,
+      extractionTokens + verificationTokens,
     );
     if (!attempt) return;
     const usage: PortfolioAiUsage = {
@@ -535,10 +543,14 @@ export class PortfolioLeadIntelligenceService
           Math.max(Date.now(), now.getTime()) + 15 * 60_000,
         );
         this.providerBlockedUntil = blockedUntil.getTime();
-        await this.database.client.portfolioLeadAnalysisCursor.updateMany({
-          where: { clinicId, conversationId, claimedAt: now },
-          data: { providerBlockedUntil: blockedUntil },
-        });
+        try {
+          await this.database.client.portfolioLeadAnalysisCursor.updateMany({
+            where: { clinicId, conversationId, claimedAt: now },
+            data: { providerBlockedUntil: blockedUntil },
+          });
+        } catch {
+          this.logger.warn('Could not persist lead-provider cooldown');
+        }
       }
       if (!valid) usage.replyOutcome ??= 'generation_unusable';
       await finishPortfolioAiAttempt(
