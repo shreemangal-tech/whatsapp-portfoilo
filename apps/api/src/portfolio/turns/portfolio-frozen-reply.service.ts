@@ -98,7 +98,7 @@ export class PortfolioFrozenReplyService {
       )
         return false;
       await lockTurnLane(tx, scope);
-      const current = await deferredAcknowledgementPolicy(tx, scope);
+      const current = await deferredAcknowledgementPolicy(tx, scope, { turnId: link.turnId });
       if (
         current?.text !== text ||
         current.automationRevision !== plan.data.automationRevision ||

@@ -664,7 +664,7 @@ export class PortfolioTurnProcessorService {
         });
         const acknowledgement =
           !ownerRequest && admitted > 0
-            ? await deferredAcknowledgementPolicy(tx, scope, { checkCooldown: true })
+            ? await deferredAcknowledgementPolicy(tx, scope, { checkCooldown: true, turnId: lease.turnId })
             : null;
         const fallback = acknowledgement
           ? await this.outbound.stageAutomationMessage(tx, {

@@ -1630,6 +1630,9 @@ model PortfolioLeadAnalysisCursor {
   clinicId       String    @map("clinic_id") @db.Uuid
   conversationId String    @map("conversation_id") @db.Uuid
   analyzedThrough DateTime? @map("analyzed_through") @db.Timestamptz(3)
+  retryWatermark DateTime? @map("retry_watermark") @db.Timestamptz(3)
+  retryCount Int @default(0) @map("retry_count")
+  providerBlockedUntil DateTime? @map("provider_blocked_until") @db.Timestamptz(3)
   claimedAt       DateTime? @map("claimed_at") @db.Timestamptz(3)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
