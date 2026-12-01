@@ -73,16 +73,33 @@ export const bookingActionResultSchema = z.strictObject({
 });
 export type BookingActionResult = z.infer<typeof bookingActionResultSchema>;
 
+const bookingActionEvidenceSchema = bookingActionResultSchema.omit({
+  evidenceId: true,
+});
+
 function actionEvidenceId(
   clinicId: string,
   value: Omit<BookingActionResult, 'evidenceId'>,
 ): string {
+  // Hash schema-ordered fields at both issuance and validation. This preserves
+  // existing valid receipts and makes new receipts independent of key order.
+  const canonical = bookingActionEvidenceSchema.parse(value);
   return (
     'action:' +
     createHash('sha256')
-      .update(JSON.stringify([clinicId, value]))
+      .update(JSON.stringify([clinicId, canonical]))
       .digest('hex')
   );
+}
+
+export function buildBookingActionResult(
+  clinicId: string,
+  value: Omit<BookingActionResult, 'evidenceId'>,
+): BookingActionResult {
+  return bookingActionResultSchema.parse({
+    evidenceId: actionEvidenceId(clinicId, value),
+    ...value,
+  });
 }
 
 function formatLocal(instant: Date, timezone: string) {
@@ -222,10 +239,7 @@ export async function executeTurnBookingActions(
     const buildResult = (
       base: Omit<BookingActionResult, 'evidenceId'>,
     ): BookingActionResult =>
-      bookingActionResultSchema.parse({
-        evidenceId: actionEvidenceId(scope.clinicId, base),
-        ...base,
-      });
+      buildBookingActionResult(scope.clinicId, base);
 
     for (const [index, segment] of segments.entries()) {
       const action = segment.action;
@@ -734,6 +748,11 @@ export async function validateBookingActionResults(
     )
       return false;
     seen.add(evidenceId);
+    if (
+      rest.status === 'ALREADY_BOOKED_BY_CUSTOMER' &&
+      (!rest.meetingId || !rest.existingStatus)
+    )
+      return false;
     if (
       rest.meetingId &&
       [
