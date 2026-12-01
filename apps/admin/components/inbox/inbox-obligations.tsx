@@ -326,6 +326,7 @@ function ResolveRequest({
         variant="contained"
         color="primary"
         size="small"
+        style={{ transition: 'none' }}
         disabled={
           pending ||
           !confirmed ||

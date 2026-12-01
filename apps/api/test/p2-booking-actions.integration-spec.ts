@@ -1892,7 +1892,8 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       biz,
       'I do not want to book a meeting.',
     );
-    if (outbound) expect(outbound.textBody).toBe(defaultDeferredAcknowledgement);
+    if (outbound)
+      expect(outbound.textBody).toBe(defaultDeferredAcknowledgement);
     const conv = await db.client.conversation.findUniqueOrThrow({
       where: { id: conversationId },
       select: { botContextJson: true },
