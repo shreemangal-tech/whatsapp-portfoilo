@@ -456,23 +456,25 @@ describe('PostgreSQL leads and background analysis', () => {
 
   it('pauses background lead calls across restarted workers for fifteen minutes on 402', async () => {
     const f = await fixture();
-    const provider = vi.fn(async () =>
-      new Response(
-        JSON.stringify({ error: { message: 'Insufficient credits' } }),
-        { status: 402 },
-      ),
+    const provider = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { message: 'Insufficient credits' } }),
+          { status: 402 },
+        ),
     );
     vi.stubGlobal('fetch', provider);
     await f.service().reconcile(f.now);
     expect(provider).toHaveBeenCalledTimes(1);
-    const cursor = await db.client.portfolioLeadAnalysisCursor.findUniqueOrThrow({
-      where: {
-        clinicId_conversationId: {
-          clinicId: f.business.id,
-          conversationId: f.conversation.id,
+    const cursor =
+      await db.client.portfolioLeadAnalysisCursor.findUniqueOrThrow({
+        where: {
+          clinicId_conversationId: {
+            clinicId: f.business.id,
+            conversationId: f.conversation.id,
+          },
         },
-      },
-    });
+      });
     expect(cursor.providerBlockedUntil?.getTime()).toBeGreaterThanOrEqual(
       f.now.getTime() + 15 * 60_000,
     );

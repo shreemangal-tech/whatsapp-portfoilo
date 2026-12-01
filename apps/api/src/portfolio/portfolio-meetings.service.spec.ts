@@ -314,12 +314,54 @@ describe('Single-owner portfolio meetings (code-only tests)', () => {
   it('hides pending and confirmed reservations when reading slots', async () => {
     const { service, client } = setup();
     const date = '2026-12-02';
-    client.portfolioCalendar.findUnique.mockResolvedValueOnce({ policyJson: { businessId: clinicId, mode: 'OWNER_APPROVAL', timezone: 'UTC', bufferBeforeMinutes: 0, bufferAfterMinutes: 0, minimumNoticeMinutes: 0, maximumAdvanceDays: 60, meetingTypes: [{ id: meeting.meetingTypeId, name: 'Consultation', durationMinutes: 30, active: true }], weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, windows: [{ startMinute: 540, endMinute: 1020 }], breaks: [] })), closedDates: [], updatedAt: new Date().toISOString() } });
-    client.portfolioMeeting.findMany.mockResolvedValueOnce([{ reservedStartsAt: new Date(date + 'T13:00:00Z'), reservedEndsAt: new Date(date + 'T13:30:00Z') }]);
-    const slots = await service.slots(clinicId, { meetingTypeId: meeting.meetingTypeId, date }, undefined, new Date(date + 'T08:00:00Z'));
+    client.portfolioCalendar.findUnique.mockResolvedValueOnce({
+      policyJson: {
+        businessId: clinicId,
+        mode: 'OWNER_APPROVAL',
+        timezone: 'UTC',
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
+        minimumNoticeMinutes: 0,
+        maximumAdvanceDays: 60,
+        meetingTypes: [
+          {
+            id: meeting.meetingTypeId,
+            name: 'Consultation',
+            durationMinutes: 30,
+            active: true,
+          },
+        ],
+        weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
+          weekday,
+          windows: [{ startMinute: 540, endMinute: 1020 }],
+          breaks: [],
+        })),
+        closedDates: [],
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    client.portfolioMeeting.findMany.mockResolvedValueOnce([
+      {
+        reservedStartsAt: new Date(date + 'T13:00:00Z'),
+        reservedEndsAt: new Date(date + 'T13:30:00Z'),
+      },
+    ]);
+    const slots = await service.slots(
+      clinicId,
+      { meetingTypeId: meeting.meetingTypeId, date },
+      undefined,
+      new Date(date + 'T08:00:00Z'),
+    );
     expect(slots).not.toContain(date + 'T13:00:00.000Z');
     expect(slots).toContain(date + 'T15:00:00.000Z');
-    expect(client.portfolioMeeting.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ clinicId, status: { in: ['CONFIRMED', 'PENDING'] } }) }));
+    expect(client.portfolioMeeting.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          clinicId,
+          status: { in: ['CONFIRMED', 'PENDING'] },
+        }),
+      }),
+    );
   });
 
   it('returns no available slots until a calendar is configured', async () => {

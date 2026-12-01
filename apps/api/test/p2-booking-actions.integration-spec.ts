@@ -508,7 +508,13 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
                     from: business.customerPhone.replace(/^\+/, ''),
                     id: eventId,
                     ...(attachment
-                      ? { image: { id: 'fixture-media-id', mime_type: 'image/jpeg', sha256: 'fixture-digest' } }
+                      ? {
+                          image: {
+                            id: 'fixture-media-id',
+                            mime_type: 'image/jpeg',
+                            sha256: 'fixture-digest',
+                          },
+                        }
                       : { text: { body: text } }),
                     // Model a later provider second: a customer cannot select
                     // an offer whose send starts after this input timestamp.
@@ -1519,9 +1525,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     expect(
       await db.client.portfolioTask.findUnique({ where: { id: turn.id } }),
     ).toMatchObject({ clinicId: biz.clinicId });
-    await app.get(OutboundMessageProcessor).process(
-      must(outboundQueue.jobs.get(reply.id)),
-    );
+    await app
+      .get(OutboundMessageProcessor)
+      .process(must(outboundQueue.jobs.get(reply.id)));
     expect(metaHttp.requests).toHaveLength(1);
     expect(provider).not.toHaveBeenCalled();
   });
@@ -1531,11 +1537,13 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     const provider = stubOpenRouter(() => {
       throw new Error('Unexpected provider response');
     });
-    provider.mockImplementation(async () => new Response('{}', { status: 402 }));
-    const first = await ingestAndProcessTurn(biz, 'Please check our project');
-    await app.get(OutboundMessageProcessor).process(
-      must(outboundQueue.jobs.get(must(first.outbound).id)),
+    provider.mockImplementation(
+      async () => new Response('{}', { status: 402 }),
     );
+    const first = await ingestAndProcessTurn(biz, 'Please check our project');
+    await app
+      .get(OutboundMessageProcessor)
+      .process(must(outboundQueue.jobs.get(must(first.outbound).id)));
     const second = await ingestAndProcessTurn(biz, 'Any update on my project?');
     expect(second.outbound).toBeNull();
     const turns = await db.client.conversationTurn.findMany({
@@ -2768,7 +2776,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       if (schemaName === 'portfolio_turn_composition') {
         const action = must(input.actionResults?.[0]);
         expect(action.status).toBe(
-          rejectFalseConfirm ? 'PENDING_OWNER_APPROVAL' : 'ALREADY_BOOKED_BY_CUSTOMER',
+          rejectFalseConfirm
+            ? 'PENDING_OWNER_APPROVAL'
+            : 'ALREADY_BOOKED_BY_CUSTOMER',
         );
         expect(action.confirmed).toBe(false);
         if (!rejectFalseConfirm) expect(action.existingStatus).toBe('PENDING');
@@ -2807,7 +2817,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
       meetingTypeId: biz.typeId,
       date: day,
     });
-    expect(slots).not.toContain(must(pendingMeetings[0]).startsAt.toISOString());
+    expect(slots).not.toContain(
+      must(pendingMeetings[0]).startsAt.toISOString(),
+    );
 
     rejectFalseConfirm = false;
     const turn3 = await ingestAndProcessTurn(biz, 'Please book first slot');
@@ -2818,7 +2830,11 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     expect(reply.type === 'TEXT' ? reply.text : '').toContain(
       'pending owner approval',
     );
-    expect(await db.client.portfolioMeeting.count({ where: { clinicId: biz.clinicId } })).toBe(1);
+    expect(
+      await db.client.portfolioMeeting.count({
+        where: { clinicId: biz.clinicId },
+      }),
+    ).toBe(1);
     expect(
       await db.client.portfolioMeeting.count({
         where: { clinicId: biz.clinicId, status: 'CONFIRMED' },
@@ -3322,7 +3338,9 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
               id: 'u-book',
               spanIds: [bookSpan.id],
               evidenceIds: [action.evidenceId, alternatives.evidenceId],
-              offeredSlotRefs: alternatives.localSlots.slice(0, 2).map((slot) => must(slot.slotRef)),
+              offeredSlotRefs: alternatives.localSlots
+                .slice(0, 2)
+                .map((slot) => must(slot.slotRef)),
               text: 'Sorry, that Consultation slot is no longer available. Here are other times.',
             },
             {
