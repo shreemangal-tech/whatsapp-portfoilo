@@ -236,8 +236,6 @@ export class OutboundMessageService {
       if (rawInput.portfolioOwnerHandoffSource && !verifiedOwnerHandoff) {
         throw new OutboundMessageError('BUSINESS_HANDOFF_SOURCE_INVALID');
       }
-      if (conversation.mode !== 'BOT' && !verifiedOwnerHandoff)
-        throw new OutboundMessageError('BUSINESS_DIRECT_REPLY_STALE');
       const enabledAnswers = z
         .array(businessAssistantItemSchema)
         .safeParse(assistant?.itemsJson);
@@ -256,6 +254,14 @@ export class OutboundMessageService {
       ) {
         throw new OutboundMessageError('BUSINESS_DYNAMIC_REPLY_REQUIRED');
       }
+      // Preserve the offline FAILED record for the owner to review, never a send.
+      if (
+        conversation.mode !== 'BOT' &&
+        !verifiedOwnerHandoff &&
+        (connection?.connectionStatus === 'CONNECTED' ||
+          !persistWhenConnectionUnavailable)
+      )
+        throw new OutboundMessageError('BUSINESS_DIRECT_REPLY_STALE');
       authorizedDirectPortfolioReply = true;
       // Bind a queued direct reply to the exact owner settings it was checked
       // against. The outbound worker must compare this before sending, since

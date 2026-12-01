@@ -1,4 +1,7 @@
-import { defaultDeferredAcknowledgement } from '../src/portfolio/turns/turn-deferred-acknowledgement.js';
+import {
+  defaultDeferredAcknowledgement,
+  deferredAcknowledgementSchema,
+} from '../src/portfolio/turns/turn-deferred-acknowledgement.js';
 import {
   readTurnAvailability,
   type AvailabilityRead,
@@ -2504,7 +2507,22 @@ describe('WhatsApp webhook verification and deduplication', () => {
             }),
           ).toBe(1);
         }
-        expect(outboundQueue.jobs.size).toBe(before);
+        expect(outboundQueue.jobs.size).toBe(before + (phase === 'ACTIVE' ? 1 : 0));
+        if (phase === 'ACTIVE') {
+          const turn = await database.client.conversationTurn.findUniqueOrThrow({
+            where: { id: recovered.turnId ?? '' },
+          });
+          const plan = deferredAcknowledgementSchema.parse(turn.frozenReplyPlan);
+          expect(plan.text).toBe(defaultDeferredAcknowledgement);
+          expect(outboundQueue.jobs.has(plan.messageId)).toBe(true);
+          const envelope = await database.client.portfolioTurnEnvelope.findUniqueOrThrow({
+            where: { clinicId_messageId: { clinicId, messageId: plan.messageId } },
+            include: { obligations: true, message: true },
+          });
+          expect(envelope.turnId).toBe(recovered.turnId);
+          expect(envelope.obligations).toHaveLength(0);
+          expect(envelope.message.textBody).toBe(defaultDeferredAcknowledgement);
+        }
       } finally {
         await database.client.portfolioAutomationRuntime.delete({
           where: { clinicId },

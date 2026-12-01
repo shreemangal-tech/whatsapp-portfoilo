@@ -1,4 +1,8 @@
-import { defaultDeferredAcknowledgement } from '../src/portfolio/turns/turn-deferred-acknowledgement.js';
+import { Prisma } from '@clinic/database';
+import {
+  defaultDeferredAcknowledgement,
+  deferredAcknowledgementSchema,
+} from '../src/portfolio/turns/turn-deferred-acknowledgement.js';
 import { eraseContactMemory } from '../src/portfolio/turns/memory-store.js';
 import { deferNoticeToActionReply } from '../src/portfolio/turns/turn-delivery-reconciliation.js';
 import { replaySignedMetaInput } from './helpers/signed-meta-replay.js';
@@ -284,6 +288,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     metaHttp.requests.length = 0;
   });
@@ -311,6 +316,54 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
     await db.client.user.deleteMany({ where: { id: { in: userIds } } });
     await app.close();
   });
+
+  // Assert the operational fallback independently of any action result. It
+  // must not resolve a source obligation or impersonate a booking confirmation.
+  async function expectTerminalAcknowledgement(turnId: string) {
+    const turn = await db.client.conversationTurn.findUniqueOrThrow({
+      where: { id: turnId },
+    });
+    expect(turn.status).toBe('DEFERRED');
+    const plan = deferredAcknowledgementSchema.parse(turn.frozenReplyPlan);
+    expect(plan.turnId).toBe(turnId);
+    expect(plan.text).toBe(defaultDeferredAcknowledgement);
+    const envelopes = await db.client.portfolioTurnEnvelope.findMany({
+      where: { turnId },
+      include: { message: true, obligations: true },
+    });
+    expect(envelopes).toHaveLength(1);
+    const envelope = must(envelopes[0]);
+    expect(envelope.messageId).toBe(plan.messageId);
+    expect(envelope.message).toMatchObject({
+      direction: 'OUTBOUND',
+      senderType: 'BOT',
+      textBody: defaultDeferredAcknowledgement,
+      status: 'QUEUED',
+      outboundSendState: 'NOT_STARTED',
+      providerMessageId: null,
+    });
+    expect(envelope.obligations).toHaveLength(0);
+    expect(outboundQueue.jobs.has(envelope.messageId)).toBe(true);
+    return envelope;
+  }
+
+  // These crash fixtures simulate interruption before the terminal transaction.
+  // Only remove the verified, never-dispatched fixture acknowledgement; leave
+  // the actual committed action journal and outstanding obligations untouched.
+  async function recreatePreAcknowledgementCrash(turnId: string) {
+    const envelope = await expectTerminalAcknowledgement(turnId);
+    await db.client.$transaction(async (tx) => {
+      await tx.portfolioTurnEnvelope.deleteMany({
+        where: { turnId, messageId: envelope.messageId },
+      });
+      await tx.message.delete({ where: { id: envelope.messageId } });
+      await tx.conversationTurn.update({
+        where: { id: turnId },
+        data: { status: 'PENDING', frozenReplyPlan: Prisma.DbNull },
+      });
+    });
+    outboundQueue.jobs.delete(envelope.messageId);
+  }
 
   async function setupBusiness(options: {
     mode: 'INSTANT' | 'OWNER_APPROVAL' | 'REQUEST_ONLY';
@@ -3036,18 +3089,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           memoryActionResults: [{ status: 'RECORDED' }],
           actionResults: [{ status: 'NEEDS_CUSTOMER_NAME' }],
         });
-        // Recreate the pre-acknowledgement crash boundary in this fault fixture.
-        // Production never replays a staged acknowledgement automatically.
-        const fallbackId = must(outbound).id;
-        await db.client.portfolioTurnEnvelope.deleteMany({
-          where: { turnId: input.turnId, messageId: fallbackId },
-        });
-        await db.client.message.delete({ where: { id: fallbackId } });
-        outboundQueue.jobs.delete(fallbackId);
-        await db.client.conversationTurn.update({
-          where: { id: input.turnId },
-          data: { status: 'PENDING' },
-        });
+        await recreatePreAcknowledgementCrash(input.turnId);
         await app.get(PortfolioTurnProcessorService).processNext({
           clinicId: biz.clinicId,
           contactId: biz.patientId,
@@ -4322,10 +4364,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
             where: { clinicId: biz.clinicId, customerPhone: biz.customerPhone },
           }),
         ).toBe(twoBookings ? 2 : 1);
-        await db.client.conversationTurn.update({
-          where: { id: lease.turnId },
-          data: { status: 'PENDING' },
-        });
+        await recreatePreAcknowledgementCrash(lease.turnId);
         await processor.processNext(scope);
       }
       await processor.processNext(scope);
@@ -4377,18 +4416,7 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         ).memoryRevision,
       ).toBe(mode === 'erased' ? 2 : 1);
       if (!shouldReply) {
-        expect(
-          await db.client.message.count({
-            where: {
-              clinicId: biz.clinicId,
-              direction: 'OUTBOUND',
-              structuredPayloadJson: {
-                path: ['portfolioTurnId'],
-                equals: lease.turnId,
-              },
-            },
-          }),
-        ).toBe(0);
+        await expectTerminalAcknowledgement(lease.turnId);
         expect(metaHttp.requests).toHaveLength(1);
         const expectedCalls =
           mode === 'rejected'
@@ -5567,7 +5595,8 @@ Check times on ${day}.`,
         await db.client.portfolioTurnEnvelope.count({
           where: { turnId: lease.turnId },
         }),
-      ).toBe(shouldRecover ? 1 : 0);
+      ).toBe(1);
+      if (!shouldRecover) await expectTerminalAcknowledgement(lease.turnId);
       if (shouldRecover) {
         const envelope = await db.client.portfolioTurnEnvelope.findFirstOrThrow(
           { where: { turnId: lease.turnId } },
