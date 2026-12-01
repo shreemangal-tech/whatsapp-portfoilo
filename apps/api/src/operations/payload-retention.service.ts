@@ -31,7 +31,11 @@ export class PayloadRetentionService
   }
 
   onApplicationBootstrap(): void {
-    if (!this.enabled() || this.config.get<string>('QUEUE_WORKERS_ENABLED') !== 'true') return;
+    if (
+      !this.enabled() ||
+      this.config.get<string>('QUEUE_WORKERS_ENABLED') !== 'true'
+    )
+      return;
     void this.run().catch((error: unknown) => {
       this.logger.error({ err: error }, 'Provider payload retention failed');
     });
@@ -49,8 +53,13 @@ export class PayloadRetentionService
 
   async run(clinicId?: string): Promise<PayloadRetentionResult> {
     const cutoff = new Date(Date.now() - this.retentionDays() * DAY_MS);
-    const [webhooks, messages] = await this.database.client.$transaction([
-      this.database.client.webhookEvent.updateMany({
+    const result = await this.database.client.$transaction(async (tx) => {
+      const [lock] = await tx.$queryRaw<{ acquired: boolean }[]>
+        `SELECT pg_try_advisory_xact_lock(hashtextextended('provider-payload-retention', 0)) AS acquired`;
+      if (!lock?.acquired) {
+        return { messagePayloadsRedacted: 0, webhookPayloadsRedacted: 0 };
+      }
+      const webhooks = await tx.webhookEvent.updateMany({
         data: { payloadJson: { retained: false } },
         where: {
           ...(clinicId === undefined ? {} : { clinicId }),
@@ -58,20 +67,21 @@ export class PayloadRetentionService
           NOT: { payloadJson: { equals: { retained: false } } },
           receivedAt: { lt: cutoff },
         },
-      }),
-      this.database.client.message.updateMany({
+      });
+      const messages = await tx.message.updateMany({
         data: { providerPayloadJson: Prisma.DbNull },
         where: {
           ...(clinicId === undefined ? {} : { clinicId }),
           providerPayloadJson: { not: Prisma.DbNull },
           updatedAt: { lt: cutoff },
         },
-      }),
-    ]);
-    return payloadRetentionResultSchema.parse({
-      messagePayloadsRedacted: messages.count,
-      webhookPayloadsRedacted: webhooks.count,
+      });
+      return {
+        messagePayloadsRedacted: messages.count,
+        webhookPayloadsRedacted: webhooks.count,
+      };
     });
+    return payloadRetentionResultSchema.parse(result);
   }
 
   private enabled(): boolean {
