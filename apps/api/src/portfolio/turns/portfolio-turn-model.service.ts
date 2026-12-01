@@ -672,12 +672,11 @@ export class PortfolioTurnModelService {
                 matchingSlotRef: read.requestedTimeCheck.matchingSlotRef
                   ? aliasesByRef.get(read.requestedTimeCheck.matchingSlotRef)
                   : undefined,
-                closestSlotRefs: read.requestedTimeCheck.closestSlotRefs.flatMap(
-                  (ref) => {
+                closestSlotRefs:
+                  read.requestedTimeCheck.closestSlotRefs.flatMap((ref) => {
                     const alias = aliasesByRef.get(ref);
                     return alias ? [alias] : [];
-                  },
-                ),
+                  }),
               },
             }
           : {}),

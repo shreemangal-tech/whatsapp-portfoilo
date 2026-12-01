@@ -36,7 +36,12 @@ describe('Requested local calendar time diagnosis', () => {
     minimumNoticeMinutes: 0,
     maximumAdvanceDays: 60,
     meetingTypes: [
-      { id: meetingTypeId, name: 'Consultation', durationMinutes: 30, active: true },
+      {
+        id: meetingTypeId,
+        name: 'Consultation',
+        durationMinutes: 30,
+        active: true,
+      },
     ],
     weeklyHours: Array.from({ length: 7 }, (_, weekday) => ({
       weekday,
@@ -46,7 +51,12 @@ describe('Requested local calendar time diagnosis', () => {
     closedDates: [],
     updatedAt: now.toISOString(),
   });
-  const request = { segmentId: 'read', meetingTypeId, date, preferredTime: '13:00' };
+  const request = {
+    segmentId: 'read',
+    meetingTypeId,
+    date,
+    preferredTime: '13:00',
+  };
   const slots = [
     '2026-12-02T05:30:00.000Z',
     '2026-12-02T07:15:00.000Z',
@@ -55,20 +65,30 @@ describe('Requested local calendar time diagnosis', () => {
   ];
   function setup() {
     return {
-      patient: { findFirst: vi.fn().mockResolvedValue({ whatsappE164: phone }) },
+      patient: {
+        findFirst: vi.fn().mockResolvedValue({ whatsappE164: phone }),
+      },
       portfolioMeeting: { findFirst: vi.fn().mockResolvedValue(null) },
     };
   }
   it('ranks genuine nearby choices by local time, not UTC strings', () => {
     expect(closestOpenSlots(slots, policy.timezone, '13:00')).toEqual([
-      slots[1], slots[2], slots[3],
+      slots[1],
+      slots[2],
+      slots[3],
     ]);
   });
   it('identifies the exact available slot without creating a reservation', async () => {
     const tx = setup();
     const exact = '2026-12-02T07:30:00.000Z';
     const result = await diagnoseRequestedTime(
-      tx as never, clinicId, contactId, policy, request, [...slots, exact], now,
+      tx as never,
+      clinicId,
+      contactId,
+      policy,
+      request,
+      [...slots, exact],
+      now,
     );
     expect(result).toMatchObject({
       available: true,
@@ -80,9 +100,20 @@ describe('Requested local calendar time diagnosis', () => {
   it('identifies an existing appointment for this contact', async () => {
     const tx = setup();
     tx.portfolioMeeting.findFirst.mockResolvedValueOnce({ id: 'existing' });
-    expect(await diagnoseRequestedTime(
-      tx as never, clinicId, contactId, policy, request, slots, now,
-    )).toMatchObject({ available: false, reason: 'ALREADY_BOOKED_BY_THIS_CUSTOMER' });
+    expect(
+      await diagnoseRequestedTime(
+        tx as never,
+        clinicId,
+        contactId,
+        policy,
+        request,
+        slots,
+        now,
+      ),
+    ).toMatchObject({
+      available: false,
+      reason: 'ALREADY_BOOKED_BY_THIS_CUSTOMER',
+    });
     expect(tx.portfolioMeeting.findFirst).toHaveBeenCalledWith({
       where: {
         clinicId,
@@ -99,7 +130,13 @@ describe('Requested local calendar time diagnosis', () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ customerPhone: '+918888888888' });
     const result = await diagnoseRequestedTime(
-      tx as never, clinicId, contactId, policy, request, slots, now,
+      tx as never,
+      clinicId,
+      contactId,
+      policy,
+      request,
+      slots,
+      now,
     );
     expect(result).toMatchObject({
       reason: 'ALREADY_BOOKED_BY_OTHER',
@@ -110,20 +147,47 @@ describe('Requested local calendar time diagnosis', () => {
   it.each([
     ['08:00', 'OUTSIDE_HOURS'],
     ['13:10', 'NOT_ON_SLOT_GRID'],
-  ])('diagnoses %s without inventing a booking conflict', async (preferredTime, reason) => {
-    const tx = setup();
-    expect(await diagnoseRequestedTime(
-      tx as never, clinicId, contactId, policy, { ...request, preferredTime }, slots, now,
-    )).toMatchObject({ available: false, reason });
-    expect(tx.portfolioMeeting.findFirst).not.toHaveBeenCalled();
-  });
+  ])(
+    'diagnoses %s without inventing a booking conflict',
+    async (preferredTime, reason) => {
+      const tx = setup();
+      expect(
+        await diagnoseRequestedTime(
+          tx as never,
+          clinicId,
+          contactId,
+          policy,
+          { ...request, preferredTime },
+          slots,
+          now,
+        ),
+      ).toMatchObject({ available: false, reason });
+      expect(tx.portfolioMeeting.findFirst).not.toHaveBeenCalled();
+    },
+  );
   it('distinguishes a closed date and a past time', async () => {
     const tx = setup();
-    expect(await diagnoseRequestedTime(
-      tx as never, clinicId, contactId, { ...policy, closedDates: [date] }, request, [], now,
-    )).toMatchObject({ reason: 'CLOSED_DAY' });
-    expect(await diagnoseRequestedTime(
-      tx as never, clinicId, contactId, policy, request, [], new Date('2026-12-03T00:00:00Z'),
-    )).toMatchObject({ reason: 'PAST_OR_NOTICE_WINDOW' });
+    expect(
+      await diagnoseRequestedTime(
+        tx as never,
+        clinicId,
+        contactId,
+        { ...policy, closedDates: [date] },
+        request,
+        [],
+        now,
+      ),
+    ).toMatchObject({ reason: 'CLOSED_DAY' });
+    expect(
+      await diagnoseRequestedTime(
+        tx as never,
+        clinicId,
+        contactId,
+        policy,
+        request,
+        [],
+        new Date('2026-12-03T00:00:00Z'),
+      ),
+    ).toMatchObject({ reason: 'PAST_OR_NOTICE_WINDOW' });
   });
 });

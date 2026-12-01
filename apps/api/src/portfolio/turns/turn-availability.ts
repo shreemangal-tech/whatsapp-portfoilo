@@ -189,7 +189,11 @@ export async function diagnoseRequestedTime(
   const type = policy.meetingTypes.find(
     (item) => item.active && item.id === request.meetingTypeId,
   );
-  const closestStartsAt = closestOpenSlots(slots, policy.timezone, preferredTime);
+  const closestStartsAt = closestOpenSlots(
+    slots,
+    policy.timezone,
+    preferredTime,
+  );
   const result = (
     reason: RequestedTimeCheck['reason'],
     matchingStartsAt?: string,
