@@ -175,7 +175,7 @@ export function closestOpenSlots(
 }
 
 /** Diagnose the requested local time without exposing another customer's data. */
-async function diagnoseRequestedTime(
+export async function diagnoseRequestedTime(
   tx: Prisma.TransactionClient,
   clinicId: string,
   contactId: string,
