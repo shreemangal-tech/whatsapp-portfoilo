@@ -42,6 +42,7 @@ const requestedTimeCheckSchema = z.strictObject({
     'AVAILABLE',
     'ALREADY_BOOKED_BY_OTHER',
     'ALREADY_BOOKED_BY_THIS_CUSTOMER',
+    'OVERLAPS_OWN_APPOINTMENT',
     'OUTSIDE_HOURS',
     'PAST_OR_NOTICE_WINDOW',
     'CLOSED_DAY',
@@ -139,7 +140,8 @@ export function collisionAvailabilityRequests(
             segmentId: result.segmentId,
             meetingTypeId: result.meetingTypeId,
             date: result.localDate,
-            ...(result.localStart && /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(result.localStart)
+            ...(result.localStart &&
+            /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(result.localStart)
               ? { preferredTime: result.localStart }
               : {}),
           },
@@ -220,8 +222,7 @@ async function diagnoseRequestedTime(
     const parts = Object.fromEntries(
       formatter.formatToParts(instant).map((part) => [part.type, part.value]),
     );
-    if (`${parts.year}-${parts.month}-${parts.day}` !== request.date)
-      continue;
+    if (`${parts.year}-${parts.month}-${parts.day}` !== request.date) continue;
     weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(
       parts.weekday ?? '',
     );
@@ -281,11 +282,15 @@ async function diagnoseRequestedTime(
         gt: new Date(startsAt.getTime() - policy.bufferBeforeMinutes * 60_000),
       },
     },
-    select: { id: true },
+    select: { customerPhone: true },
   });
   // A changed calendar between reads must never produce a fabricated reason.
   if (!conflict) throw new Error('TURN_AVAILABILITY_CHANGED');
-  return result('ALREADY_BOOKED_BY_OTHER');
+  return result(
+    conflict.customerPhone === contact.whatsappE164
+      ? 'OVERLAPS_OWN_APPOINTMENT'
+      : 'ALREADY_BOOKED_BY_OTHER',
+  );
 }
 
 /** Internal non-mutating calendar operation; never restores an action receipt.
@@ -471,7 +476,9 @@ export async function validateAvailabilityReads(
         slots,
         now,
       );
-      if (JSON.stringify(diagnosis) !== JSON.stringify(value.requestedTimeCheck))
+      if (
+        JSON.stringify(diagnosis) !== JSON.stringify(value.requestedTimeCheck)
+      )
         return false;
     }
   }
@@ -504,22 +511,20 @@ export function availabilityReadProjection(
   return {
     ...read,
     reservationCreated: false,
-    ...(read.requestedTimeCheck
+    requestedTimeCheck: read.requestedTimeCheck
       ? {
-          requestedTimeCheck: {
-            ...read.requestedTimeCheck,
-            matchingSlotRef: read.requestedTimeCheck.matchingStartsAt
-              ? choices.get(read.requestedTimeCheck.matchingStartsAt)?.slotRef
-              : undefined,
-            closestSlotRefs: read.requestedTimeCheck.closestStartsAt.flatMap(
-              (slot) => {
-                const ref = choices.get(slot)?.slotRef;
-                return ref ? [ref] : [];
-              },
-            ),
-          },
+          ...read.requestedTimeCheck,
+          matchingSlotRef: read.requestedTimeCheck.matchingStartsAt
+            ? choices.get(read.requestedTimeCheck.matchingStartsAt)?.slotRef
+            : undefined,
+          closestSlotRefs: read.requestedTimeCheck.closestStartsAt.flatMap(
+            (slot) => {
+              const ref = choices.get(slot)?.slotRef;
+              return ref ? [ref] : [];
+            },
+          ),
         }
-      : {}),
+      : undefined,
     localSlots: read.slots.map((startsAt) => ({
       startsAt,
       localDate: date.format(new Date(startsAt)),
