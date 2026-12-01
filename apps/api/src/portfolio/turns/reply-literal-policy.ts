@@ -18,7 +18,9 @@ function normalizedAmount(value: string): string {
 }
 
 function currency(value: string): string | null {
-  const unit = /[₹$€£]|\b(?:rs|inr|usd|eur|gbp)\b/iu.exec(value)?.[0]?.toLowerCase();
+  const unit = /[₹$€£]|\b(?:rs|inr|usd|eur|gbp)\b/iu
+    .exec(value)?.[0]
+    ?.toLowerCase();
   if (unit === '₹' || unit === 'rs' || unit === 'inr') return 'INR';
   if (unit === '$' || unit === 'usd') return 'USD';
   if (unit === '€' || unit === 'eur') return 'EUR';
