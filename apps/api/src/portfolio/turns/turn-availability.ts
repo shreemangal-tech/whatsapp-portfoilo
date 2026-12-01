@@ -82,13 +82,8 @@ export async function readTurnAvailability(
       !hasBookableTimings(context.bookingConfiguration.policy)
     )
       return [];
-    return readAvailabilityRequests(
-      database,
-      tx,
-      scope,
-      lease,
-      context,
-      [...requests.flatMap((segment) =>
+    return readAvailabilityRequests(database, tx, scope, lease, context, [
+      ...requests.flatMap((segment) =>
         segment.action.capability === 'READ_AVAILABILITY'
           ? [
               {
@@ -98,14 +93,29 @@ export async function readTurnAvailability(
               },
             ]
           : [],
-      ), ...alternatives],
-    );
+      ),
+      ...alternatives,
+    ]);
   });
 }
 
 /** Derive alternative reads solely from committed, server-generated collision results. */
-export function collisionAvailabilityRequests(results: readonly BookingActionResult[]): AvailabilityRequest[] {
-  return results.flatMap((result) => result.status === 'SLOT_UNAVAILABLE' && result.meetingTypeId && result.localDate ? [{ segmentId: result.segmentId, meetingTypeId: result.meetingTypeId, date: result.localDate }] : []);
+export function collisionAvailabilityRequests(
+  results: readonly BookingActionResult[],
+): AvailabilityRequest[] {
+  return results.flatMap((result) =>
+    result.status === 'SLOT_UNAVAILABLE' &&
+    result.meetingTypeId &&
+    result.localDate
+      ? [
+          {
+            segmentId: result.segmentId,
+            meetingTypeId: result.meetingTypeId,
+            date: result.localDate,
+          },
+        ]
+      : [],
+  );
 }
 
 /** Internal non-mutating calendar operation; never restores an action receipt.

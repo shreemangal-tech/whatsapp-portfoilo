@@ -1,4 +1,7 @@
-import { parseStructuredJson, safeProviderErrorSnippet } from './portfolio-openrouter.service.js';
+import {
+  parseStructuredJson,
+  safeProviderErrorSnippet,
+} from './portfolio-openrouter.service.js';
 import { ConfigService } from '@nestjs/config';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -228,11 +231,17 @@ describe('Background lead processing safety', () => {
 
 describe('provider response safety', () => {
   it('accepts a single markdown JSON fence without accepting trailing prose', () => {
-    expect(parseStructuredJson('\x60\x60\x60json\n{"isLead":false}\n\x60\x60\x60')).toEqual({ isLead: false });
+    expect(
+      parseStructuredJson('\x60\x60\x60json\n{"isLead":false}\n\x60\x60\x60'),
+    ).toEqual({ isLead: false });
     expect(() => parseStructuredJson('before {"isLead":false}')).toThrow();
   });
   it('logs operational phrases only, never arbitrary provider content', () => {
-    expect(safeProviderErrorSnippet('Insufficient credits for key sk-secret and customer Alice')).toBe('Insufficient credits');
+    expect(
+      safeProviderErrorSnippet(
+        'Insufficient credits for key sk-secret and customer Alice',
+      ),
+    ).toBe('Insufficient credits');
     expect(safeProviderErrorSnippet('sk-secret +919999999999')).toBeUndefined();
   });
 });

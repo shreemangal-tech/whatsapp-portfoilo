@@ -121,15 +121,28 @@ describe('V2 timing and recovery policies', () => {
 
   it('provides a truthful media receipt without claiming to understand the attachment', async () => {
     const tx = fixture();
-    tx.conversationTurnInput.findFirst.mockResolvedValue({ messageId: scope.contactId });
-    await expect(deferredAcknowledgementPolicy(tx as never, scope, { turnId, checkCooldown: true })).resolves.toMatchObject({ text: mediaDeferredAcknowledgement });
+    tx.conversationTurnInput.findFirst.mockResolvedValue({
+      messageId: scope.contactId,
+    });
+    await expect(
+      deferredAcknowledgementPolicy(tx as never, scope, {
+        turnId,
+        checkCooldown: true,
+      }),
+    ).resolves.toMatchObject({ text: mediaDeferredAcknowledgement });
   });
 
   it('suppresses recent default acknowledgements only while staging', async () => {
     const tx = fixture();
     tx.portfolioTurnEnvelope.findFirst.mockResolvedValue({ messageId: turnId });
-    await expect(deferredAcknowledgementPolicy(tx as never, scope, { checkCooldown: true })).resolves.toBeNull();
-    await expect(deferredAcknowledgementPolicy(tx as never, scope)).resolves.toMatchObject({ text: defaultDeferredAcknowledgement });
+    await expect(
+      deferredAcknowledgementPolicy(tx as never, scope, {
+        checkCooldown: true,
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      deferredAcknowledgementPolicy(tx as never, scope),
+    ).resolves.toMatchObject({ text: defaultDeferredAcknowledgement });
   });
 
   it('does not acknowledge a paused runtime or expired WhatsApp window', async () => {

@@ -319,12 +319,37 @@ export async function executeTurnBookingActions(
         // Serialize the duplicate check with every meeting mutation for this tenant.
         await tx.$queryRaw`SELECT id FROM clinics WHERE id = ${scope.clinicId}::uuid FOR UPDATE`;
         const existing = await tx.portfolioMeeting.findFirst({
-          where: { clinicId: scope.clinicId, customerPhone, startsAt: new Date(slot.startsAt), status: { in: ['CONFIRMED', 'PENDING'] } },
+          where: {
+            clinicId: scope.clinicId,
+            customerPhone,
+            startsAt: new Date(slot.startsAt),
+            status: { in: ['CONFIRMED', 'PENDING'] },
+          },
         });
-        if (existing && (existing.status === 'CONFIRMED' || existing.status === 'PENDING')) {
+        if (
+          existing &&
+          (existing.status === 'CONFIRMED' || existing.status === 'PENDING')
+        ) {
           const start = formatLocal(existing.startsAt, timezone);
           const end = formatLocal(existing.endsAt, timezone);
-          results.push(buildResult({ turnId: lease.turnId, segmentId: segment.id, capability: 'CONFIRM_BOOKING', status: 'ALREADY_BOOKED_BY_CUSTOMER', existingStatus: existing.status, meetingId: existing.id, meetingTypeId: existing.meetingTypeId, startsAt: existing.startsAt.toISOString(), endsAt: existing.endsAt.toISOString(), timezone, localDate: start.localDate, localStart: start.localTime, localEnd: end.localTime, bookingMode: policy.mode }));
+          results.push(
+            buildResult({
+              turnId: lease.turnId,
+              segmentId: segment.id,
+              capability: 'CONFIRM_BOOKING',
+              status: 'ALREADY_BOOKED_BY_CUSTOMER',
+              existingStatus: existing.status,
+              meetingId: existing.id,
+              meetingTypeId: existing.meetingTypeId,
+              startsAt: existing.startsAt.toISOString(),
+              endsAt: existing.endsAt.toISOString(),
+              timezone,
+              localDate: start.localDate,
+              localStart: start.localTime,
+              localEnd: end.localTime,
+              bookingMode: policy.mode,
+            }),
+          );
           continue;
         }
         // Use registered contact data only within the tenant transaction.
@@ -725,12 +750,13 @@ export async function validateBookingActionResults(
       });
       if (!meeting) return false;
       const expectedStatus =
-        rest.status === 'ALREADY_BOOKED_BY_CUSTOMER' ? rest.existingStatus :
-        rest.status === 'CONFIRMED' || rest.status === 'RESCHEDULED'
-          ? 'CONFIRMED'
-          : rest.status === 'PENDING_OWNER_APPROVAL'
-            ? 'PENDING'
-            : 'CANCELLED';
+        rest.status === 'ALREADY_BOOKED_BY_CUSTOMER'
+          ? rest.existingStatus
+          : rest.status === 'CONFIRMED' || rest.status === 'RESCHEDULED'
+            ? 'CONFIRMED'
+            : rest.status === 'PENDING_OWNER_APPROVAL'
+              ? 'PENDING'
+              : 'CANCELLED';
       if (
         meeting.status !== expectedStatus ||
         (rest.startsAt && meeting.startsAt.toISOString() !== rest.startsAt) ||
@@ -762,7 +788,14 @@ export function bookingActionProjection(result: BookingActionResult) {
   return {
     ...result,
     ...localTimes12h,
-    confirmed: result.status === 'CONFIRMED' || result.status === 'RESCHEDULED' || (result.status === 'ALREADY_BOOKED_BY_CUSTOMER' && result.existingStatus === 'CONFIRMED'),
-    pendingOwnerApproval: result.status === 'PENDING_OWNER_APPROVAL' || (result.status === 'ALREADY_BOOKED_BY_CUSTOMER' && result.existingStatus === 'PENDING'),
+    confirmed:
+      result.status === 'CONFIRMED' ||
+      result.status === 'RESCHEDULED' ||
+      (result.status === 'ALREADY_BOOKED_BY_CUSTOMER' &&
+        result.existingStatus === 'CONFIRMED'),
+    pendingOwnerApproval:
+      result.status === 'PENDING_OWNER_APPROVAL' ||
+      (result.status === 'ALREADY_BOOKED_BY_CUSTOMER' &&
+        result.existingStatus === 'PENDING'),
   };
 }

@@ -935,7 +935,9 @@ export function parseStructuredJson(content: string): unknown {
 }
 
 export function safeProviderErrorSnippet(message: string): string | undefined {
-  const phrases = message.match(/\b(?:insufficient (?:credits?|funds|balance|quota)|(?:credits?|balance|quota) (?:exhausted|depleted|too low)|payment required|rate limit(?:ed| exceeded)?|invalid (?:api key|model|request|schema)|model (?:unavailable|not found)|context length exceeded|maximum context length|server error|service unavailable|bad request|unauthorized|forbidden)\b/giu);
+  const phrases = message.match(
+    /\b(?:insufficient (?:credits?|funds|balance|quota)|(?:credits?|balance|quota) (?:exhausted|depleted|too low)|payment required|rate limit(?:ed| exceeded)?|invalid (?:api key|model|request|schema)|model (?:unavailable|not found)|context length exceeded|maximum context length|server error|service unavailable|bad request|unauthorized|forbidden)\b/giu,
+  );
   return phrases?.join('; ').slice(0, 200);
 }
 
@@ -1071,9 +1073,14 @@ export async function requestStructuredAnswer(
       try {
         // Provider error payloads may echo customer content or secrets. Log only
         // recognized operational phrases, never arbitrary body text.
-        const payload = z.object({ error: z.object({ message: z.string() }) }).safeParse(await response.json());
-        if (payload.success) errorSnippet = safeProviderErrorSnippet(payload.data.error.message);
-      } catch { /* Non-JSON errors retain the HTTP status. */ }
+        const payload = z
+          .object({ error: z.object({ message: z.string() }) })
+          .safeParse(await response.json());
+        if (payload.success)
+          errorSnippet = safeProviderErrorSnippet(payload.data.error.message);
+      } catch {
+        /* Non-JSON errors retain the HTTP status. */
+      }
       if (groq)
         recordGroqFailure(
           key,
@@ -1146,7 +1153,9 @@ export async function requestStructuredAnswer(
     }
     let result: unknown;
     try {
-      result = parseStructuredJson(output.data.choices[0]?.message.content ?? '');
+      result = parseStructuredJson(
+        output.data.choices[0]?.message.content ?? '',
+      );
     } catch {
       logger.warn({
         event: 'BUSINESS_AI_PROVIDER_FAILURE',

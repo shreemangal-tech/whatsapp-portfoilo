@@ -64,8 +64,14 @@ describe('customer echo is not business authority', () => {
 });
 
 it('delegates calendar language to independent semantic verification', () => {
-  expect(supportedLiteralTokens('2026-12-02 at 1 PM', [], ['Kal 1 bje'])).toBe(true);
+  expect(supportedLiteralTokens('2026-12-02 at 1 PM', [], ['Kal 1 bje'])).toBe(
+    true,
+  );
   expect(supportedLiteralTokens('2 Dec, 13:00, 1 bje', [])).toBe(true);
-  expect(supportedLiteralTokens('Call +91 9999999999', [], ['+919999999999'])).toBe(true);
-  expect(supportedLiteralTokens('Your budget is ₹1,00,000', [], ['INR 100000'])).toBe(true);
+  expect(
+    supportedLiteralTokens('Call +91 9999999999', [], ['+919999999999']),
+  ).toBe(true);
+  expect(
+    supportedLiteralTokens('Your budget is ₹1,00,000', [], ['INR 100000']),
+  ).toBe(true);
 });

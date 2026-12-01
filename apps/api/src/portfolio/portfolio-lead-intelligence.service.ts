@@ -531,9 +531,14 @@ export class PortfolioLeadIntelligenceService
       usage.replyOutcome = 'verified';
     } finally {
       if (paymentRequired) {
-        const blockedUntil = new Date(Math.max(Date.now(), now.getTime()) + 15 * 60_000);
+        const blockedUntil = new Date(
+          Math.max(Date.now(), now.getTime()) + 15 * 60_000,
+        );
         this.providerBlockedUntil = blockedUntil.getTime();
-        await this.database.client.portfolioLeadAnalysisCursor.updateMany({ where: { clinicId, conversationId, claimedAt: now }, data: { providerBlockedUntil: blockedUntil } });
+        await this.database.client.portfolioLeadAnalysisCursor.updateMany({
+          where: { clinicId, conversationId, claimedAt: now },
+          data: { providerBlockedUntil: blockedUntil },
+        });
       }
       if (!valid) usage.replyOutcome ??= 'generation_unusable';
       await finishPortfolioAiAttempt(

@@ -75,18 +75,56 @@ export async function deferredAcknowledgementPolicy(
     config.recoveryVersion > 0 &&
     config.recoveryApprovedAt &&
     config.recoveryText?.trim();
-  const media = options.turnId ? await tx.conversationTurnInput.findFirst({ where: { clinicId: scope.clinicId, conversationId: scope.conversationId, turnId: options.turnId, message: { messageType: { not: 'TEXT' } } }, select: { messageId: true } }) : null;
-  const text =
-    media ? mediaDeferredAcknowledgement : typeof approved === 'string' &&
-    approved.length > 0 &&
-    approved.length <= 4096 &&
-    !containsInternalReplyReference(approved)
+  const media = options.turnId
+    ? await tx.conversationTurnInput.findFirst({
+        where: {
+          clinicId: scope.clinicId,
+          conversationId: scope.conversationId,
+          turnId: options.turnId,
+          message: { messageType: { not: 'TEXT' } },
+        },
+        select: { messageId: true },
+      })
+    : null;
+  const text = media
+    ? mediaDeferredAcknowledgement
+    : typeof approved === 'string' &&
+        approved.length > 0 &&
+        approved.length <= 4096 &&
+        !containsInternalReplyReference(approved)
       ? approved
       : defaultDeferredAcknowledgement;
   // Staging only: dispatch revalidates the already frozen acknowledgement.
-  if (options.checkCooldown && (text === defaultDeferredAcknowledgement || text === mediaDeferredAcknowledgement)) {
+  if (
+    options.checkCooldown &&
+    (text === defaultDeferredAcknowledgement ||
+      text === mediaDeferredAcknowledgement)
+  ) {
     const recent = await tx.portfolioTurnEnvelope.findFirst({
-      where: { clinicId: scope.clinicId, conversationId: scope.conversationId, turn: { status: 'DEFERRED', frozenReplyPlan: { path: ['provenance'], equals: 'PORTFOLIO_DEFERRED_ACKNOWLEDGEMENT' } }, message: { textBody: text, OR: [{ status: { in: ['SENT', 'DELIVERED', 'READ'] }, outboundSendStartedAt: { gte: new Date(Date.now() - 600_000) } }, { status: 'QUEUED', createdAt: { gte: new Date(Date.now() - 600_000) } }] } },
+      where: {
+        clinicId: scope.clinicId,
+        conversationId: scope.conversationId,
+        turn: {
+          status: 'DEFERRED',
+          frozenReplyPlan: {
+            path: ['provenance'],
+            equals: 'PORTFOLIO_DEFERRED_ACKNOWLEDGEMENT',
+          },
+        },
+        message: {
+          textBody: text,
+          OR: [
+            {
+              status: { in: ['SENT', 'DELIVERED', 'READ'] },
+              outboundSendStartedAt: { gte: new Date(Date.now() - 600_000) },
+            },
+            {
+              status: 'QUEUED',
+              createdAt: { gte: new Date(Date.now() - 600_000) },
+            },
+          ],
+        },
+      },
       select: { messageId: true },
     });
     if (recent) return null;
