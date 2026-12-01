@@ -1,3 +1,4 @@
+import { containsInternalReplyReference } from './reply-text-sanitizer.js';
 import type { Prisma } from '@clinic/database';
 import { z } from 'zod';
 import { customerServiceWindowClosed } from '@clinic/whatsapp';
@@ -52,20 +53,18 @@ export async function deferredAcknowledgementPolicy(
     where: { clinicId: scope.clinicId },
     select: {
       aiEnabled: true,
-      recoveryEnabled: true,
       recoveryVersion: true,
       recoveryText: true,
       recoveryApprovedAt: true,
       updatedAt: true,
     },
   });
-  // Recovery is an owner control. Missing custom copy must not turn a disabled
-  // recovery setting into permission to send the operational default.
+  // Terminal operational acknowledgements are distinct from optional custom
+  // recovery messages. AI disable, pause, handoff and service window remain gates.
   if (
     runtime?.engineVersion !== 2 ||
     runtime.phase !== 'ACTIVE' ||
-    !config?.aiEnabled ||
-    !config.recoveryEnabled
+    !config?.aiEnabled
   )
     return null;
   const approved =
@@ -73,10 +72,12 @@ export async function deferredAcknowledgementPolicy(
     config.recoveryApprovedAt &&
     config.recoveryText?.trim();
   const text =
-    typeof approved === 'string' && approved.length > 0
+    typeof approved === 'string' &&
+    approved.length > 0 &&
+    approved.length <= 4096 &&
+    !containsInternalReplyReference(approved)
       ? approved
       : defaultDeferredAcknowledgement;
-  if (text.length > 4096) return null;
   return {
     text,
     automationRevision: lane.automationRevision,

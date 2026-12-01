@@ -42,3 +42,26 @@ describe('grounded literal equivalence', () => {
     expect(unsupportedLiteralTokens(reply, [evidence])).toEqual([reply]);
   });
 });
+
+describe('customer echo is not business authority', () => {
+  it('allows a requested unavailable time alongside real alternatives', () => {
+    expect(
+      supportedLiteralTokens(
+        "Sorry, 2 PM tomorrow isn't available — 1:00 PM and 3:00 PM are open",
+        ['13:00', '15:00'],
+        ['check 2 pm meeting'],
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['₹99,000', 'check 2 pm'],
+    ['https://fake.example.com', 'https://fake.example.com'],
+    ['+91 9999999999', '+91 9999999999'],
+  ])(
+    'does not authorize unsupported private or business literals: %s',
+    (reply, echo) => {
+      expect(supportedLiteralTokens(reply, [], [echo])).toBe(false);
+    },
+  );
+});

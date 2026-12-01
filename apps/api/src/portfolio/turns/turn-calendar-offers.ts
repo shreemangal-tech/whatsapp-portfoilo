@@ -1,3 +1,7 @@
+import {
+  containsInternalReplyReference,
+  sanitizeReplyText,
+} from './reply-text-sanitizer.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { TurnScope } from './turn-scope.js';
@@ -81,6 +85,20 @@ export function calendarOfferChoices(
   });
 }
 
+/** Alias order is global to the read batch, never recomputed on a scoped subset. */
+export function calendarSlotAliases(
+  scope: Pick<TurnScope, 'clinicId' | 'conversationId'>,
+  reads: readonly CalendarReadSource[],
+): Map<string, string> {
+  return new Map(
+    [
+      ...new Set(
+        calendarOfferChoices(scope, reads).map((choice) => choice.slotRef),
+      ),
+    ].map((ref, index) => [`S${String(index + 1)}`, ref]),
+  );
+}
+
 interface ProposedUnit {
   id: string;
   spanIds: string[];
@@ -103,6 +121,7 @@ export function renderCalendarOffers(
   scope: Pick<TurnScope, 'clinicId' | 'conversationId'>,
   reads: readonly CalendarReadSource[],
   unit: ProposedUnit,
+  aliases = calendarSlotAliases(scope, reads),
 ): RenderedCalendarUnit | null {
   const refs = unit.offeredSlotRefs ?? [];
   const choices = new Map(
@@ -112,16 +131,21 @@ export function renderCalendarOffers(
     ]),
   );
   const offers: CalendarOffer[] = [];
-  for (const ref of new Set(refs)) {
+  for (const ref of new Set(refs.map((ref) => aliases.get(ref) ?? ref))) {
     const choice = choices.get(ref);
     if (choice) offers.push(choice);
     if (offers.length === 20) break;
   }
   const text = [
-    unit.text,
+    sanitizeReplyText(unit.text, [...aliases.keys()]),
     ...offers.map((offer) => `• ${offer.displayText}`),
   ].join('\n');
-  if (text.length > 4096) return null;
+  if (
+    !text.trim() ||
+    text.length > 4096 ||
+    containsInternalReplyReference(text)
+  )
+    return null;
   return {
     id: unit.id,
     spanIds: unit.spanIds,

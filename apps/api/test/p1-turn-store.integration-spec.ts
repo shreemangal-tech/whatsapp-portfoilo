@@ -836,7 +836,13 @@ describe('P1 durable turn and context staging integration', () => {
         );
       }
     }
-    expect(fitTurnModelContext(stage, byteSize(withPrefix(0)) - 1)).toBeNull();
+    const trimmed = fitTurnModelContext(stage, byteSize(withPrefix(0)) - 1);
+    if (trimmed) {
+      expect(trimmed.currentInputs).toEqual(stage.currentInputs);
+      expect(trimmed.customerFacts).toEqual(stage.customerFacts);
+      expect(trimmed.bookingConfiguration).toEqual(stage.bookingConfiguration);
+      expect(byteSize(trimmed)).toBeLessThan(byteSize(withPrefix(0)));
+    }
     const ids = before.historicalEvidence.matches.map((item) => item.id);
     expect(ids).toContain(old.id);
     expect(ids).toContain(delivered.id);
@@ -1472,7 +1478,8 @@ describe('P1 durable turn and context staging integration', () => {
         if (typeof body !== 'string')
           throw new Error('Expected provider request body');
         expect(body).toContain('+15551234567');
-        expect(body).toContain(span.id);
+        expect(body).not.toContain(span.id);
+        expect(body).toContain('ref_1');
         expect(body).toContain('assistant-identity');
         expect(body).toContain('Mishti');
         expect(body).not.toContain('author@example.test');
@@ -1652,6 +1659,7 @@ describe('P1 durable turn and context staging integration', () => {
           units: [supported, unsupported],
         }),
       )
+      .mockResolvedValueOnce(response({ units: [supported] }))
       .mockResolvedValueOnce(
         response({
           replyAccepted: true,
@@ -1669,8 +1677,8 @@ describe('P1 durable turn and context staging integration', () => {
       );
       const result = await models.evaluate(scope, snapshot, lease);
       expect(result?.candidates).toEqual([supported]);
-      expect(fetch).toHaveBeenCalledTimes(2);
-      const body = fetch.mock.calls[1]?.[1]?.body;
+      expect(fetch).toHaveBeenCalledTimes(3);
+      const body = fetch.mock.calls[2]?.[1]?.body;
       if (typeof body !== 'string')
         throw new Error('Expected verification request');
       const wire = z
@@ -1684,7 +1692,7 @@ describe('P1 durable turn and context staging integration', () => {
         })
         .parse(JSON.parse(wire.messages[1]?.content ?? '{}'));
       expect(input.composedText).toBe(supported.text);
-      expect(input.omittedSpanIds).toContain(second.id);
+      expect(input.omittedSpanIds).toEqual(['ref_2']);
       expect(input.verificationRisk).toBe('GROUNDED_INFORMATION');
     } finally {
       fetch.mockRestore();

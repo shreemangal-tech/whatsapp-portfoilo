@@ -654,8 +654,16 @@ export class PortfolioTurnProcessorService {
         });
         // Stage before releasing the lease. The exact acknowledgement is separately
         // validated at dispatch; it never resolves an obligation or claims success.
+        const admitted = await tx.portfolioTurnAdmission.count({
+          where: {
+            ...scope,
+            turnId: lease.turnId,
+            state: 'ASSIGNED',
+            engineVersion: 2,
+          },
+        });
         const acknowledgement =
-          !ownerRequest && fresh && !current.hasCommittedActionResults
+          !ownerRequest && admitted > 0
             ? await deferredAcknowledgementPolicy(tx, scope)
             : null;
         const fallback = acknowledgement

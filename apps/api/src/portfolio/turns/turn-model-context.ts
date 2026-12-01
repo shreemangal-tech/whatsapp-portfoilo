@@ -277,31 +277,96 @@ export function fitTurnModelContext<T extends ProjectedContext>(
 ): T | null {
   const size = (value: T) => Buffer.byteLength(JSON.stringify(value), 'utf8');
   if (size(context) <= maxBytes) return context;
+  let fitted = context;
   const history = context.historicalEvidence;
-  if (history.status !== 'READY' || !history.matches.length) return null;
-  const prefix = (length: number): T => ({
-    ...context,
-    historicalEvidence: {
-      ...history,
-      matches: history.matches.slice(0, length),
-    },
-  });
-  const essential = prefix(0);
-  if (size(essential) > maxBytes) return null;
-  let best = essential;
-  let low = 1;
-  let high = history.matches.length - 1;
-  while (low <= high) {
-    const middle = Math.floor((low + high) / 2);
-    const candidate = prefix(middle);
-    if (size(candidate) <= maxBytes) {
-      best = candidate;
-      low = middle + 1;
-    } else {
-      high = middle - 1;
+  if (history.status === 'READY') {
+    // Preserve highest-ranked historical evidence first.
+    let low = 0;
+    let high = history.matches.length;
+    let best: T = {
+      ...context,
+      historicalEvidence: { ...history, matches: [] },
+    };
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2);
+      const candidate = {
+        ...context,
+        historicalEvidence: {
+          ...history,
+          matches: history.matches.slice(0, middle),
+        },
+      };
+      if (size(candidate) <= maxBytes) {
+        best = candidate;
+        low = middle + 1;
+      } else high = middle - 1;
     }
+    fitted = best;
   }
-  return best;
+  if (size(fitted) <= maxBytes) return fitted;
+  // Retain at least eight recent inbound messages and their subsequent replies.
+  while (
+    fitted.recentDialogue.filter((message) => message.direction === 'INBOUND')
+      .length > 8 &&
+    size(fitted) > maxBytes
+  )
+    fitted = { ...fitted, recentDialogue: fitted.recentDialogue.slice(1) };
+  // Never trim published facts already referenced by a plan or draft.
+  const protectedIds = new Set<string>();
+  const extra = fitted as T & {
+    analysis?: unknown;
+    validatedAnalysis?: unknown;
+    draft?: unknown;
+    informationalDraft?: unknown;
+    proposedActions?: unknown;
+  };
+  const referenced = JSON.stringify([
+    extra.analysis,
+    extra.validatedAnalysis,
+    extra.draft,
+    extra.informationalDraft,
+    extra.proposedActions,
+  ]);
+  for (const fact of fitted.publishedFacts)
+    if (referenced.includes(JSON.stringify(fact.id))) protectedIds.add(fact.id);
+  const query = [
+    ...fitted.currentInputs,
+    ...fitted.recentDialogue.filter(
+      (message) => message.direction === 'INBOUND',
+    ),
+  ]
+    .map((message) => message.text)
+    .join(' ')
+    .toLowerCase();
+  const words = new Set(query.match(/[\p{L}\p{N}]{3,}/gu) ?? []);
+  const ranked = fitted.publishedFacts
+    .map((fact, index) => ({
+      fact,
+      index,
+      score: (
+        fact.question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
+      ).filter((word) => words.has(word)).length,
+    }))
+    .sort((a, b) => a.score - b.score || b.index - a.index);
+  for (const { fact } of ranked) {
+    if (size(fitted) <= maxBytes) break;
+    if (!protectedIds.has(fact.id))
+      fitted = {
+        ...fitted,
+        publishedFacts: fitted.publishedFacts.filter(
+          (item) => item.id !== fact.id,
+        ),
+      };
+  }
+  // An exceptionally large mandatory payload cannot be sent safely.
+  return size(fitted) <= maxBytes ? fitted : null;
+}
+
+/** Prefer a compact optional-context budget; preserve mandatory evidence up to the hard ceiling. */
+export function fitCompactTurnModelContext<T extends ProjectedContext>(
+  context: T,
+): T | null {
+  return fitTurnModelContext(context, 48_000) ?? fitTurnModelContext(context);
 }
 
 /** Current server-owned structural/resource references; never a model authority. */

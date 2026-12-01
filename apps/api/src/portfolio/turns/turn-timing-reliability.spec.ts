@@ -101,7 +101,7 @@ describe('V2 timing and recovery policies', () => {
     ).resolves.toBeNull();
   });
 
-  it('does not send a default acknowledgement when recovery is disabled', async () => {
+  it('sends a default acknowledgement when optional custom recovery is disabled', async () => {
     const tx = fixture();
     tx.portfolioAssistant.findUnique.mockResolvedValue({
       aiEnabled: true,
@@ -113,7 +113,7 @@ describe('V2 timing and recovery policies', () => {
     });
     await expect(
       deferredAcknowledgementPolicy(tx as never, scope),
-    ).resolves.toBeNull();
+    ).resolves.toMatchObject({ text: defaultDeferredAcknowledgement });
   });
 
   it('does not acknowledge a paused runtime or expired WhatsApp window', async () => {

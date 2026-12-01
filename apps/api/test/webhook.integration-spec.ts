@@ -1,4 +1,7 @@
-import { defaultDeferredAcknowledgement } from '../src/portfolio/turns/turn-deferred-acknowledgement.js';
+import {
+  defaultDeferredAcknowledgement,
+  deferredAcknowledgementSchema,
+} from '../src/portfolio/turns/turn-deferred-acknowledgement.js';
 import {
   readTurnAvailability,
   type AvailabilityRead,
@@ -2218,8 +2221,7 @@ describe('WhatsApp webhook verification and deduplication', () => {
         ? defaultDeferredAcknowledgement
         : 'Our business owner received your question and will reply shortly.';
       const enabled = scenario !== 'RECOVERY_NOT_ENABLED';
-      // The operational default requires the same persisted owner approval as
-      // custom recovery copy. Keep the production approval constraint intact.
+      // Custom recovery still requires persisted approval; the terminal default does not.
       const approved = enabled;
       await database.client.portfolioAssistant.upsert({
         where: { clinicId },
@@ -2275,29 +2277,14 @@ describe('WhatsApp webhook verification and deduplication', () => {
             where: { clinicId_messageId: { clinicId, messageId: inbound.id } },
           });
         if (!admission.turnId) throw new Error('Expected assigned turn');
-        if (scenario === 'RECOVERY_NOT_ENABLED') {
-          expect(
-            await database.client.conversationTurn.findUniqueOrThrow({
-              where: { id: admission.turnId },
-            }),
-          ).toMatchObject({ status: 'DEFERRED' });
-          expect(
-            await database.client.portfolioTurnEnvelope.count({
-              where: { clinicId, turnId: admission.turnId },
-            }),
-          ).toBe(0);
-          expect(
-            await database.client.responseObligation.findFirstOrThrow({
-              where: { clinicId, sourceTurnId: admission.turnId },
-            }),
-          ).toMatchObject({ state: 'OPEN' });
-          return;
-        }
         expect(
           await database.client.conversationTurn.findUniqueOrThrow({
             where: { id: admission.turnId },
           }),
-        ).toMatchObject({ status: 'COMMITTED' });
+        ).toMatchObject({
+          status:
+            scenario === 'RECOVERY_NOT_ENABLED' ? 'DEFERRED' : 'COMMITTED',
+        });
         const envelope =
           await database.client.portfolioTurnEnvelope.findFirstOrThrow({
             where: { clinicId, turnId: admission.turnId },
@@ -2327,7 +2314,8 @@ describe('WhatsApp webhook verification and deduplication', () => {
         await app.get(OutboundMessageProcessor).process(outboundJob);
         if (
           scenario !== 'RECOVERY_VALID_OUTAGE' &&
-          scenario !== 'RECOVERY_DEFAULT_OPT_IN'
+          scenario !== 'RECOVERY_DEFAULT_OPT_IN' &&
+          scenario !== 'RECOVERY_NOT_ENABLED'
         ) {
           expect(sentProviderIds).toHaveLength(sends);
           expect(
@@ -2348,7 +2336,10 @@ describe('WhatsApp webhook verification and deduplication', () => {
         });
         expect(sent).toMatchObject({
           status: 'SENT',
-          textBody: recoveryText,
+          textBody:
+            scenario === 'RECOVERY_NOT_ENABLED'
+              ? defaultDeferredAcknowledgement
+              : recoveryText,
         });
         await app.get(OutboundMessageProcessor).process(outboundJob);
         expect(sentProviderIds).toHaveLength(sends + 1);
@@ -2385,7 +2376,10 @@ describe('WhatsApp webhook verification and deduplication', () => {
           await database.client.conversationTurn.findUniqueOrThrow({
             where: { id: admission.turnId },
           }),
-        ).toMatchObject({ status: 'COMMITTED' });
+        ).toMatchObject({
+          status:
+            scenario === 'RECOVERY_NOT_ENABLED' ? 'DEFERRED' : 'COMMITTED',
+        });
       } finally {
         model.mockRestore();
         await database.client.portfolioAssistant.updateMany({
@@ -2513,7 +2507,33 @@ describe('WhatsApp webhook verification and deduplication', () => {
             }),
           ).toBe(1);
         }
-        expect(outboundQueue.jobs.size).toBe(before);
+        expect(outboundQueue.jobs.size).toBe(
+          before + (phase === 'ACTIVE' ? 1 : 0),
+        );
+        if (phase === 'ACTIVE') {
+          const turn = await database.client.conversationTurn.findUniqueOrThrow(
+            {
+              where: { id: recovered.turnId ?? '' },
+            },
+          );
+          const plan = deferredAcknowledgementSchema.parse(
+            turn.frozenReplyPlan,
+          );
+          expect(plan.text).toBe(defaultDeferredAcknowledgement);
+          expect(outboundQueue.jobs.has(plan.messageId)).toBe(true);
+          const envelope =
+            await database.client.portfolioTurnEnvelope.findUniqueOrThrow({
+              where: {
+                clinicId_messageId: { clinicId, messageId: plan.messageId },
+              },
+              include: { obligations: true, message: true },
+            });
+          expect(envelope.turnId).toBe(recovered.turnId);
+          expect(envelope.obligations).toHaveLength(0);
+          expect(envelope.message.textBody).toBe(
+            defaultDeferredAcknowledgement,
+          );
+        }
       } finally {
         await database.client.portfolioAutomationRuntime.delete({
           where: { clinicId },
