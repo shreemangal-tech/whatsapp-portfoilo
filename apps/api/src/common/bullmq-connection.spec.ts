@@ -8,6 +8,16 @@ import {
 } from './bullmq-connection.js';
 
 describe('BullMQ connection and retry boundaries', () => {
+  it.each(['', '   '])(
+    'defaults blank optional worker concurrency %j',
+    (value) => {
+      expect(
+        bullMqWorkerConcurrency(
+          new ConfigService({ WORKER_CONCURRENCY: value }),
+        ),
+      ).toBe(5);
+    },
+  );
   it('uses bounded producer retries and worker-compatible blocking connections', () => {
     const config = new ConfigService({ REDIS_URL: 'redis://localhost:6379' });
     expect(bullMqProducerConnection(config)).toMatchObject({

@@ -183,6 +183,14 @@ interface AnalyzerTurnInput {
     evidenceId: string;
     segmentId: string;
     available: boolean;
+    requestedTimeCheck?: {
+      requestedLocalTime: string;
+      available: boolean;
+      reason: string;
+      existingStatus?: string;
+      matchingSlotRef?: string;
+      closestSlotRefs: string[];
+    };
     slots: string[];
     localSlots: {
       startsAt: string;
@@ -2497,7 +2505,11 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
             : step >= 2 && step <= 4
               ? {
                   capability: 'READ_AVAILABILITY',
-                  input: { meetingTypeRef: biz.typeId, date: day },
+                  input: {
+                    meetingTypeRef: biz.typeId,
+                    date: day,
+                    preferredTime: step === 2 ? '13:00' : '14:00',
+                  },
                 }
               : step === 5
                 ? {
@@ -2542,6 +2554,15 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
           );
         if (step >= 2 && step <= 4) {
           const read = must(input.readResults?.[0]);
+          expect(read.requestedTimeCheck).toMatchObject(
+            step === 2
+              ? { reason: 'AVAILABLE', matchingSlotRef: 'S1', available: true }
+              : {
+                  reason: 'OUTSIDE_HOURS',
+                  available: false,
+                  closestSlotRefs: ['S1', 'S2'],
+                },
+          );
           expect(read.localSlots.map((slot) => slot.localTime)).toEqual([
             '13:00',
             '15:00',
@@ -3331,6 +3352,10 @@ describe('P2 booking action execution, savepoints, invalidation and fallbacks', 
         const alternatives = must(input.readResults?.[0]);
         expect(alternatives.segmentId).toBe('s-book');
         expect(alternatives.slots).not.toContain(capturedSlotStartsAt);
+        expect(alternatives.requestedTimeCheck).toMatchObject({
+          available: false,
+          reason: 'ALREADY_BOOKED_BY_OTHER',
+        });
         expect(alternatives.localSlots.length).toBeGreaterThan(0);
         return {
           units: [

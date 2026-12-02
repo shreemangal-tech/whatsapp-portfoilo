@@ -21,8 +21,8 @@ export function bullMqWorkerConnection(
 
 /** Bounded parallelism; lane and message mutations retain their database locks. */
 export function bullMqWorkerConcurrency(config: ConfigService): number {
-  const raw = config.get<string>('WORKER_CONCURRENCY') ?? '5';
-  const value = Number(raw);
+  const raw = config.get<string>('WORKER_CONCURRENCY')?.trim();
+  const value = raw === undefined || raw === '' ? 5 : Number(raw);
   if (!Number.isSafeInteger(value) || value < 1 || value > 32)
     throw new Error('WORKER_CONCURRENCY must be an integer from 1 to 32.');
   return value;

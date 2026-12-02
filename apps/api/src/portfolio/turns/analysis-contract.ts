@@ -7,13 +7,20 @@ import {
 } from './turn-action-plan.js';
 
 const reference = z.string().min(1).max(256);
+export const preferredTimeSchema = z
+  .string()
+  .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
 const empty = z.strictObject({});
 const memoryFieldEnum = z.enum([...contactFields, ...objectiveFields]);
 const contactFieldSet = new Set<string>(contactFields);
 const actionSchema = z.discriminatedUnion('capability', [
   z.strictObject({
     capability: z.literal('READ_AVAILABILITY'),
-    input: z.strictObject({ meetingTypeRef: reference, date: z.iso.date() }),
+    input: z.strictObject({
+      meetingTypeRef: reference,
+      date: z.iso.date(),
+      preferredTime: preferredTimeSchema.optional(),
+    }),
   }),
   z.strictObject({
     capability: z.literal('START_BOOKING'),
@@ -361,6 +368,7 @@ export function validateAnalysis(raw: unknown, known: AnalysisReferences) {
         const key = JSON.stringify([
           action.input.meetingTypeRef,
           action.input.date,
+          action.input.preferredTime,
         ]);
         if (reads.has(key)) safe = false;
         reads.add(key);

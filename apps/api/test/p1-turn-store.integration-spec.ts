@@ -197,6 +197,21 @@ describe('P1 durable turn and context staging integration', () => {
         createdAt: at,
       },
     });
+    const acknowledged = await db.message.create({
+      data: {
+        clinicId: scope.clinicId,
+        conversationId: scope.conversationId,
+        direction: 'OUTBOUND',
+        senderType: 'BOT',
+        messageType: 'TEXT',
+        status: 'SENT',
+        outboundSendState: 'ACKNOWLEDGED',
+        outboundSendStartedAt: at,
+        providerMessageId: `wamid.${randomUUID()}`,
+        textBody: 'Which date and time works for you?',
+        createdAt: at,
+      },
+    });
     const failed = await db.message.create({
       data: {
         clinicId: scope.clinicId,
@@ -227,6 +242,7 @@ describe('P1 durable turn and context staging integration', () => {
     const ids = snapshot.recentDialogue.map((message) => message.id);
     expect(ids).toContain(prior.id);
     expect(ids).toContain(delivered.id);
+    expect(ids).toContain(acknowledged.id);
     for (const excluded of [current, failed, future, foreign])
       expect(ids).not.toContain(excluded.id);
     expect(projectTurnModelContext(snapshot).currentInputs).toEqual([

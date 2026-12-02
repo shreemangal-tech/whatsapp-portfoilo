@@ -1,13 +1,18 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@clinic/database';
 import {
   businessBookingPolicySchema,
   hasBookableTimings,
+  type BusinessBookingPolicy,
 } from '@clinic/contracts';
 import type { DatabaseService } from '../../database/database.service.js';
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
-import { PortfolioMeetingsService } from '../portfolio-meetings.service.js';
+import {
+  checkAvailability,
+  PortfolioMeetingsService,
+} from '../portfolio-meetings.service.js';
 import { ContextBuilder } from './context-builder.js';
 import { assertCurrentLease, type TurnLease } from './durable-turn-store.js';
 import { areTurnRevisionsEqual, type TurnRevision } from './turn-foundation.js';
@@ -27,7 +32,29 @@ interface AvailabilityRequest {
   segmentId: string;
   meetingTypeId: string;
   date: string;
+  preferredTime?: string | undefined;
 }
+
+const requestedTimeCheckSchema = z.strictObject({
+  requestedLocalTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u),
+  available: z.boolean(),
+  reason: z.enum([
+    'AVAILABLE',
+    'ALREADY_BOOKED_BY_OTHER',
+    'ALREADY_BOOKED_BY_THIS_CUSTOMER',
+    'OVERLAPS_OWN_APPOINTMENT',
+    'OUTSIDE_HOURS',
+    'PAST_OR_NOTICE_WINDOW',
+    'CLOSED_DAY',
+    'NOT_ON_SLOT_GRID',
+    'AMBIGUOUS_LOCAL_TIME',
+  ]),
+  matchingStartsAt: z.iso.datetime().optional(),
+  existingStatus: z.enum(['CONFIRMED', 'PENDING']).optional(),
+  closestStartsAt: z.array(z.iso.datetime()).max(3),
+});
+
+type RequestedTimeCheck = z.infer<typeof requestedTimeCheckSchema>;
 
 export const availabilityReadSchema = z.strictObject({
   evidenceId: z.string(),
@@ -41,6 +68,7 @@ export const availabilityReadSchema = z.strictObject({
   slots: z.array(z.iso.datetime()).max(208),
   observedAt: z.iso.datetime(),
   expiresAt: z.iso.datetime(),
+  requestedTimeCheck: requestedTimeCheckSchema.optional(),
 });
 export type AvailabilityRead = z.infer<typeof availabilityReadSchema>;
 function evidenceId(
@@ -90,6 +118,7 @@ export async function readTurnAvailability(
                 segmentId: segment.id,
                 meetingTypeId: segment.action.input.meetingTypeRef,
                 date: segment.action.input.date,
+                preferredTime: segment.action.input.preferredTime,
               },
             ]
           : [],
@@ -112,9 +141,171 @@ export function collisionAvailabilityRequests(
             segmentId: result.segmentId,
             meetingTypeId: result.meetingTypeId,
             date: result.localDate,
+            ...(result.localStart &&
+            /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(result.localStart)
+              ? { preferredTime: result.localStart }
+              : {}),
           },
         ]
       : [],
+  );
+}
+
+/** Rank actual open slots by distance in the business's local clock. */
+export function closestOpenSlots(
+  slots: readonly string[],
+  timezone: string,
+  preferredTime: string,
+): string[] {
+  const minute = (time: string) =>
+    Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const target = minute(preferredTime);
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  return [...slots]
+    .sort((a, b) => {
+      const distance = (slot: string) =>
+        Math.abs(minute(formatter.format(new Date(slot))) - target);
+      return distance(a) - distance(b) || Date.parse(a) - Date.parse(b);
+    })
+    .slice(0, 3);
+}
+
+/** Diagnose the requested local time without exposing another customer's data. */
+export async function diagnoseRequestedTime(
+  tx: Prisma.TransactionClient,
+  clinicId: string,
+  contactId: string,
+  policy: BusinessBookingPolicy,
+  request: AvailabilityRequest,
+  slots: readonly string[],
+  now: Date,
+): Promise<RequestedTimeCheck | undefined> {
+  const preferredTime = request.preferredTime;
+  if (!preferredTime) return undefined;
+  const type = policy.meetingTypes.find(
+    (item) => item.active && item.id === request.meetingTypeId,
+  );
+  const closestStartsAt = closestOpenSlots(
+    slots,
+    policy.timezone,
+    preferredTime,
+  );
+  const result = (
+    reason: RequestedTimeCheck['reason'],
+    matchingStartsAt?: string,
+    existingStatus?: 'CONFIRMED' | 'PENDING',
+  ): RequestedTimeCheck => ({
+    requestedLocalTime: preferredTime,
+    available: reason === 'AVAILABLE',
+    reason,
+    ...(matchingStartsAt ? { matchingStartsAt } : {}),
+    ...(existingStatus ? { existingStatus } : {}),
+    closestStartsAt,
+  });
+  const utc = Date.parse(`${request.date}T00:00:00Z`);
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: policy.timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    weekday: 'short',
+  });
+  const candidates: Date[] = [];
+  let weekday = -1;
+  for (
+    let timestamp = utc - 14 * 3_600_000;
+    timestamp < utc + 38 * 3_600_000;
+    timestamp += 60_000
+  ) {
+    const instant = new Date(timestamp);
+    const parts = Object.fromEntries(
+      formatter.formatToParts(instant).map((part) => [part.type, part.value]),
+    );
+    if (
+      !parts.year ||
+      !parts.month ||
+      !parts.day ||
+      !parts.hour ||
+      !parts.minute
+    )
+      continue;
+    if (`${parts.year}-${parts.month}-${parts.day}` !== request.date) continue;
+    weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(
+      parts.weekday ?? '',
+    );
+    if (`${parts.hour}:${parts.minute}` === preferredTime)
+      candidates.push(instant);
+  }
+  if (
+    policy.closedDates.includes(request.date) ||
+    !policy.weeklyHours.some(
+      (day) => day.weekday === weekday && day.windows.length > 0,
+    )
+  )
+    return result('CLOSED_DAY');
+  if (candidates.length > 1) return result('AMBIGUOUS_LOCAL_TIME');
+  const startsAt = candidates[0];
+  if (!startsAt || !type) return result('OUTSIDE_HOURS');
+  if (slots.includes(startsAt.toISOString()))
+    return result('AVAILABLE', startsAt.toISOString());
+  if (
+    startsAt <= now ||
+    startsAt.getTime() < now.getTime() + policy.minimumNoticeMinutes * 60_000 ||
+    startsAt.getTime() > now.getTime() + policy.maximumAdvanceDays * 86_400_000
+  )
+    return result('PAST_OR_NOTICE_WINDOW');
+  const endsAt = new Date(startsAt.getTime() + type.durationMinutes * 60_000);
+  try {
+    checkAvailability(policy, startsAt, endsAt, now);
+  } catch (error) {
+    if (error instanceof BadRequestException) return result('OUTSIDE_HOURS');
+    throw error;
+  }
+  if (startsAt.getTime() % (15 * 60_000) !== 0)
+    return result('NOT_ON_SLOT_GRID');
+  const contact = await tx.patient.findFirst({
+    where: { clinicId, id: contactId, deletedAt: null },
+    select: { whatsappE164: true },
+  });
+  if (!contact) throw new Error('TURN_READ_CONTACT_UNAVAILABLE');
+  const own = await tx.portfolioMeeting.findFirst({
+    where: {
+      clinicId,
+      customerPhone: contact.whatsappE164,
+      startsAt,
+      status: { in: ['CONFIRMED', 'PENDING'] },
+    },
+    select: { status: true },
+  });
+  if (own?.status === 'CONFIRMED' || own?.status === 'PENDING')
+    return result('ALREADY_BOOKED_BY_THIS_CUSTOMER', undefined, own.status);
+  const conflict = await tx.portfolioMeeting.findFirst({
+    where: {
+      clinicId,
+      status: { in: ['CONFIRMED', 'PENDING'] },
+      reservedStartsAt: {
+        lt: new Date(endsAt.getTime() + policy.bufferAfterMinutes * 60_000),
+      },
+      reservedEndsAt: {
+        gt: new Date(startsAt.getTime() - policy.bufferBeforeMinutes * 60_000),
+      },
+    },
+    select: { customerPhone: true },
+  });
+  // A changed calendar between reads must never produce a fabricated reason.
+  if (!conflict) throw new Error('TURN_AVAILABILITY_CHANGED');
+  return result(
+    conflict.customerPhone === contact.whatsappE164
+      ? 'OVERLAPS_OWN_APPOINTMENT'
+      : 'ALREADY_BOOKED_BY_OTHER',
   );
 }
 
@@ -163,6 +354,15 @@ export async function readAvailabilityRequests(
       tx,
       now,
     );
+    const requestedTimeCheck = await diagnoseRequestedTime(
+      tx,
+      scope.clinicId,
+      scope.contactId,
+      context.bookingConfiguration.policy,
+      request,
+      slots,
+      now,
+    );
     const value: Omit<AvailabilityRead, 'evidenceId'> = {
       turnId: lease.turnId,
       segmentId: request.segmentId,
@@ -176,6 +376,7 @@ export async function readAvailabilityRequests(
       slots,
       observedAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + AVAILABILITY_TTL_MS).toISOString(),
+      ...(requestedTimeCheck ? { requestedTimeCheck } : {}),
     };
     result.push(
       availabilityReadSchema.parse({
@@ -271,6 +472,31 @@ export async function validateAvailabilityReads(
       .filter((offer) => offer.readEvidenceId === id)
       .map((offer) => offer.startsAt);
     if (!availabilityStillValid(value.slots, slots, offered)) return false;
+    if (value.requestedTimeCheck) {
+      const turn = await tx.conversationTurn.findFirst({
+        where: { clinicId, id: turnId },
+        select: { contactId: true },
+      });
+      if (!turn) return false;
+      const diagnosis = await diagnoseRequestedTime(
+        tx,
+        clinicId,
+        turn.contactId,
+        policy.data,
+        {
+          segmentId: value.segmentId,
+          meetingTypeId: value.meetingTypeId,
+          date: value.date,
+          preferredTime: value.requestedTimeCheck.requestedLocalTime,
+        },
+        slots,
+        now,
+      );
+      if (
+        JSON.stringify(diagnosis) !== JSON.stringify(value.requestedTimeCheck)
+      )
+        return false;
+    }
   }
   return true;
 }
@@ -301,6 +527,20 @@ export function availabilityReadProjection(
   return {
     ...read,
     reservationCreated: false,
+    requestedTimeCheck: read.requestedTimeCheck
+      ? {
+          ...read.requestedTimeCheck,
+          matchingSlotRef: read.requestedTimeCheck.matchingStartsAt
+            ? choices.get(read.requestedTimeCheck.matchingStartsAt)?.slotRef
+            : undefined,
+          closestSlotRefs: read.requestedTimeCheck.closestStartsAt.flatMap(
+            (slot) => {
+              const ref = choices.get(slot)?.slotRef;
+              return ref ? [ref] : [];
+            },
+          ),
+        }
+      : undefined,
     localSlots: read.slots.map((startsAt) => ({
       startsAt,
       localDate: date.format(new Date(startsAt)),

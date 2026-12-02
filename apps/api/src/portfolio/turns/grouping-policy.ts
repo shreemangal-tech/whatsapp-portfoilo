@@ -1,17 +1,33 @@
 export interface GroupCandidate {
   id: string;
   receivedAt: Date;
+  // Media is owner-handled; never let it suppress a neighboring text request.
+  inputKind?: 'TEXT' | 'MEDIA';
 }
 export interface GroupPolicy {
   quietMs: number;
   maxWaitMs: number;
   maxMessages: number;
 }
-export const PORTFOLIO_TURN_GROUP_POLICY: Readonly<GroupPolicy> = {
-  quietMs: 1500,
-  maxWaitMs: 5000,
-  maxMessages: 15,
-};
+export function resolveTurnGroupPolicy(
+  env: Readonly<Record<string, string | undefined>>,
+): Readonly<GroupPolicy> {
+  const readMs = (key: string, fallback: number): number => {
+    const raw = env[key]?.trim();
+    if (!raw) return fallback;
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value < 1)
+      throw new Error('TURN_GROUP_POLICY_INVALID');
+    return value;
+  };
+  const quietMs = readMs('PORTFOLIO_TURN_QUIET_MS', 3000);
+  const maxWaitMs = readMs('PORTFOLIO_TURN_MAX_WAIT_MS', 10000);
+  if (maxWaitMs < quietMs) throw new Error('TURN_GROUP_POLICY_INVALID');
+  return { quietMs, maxWaitMs, maxMessages: 15 };
+}
+
+export const PORTFOLIO_TURN_GROUP_POLICY: Readonly<GroupPolicy> =
+  resolveTurnGroupPolicy(process.env);
 
 export type GroupDecision =
   | { status: 'EMPTY' }
@@ -98,6 +114,7 @@ export function selectReadyInputGroup(
   for (const item of ordered.slice(1)) {
     const previous = selected[selected.length - 1] ?? first;
     if (
+      (item.inputKind ?? 'TEXT') !== (first.inputKind ?? 'TEXT') ||
       selected.length >= policy.maxMessages ||
       item.receivedAt.getTime() - previous.receivedAt.getTime() >
         policy.quietMs ||

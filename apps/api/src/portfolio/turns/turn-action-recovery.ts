@@ -239,7 +239,13 @@ export async function loadTurnActionRecovery(
       if (!segment) return null;
       const action = {
         capability: 'READ_AVAILABILITY',
-        input: { meetingTypeRef: request.meetingTypeId, date: request.date },
+        input: {
+          meetingTypeRef: request.meetingTypeId,
+          date: request.date,
+          ...(request.preferredTime !== undefined
+            ? { preferredTime: request.preferredTime }
+            : {}),
+        },
       };
       if (
         readIds.has(request.segmentId) ||
