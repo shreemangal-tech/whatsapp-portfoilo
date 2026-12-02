@@ -226,6 +226,12 @@ describe('authentication lifecycle', () => {
       .set('Cookie', originalCookie ?? '')
       .expect(401);
 
+    // Replaying the original, spent refresh token revokes the whole session.
+    await agent.post('/api/v1/auth/refresh').expect(401);
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${refreshedBody.accessToken}`)
+      .expect(401);
     await agent.post('/api/v1/auth/logout').expect(204);
     await request(app.getHttpServer())
       .get('/api/v1/auth/me')

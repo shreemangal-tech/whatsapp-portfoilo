@@ -111,6 +111,40 @@ export async function purgeRecord(
         });
       }
       if (patient?.whatsappE164) {
+        const webhookScope: Prisma.WebhookEventWhereInput = {
+          clinicId,
+          OR: [
+            {
+              payloadJson: {
+                path: ['fromE164'],
+                equals: patient.whatsappE164,
+              },
+            },
+            {
+              payloadJson: {
+                path: ['recipientE164'],
+                equals: patient.whatsappE164,
+              },
+            },
+          ],
+        };
+        // Stored provider events are normalized. Prevent unfinished events from
+        // recreating an erased contact, then redact their personal payloads.
+        await tx.webhookEvent.updateMany({
+          where: {
+            ...webhookScope,
+            processingStatus: { in: ['RECEIVED', 'FAILED'] },
+          },
+          data: {
+            processingStatus: 'IGNORED',
+            processedAt: new Date(),
+            error: null,
+          },
+        });
+        await tx.webhookEvent.updateMany({
+          where: webhookScope,
+          data: { payloadJson: { retained: false } },
+        });
         await tx.portfolioMeeting.deleteMany({
           where: { clinicId, customerPhone: patient.whatsappE164 },
         });
@@ -167,6 +201,8 @@ export async function purgeRecord(
       await tx.conversation.deleteMany({ where: { clinicId: id } });
       await tx.tokenQueueSession.deleteMany({ where: { clinicId: id } });
       await tx.doctor.deleteMany({ where: { clinicId: id } });
+      // Paid receipts are immutable and are blocked by the deletion preview.
+      await tx.businessSubscription.deleteMany({ where: { businessId: id } });
       await tx.clinicSubscription.deleteMany({ where: { clinicId: id } });
       await tx.auditLog.updateMany({
         where: { clinicId: id },

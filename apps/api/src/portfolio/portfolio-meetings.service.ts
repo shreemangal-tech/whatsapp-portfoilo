@@ -575,6 +575,9 @@ export class PortfolioMeetingsService {
       {
         replaces: previous,
         ownerConfirmed: actor.kind === 'OWNER',
+        // The slot read treats pending reservations as occupied. A reschedule
+        // must enforce the identical collision rule at write time.
+        holdPending: true,
         // A customer-initiated instant reschedule also needs a durable
         // approved-template status notification unless a verified V2 reply covers it.
         customerAlreadyNotified: options.customerAlreadyNotified ?? false,

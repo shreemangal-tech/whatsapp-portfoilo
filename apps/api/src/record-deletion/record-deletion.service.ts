@@ -143,7 +143,7 @@ export class RecordDeletionService {
               ]);
             if (resource === 'patients')
               await tx.patient.update({
-                where: { id },
+                where: { clinicId, id },
                 data: { deletedAt: restore ? null : new Date() },
               });
             else

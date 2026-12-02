@@ -1,10 +1,17 @@
 import {
   Injectable,
+  Logger,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Worker } from 'bullmq';
+import {
+  BULLMQ_PREFIX,
+  bullMqWorkerConcurrency,
+  bullMqWorkerConnection,
+  isFinalAttempt,
+} from '../../common/bullmq-connection.js';
 
 import {
   OUTBOUND_QUEUE_NAME,
@@ -14,17 +21,13 @@ import {
 } from './outbound-message-queue.js';
 import { OutboundMessageProcessor } from './outbound-message-processor.service.js';
 
-export function isFinalAttempt(
-  attemptsMade: number,
-  configuredAttempts: number | undefined,
-): boolean {
-  return attemptsMade + 1 >= (configuredAttempts ?? 1);
-}
+export { isFinalAttempt } from '../../common/bullmq-connection.js';
 
 @Injectable()
 export class OutboundMessageWorker
   implements OnApplicationBootstrap, OnApplicationShutdown
 {
+  private readonly logger = new Logger(OutboundMessageWorker.name);
   private worker: Worker<OutboundMessageJobData> | undefined;
 
   constructor(
@@ -34,8 +37,6 @@ export class OutboundMessageWorker
 
   onApplicationBootstrap(): void {
     if (!this.workersEnabled()) return;
-    const redisUrl =
-      this.config.get<string>('REDIS_URL') ?? 'redis://localhost:6379';
     this.worker = new Worker<OutboundMessageJobData>(
       OUTBOUND_QUEUE_NAME,
       async (job) => {
@@ -52,11 +53,23 @@ export class OutboundMessageWorker
         }
       },
       {
-        connection: { maxRetriesPerRequest: null, url: redisUrl },
+        connection: bullMqWorkerConnection(this.config),
+        concurrency: bullMqWorkerConcurrency(this.config),
         lockDuration: OUTBOUND_WORKER_LOCK_DURATION_MS,
-        prefix: 'clinic',
+        prefix: BULLMQ_PREFIX,
       },
     );
+    // Redis and BullMQ errors must be observed; never log raw job payloads.
+    this.worker.on('error', () => {
+      this.logger.error('QUEUE_WORKER_CONNECTION_ERROR');
+    });
+    this.worker.on('failed', (job) => {
+      this.logger.warn({
+        event: 'QUEUE_JOB_FAILED',
+        attemptsMade: job?.attemptsMade,
+        maxAttempts: job?.opts.attempts,
+      });
+    });
   }
 
   async onApplicationShutdown(): Promise<void> {

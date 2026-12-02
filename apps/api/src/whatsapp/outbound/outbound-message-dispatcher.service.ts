@@ -105,6 +105,7 @@ export class OutboundMessageDispatcher
             this.database.client.appointmentNotification.updateMany({
               data: { lastError: null },
               where: {
+                clinicId: message.clinicId,
                 lastError: 'OUTBOUND_QUEUE_UNAVAILABLE',
                 messageId: message.messageId,
                 status: 'QUEUED',

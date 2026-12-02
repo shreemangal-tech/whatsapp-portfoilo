@@ -16,6 +16,7 @@ const queue = vi.hoisted(() => ({
       ) => Promise<void>
     >()
     .mockResolvedValue(undefined),
+  on: vi.fn(),
   close: vi.fn().mockResolvedValue(undefined),
   waitUntilReady: vi.fn().mockResolvedValue(undefined),
 }));
@@ -74,6 +75,7 @@ describe('BullMQ producer readiness', () => {
   ])('waits for Redis before the first %s enqueue', async (_name, enqueue) => {
     await enqueue();
 
+    expect(queue.on).toHaveBeenCalledWith('error', expect.any(Function));
     expect(queue.waitUntilReady).toHaveBeenCalledOnce();
     expect(queue.add).toHaveBeenCalledOnce();
     expect(queue.waitUntilReady.mock.invocationCallOrder[0]).toBeLessThan(

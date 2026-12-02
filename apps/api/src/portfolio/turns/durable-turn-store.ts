@@ -160,7 +160,13 @@ export class DurableTurnStore {
         direction: 'INBOUND',
         id: { in: ids },
       },
-      select: { id: true, providerMessageId: true, createdAt: true },
+      select: {
+        id: true,
+        providerMessageId: true,
+        createdAt: true,
+        messageType: true,
+        textBody: true,
+      },
     });
     if (messages.length !== ids.length)
       throw new Error('TURN_INPUT_SCOPE_MISMATCH');
@@ -200,7 +206,14 @@ export class DurableTurnStore {
           ? arrival.get(message.providerMessageId)
           : message.createdAt;
         if (!receivedAt) throw new Error('TURN_INPUT_ARRIVAL_UNAVAILABLE');
-        return { id: message.id, receivedAt };
+        return {
+          id: message.id,
+          receivedAt,
+          inputKind:
+            message.messageType === 'TEXT' && message.textBody !== null
+              ? ('TEXT' as const)
+              : ('MEDIA' as const),
+        };
       }),
       policy,
       clock.now,

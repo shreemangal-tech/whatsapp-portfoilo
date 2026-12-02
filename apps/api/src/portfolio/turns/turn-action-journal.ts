@@ -58,6 +58,10 @@ export const actionJournalSchema = z.strictObject({
         segmentId: z.string(),
         meetingTypeId: z.uuid(),
         date: z.iso.date(),
+        preferredTime: z
+          .string()
+          .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u)
+          .optional(),
       }),
     )
     .optional(),
@@ -300,6 +304,9 @@ export function journalActionStage(
                 segmentId: segment.id,
                 meetingTypeId: segment.action.input.meetingTypeRef,
                 date: segment.action.input.date,
+                ...(segment.action.input.preferredTime !== undefined
+                  ? { preferredTime: segment.action.input.preferredTime }
+                  : {}),
               },
             ]
           : [],

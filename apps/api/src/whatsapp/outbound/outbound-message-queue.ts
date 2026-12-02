@@ -1,4 +1,4 @@
-import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
 import {
@@ -26,6 +26,7 @@ export interface OutboundMessageQueue {
 export class BullMqOutboundMessageQueue
   implements OutboundMessageQueue, OnApplicationShutdown
 {
+  private readonly logger = new Logger(BullMqOutboundMessageQueue.name);
   private queue: Queue<OutboundMessageJobData> | undefined;
   private readonly connection;
 
@@ -41,7 +42,7 @@ export class BullMqOutboundMessageQueue
       backoff: { delay: 1_000, jitter: 0.25, type: 'exponential' },
       jobId: data.messageId,
       removeOnComplete: { age: 86_400, count: 10_000 },
-      removeOnFail: false,
+      removeOnFail: { age: 604_800, count: 10_000 },
     });
   }
 
@@ -69,10 +70,15 @@ export class BullMqOutboundMessageQueue
   }
 
   private getQueue(): Queue<OutboundMessageJobData> {
-    this.queue ??= new Queue<OutboundMessageJobData>(OUTBOUND_QUEUE_NAME, {
-      connection: this.connection,
-      prefix: BULLMQ_PREFIX,
-    });
+    if (!this.queue) {
+      this.queue = new Queue<OutboundMessageJobData>(OUTBOUND_QUEUE_NAME, {
+        connection: this.connection,
+        prefix: BULLMQ_PREFIX,
+      });
+      this.queue.on('error', () => {
+        this.logger.error('QUEUE_PRODUCER_CONNECTION_ERROR');
+      });
+    }
     return this.queue;
   }
 }
