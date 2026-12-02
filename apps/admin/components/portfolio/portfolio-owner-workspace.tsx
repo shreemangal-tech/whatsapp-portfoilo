@@ -248,6 +248,7 @@ export function PortfolioCalendar({
   );
   const [busyMeetingId, setBusyMeetingId] = useState<string | null>(null);
   const [customerNotice, setCustomerNotice] = useState<string | null>(null);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
   const [reschedule, setReschedule] = useState<{
     id: string;
     meetingTypeId: string;
@@ -287,6 +288,7 @@ export function PortfolioCalendar({
   ) {
     setBusyMeetingId(id);
     setCustomerNotice(null);
+    setDecisionError(null);
     try {
       const updated = await apiRequest(
         `/business/current/meetings/${id}/decision`,
@@ -325,6 +327,8 @@ export function PortfolioCalendar({
           : current,
       );
       reload();
+    } catch (reason: unknown) {
+      setDecisionError(errorMessage(reason));
     } finally {
       setBusyMeetingId(null);
     }
@@ -418,6 +422,7 @@ export function PortfolioCalendar({
             )}
           </section>
         )}
+      {decisionError && <p role="alert">{decisionError}</p>}
       {customerNotice && (
         <p role="status" className={styles.customerNotice}>
           <CheckCircle2 size={16} aria-hidden="true" />

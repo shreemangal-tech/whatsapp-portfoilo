@@ -17,6 +17,8 @@ interface ApiFetchOptions {
 }
 
 let activeAccessToken: string | undefined;
+let tokenInvalidated = false;
+let authGeneration = 0;
 let refreshInFlight: Promise<string | null> | null = null;
 
 export class ApiRequestError extends Error {
@@ -32,26 +34,37 @@ export class ApiRequestError extends Error {
 }
 
 export function setApiAccessToken(token: string | undefined): void {
+  authGeneration += 1;
   activeAccessToken = token;
+  tokenInvalidated = token === undefined;
 }
 
 export function getApiAccessToken(fallback?: string): string | undefined {
-  return activeAccessToken ?? fallback;
+  return tokenInvalidated ? undefined : (activeAccessToken ?? fallback);
 }
 
 export async function apiFetch(
   path: string,
   options: ApiFetchOptions = {},
 ): Promise<Response> {
-  const response = await performFetch(
-    path,
-    options,
-    getApiAccessToken(options.token),
-  );
-  if (response.status !== 401 || !shouldRefresh(path)) return response;
+  const generation = authGeneration;
+  const requestToken = getApiAccessToken(options.token);
+  const response = await performFetch(path, options, requestToken);
+  if (response.status !== 401) return response;
+  if (!shouldRefresh(path)) {
+    if (path.split('?')[0] === '/auth/refresh' && generation === authGeneration)
+      setApiAccessToken(undefined);
+    return response;
+  }
+  // An explicit login/logout changed the session; never replay an old request
+  // using the credentials of the newly signed-in account.
+  if (generation !== authGeneration || tokenInvalidated) return response;
+  const currentToken = getApiAccessToken(options.token);
+  if (currentToken && currentToken !== requestToken)
+    return performFetch(path, options, currentToken);
 
   const refreshedToken = await refreshAccessToken();
-  if (refreshedToken === null) return response;
+  if (refreshedToken === null || generation !== authGeneration) return response;
   return performFetch(path, options, refreshedToken);
 }
 
@@ -167,22 +180,29 @@ function rememberAuthToken(path: string, value: unknown): void {
     typeof value.accessToken === 'string' &&
     value.accessToken !== ''
   ) {
-    activeAccessToken = value.accessToken;
+    setApiAccessToken(value.accessToken);
   }
 }
 
 async function refreshAccessToken(): Promise<string | null> {
   if (refreshInFlight !== null) return refreshInFlight;
 
+  const generation = authGeneration;
   refreshInFlight = fetch(`${apiBase}/auth/refresh`, {
     credentials: 'include',
     headers: { Accept: 'application/json' },
     method: 'POST',
   })
     .then(async (response) => {
-      if (!response.ok) return null;
+      if (generation !== authGeneration) return null;
+      if (!response.ok) {
+        if (response.status === 401) setApiAccessToken(undefined);
+        return null;
+      }
       const refreshed = authResponseSchema.parse(await response.json());
+      if (generation !== authGeneration) return null;
       activeAccessToken = refreshed.accessToken;
+      tokenInvalidated = false;
       return refreshed.accessToken;
     })
     .catch(() => null)

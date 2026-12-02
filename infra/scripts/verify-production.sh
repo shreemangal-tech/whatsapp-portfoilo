@@ -26,4 +26,12 @@ if [ -n "$PUBLIC_READY_URL" ]; then
   curl --fail --silent --show-error "$PUBLIC_READY_URL" >/dev/null
 fi
 
+for service in api worker admin edge; do
+  container=$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps -q "$service")
+  if [ -z "$container" ] || [ "$(docker inspect --format '{{.State.Running}}' "$container")" != true ]; then
+    printf 'Service is not running: %s\n' "$service" >&2
+    exit 1
+  fi
+done
+
 docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps

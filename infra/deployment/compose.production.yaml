@@ -23,6 +23,7 @@ x-api-environment: &api-environment
   PORTAL_OTP_TEMPLATE_LANGUAGE: ${PORTAL_OTP_TEMPLATE_LANGUAGE:-en_US}
   META_APP_ID: ${META_APP_ID:?set META_APP_ID}
   META_APP_SECRET: ${META_APP_SECRET:?set META_APP_SECRET}
+  META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN:-}
   META_APP_SECRET_PREVIOUS: ${META_APP_SECRET_PREVIOUS:-}
   META_EMBEDDED_SIGNUP_CONFIG_ID: ${META_EMBEDDED_SIGNUP_CONFIG_ID:?set META_EMBEDDED_SIGNUP_CONFIG_ID}
   META_EMBEDDED_SIGNUP_REDIRECT_URI: ${META_EMBEDDED_SIGNUP_REDIRECT_URI:?set META_EMBEDDED_SIGNUP_REDIRECT_URI}
@@ -55,12 +56,20 @@ x-api-environment: &api-environment
   PORTFOLIO_TURN_QUIET_MS: ${PORTFOLIO_TURN_QUIET_MS:-3000}
   PORTFOLIO_TURN_MAX_WAIT_MS: ${PORTFOLIO_TURN_MAX_WAIT_MS:-10000}
   PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED: ${PORTFOLIO_CONTEXTUAL_PLANNER_ENABLED:-true}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  API_RATE_LIMIT_PER_MINUTE: ${API_RATE_LIMIT_PER_MINUTE:-300}
   API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
   ENFORCE_HTTPS: 'true'
   TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
   REDIS_REQUIRED: 'true'
   PAYLOAD_RETENTION_ENABLED: 'true'
   RAW_PROVIDER_PAYLOAD_RETENTION_DAYS: ${RAW_PROVIDER_PAYLOAD_RETENTION_DAYS:-30}
+
+x-service-logging: &service-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
 
 services:
   edge:
@@ -69,7 +78,7 @@ services:
       api:
         condition: service_healthy
       admin:
-        condition: service_started
+        condition: service_healthy
     environment:
       ADMIN_HOST: ${ADMIN_HOST:?set ADMIN_HOST}
       API_HOST: ${API_HOST:?set API_HOST}
@@ -79,6 +88,7 @@ services:
     volumes:
       - ./nginx/templates:/etc/nginx/templates:ro
       - ${TLS_CERT_DIR:?set TLS_CERT_DIR}:/etc/nginx/tls:ro
+    logging: *service-logging
     restart: unless-stopped
 
   migrate:
@@ -90,8 +100,10 @@ services:
     command: ['pnpm', 'db:deploy']
     environment:
       <<: *api-environment
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:-${DATABASE_URL:?set DATABASE_URL}}
       PAYLOAD_RETENTION_ENABLED: 'false'
       QUEUE_WORKERS_ENABLED: 'false'
+    logging: *service-logging
     restart: 'no'
 
   api:
@@ -118,6 +130,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+    logging: *service-logging
     restart: unless-stopped
 
   worker:
@@ -129,6 +142,7 @@ services:
       <<: *api-environment
       PAYLOAD_RETENTION_ENABLED: 'true'
       QUEUE_WORKERS_ENABLED: 'true'
+    logging: *service-logging
     restart: unless-stopped
 
   admin:
@@ -143,4 +157,11 @@ services:
       PORT: '3000'
     ports:
       - '127.0.0.1:3000:3000'
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *service-logging
     restart: unless-stopped

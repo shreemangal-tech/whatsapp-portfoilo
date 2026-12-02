@@ -73,6 +73,23 @@ describe('api client session refresh', () => {
     expect(calls[2]?.authorization).toBe('Bearer fresh-token');
   });
 
+  it('does not replay a stale request under a newly signed-in account', async () => {
+    setApiAccessToken('old-session');
+    let finish: (response: Response) => void = () => undefined;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const pending = apiRequest('/services', okSchema);
+    setApiAccessToken('new-session');
+    finish(Response.json({ message: 'Expired' }, { status: 401 }));
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('shares one refresh when concurrent requests expire together', async () => {
     setApiAccessToken('expired-token');
     let refreshCount = 0;

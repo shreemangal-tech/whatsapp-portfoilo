@@ -15,7 +15,7 @@ export function contentSecurityPolicy({
   return [
     "default-src 'self'",
     "base-uri 'self'",
-    `connect-src 'self' ${new URL(apiBaseUrl).origin} https:`,
+    `connect-src 'self' ${new URL(apiBaseUrl).origin} https://graph.facebook.com https://www.facebook.com https://connect.facebook.net https://business.facebook.com https://web.facebook.com`,
     "font-src 'self' data:",
     "form-action 'self'",
     'frame-src https://business.facebook.com https://www.facebook.com https://web.facebook.com',

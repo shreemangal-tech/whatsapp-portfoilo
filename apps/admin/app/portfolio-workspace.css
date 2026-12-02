@@ -828,6 +828,13 @@
     box-shadow: 0 2px 8px rgb(16 46 43 / 5%);
   }
 
+  /* Change enabled/disabled text and fill together to preserve contrast. */
+  .portfolio-shell .MuiButton-contained {
+    transition:
+      box-shadow 0.2s ease,
+      border-color 0.2s ease;
+  }
+
   .portfolio-shell
     .inbox-v3-page
     .inbox-v2-message-bubble.outbound.human-reply {

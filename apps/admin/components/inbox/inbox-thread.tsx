@@ -135,6 +135,10 @@ export function InboxConversationThread({
   const { detail, hasEarlierMessages, messages, templates, templateStatus } =
     thread;
   const replyWindow = manualReplyWindow(detail.lastInboundAt, new Date(nowMs));
+  const replyWindowClosing =
+    replyWindow.allowed &&
+    replyWindow.expiresAt !== null &&
+    Date.parse(replyWindow.expiresAt) - nowMs <= 2 * 60 * 60 * 1000;
   const selectedTemplate =
     templates.find(({ id }) => id === selectedTemplateId) ?? null;
   const patientName = detail.patient.name ?? detail.patient.whatsappE164;
@@ -341,6 +345,12 @@ export function InboxConversationThread({
                 : portfolio
                   ? 'Replies depend on your WhatsApp connection, published answers and messaging rules. Take over to reply yourself.'
                   : 'Take over when someone needs a personal reply.'}
+            </span>
+            <span>
+              {replyWindow.allowed
+                ? `Reply window open until ${formatClinicDateTime(replyWindow.expiresAt ?? '', clinicTimezone)}.`
+                : '24-hour reply window closed; an approved starting message is required.'}
+              {replyWindowClosing && ' Less than two hours remaining.'}
             </span>
           </div>
           <MaterialButton

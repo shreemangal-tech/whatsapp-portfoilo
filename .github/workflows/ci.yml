@@ -168,7 +168,10 @@ jobs:
           exit 1
 
       - name: Build migration container
-        run: docker build --target migration --file infra/deployment/api.Dockerfile --tag clinic-migrate:ci .
+        run: |
+          # VPS checkouts may inherit umask 077; migration must still run as non-root.
+          chmod 600 pnpm-workspace.yaml
+          docker build --target migration --file infra/deployment/api.Dockerfile --tag clinic-migrate:ci .
 
       - name: Execute migration container as non-root
         run: |
@@ -232,6 +235,9 @@ jobs:
             business-assistant.spec.ts \
             business-ai-replies.spec.ts \
             portfolio-owner-day.spec.ts \
+            portfolio-leads.spec.ts \
+            portfolio-availability-settings.spec.ts \
+            portfolio-ui-redesign.spec.ts \
             portfolio-platform.spec.ts \
             portfolio-sign-in.spec.ts \
             --project=chromium --output=test-results/playwright-portfolio

@@ -103,6 +103,9 @@ export function InboxObligations({
   const openCount = rows.filter(
     (row) => !['RESOLVED', 'SUPERSEDED'].includes(row.state),
   ).length;
+  const failedCount = rows.filter(
+    (row) => row.state === 'DELIVERY_FAILED_NEEDS_RECOVERY',
+  ).length;
   return (
     <details
       className="inbox-request-tracking"
@@ -111,7 +114,14 @@ export function InboxObligations({
       <summary className="inbox-obligations-summary">
         <span>Request tracking</span>
         {!loading && !error && openCount > 0 && (
-          <span className="inbox-obligations-badge">{openCount} open</span>
+          <span className="inbox-obligations-badge">
+            {openCount} open on loaded pages
+          </span>
+        )}
+        {!loading && !error && failedCount > 0 && (
+          <span className="inbox-obligations-badge">
+            {failedCount} failed {failedCount === 1 ? 'reply' : 'replies'}
+          </span>
         )}
       </summary>
       <div className="inbox-obligations-body">
