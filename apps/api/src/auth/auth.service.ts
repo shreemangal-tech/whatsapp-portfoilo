@@ -55,7 +55,7 @@ export class AuthService {
     if (this.jwtSecret.length < 32)
       throw new Error('AUTH_SECRET must be at least 32 characters.');
     this.previousJwtSecret =
-      config.get<string>('AUTH_SECRET_PREVIOUS') || undefined;
+      config.get<string>('AUTH_SECRET_PREVIOUS') ?? undefined;
     if (this.previousJwtSecret && this.previousJwtSecret.length < 32)
       throw new Error('AUTH_SECRET_PREVIOUS must be at least 32 characters.');
     this.accessTtlSeconds = this.positiveInteger(
