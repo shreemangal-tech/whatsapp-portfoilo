@@ -879,9 +879,7 @@ async function consumeEventStream(
         .join('\n');
       if (!data) continue;
       try {
-        const parsed = conversationLiveEventSchema.safeParse(
-          JSON.parse(data),
-        );
+        const parsed = conversationLiveEventSchema.safeParse(JSON.parse(data));
         if (parsed.success) onEvent(parsed.data);
       } catch {
         // Heartbeats and malformed frames are intentionally ignored.
