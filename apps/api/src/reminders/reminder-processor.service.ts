@@ -35,7 +35,11 @@ export class ReminderProcessor {
           lastError: 'PLAN_FEATURE_NOT_AVAILABLE',
           status: 'CANCELLED',
         },
-        where: { clinicId: data.clinicId, id: data.reminderId, status: 'SCHEDULED' },
+        where: {
+          clinicId: data.clinicId,
+          id: data.reminderId,
+          status: 'SCHEDULED',
+        },
       });
       return;
     }
@@ -48,7 +52,11 @@ export class ReminderProcessor {
     } catch (error: unknown) {
       await this.database.client.reminderRecord.updateMany({
         data: { lastError: 'OUTBOUND_QUEUE_UNAVAILABLE' },
-        where: { clinicId: data.clinicId, id: data.reminderId, status: 'SCHEDULED' },
+        where: {
+          clinicId: data.clinicId,
+          id: data.reminderId,
+          status: 'SCHEDULED',
+        },
       });
       throw error;
     }

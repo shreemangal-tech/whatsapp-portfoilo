@@ -54,8 +54,9 @@ export class PayloadRetentionService
   async run(clinicId?: string): Promise<PayloadRetentionResult> {
     const cutoff = new Date(Date.now() - this.retentionDays() * DAY_MS);
     const result = await this.database.client.$transaction(async (tx) => {
-      const [lock] = await tx.$queryRaw<{ acquired: boolean }[]>
-        `SELECT pg_try_advisory_xact_lock(hashtextextended('provider-payload-retention', 0)) AS acquired`;
+      const [lock] = await tx.$queryRaw<
+        { acquired: boolean }[]
+      >`SELECT pg_try_advisory_xact_lock(hashtextextended('provider-payload-retention', 0)) AS acquired`;
       if (!lock?.acquired) {
         return { messagePayloadsRedacted: 0, webhookPayloadsRedacted: 0 };
       }

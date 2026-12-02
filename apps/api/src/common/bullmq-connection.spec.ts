@@ -22,7 +22,9 @@ describe('BullMQ connection and retry boundaries', () => {
     'rejects invalid worker concurrency %s',
     (value) => {
       expect(() =>
-        bullMqWorkerConcurrency(new ConfigService({ WORKER_CONCURRENCY: value })),
+        bullMqWorkerConcurrency(
+          new ConfigService({ WORKER_CONCURRENCY: value }),
+        ),
       ).toThrow('WORKER_CONCURRENCY');
     },
   );

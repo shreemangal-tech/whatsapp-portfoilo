@@ -63,7 +63,9 @@ export class CredentialCipher {
           );
         }
         if (this.keys.has(numericVersion)) {
-          throw new Error('TOKEN_ENCRYPTION_KEYS_JSON contains a duplicate key version.');
+          throw new Error(
+            'TOKEN_ENCRYPTION_KEYS_JSON contains a duplicate key version.',
+          );
         }
         this.keys.set(numericVersion, this.decodeKey(value));
       }

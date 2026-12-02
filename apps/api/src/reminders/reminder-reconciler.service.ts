@@ -69,7 +69,11 @@ export class ReminderReconciler
             if (record.lastError !== null) {
               await this.database.client.reminderRecord.updateMany({
                 data: { lastError: null },
-                where: { clinicId: record.clinicId, id: record.id, status: 'SCHEDULED' },
+                where: {
+                  clinicId: record.clinicId,
+                  id: record.id,
+                  status: 'SCHEDULED',
+                },
               });
             }
           }
@@ -77,7 +81,11 @@ export class ReminderReconciler
           if (record.status === 'SCHEDULED') {
             await this.database.client.reminderRecord.updateMany({
               data: { lastError: 'REMINDER_QUEUE_UNAVAILABLE' },
-              where: { clinicId: record.clinicId, id: record.id, status: 'SCHEDULED' },
+              where: {
+                clinicId: record.clinicId,
+                id: record.id,
+                status: 'SCHEDULED',
+              },
             });
           }
         }

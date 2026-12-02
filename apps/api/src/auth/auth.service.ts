@@ -54,7 +54,8 @@ export class AuthService {
     this.jwtSecret = config.getOrThrow<string>('AUTH_SECRET');
     if (this.jwtSecret.length < 32)
       throw new Error('AUTH_SECRET must be at least 32 characters.');
-    this.previousJwtSecret = config.get<string>('AUTH_SECRET_PREVIOUS') || undefined;
+    this.previousJwtSecret =
+      config.get<string>('AUTH_SECRET_PREVIOUS') || undefined;
     if (this.previousJwtSecret && this.previousJwtSecret.length < 32)
       throw new Error('AUTH_SECRET_PREVIOUS must be at least 32 characters.');
     this.accessTtlSeconds = this.positiveInteger(
@@ -153,7 +154,10 @@ export class AuthService {
         if (!this.hashesMatch(existing.refreshTokenHash, currentHash)) {
           const spent = await transaction.authRefreshTokenRotation.findUnique({
             where: {
-              sessionId_tokenHash: { sessionId: existing.id, tokenHash: currentHash },
+              sessionId_tokenHash: {
+                sessionId: existing.id,
+                tokenHash: currentHash,
+              },
             },
           });
           if (spent) {
