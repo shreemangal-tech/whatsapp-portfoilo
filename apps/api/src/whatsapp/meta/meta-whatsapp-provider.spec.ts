@@ -695,10 +695,21 @@ describe('MetaWhatsAppProvider', () => {
     const body = Buffer.from('synthetic webhook');
     const signature = (key: string) =>
       `sha256=${createHmac('sha256', key).update(body).digest('hex')}`;
-    expect(adapter.verifyWebhookSignature(body, signature(previousAppSecret))).toBe(true);
-    expect(adapter.verifyWebhookSignature(body, signature('test-meta-app-secret'))).toBe(true);
-    expect(adapter.verifyWebhookSignature(body, signature('unknown-key'))).toBe(false);
-    expect(provider().provider.verifyWebhookSignature(body, signature(previousAppSecret))).toBe(false);
+    expect(
+      adapter.verifyWebhookSignature(body, signature(previousAppSecret)),
+    ).toBe(true);
+    expect(
+      adapter.verifyWebhookSignature(body, signature('test-meta-app-secret')),
+    ).toBe(true);
+    expect(adapter.verifyWebhookSignature(body, signature('unknown-key'))).toBe(
+      false,
+    );
+    expect(
+      provider().provider.verifyWebhookSignature(
+        body,
+        signature(previousAppSecret),
+      ),
+    ).toBe(false);
   });
 
   it('normalizes inbound messages and delivery statuses', () => {
