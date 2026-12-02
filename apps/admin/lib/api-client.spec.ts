@@ -77,7 +77,10 @@ describe('api client session refresh', () => {
     setApiAccessToken('old-session');
     let finish: (response: Response) => void = () => undefined;
     const fetchMock = vi.fn(
-      () => new Promise<Response>((resolve) => { finish = resolve; }),
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
     );
     vi.stubGlobal('fetch', fetchMock);
     const pending = apiRequest('/services', okSchema);

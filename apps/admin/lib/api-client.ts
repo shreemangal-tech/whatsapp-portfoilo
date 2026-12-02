@@ -64,8 +64,7 @@ export async function apiFetch(
     return performFetch(path, options, currentToken);
 
   const refreshedToken = await refreshAccessToken();
-  if (refreshedToken === null || generation !== authGeneration)
-    return response;
+  if (refreshedToken === null || generation !== authGeneration) return response;
   return performFetch(path, options, refreshedToken);
 }
 
