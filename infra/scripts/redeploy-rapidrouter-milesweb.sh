@@ -36,6 +36,7 @@ rollback=/etc/whatsapp-portfolio/rollback-rapidrouter-$stamp
 umask 077
 mkdir "$rollback"
 old_release=$(docker exec whatsapp-portfolio-api-1 printenv APP_RELEASE)
+old_sha=$(git rev-parse "${old_release}^{commit}")
 old_provider=$(docker inspect whatsapp-portfolio-api-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^AI_PROVIDER=//p')
 test -n "$old_provider" || old_provider=openrouter
 printf 'services:\n' > "$rollback/images.yaml"
@@ -45,23 +46,47 @@ for service in api worker admin; do
   docker image tag "$image" "$tag"
   printf '  %s:\n    image: %s\n' "$service" "$tag" >> "$rollback/images.yaml"
 done
-# This rollback uses the original server env, not the new RapidRouter overlay.
+# Keep the exact provider overlays and settings used for this release private.
+cp "$ENV_FILE" "$rollback/environment.env"
+cp "$RAPID_ENV_FILE" "$rollback/rapidrouter.env"
+cp "$OVERRIDE" "$rollback/compose.milesweb.yaml"
+# Immutable images and the previous source/configuration retain provider settings.
 cat > "$rollback/rollback.sh" <<EOF
 #!/usr/bin/env sh
 set -eu
 cd /opt/whatsapp-portfolio
+git diff --quiet
+git diff --cached --quiet
+git switch --detach '$old_sha'
 export APP_RELEASE='$old_release'
 export AI_PROVIDER='$old_provider'
-docker compose -p whatsapp-portfolio --env-file '$ENV_FILE' -f infra/deployment/compose.production.yaml -f '$OVERRIDE' -f '$rollback/images.yaml' up -d --no-build --no-deps --force-recreate --wait api worker admin
+unset RAPIDROUTER_API_KEY RAPIDROUTER_BASE_URL RAPIDROUTER_MODEL
+unset RAPIDROUTER_ZDR_CONFIRMED RAPIDROUTER_TRAINING_DISABLED_CONFIRMED RAPIDROUTER_CAPTURE_DISABLED_CONFIRMED
+dc() {
+  docker compose -p whatsapp-portfolio --env-file '$rollback/environment.env' --env-file '$rollback/rapidrouter.env' -f infra/deployment/compose.production.yaml -f '$rollback/compose.milesweb.yaml' -f '$rollback/images.yaml' "\$@"
+}
+dc config --quiet
+dc up -d --no-build --no-deps --force-recreate --wait api worker admin
+dc run --rm --no-deps edge nginx -t
+dc up -d --no-build --no-deps --force-recreate --wait edge
+dc exec -T edge nginx -t
+dc exec -T edge nginx -s reload
 EOF
 chmod 700 "$rollback/rollback.sh"
 printf 'Rollback retained: sh %s/rollback.sh\n' "$rollback"
 dc --profile migration build migrate api worker admin
+# Validate rendered edge configuration before changing the running application.
+dc run --rm --no-deps edge nginx -t
 # Only deploy existing forward migrations. Never reset or remove DB volumes.
 dc --profile migration run --rm migrate
-dc up -d --no-deps --force-recreate --wait api worker admin
+dc up -d --no-build --no-deps --force-recreate --wait api worker admin
+# Recreate edge to regenerate templates/environment and reload changed routes.
+dc up -d --no-build --no-deps --force-recreate --wait edge
+dc exec -T edge nginx -t
+dc exec -T edge nginx -s reload
 for service in api worker; do
   dc exec -T "$service" node -e 'if(process.env.AI_PROVIDER!=="rapidrouter" || !process.env.RAPIDROUTER_API_KEY)process.exit(1); console.log("provider=rapidrouter; credential present; release="+process.env.APP_RELEASE)'
 done
-dc ps api worker admin
+dc exec -T api wget -qO- --header='X-Forwarded-Proto: https' http://127.0.0.1:3001/health/ready
+dc ps api worker admin edge
 printf 'Deployed source: %s\n' "$(git rev-parse HEAD)"

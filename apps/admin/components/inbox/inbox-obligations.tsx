@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MaterialSelect } from '../ui/material-controls';
 import { MaterialButton } from '../ui/material-controls';
 import { formatClinicDateTime } from '../../lib/clinic-format';
@@ -45,7 +45,6 @@ export function InboxObligations({
   revision: number;
   onUnauthorized: () => void;
 }) {
-  const panelRef = useRef<HTMLDetailsElement>(null);
   const [rows, setRows] = useState<ResponseObligation[]>([]);
   const [cursor, setCursor] = useState('');
   const [reload, setReload] = useState(0);
@@ -104,14 +103,11 @@ export function InboxObligations({
   const openCount = rows.filter(
     (row) => !['RESOLVED', 'SUPERSEDED'].includes(row.state),
   ).length;
-  // Expand when unresolved requests arrive, but never collapse automatically
-  // after the owner resolves the last request or refreshes an empty list.
-  useEffect(() => {
-    if (openCount > 0 && panelRef.current) panelRef.current.open = true;
-  }, [openCount]);
+  const failedCount = rows.filter(
+    (row) => row.state === 'DELIVERY_FAILED_NEEDS_RECOVERY',
+  ).length;
   return (
     <details
-      ref={panelRef}
       className="inbox-request-tracking"
       aria-label="Customer request tracking"
     >
@@ -120,6 +116,11 @@ export function InboxObligations({
         {!loading && !error && openCount > 0 && (
           <span className="inbox-obligations-badge">
             {openCount} open on loaded pages
+          </span>
+        )}
+        {!loading && !error && failedCount > 0 && (
+          <span className="inbox-obligations-badge">
+            {failedCount} failed {failedCount === 1 ? 'reply' : 'replies'}
           </span>
         )}
       </summary>

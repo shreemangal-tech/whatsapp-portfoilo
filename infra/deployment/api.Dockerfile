@@ -33,7 +33,7 @@ RUN pnpm install --frozen-lockfile \
   && adduser --system --ingroup clinic clinic \
   && mkdir -p "$COREPACK_HOME" \
   && corepack install --global "$(node --print "require('./package.json').packageManager")" \
-  && chown -R clinic:clinic /home/clinic
+  && chown -R clinic:clinic /home/clinic /workspace
 ENV NODE_ENV=production
 USER clinic
 CMD ["pnpm", "db:deploy"]

@@ -168,7 +168,10 @@ jobs:
           exit 1
 
       - name: Build migration container
-        run: docker build --target migration --file infra/deployment/api.Dockerfile --tag clinic-migrate:ci .
+        run: |
+          # VPS checkouts may inherit umask 077; migration must still run as non-root.
+          chmod 600 pnpm-workspace.yaml
+          docker build --target migration --file infra/deployment/api.Dockerfile --tag clinic-migrate:ci .
 
       - name: Execute migration container as non-root
         run: |
