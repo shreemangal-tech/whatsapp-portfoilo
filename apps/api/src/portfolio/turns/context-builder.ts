@@ -557,7 +557,13 @@ export class ContextBuilder {
         AND (${recentSince}::timestamptz IS NULL OR m.created_at >= ${recentSince}::timestamptz)
         AND m.created_at <= ${firstCurrent}::timestamptz
         AND m.message_type = 'TEXT'
-        AND (m.direction = 'INBOUND' OR (m.direction = 'OUTBOUND' AND m.status IN ('DELIVERED', 'READ')))
+        AND (m.direction = 'INBOUND' OR (m.direction = 'OUTBOUND' AND (
+          m.status IN ('DELIVERED', 'READ') OR (
+            m.status = 'SENT' AND m.outbound_send_state = 'ACKNOWLEDGED'
+            AND m.provider_message_id IS NOT NULL
+            AND m.outbound_send_started_at <= ${firstCurrent}::timestamptz
+          )
+        )))
         AND (${rawSourceWatermark}::timestamptz IS NULL OR (
           m.created_at > ${rawSourceWatermark}::timestamptz
           AND (m.direction = 'OUTBOUND' OR m.provider_message_id IS NULL OR EXISTS (
