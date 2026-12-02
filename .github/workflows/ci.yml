@@ -232,6 +232,9 @@ jobs:
             business-assistant.spec.ts \
             business-ai-replies.spec.ts \
             portfolio-owner-day.spec.ts \
+            portfolio-leads.spec.ts \
+            portfolio-availability-settings.spec.ts \
+            portfolio-ui-redesign.spec.ts \
             portfolio-platform.spec.ts \
             portfolio-sign-in.spec.ts \
             --project=chromium --output=test-results/playwright-portfolio

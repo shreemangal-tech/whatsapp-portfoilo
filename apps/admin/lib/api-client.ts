@@ -48,25 +48,24 @@ export async function apiFetch(
   options: ApiFetchOptions = {},
 ): Promise<Response> {
   const generation = authGeneration;
-  const response = await performFetch(
-    path,
-    options,
-    getApiAccessToken(options.token),
-  );
+  const requestToken = getApiAccessToken(options.token);
+  const response = await performFetch(path, options, requestToken);
   if (response.status !== 401) return response;
   if (!shouldRefresh(path)) {
     if (path.split('?')[0] === '/auth/refresh' && generation === authGeneration)
       setApiAccessToken(undefined);
     return response;
   }
-  if (generation !== authGeneration) {
-    const currentToken = getApiAccessToken();
-    return currentToken ? performFetch(path, options, currentToken) : response;
-  }
-  if (tokenInvalidated) return response;
+  // An explicit login/logout changed the session; never replay an old request
+  // using the credentials of the newly signed-in account.
+  if (generation !== authGeneration || tokenInvalidated) return response;
+  const currentToken = getApiAccessToken(options.token);
+  if (currentToken && currentToken !== requestToken)
+    return performFetch(path, options, currentToken);
 
   const refreshedToken = await refreshAccessToken();
-  if (refreshedToken === null) return response;
+  if (refreshedToken === null || generation !== authGeneration)
+    return response;
   return performFetch(path, options, refreshedToken);
 }
 
@@ -196,14 +195,15 @@ async function refreshAccessToken(): Promise<string | null> {
     method: 'POST',
   })
     .then(async (response) => {
-      if (generation !== authGeneration) return getApiAccessToken() ?? null;
+      if (generation !== authGeneration) return null;
       if (!response.ok) {
         if (response.status === 401) setApiAccessToken(undefined);
         return null;
       }
       const refreshed = authResponseSchema.parse(await response.json());
-      if (generation !== authGeneration) return getApiAccessToken() ?? null;
-      setApiAccessToken(refreshed.accessToken);
+      if (generation !== authGeneration) return null;
+      activeAccessToken = refreshed.accessToken;
+      tokenInvalidated = false;
       return refreshed.accessToken;
     })
     .catch(() => null)
