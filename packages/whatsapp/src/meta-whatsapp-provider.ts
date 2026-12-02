@@ -713,10 +713,13 @@ export class MetaWhatsAppProvider implements MessagingProvider {
   }
 
   verifyWebhookSignature(rawBody: Buffer, signature: string): boolean {
-    return verifyMetaWebhookSignature(
-      this.config.appSecret,
-      rawBody,
-      signature,
+    return (
+      verifyMetaWebhookSignature(this.config.appSecret, rawBody, signature) ||
+      verifyMetaWebhookSignature(
+        this.config.previousAppSecret,
+        rawBody,
+        signature,
+      )
     );
   }
 

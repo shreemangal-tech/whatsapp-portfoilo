@@ -26,7 +26,11 @@ export function createWhatsAppProviderConfig(
     );
   }
   const appSecret = config.get<string>('META_APP_SECRET');
+  const previousAppSecret = config.get<string>('META_APP_SECRET_PREVIOUS');
+  if (previousAppSecret && previousAppSecret.length < 16)
+    throw new Error('META_APP_SECRET_PREVIOUS must be at least 16 characters.');
   return {
+    ...(previousAppSecret ? { previousAppSecret } : {}),
     ...(appSecret === undefined ? {} : { appSecret }),
     graphApiBaseUrl: 'https://graph.facebook.com',
     graphApiVersion,

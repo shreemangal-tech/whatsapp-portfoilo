@@ -686,6 +686,21 @@ describe('MetaWhatsAppProvider', () => {
     expect(setup.provider.verifyWebhookSignature(body, 'invalid')).toBe(false);
   });
 
+  it('accepts only the active or explicitly configured previous signature', () => {
+    const previousAppSecret = 'previous-test-meta-secret';
+    const adapter = new MetaWhatsAppProvider(new StubHttpClient(), {
+      ...config,
+      previousAppSecret,
+    });
+    const body = Buffer.from('synthetic webhook');
+    const signature = (key: string) =>
+      `sha256=${createHmac('sha256', key).update(body).digest('hex')}`;
+    expect(adapter.verifyWebhookSignature(body, signature(previousAppSecret))).toBe(true);
+    expect(adapter.verifyWebhookSignature(body, signature('test-meta-app-secret'))).toBe(true);
+    expect(adapter.verifyWebhookSignature(body, signature('unknown-key'))).toBe(false);
+    expect(provider().provider.verifyWebhookSignature(body, signature(previousAppSecret))).toBe(false);
+  });
+
   it('normalizes inbound messages and delivery statuses', () => {
     const setup = provider();
     const events = setup.provider.parseWebhook({

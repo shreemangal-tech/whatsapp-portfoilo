@@ -85,6 +85,14 @@ describe('CredentialCipher', () => {
     );
   });
 
+  it('rejects attempts to replace the active key using the previous-key map', () => {
+    expect(() =>
+      cipher({
+        TOKEN_ENCRYPTION_KEYS_JSON: JSON.stringify({ 3: encryptionKey }),
+      }),
+    ).toThrow('duplicate key version');
+  });
+
   it('fails closed when the encryption key is missing or malformed', () => {
     const missing = new CredentialCipher(new ConfigService({}));
     expect(() => missing.encrypt('provider-token-with-enough-entropy')).toThrow(
