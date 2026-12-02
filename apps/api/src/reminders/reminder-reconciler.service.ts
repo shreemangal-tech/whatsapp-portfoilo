@@ -1,6 +1,7 @@
 import {
   Inject,
   Injectable,
+  Logger,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
@@ -13,6 +14,7 @@ import { REMINDER_QUEUE, type ReminderQueue } from './reminder-queue.js';
 export class ReminderReconciler
   implements OnApplicationBootstrap, OnApplicationShutdown
 {
+  private readonly logger = new Logger(ReminderReconciler.name);
   private interval: ReturnType<typeof setInterval> | undefined;
   private reconciling = false;
 
@@ -24,8 +26,13 @@ export class ReminderReconciler
 
   onApplicationBootstrap(): void {
     if (!this.workersEnabled()) return;
-    void this.reconcile();
-    this.interval = setInterval(() => void this.reconcile(), 30_000);
+    const tick = () => {
+      void this.reconcile().catch(() => {
+        this.logger.error('REMINDER_RECONCILIATION_FAILED');
+      });
+    };
+    tick();
+    this.interval = setInterval(tick, 30_000);
     this.interval.unref();
   }
 
@@ -45,7 +52,10 @@ export class ReminderReconciler
       const cancelled = await this.database.client.reminderRecord.findMany({
         orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
         take: 5_000,
-        where: { status: 'CANCELLED' },
+        where: {
+          status: 'CANCELLED',
+          updatedAt: { gte: new Date(Date.now() - 7 * 86_400_000) },
+        },
       });
       for (const record of [...scheduled, ...cancelled]) {
         try {
@@ -59,7 +69,11 @@ export class ReminderReconciler
             if (record.lastError !== null) {
               await this.database.client.reminderRecord.updateMany({
                 data: { lastError: null },
-                where: { id: record.id, status: 'SCHEDULED' },
+                where: {
+                  clinicId: record.clinicId,
+                  id: record.id,
+                  status: 'SCHEDULED',
+                },
               });
             }
           }
@@ -67,7 +81,11 @@ export class ReminderReconciler
           if (record.status === 'SCHEDULED') {
             await this.database.client.reminderRecord.updateMany({
               data: { lastError: 'REMINDER_QUEUE_UNAVAILABLE' },
-              where: { id: record.id, status: 'SCHEDULED' },
+              where: {
+                clinicId: record.clinicId,
+                id: record.id,
+                status: 'SCHEDULED',
+              },
             });
           }
         }

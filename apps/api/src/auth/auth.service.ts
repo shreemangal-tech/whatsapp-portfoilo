@@ -42,6 +42,7 @@ export class AuthService {
   private readonly dummyPasswordHash: Promise<string>;
   private readonly refreshTtlDays: number;
   private readonly jwtSecret: string;
+  private readonly previousJwtSecret: string | undefined;
 
   constructor(
     private readonly database: DatabaseService,
@@ -53,6 +54,10 @@ export class AuthService {
     this.jwtSecret = config.getOrThrow<string>('AUTH_SECRET');
     if (this.jwtSecret.length < 32)
       throw new Error('AUTH_SECRET must be at least 32 characters.');
+    this.previousJwtSecret =
+      config.get<string>('AUTH_SECRET_PREVIOUS') ?? undefined;
+    if (this.previousJwtSecret && this.previousJwtSecret.length < 32)
+      throw new Error('AUTH_SECRET_PREVIOUS must be at least 32 characters.');
     this.accessTtlSeconds = this.positiveInteger(
       config.get<string>('ACCESS_TOKEN_TTL_SECONDS'),
       ACCESS_TOKEN_TTL_DEFAULT_SECONDS,
@@ -121,6 +126,9 @@ export class AuthService {
 
     const session = await this.database.client.$transaction(
       async (transaction: Prisma.TransactionClient) => {
+        // Serialize rotations for the same session. Only a known spent hash
+        // can revoke a session; an arbitrary invalid token cannot.
+        await transaction.$queryRaw`SELECT id FROM auth_sessions WHERE id = ${parsed.sessionId}::uuid FOR UPDATE`;
         const existing = await transaction.authSession.findFirst({
           include: {
             user: {
@@ -132,7 +140,6 @@ export class AuthService {
           where: {
             expiresAt: { gt: now },
             id: parsed.sessionId,
-            refreshTokenHash: currentHash,
             revokedAt: null,
             user: { status: UserStatus.ACTIVE },
           },
@@ -140,10 +147,27 @@ export class AuthService {
         if (
           existing === null ||
           this.isUnverifiedOwner(existing.user) ||
-          !this.hasLoginAccess(existing.user) ||
-          !this.hashesMatch(existing.refreshTokenHash, currentHash)
+          !this.hasLoginAccess(existing.user)
         ) {
-          throw authenticationFailed();
+          return null;
+        }
+        if (!this.hashesMatch(existing.refreshTokenHash, currentHash)) {
+          const spent = await transaction.authRefreshTokenRotation.findUnique({
+            where: {
+              sessionId_tokenHash: {
+                sessionId: existing.id,
+                tokenHash: currentHash,
+              },
+            },
+          });
+          if (spent) {
+            await transaction.authSession.updateMany({
+              where: { id: existing.id, revokedAt: null },
+              data: { revokedAt: now },
+            });
+          }
+          // Return, rather than throw inside this transaction, so revocation commits.
+          return null;
         }
         const updated = await transaction.authSession.updateMany({
           data: { lastUsedAt: now, refreshTokenHash: replacementHash },
@@ -154,10 +178,14 @@ export class AuthService {
           },
         });
         if (updated.count !== 1) throw authenticationFailed();
+        await transaction.authRefreshTokenRotation.create({
+          data: { sessionId: existing.id, tokenHash: currentHash },
+        });
         return existing;
       },
     );
 
+    if (!session) throw authenticationFailed();
     return this.buildResult(
       session.id,
       replacementSecret,
@@ -194,7 +222,15 @@ export class AuthService {
         { secret: this.jwtSecret },
       );
     } catch {
-      throw authenticationFailed();
+      if (!this.previousJwtSecret) throw authenticationFailed();
+      try {
+        untrustedClaims = await this.jwt.verifyAsync<Record<string, unknown>>(
+          token,
+          { secret: this.previousJwtSecret },
+        );
+      } catch {
+        throw authenticationFailed();
+      }
     }
     if (!this.isAccessTokenClaims(untrustedClaims))
       throw authenticationFailed();

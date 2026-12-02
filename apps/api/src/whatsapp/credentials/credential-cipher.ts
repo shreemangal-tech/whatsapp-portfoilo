@@ -22,19 +22,21 @@ export class CredentialCipher {
   private readonly keyVersion: number;
 
   constructor(config: ConfigService) {
-    const encodedKey = config.get<string>('TOKEN_ENCRYPTION_KEY');
-    const rawVersion =
-      config.get<string>('TOKEN_ENCRYPTION_KEY_VERSION') ?? '1';
-    this.keyVersion = Number(rawVersion);
+    const encodedKey = config.get<string>('TOKEN_ENCRYPTION_KEY')?.trim();
+    const rawVersion = config
+      .get<string>('TOKEN_ENCRYPTION_KEY_VERSION')
+      ?.trim();
+    this.keyVersion =
+      rawVersion === undefined || rawVersion === '' ? 1 : Number(rawVersion);
     if (!Number.isSafeInteger(this.keyVersion) || this.keyVersion < 1) {
       throw new Error(
         'TOKEN_ENCRYPTION_KEY_VERSION must be a positive integer.',
       );
     }
-    if (encodedKey !== undefined) {
+    if (encodedKey) {
       this.keys.set(this.keyVersion, this.decodeKey(encodedKey));
     }
-    const previous = config.get<string>('TOKEN_ENCRYPTION_KEYS_JSON');
+    const previous = config.get<string>('TOKEN_ENCRYPTION_KEYS_JSON')?.trim();
     if (previous !== undefined && previous !== '') {
       let parsed: unknown;
       try {
@@ -56,10 +58,24 @@ export class CredentialCipher {
         if (
           !Number.isSafeInteger(numericVersion) ||
           numericVersion < 1 ||
+          String(numericVersion) !== version ||
           typeof value !== 'string'
         ) {
           throw new Error(
             'TOKEN_ENCRYPTION_KEYS_JSON contains an invalid key.',
+          );
+        }
+        if (this.keys.has(numericVersion)) {
+          const existing = this.keys.get(numericVersion);
+          const candidate = this.decodeKey(value);
+          if (
+            numericVersion === this.keyVersion &&
+            existing &&
+            timingSafeEqual(existing, candidate)
+          )
+            continue;
+          throw new Error(
+            'TOKEN_ENCRYPTION_KEYS_JSON contains a duplicate key version.',
           );
         }
         this.keys.set(numericVersion, this.decodeKey(value));

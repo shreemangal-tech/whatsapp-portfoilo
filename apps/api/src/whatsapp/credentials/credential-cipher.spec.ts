@@ -16,6 +16,29 @@ function cipher(values: Record<string, string> = {}): CredentialCipher {
 }
 
 describe('CredentialCipher', () => {
+  it.each(['', '   '])(
+    'handles blank optional rotation settings: %j',
+    (blank) => {
+      const service = cipher({
+        TOKEN_ENCRYPTION_KEY_VERSION: blank,
+        TOKEN_ENCRYPTION_KEYS_JSON: blank,
+      });
+      const value = service.encrypt('provider-token-with-enough-entropy');
+      expect(value.keyVersion).toBe(1);
+      expect(service.decrypt(value.ciphertext, 1)).toBe(
+        'provider-token-with-enough-entropy',
+      );
+    },
+  );
+
+  it('rejects ambiguous version aliases even with identical key material', () => {
+    expect(() =>
+      cipher({
+        TOKEN_ENCRYPTION_KEYS_JSON: JSON.stringify({ '03': encryptionKey }),
+      }),
+    ).toThrow('invalid key');
+  });
+
   it('encrypts with authenticated random nonces and decrypts by key version', () => {
     const service = cipher();
     const first = service.encrypt('provider-token-with-enough-entropy');
@@ -83,6 +106,26 @@ describe('CredentialCipher', () => {
     expect(rotating.decrypt(encrypted.ciphertext, 2)).toBe(
       'provider-token-with-enough-entropy',
     );
+  });
+
+  it('accepts an identical active key repeated by legacy rotation configuration', () => {
+    const service = cipher({
+      TOKEN_ENCRYPTION_KEYS_JSON: JSON.stringify({ 3: encryptionKey }),
+    });
+    const encrypted = service.encrypt('provider-token-with-enough-entropy');
+    expect(service.decrypt(encrypted.ciphertext, 3)).toBe(
+      'provider-token-with-enough-entropy',
+    );
+  });
+
+  it('rejects attempts to replace the active key using the previous-key map', () => {
+    expect(() =>
+      cipher({
+        TOKEN_ENCRYPTION_KEYS_JSON: JSON.stringify({
+          3: Buffer.alloc(32, 99).toString('base64url'),
+        }),
+      }),
+    ).toThrow('duplicate key version');
   });
 
   it('fails closed when the encryption key is missing or malformed', () => {

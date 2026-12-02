@@ -104,7 +104,13 @@ export class OperationsService {
       where: { clinicId, id: webhookEventId },
     });
     if (event === null) throw operationalFailureNotFound();
-    if (event.processingStatus !== 'FAILED') {
+    if (
+      event.processingStatus !== 'FAILED' ||
+      (typeof event.payloadJson === 'object' &&
+        event.payloadJson !== null &&
+        !Array.isArray(event.payloadJson) &&
+        event.payloadJson.retained === false)
+    ) {
       throw operationalFailureNotReplayable();
     }
     const job: WebhookJobData = {
@@ -112,19 +118,20 @@ export class OperationsService {
       webhookEventId: event.id,
       whatsappConnectionId: event.whatsappConnectionId,
     };
-    await this.database.client.webhookEvent.update({
+    const claimed = await this.database.client.webhookEvent.updateMany({
       data: { error: null, processedAt: null, processingStatus: 'RECEIVED' },
-      where: { id: event.id },
+      where: { clinicId, id: event.id, processingStatus: 'FAILED' },
     });
+    if (claimed.count !== 1) throw operationalFailureNotReplayable();
     try {
       await (this.webhooks.replay?.(job) ?? this.webhooks.enqueue(job));
     } catch {
-      await this.database.client.webhookEvent.update({
+      await this.database.client.webhookEvent.updateMany({
         data: {
           error: 'WEBHOOK_REPLAY_QUEUE_UNAVAILABLE',
           processingStatus: 'FAILED',
         },
-        where: { id: event.id },
+        where: { clinicId, id: event.id, processingStatus: 'RECEIVED' },
       });
       throw operationalReplayUnavailable();
     }
@@ -166,7 +173,7 @@ export class OperationsService {
       messageId: message.id,
       whatsappConnectionId: connection.id,
     };
-    await this.database.client.message.update({
+    const claimed = await this.database.client.message.updateMany({
       data: {
         failureCode: null,
         failureMessage: null,
@@ -174,19 +181,30 @@ export class OperationsService {
         outboundSendState: 'NOT_STARTED',
         status: 'QUEUED',
       },
-      where: { id: message.id },
+      where: {
+        clinicId,
+        id: message.id,
+        status: 'FAILED',
+        outboundSendState: message.outboundSendState,
+      },
     });
+    if (claimed.count !== 1) throw operationalFailureNotReplayable();
     try {
       await (this.outbound.replay?.(job) ?? this.outbound.enqueue(job));
     } catch {
-      await this.database.client.message.update({
+      await this.database.client.message.updateMany({
         data: {
           failureCode: 'OUTBOUND_REPLAY_QUEUE_UNAVAILABLE',
           failureMessage: 'The outbound replay queue is unavailable.',
           outboundSendState: 'REJECTED',
           status: 'FAILED',
         },
-        where: { id: message.id },
+        where: {
+          clinicId,
+          id: message.id,
+          status: 'QUEUED',
+          outboundSendState: 'NOT_STARTED',
+        },
       });
       throw operationalReplayUnavailable();
     }
@@ -208,40 +226,47 @@ export class OperationsService {
     });
     if (reminder === null) throw operationalFailureNotFound();
     if (reminder.status !== 'FAILED') throw operationalFailureNotReplayable();
+    await this.database.client.$transaction(async (transaction) => {
+      const claimed = await transaction.reminderRecord.updateMany({
+        data: { lastError: null, status: 'SCHEDULED' },
+        where: { clinicId, id: reminder.id, status: 'FAILED' },
+      });
+      if (claimed.count !== 1) throw operationalFailureNotReplayable();
+      if (reminder.message !== null) {
+        const reset = await transaction.message.updateMany({
+          data: {
+            failureCode: null,
+            failureMessage: null,
+            outboundSendStartedAt: null,
+            outboundSendState: 'NOT_STARTED',
+            status: 'QUEUED',
+          },
+          where: {
+            clinicId,
+            id: reminder.message.id,
+            status: 'FAILED',
+            outboundSendState: { notIn: ['SENDING', 'UNCERTAIN'] },
+          },
+        });
+        if (reset.count !== 1) throw operationalFailureNotReplayable();
+      }
+    });
     try {
       await this.reminders.cancel(reminder.id);
-      await this.database.client.$transaction(async (transaction) => {
-        await transaction.reminderRecord.update({
-          data: { lastError: null, status: 'SCHEDULED' },
-          where: { id: reminder.id },
-        });
-        if (reminder.message !== null) {
-          await transaction.message.update({
-            data: {
-              failureCode: null,
-              failureMessage: null,
-              outboundSendStartedAt: null,
-              outboundSendState: 'NOT_STARTED',
-              status: 'QUEUED',
-            },
-            where: { id: reminder.message.id },
-          });
-        }
-      });
       await this.reminders.enqueue(
         { clinicId, reminderId: reminder.id },
         new Date(),
       );
     } catch {
-      await this.database.client.reminderRecord.update({
+      await this.database.client.reminderRecord.updateMany({
         data: {
           lastError: 'REMINDER_REPLAY_QUEUE_UNAVAILABLE',
           status: 'FAILED',
         },
-        where: { id: reminder.id },
+        where: { clinicId, id: reminder.id, status: 'SCHEDULED' },
       });
       if (reminder.message !== null) {
-        await this.database.client.message.update({
+        await this.database.client.message.updateMany({
           data: {
             failureCode:
               reminder.message.failureCode ??
@@ -250,7 +275,12 @@ export class OperationsService {
             outboundSendState: 'REJECTED',
             status: 'FAILED',
           },
-          where: { id: reminder.message.id },
+          where: {
+            clinicId,
+            id: reminder.message.id,
+            status: 'QUEUED',
+            outboundSendState: 'NOT_STARTED',
+          },
         });
       }
       throw operationalReplayUnavailable();

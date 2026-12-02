@@ -51,7 +51,7 @@ export class ClinicContextGuard implements CanActivate {
           portfolioActivatedAt: true,
           businessWorkspace: true,
         },
-        where: { id: clinicId, status: ClinicStatus.ACTIVE },
+        where: { id: clinicId, status: ClinicStatus.ACTIVE, deletedAt: null },
       });
       if (clinic === null) throw tenantMismatch();
       const portfolioActive = clinic.portfolioActivatedAt != null;
@@ -99,7 +99,7 @@ export class ClinicContextGuard implements CanActivate {
         role: true,
       },
       where: {
-        clinic: { status: ClinicStatus.ACTIVE },
+        clinic: { status: ClinicStatus.ACTIVE, deletedAt: null },
         clinicId,
         status: MembershipStatus.ACTIVE,
         userId: request.authenticatedUser.id,

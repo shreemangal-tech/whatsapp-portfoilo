@@ -1,10 +1,16 @@
 import {
   Injectable,
+  Logger,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Worker } from 'bullmq';
+import {
+  BULLMQ_PREFIX,
+  bullMqWorkerConcurrency,
+  bullMqWorkerConnection,
+} from '../../common/bullmq-connection.js';
 
 import {
   READ_RECEIPT_QUEUE_NAME,
@@ -17,6 +23,7 @@ import { ReadReceiptProcessor } from './read-receipt-processor.service.js';
 export class ReadReceiptWorker
   implements OnApplicationBootstrap, OnApplicationShutdown
 {
+  private readonly logger = new Logger(ReadReceiptWorker.name);
   private worker: Worker<ReadReceiptJobData> | undefined;
 
   constructor(
@@ -35,13 +42,22 @@ export class ReadReceiptWorker
         await this.processor.process(job.data);
       },
       {
-        connection: {
-          maxRetriesPerRequest: null,
-          url: this.config.get<string>('REDIS_URL') ?? 'redis://localhost:6379',
-        },
-        prefix: 'clinic',
+        connection: bullMqWorkerConnection(this.config),
+        concurrency: bullMqWorkerConcurrency(this.config),
+        prefix: BULLMQ_PREFIX,
       },
     );
+    // Redis and BullMQ errors must be observed; never log raw job payloads.
+    this.worker.on('error', () => {
+      this.logger.error('QUEUE_WORKER_CONNECTION_ERROR');
+    });
+    this.worker.on('failed', (job) => {
+      this.logger.warn({
+        event: 'QUEUE_JOB_FAILED',
+        attemptsMade: job?.attemptsMade,
+        maxAttempts: job?.opts.attempts,
+      });
+    });
   }
 
   async onApplicationShutdown(): Promise<void> {
