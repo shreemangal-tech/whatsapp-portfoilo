@@ -50,6 +50,7 @@ const requestedTimeCheckSchema = z.strictObject({
     'AMBIGUOUS_LOCAL_TIME',
   ]),
   matchingStartsAt: z.iso.datetime().optional(),
+  existingStatus: z.enum(['CONFIRMED', 'PENDING']).optional(),
   closestStartsAt: z.array(z.iso.datetime()).max(3),
 });
 
@@ -197,11 +198,13 @@ export async function diagnoseRequestedTime(
   const result = (
     reason: RequestedTimeCheck['reason'],
     matchingStartsAt?: string,
+    existingStatus?: 'CONFIRMED' | 'PENDING',
   ): RequestedTimeCheck => ({
     requestedLocalTime: preferredTime,
     available: reason === 'AVAILABLE',
     reason,
     ...(matchingStartsAt ? { matchingStartsAt } : {}),
+    ...(existingStatus ? { existingStatus } : {}),
     closestStartsAt,
   });
   const utc = Date.parse(`${request.date}T00:00:00Z`);
@@ -280,9 +283,10 @@ export async function diagnoseRequestedTime(
       startsAt,
       status: { in: ['CONFIRMED', 'PENDING'] },
     },
-    select: { id: true },
+    select: { status: true },
   });
-  if (own) return result('ALREADY_BOOKED_BY_THIS_CUSTOMER');
+  if (own?.status === 'CONFIRMED' || own?.status === 'PENDING')
+    return result('ALREADY_BOOKED_BY_THIS_CUSTOMER', undefined, own.status);
   const conflict = await tx.portfolioMeeting.findFirst({
     where: {
       clinicId,

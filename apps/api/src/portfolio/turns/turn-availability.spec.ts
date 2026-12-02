@@ -99,7 +99,7 @@ describe('Requested local calendar time diagnosis', () => {
   });
   it('identifies an existing appointment for this contact', async () => {
     const tx = setup();
-    tx.portfolioMeeting.findFirst.mockResolvedValueOnce({ id: 'existing' });
+    tx.portfolioMeeting.findFirst.mockResolvedValueOnce({ status: 'PENDING' });
     expect(
       await diagnoseRequestedTime(
         tx as never,
@@ -113,6 +113,7 @@ describe('Requested local calendar time diagnosis', () => {
     ).toMatchObject({
       available: false,
       reason: 'ALREADY_BOOKED_BY_THIS_CUSTOMER',
+      existingStatus: 'PENDING',
     });
     expect(tx.portfolioMeeting.findFirst).toHaveBeenCalledWith({
       where: {
@@ -121,7 +122,7 @@ describe('Requested local calendar time diagnosis', () => {
         startsAt: new Date('2026-12-02T07:30:00Z'),
         status: { in: ['CONFIRMED', 'PENDING'] },
       },
-      select: { id: true },
+      select: { status: true },
     });
   });
   it('offers alternatives for another reservation without returning their data', async () => {

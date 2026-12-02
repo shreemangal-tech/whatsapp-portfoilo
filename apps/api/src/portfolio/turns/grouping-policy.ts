@@ -1,6 +1,8 @@
 export interface GroupCandidate {
   id: string;
   receivedAt: Date;
+  // Media is owner-handled; never let it suppress a neighboring text request.
+  inputKind?: 'TEXT' | 'MEDIA';
 }
 export interface GroupPolicy {
   quietMs: number;
@@ -112,6 +114,7 @@ export function selectReadyInputGroup(
   for (const item of ordered.slice(1)) {
     const previous = selected[selected.length - 1] ?? first;
     if (
+      (item.inputKind ?? 'TEXT') !== (first.inputKind ?? 'TEXT') ||
       selected.length >= policy.maxMessages ||
       item.receivedAt.getTime() - previous.receivedAt.getTime() >
         policy.quietMs ||

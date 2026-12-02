@@ -73,6 +73,29 @@ describe('P1 bounded input grouping', () => {
       remainingMessageIds: [],
     });
   });
+  it('keeps text actionable when a media message arrives in the same burst', () => {
+    const input = [
+      message('text-before', 0),
+      { ...message('attachment', 100), inputKind: 'MEDIA' as const },
+      message('text-after', 200),
+    ];
+    const grouping = resolveTurnGroupPolicy({});
+    expect(selectReadyInputGroup(input, grouping, now(300))).toEqual({
+      status: 'READY',
+      messageIds: ['text-before'],
+      remainingMessageIds: ['attachment', 'text-after'],
+    });
+    expect(selectReadyInputGroup(input.slice(1), grouping, now(300))).toEqual({
+      status: 'READY',
+      messageIds: ['attachment'],
+      remainingMessageIds: ['text-after'],
+    });
+    expect(selectReadyInputGroup(input.slice(2), grouping, now(3200))).toEqual({
+      status: 'READY',
+      messageIds: ['text-after'],
+      remainingMessageIds: [],
+    });
+  });
   it('validates configurable grouping windows', () => {
     expect(resolveTurnGroupPolicy({})).toEqual({
       quietMs: 3000,
