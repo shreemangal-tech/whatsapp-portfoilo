@@ -703,6 +703,7 @@ test('owner resolves a tracked request with explicit delivered-reply confirmatio
   await page.getByRole('button', { name: 'Sign in securely' }).click();
   await page.getByRole('button', { name: /Asha Mehta/ }).click();
   const panel = page.getByLabel('Customer request tracking');
+  await panel.locator('summary').click();
   await expect(panel).toHaveAttribute('open', '');
   const submit = panel.getByRole('button', {
     name: 'Confirm answered',
