@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   api:
-    if: github.head_ref == 'codex/v2-conversation-playbook-20261130' || github.head_ref == 'codex/v2-timing-reliability-20261130' || github.head_ref == 'codex/v2-conversation-grounding-20261130' || github.head_ref == 'codex/v2-zero-bug-smart-conversation' || github.head_ref == 'codex/v2-final-hardening-all-edge-cases'
+    if: github.head_ref == 'codex/v2-conversation-playbook-20261130' || github.head_ref == 'codex/v2-timing-reliability-20261130' || github.head_ref == 'codex/v2-conversation-grounding-20261130' || github.head_ref == 'codex/v2-zero-bug-smart-conversation' || github.head_ref == 'codex/v2-final-hardening-all-edge-cases' || github.head_ref == 'codex/pr3-admin-infrastructure-hardening'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
