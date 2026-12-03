@@ -139,14 +139,11 @@ export function isPendingBookingPlan(
   );
 }
 
-/** Caller holds the tenant/contact/conversation lane. A queued or processed
- * later input may change consent, even if its provider timestamp is older.
- * Equal receipt instants are ambiguous and block resumption as well.
- */
-export async function pendingBookingSourceIsCurrent(
+async function checkBookingSourceCurrency(
   tx: Prisma.TransactionClient,
   scope: TurnScope,
   turnId: string,
+  requireAssignedAdmission: boolean,
 ): Promise<boolean> {
   const [proof] = await tx.$queryRaw<{ current: boolean }[]>`
     WITH source AS (
@@ -164,8 +161,12 @@ export async function pendingBookingSourceIsCurrent(
       LEFT JOIN portfolio_turn_admissions a ON a.clinic_id = i.clinic_id AND a.conversation_id = i.conversation_id AND a.contact_id = p.id AND a.message_id = i.message_id AND a.engine_version = 2
       WHERE i.clinic_id = ${scope.clinicId}::uuid AND i.conversation_id = ${scope.conversationId}::uuid AND i.turn_id = ${turnId}::uuid
     )
-    SELECT count(*) > 0 AND coalesce(bool_and(coalesce(receipt_id IS NOT NULL AND admitted_turn = ${turnId}::uuid AND admission_state = 'ASSIGNED'
-      AND event_type = 'INBOUND_MESSAGE' AND sender = expected_sender AND channel = expected_channel, false)), false)
+    SELECT count(*) > 0
+      AND (
+        NOT ${requireAssignedAdmission}::boolean
+        OR coalesce(bool_and(coalesce(receipt_id IS NOT NULL AND admitted_turn = ${turnId}::uuid AND admission_state = 'ASSIGNED'
+          AND event_type = 'INBOUND_MESSAGE' AND sender = expected_sender AND channel = expected_channel, false)), false)
+      )
       AND NOT EXISTS (
         SELECT 1 FROM webhook_events incoming
         JOIN patients p ON p.clinic_id = incoming.clinic_id AND p.id = ${scope.contactId}::uuid
@@ -176,9 +177,51 @@ export async function pendingBookingSourceIsCurrent(
           AND incoming.payload_json->>'fromE164' = p.whatsapp_e164
           AND incoming.payload_json->>'phoneNumberId' = c.whatsapp_phone_number_id
           AND NOT EXISTS (SELECT 1 FROM source WHERE provider_message_id = incoming.event_key)
+          AND (
+            ${requireAssignedAdmission}::boolean
+            OR NOT EXISTS (
+              SELECT 1 FROM messages m_old
+              JOIN portfolio_turn_admissions a_old ON a_old.clinic_id = m_old.clinic_id
+                AND a_old.conversation_id = m_old.conversation_id
+                AND a_old.contact_id = p.id
+                AND a_old.message_id = m_old.id
+                AND a_old.engine_version = 2
+              JOIN conversation_turns t_old ON t_old.id = a_old.turn_id
+              JOIN conversation_turns t_cur ON t_cur.id = ${turnId}::uuid
+              WHERE m_old.clinic_id = incoming.clinic_id
+                AND m_old.conversation_id = c.id
+                AND m_old.provider_message_id = incoming.event_key
+                AND a_old.state = 'ASSIGNED'
+                AND a_old.turn_id <> ${turnId}::uuid
+                AND t_old.created_at <= t_cur.created_at
+            )
+          )
       ) AS current FROM source
   `;
   return proof?.current === true;
+}
+
+/** Caller holds the tenant/contact/conversation lane. A queued or processed
+ * later input may change consent, even if its provider timestamp is older.
+ * Equal receipt instants are ambiguous and block resumption as well.
+ */
+export async function pendingBookingSourceIsCurrent(
+  tx: Prisma.TransactionClient,
+  scope: TurnScope,
+  turnId: string,
+): Promise<boolean> {
+  return checkBookingSourceCurrency(tx, scope, turnId, true);
+}
+
+/** Blocks single-pass booking mutations when a newer customer inbound message
+ * arrived while the turn's model evaluation was still running.
+ */
+export async function bookingSourceHasNoNewerInbound(
+  tx: Prisma.TransactionClient,
+  scope: TurnScope,
+  turnId: string,
+): Promise<boolean> {
+  return checkBookingSourceCurrency(tx, scope, turnId, false);
 }
 
 /** Transaction-local journal construction, never execution or send authority.

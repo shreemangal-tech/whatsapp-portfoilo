@@ -172,10 +172,22 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
           ),
         }
       : context.historicalEvidence;
-  const workflow = projectWorkflow(
+  const rawWorkflow = projectWorkflow(
     context.workflow,
     new Set(context.bookingConfiguration.meetingTypes.map((type) => type.id)),
   );
+  const workflow =
+    context.offeredSlots.length > 0
+      ? {
+          flow: 'BUSINESS_WHATSAPP_V2' as const,
+          stage: 'AWAITING_SLOT_CONFIRMATION' as const,
+          offeredSlotCount: context.offeredSlots.length,
+          meetingTypeIds: [
+            ...new Set(context.offeredSlots.map((slot) => slot.meetingTypeId)),
+          ],
+          ...(rawWorkflow ? { updatedAt: rawWorkflow.updatedAt } : {}),
+        }
+      : rawWorkflow;
   const redactedByMessage = new Map(
     context.redactedInbound.map((message) => [message.id, message.text]),
   );

@@ -368,14 +368,16 @@ export class ContextBuilder {
         fact.status === 'ACTIVE' &&
         !conflictKeys.has(JSON.stringify([fact.inquiryId, fact.field])),
     );
+    // Query committed/completed offer turns separately from DEFERRED turns so
+    // transient deferrals or >6-turn conversations never evict active offeredSlots.
     const prior = await tx.conversationTurn.findMany({
       where: {
         ...scope,
         id: { not: turnId },
-        status: { in: ['COMMITTED', 'COMPLETED', 'DEFERRED'] },
+        status: { in: ['COMMITTED', 'COMPLETED'] },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 6,
+      take: 25,
       select: {
         status: true,
         frozenReplyPlan: true,
@@ -392,11 +394,6 @@ export class ContextBuilder {
               },
             },
           },
-        },
-        inputs: {
-          select: { message: { select: { createdAt: true } } },
-          orderBy: { position: 'asc' },
-          take: 1,
         },
       },
     });
@@ -529,12 +526,8 @@ export class ContextBuilder {
     // transaction lock and returns SLOT_UNAVAILABLE instead of losing the
     // referent or treating the old offer as a reservation.
     const offeredSlots = [...offeredSlotMap.values()];
-    const earliest = prior
-      .flatMap(({ inputs }) => inputs.map(({ message }) => message.createdAt))
-      .reduce((oldest, date) => (date < oldest ? date : oldest), firstCurrent);
-    const recentSince = prior.length ? earliest : null;
-    // Apply privacy before LIMIT so hidden retained rows cannot crowd out
-    // eligible recent context. Preserve the same provider-time bounds and roles.
+    // Apply privacy and eligibility before LIMIT 10 so hidden or unsent rows
+    // never crowd out the previous 10 eligible conversation messages.
     const recent = await tx.$queryRaw<
       Pick<
         MessageModel,
@@ -554,7 +547,6 @@ export class ContextBuilder {
       WHERE m.clinic_id = ${scope.clinicId}::uuid
         AND m.conversation_id = ${scope.conversationId}::uuid
         AND m.id NOT IN (${Prisma.join(inbound.map(({ id }) => Prisma.sql`${id}::uuid`))})
-        AND (${recentSince}::timestamptz IS NULL OR m.created_at >= ${recentSince}::timestamptz)
         AND m.created_at <= ${firstCurrent}::timestamptz
         AND m.message_type = 'TEXT'
         AND (m.direction = 'INBOUND' OR (m.direction = 'OUTBOUND' AND (
@@ -573,7 +565,7 @@ export class ContextBuilder {
               AND receipt.received_at > ${rawSourceWatermark}::timestamptz
           ))
         ))
-      ORDER BY m.created_at DESC, m.id DESC LIMIT 16
+      ORDER BY m.created_at DESC, m.id DESC LIMIT 10
     `;
     const privacySources = [
       ...turn.inputs.map(({ message }) => message),
