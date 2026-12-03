@@ -171,10 +171,17 @@ describe('V2 timing and recovery policies', () => {
       { id: 'booking', direction: 'INBOUND', text: 'Tommorow at 1 pm' },
     ];
     expect(unansweredPreviousInboundId(dialogue)).toBe('booking');
+    const receipt = {
+      id: 'receipt',
+      direction: 'OUTBOUND',
+      deferredAcknowledgement: true,
+    };
+    expect(unansweredPreviousInboundId([...dialogue, receipt])).toBe('booking');
     expect(
       unansweredPreviousInboundId([
         ...dialogue,
         { id: 'reply', direction: 'OUTBOUND' },
+        receipt,
       ]),
     ).toBeNull();
     expect(unansweredPreviousInboundId([])).toBeNull();

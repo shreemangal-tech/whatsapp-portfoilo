@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { AnalysisReferences } from './analysis-contract.js';
 import { z } from 'zod';
 import { portfolioAssistantIdentity } from '../portfolio-contact-introduction.js';
@@ -107,6 +108,22 @@ export function customerRecallEvidence(context: ReadyTurnContext) {
   ];
 }
 
+function meetingStatusEvidence(
+  meeting: ReadyTurnContext['customerMeetings'][number],
+) {
+  const snapshot = JSON.stringify([
+    meeting.id,
+    meeting.meetingTypeId,
+    meeting.status,
+    meeting.startsAt,
+    meeting.endsAt,
+    meeting.timezone,
+  ]);
+  return (
+    'meeting-status:' + createHash('sha256').update(snapshot).digest('hex')
+  );
+}
+
 /** Shared evidence registry for analysis, literal checks and frozen delivery. */
 export function turnContextEvidence(context: ReadyTurnContext) {
   const profile = context.businessIdentity.profile;
@@ -139,14 +156,30 @@ export function turnContextEvidence(context: ReadyTurnContext) {
   for (const fact of customerRecallEvidence(context)) {
     evidence.set(fact.evidenceId, fact.text);
   }
+  for (const meeting of context.customerMeetings) {
+    evidence.set(
+      meetingStatusEvidence(meeting),
+      JSON.stringify({
+        status: meeting.status,
+        localDate: meeting.localDate,
+        localStart: meeting.localStart,
+        localEnd: meeting.localEnd,
+        timezone: meeting.timezone,
+      }),
+    );
+  }
   return evidence;
 }
 
 /** Dialogue is already tenant-scoped, chronological and privacy-redacted. */
 export function unansweredPreviousInboundId(
-  dialogue: readonly { id: string; direction: string }[],
+  dialogue: readonly {
+    id: string;
+    direction: string;
+    deferredAcknowledgement?: boolean;
+  }[],
 ): string | null {
-  const last = dialogue.at(-1);
+  const last = dialogue.findLast((message) => !message.deferredAcknowledgement);
   return last?.direction === 'INBOUND' ? last.id : null;
 }
 
@@ -254,7 +287,10 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
       ...context.customerIdentity,
       name: safeCustomerName(context),
     },
-    customerMeetings: context.customerMeetings,
+    customerMeetings: context.customerMeetings.map((meeting) => ({
+      ...meeting,
+      evidenceId: meetingStatusEvidence(meeting),
+    })),
     offeredSlots: context.offeredSlots,
     behavioralRules: context.behavioralRules,
     spans: context.inbound.map((span) => {

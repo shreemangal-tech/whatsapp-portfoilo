@@ -126,6 +126,7 @@ export interface ModelTurnPayload {
   };
   customerIdentity: { contactId: string; name: string | null };
   customerMeetings: {
+    evidenceId: string;
     id: string;
     meetingTypeId: string;
     startsAt: string;

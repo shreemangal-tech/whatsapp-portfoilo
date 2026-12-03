@@ -224,13 +224,22 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
     text: string,
     onAnalyze?: (payload: ModelTurnPayload) => void,
     kind: 'COURTESY' | 'QUESTION' = 'COURTESY',
+    answer?: (payload: ModelTurnPayload) => {
+      evidenceIds: string[];
+      text: string;
+    },
   ) {
     stubTurnModels((schema, input) => {
       const span = must(input.spans[0]);
       if (schema === 'portfolio_turn_analysis') {
         onAnalyze?.(input);
-        const fact = kind === 'QUESTION' ? must(input.publishedFacts[0]) : null;
-        const evidenceIds = fact ? [fact.id] : ['assistant-identity'];
+        const response = answer?.(input);
+        const fact =
+          !response && kind === 'QUESTION'
+            ? must(input.publishedFacts[0])
+            : null;
+        const evidenceIds =
+          response?.evidenceIds ?? (fact ? [fact.id] : ['assistant-identity']);
         return {
           analysis: {
             segments: [
@@ -249,7 +258,10 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
               id: 'u-info',
               spanIds: [span.id],
               evidenceIds,
-              text: fact?.answer ?? 'Noted, happy to help with anything else.',
+              text:
+                response?.text ??
+                fact?.answer ??
+                'Noted, happy to help with anything else.',
             },
           ],
         };
@@ -521,9 +533,20 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
 
     // Status inquiry -> MUST see PENDING_OWNER_APPROVAL, NOT AWAITING_SLOT_CONFIRMATION!
     let statusPayload: ModelTurnPayload | null = null;
-    await runInfoTurn(biz, conversationId, 'What happened?', (input) => {
-      statusPayload = input;
-    });
+    const statusTurn = await runInfoTurn(
+      biz,
+      conversationId,
+      'What happened?',
+      (input) => {
+        statusPayload = input;
+      },
+      'QUESTION',
+      (input) => ({
+        evidenceIds: [must(input.customerMeetings[0]).evidenceId],
+        text: 'Your appointment request is pending owner approval.',
+      }),
+    );
+    expect(statusTurn.turn.status).toBe('COMPLETED');
     const captured = must<ModelTurnPayload>(statusPayload);
     expect(parseWorkflow(captured)).toMatchObject({
       flow: 'BUSINESS_WHATSAPP_V2',
@@ -711,7 +734,7 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
       '10:00',
       'Check 10 AM',
     );
-    const second = await offerSlotTurn(
+    await offerSlotTurn(
       biz,
       first.conversationId,
       typeId,
@@ -730,14 +753,21 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
         afterSupersedePayload = input;
       },
     );
-    const supWorkflow = parseWorkflow(
-      must<ModelTurnPayload>(afterSupersedePayload),
+    const superseded = must<ModelTurnPayload>(afterSupersedePayload);
+    const selected = must(
+      superseded.offeredSlots.find(
+        (slot) =>
+          slot.localDate === day &&
+          slot.localTime === '11:00' &&
+          slot.meetingTypeId === typeId,
+      ),
     );
+    const supWorkflow = parseWorkflow(superseded);
     expect(supWorkflow).toMatchObject({
       flow: 'BUSINESS_WHATSAPP_V2',
       stage: 'AWAITING_SLOT_CONFIRMATION',
       offeredSlotCount: 1,
-      activeSlotRefs: [second.rawSlotRef],
+      activeSlotRefs: [selected.slotRef],
     });
     expect(
       must<ModelTurnPayload>(afterSupersedePayload).offeredSlots,
