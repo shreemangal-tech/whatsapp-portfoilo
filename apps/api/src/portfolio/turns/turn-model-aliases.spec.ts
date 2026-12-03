@@ -2,6 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { TurnModelAliases } from './turn-model-aliases.js';
 
 describe('turn-scoped model reference aliases', () => {
+  it('identifies the same selected slot in the workflow and the list the model can act on', () => {
+    const aliases = new TurnModelAliases();
+    const slot = 'slot:' + 'c'.repeat(32);
+    const encoded = aliases.encode({
+      workflowText: JSON.stringify({ activeSlotRefs: [slot] }),
+      offeredSlots: [{ slotRef: slot }],
+    });
+    expect(encoded).toEqual({
+      workflowText: JSON.stringify({ activeSlotRefs: ['ref_1'] }),
+      offeredSlots: [{ slotRef: 'ref_1' }],
+    });
+    expect(aliases.decode({ slotRef: 'ref_1' })).toEqual({ slotRef: slot });
+  });
   it('translates exact structured references and restores only known aliases', () => {
     const aliases = new TurnModelAliases();
     const span = 'a'.repeat(64);

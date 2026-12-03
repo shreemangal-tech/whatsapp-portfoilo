@@ -657,7 +657,7 @@ export class ContextBuilder {
     // Apply privacy and eligibility before LIMIT 10 so hidden or unsent rows
     // never crowd out the previous 10 eligible conversation messages.
     const recent = await tx.$queryRaw<
-      Pick<
+      (Pick<
         MessageModel,
         | 'id'
         | 'direction'
@@ -666,11 +666,19 @@ export class ContextBuilder {
         | 'textBody'
         | 'createdAt'
         | 'providerMessageId'
-      >[]
+      > & { deferredAcknowledgement: boolean })[]
     >`
       SELECT m.id, m.direction, m.sender_type AS "senderType", m.status,
         m.text_body AS "textBody", m.created_at AS "createdAt",
-        m.provider_message_id AS "providerMessageId"
+        m.provider_message_id AS "providerMessageId",
+        EXISTS (
+          SELECT 1 FROM portfolio_turn_envelopes e
+          JOIN conversation_turns t ON t.clinic_id = e.clinic_id
+            AND t.conversation_id = e.conversation_id AND t.id = e.turn_id
+          WHERE e.clinic_id = m.clinic_id AND e.conversation_id = m.conversation_id
+            AND e.message_id = m.id AND e.direction = 'OUTBOUND'
+            AND t.frozen_reply_plan->>'provenance' = 'PORTFOLIO_DEFERRED_ACKNOWLEDGEMENT'
+        ) AS "deferredAcknowledgement"
       FROM messages m
       WHERE m.clinic_id = ${scope.clinicId}::uuid
         AND m.conversation_id = ${scope.conversationId}::uuid
@@ -806,6 +814,7 @@ export class ContextBuilder {
                 textBody,
                 createdAt,
                 providerMessageId,
+                deferredAcknowledgement,
               }) => ({
                 id,
                 direction,
@@ -813,6 +822,7 @@ export class ContextBuilder {
                 textBody,
                 createdAt,
                 providerMessageId,
+                ...(deferredAcknowledgement && { deferredAcknowledgement }),
               }),
             ),
           ),
@@ -878,6 +888,9 @@ export class ContextBuilder {
       obligations,
       workflow: conversation.botContextJson,
       recentDialogue: visibleRecent.reverse().map((message) => ({
+        ...(message.deferredAcknowledgement && {
+          deferredAcknowledgement: true,
+        }),
         id: message.id,
         direction: message.direction,
         senderType: message.senderType,

@@ -54,6 +54,7 @@ import {
 import {
   fitTurnModelContext,
   projectTurnModelContext,
+  turnContextEvidence,
 } from './turns/turn-model-context.js';
 import {
   bookingActionProjection,
@@ -812,7 +813,7 @@ describe('Booking lifecycle Layer 1: deterministic corpus & safety regressions',
     expect(JSON.parse(idleProjected.workflowText)).toBeNull();
     expect(idleProjected.offeredSlots).toEqual(baseContext.offeredSlots);
 
-    const pendingApprovalProjected = projectTurnModelContext({
+    const pendingContext = {
       ...baseContext,
       activeOffer: null,
       workflow: {},
@@ -829,7 +830,29 @@ describe('Booking lifecycle Layer 1: deterministic corpus & safety regressions',
           localEnd: '14:30',
         },
       ],
-    } as never);
+    };
+    const pendingApprovalProjected = projectTurnModelContext(
+      pendingContext as never,
+    );
+    const statusRef = must(
+      pendingApprovalProjected.customerMeetings[0],
+    ).evidenceId;
+    expect(
+      turnContextEvidence(pendingContext as never).get(statusRef),
+    ).toContain('PENDING');
+    expect(turnContextEvidence(baseContext as never).has(statusRef)).toBe(
+      false,
+    );
+    const confirmedContext = {
+      ...pendingContext,
+      customerMeetings: pendingContext.customerMeetings.map((meeting) => ({
+        ...meeting,
+        status: 'CONFIRMED',
+      })),
+    };
+    expect(turnContextEvidence(confirmedContext as never).has(statusRef)).toBe(
+      false,
+    );
     expect(JSON.parse(pendingApprovalProjected.workflowText)).toMatchObject({
       flow: 'BUSINESS_WHATSAPP_V2',
       stage: 'PENDING_OWNER_APPROVAL',

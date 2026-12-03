@@ -1,6 +1,6 @@
 /** Short-lived transport aliases. Raw identifiers remain authoritative in PostgreSQL. */
 const digestReference =
-  /^(?:[a-f0-9]{32,64}|(?:slot|action|availability|memact):[a-f0-9]{32,64}|customer-memory:[a-f0-9-]+:\d+)$/iu;
+  /^(?:[a-f0-9]{32,64}|(?:slot|action|availability|memact|meeting-status):[a-f0-9]{32,64}|customer-memory:[a-f0-9-]+:\d+)$/iu;
 
 const referenceFields = new Set([
   'spanIds',
@@ -19,6 +19,7 @@ const referenceFields = new Set([
   'requiredEvidenceBySpan',
   'slotRef',
   'offeredSlotRefs',
+  'activeSlotRefs',
   'factRef',
   'objectiveRef',
 ]);
@@ -76,6 +77,15 @@ export class TurnModelAliases {
   }
 
   encode(value: object): object {
+    // The server serializes the workflow before transport. Its selected slot
+    // must use the same reference as the corresponding offeredSlots entry.
+    if ('workflowText' in value && typeof value.workflowText === 'string') {
+      const workflow: unknown = JSON.parse(value.workflowText);
+      value = {
+        ...value,
+        workflowText: JSON.stringify(this.translate(workflow, '', true)),
+      };
+    }
     return this.translate(value, '', true) as object;
   }
 
