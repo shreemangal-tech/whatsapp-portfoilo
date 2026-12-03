@@ -7,6 +7,7 @@ import {
   journalActionStage,
   actionJournalSchema,
   actionJournalDigest,
+  bookingSourceHasNoNewerInbound,
   isPendingBookingPlan,
   pendingBookingSourceIsCurrent,
 } from './turn-action-journal.js';
@@ -22,6 +23,7 @@ import {
 } from '@nestjs/common';
 import type { Prisma } from '@clinic/database';
 import { z } from 'zod';
+import { createConversationContext } from '../../automation/conversation-state.js';
 import type { AuditService } from '../../audit/audit.service.js';
 import type { DatabaseService } from '../../database/database.service.js';
 import { withTenantTransaction } from '../../database/tenant-transaction-context.js';
@@ -229,6 +231,13 @@ export async function executeTurnBookingActions(
         ))
       )
         throw new Error('TURN_ACTION_RECOVERY_REQUIRED');
+    } else if (
+      segments.some(
+        (segment) => segment.action.capability !== 'START_BOOKING',
+      ) &&
+      !(await bookingSourceHasNoNewerInbound(tx, scope, lease.turnId))
+    ) {
+      return null;
     }
 
     const policy = current.bookingConfiguration.policy;
@@ -236,6 +245,7 @@ export async function executeTurnBookingActions(
     const customerPhone = lane.patient.whatsappE164;
     const customerName = safeCustomerName(current);
     const results: BookingActionResult[] = [];
+    let shouldClearSelectDateWorkflow = false;
     const buildResult = (
       base: Omit<BookingActionResult, 'evidenceId'>,
     ): BookingActionResult => buildBookingActionResult(scope.clinicId, base);
@@ -363,6 +373,7 @@ export async function executeTurnBookingActions(
               bookingMode: policy.mode,
             }),
           );
+          shouldClearSelectDateWorkflow = true;
           continue;
         }
         // Use registered contact data only within the tenant transaction.
@@ -450,6 +461,7 @@ export async function executeTurnBookingActions(
               bookingMode: policy.mode,
             }),
           );
+          shouldClearSelectDateWorkflow = true;
         } catch (error) {
           if (!isBookingCollisionError(error)) throw error;
           results.push(
@@ -529,6 +541,7 @@ export async function executeTurnBookingActions(
               localEnd: endLocal.localTime,
             }),
           );
+          shouldClearSelectDateWorkflow = true;
         } catch (error) {
           if (
             !(error instanceof NotFoundException) &&
@@ -659,6 +672,7 @@ export async function executeTurnBookingActions(
               bookingMode: policy.mode,
             }),
           );
+          shouldClearSelectDateWorkflow = true;
         } catch (error) {
           if (error instanceof NotFoundException) {
             results.push(
@@ -690,6 +704,22 @@ export async function executeTurnBookingActions(
           );
         }
       }
+    }
+
+    if (
+      shouldClearSelectDateWorkflow &&
+      !segments.some((segment) => segment.action.capability === 'START_BOOKING')
+    ) {
+      await tx.conversation.updateMany({
+        where: {
+          id: scope.conversationId,
+          clinicId: scope.clinicId,
+          botContextJson: { path: ['flow'], equals: 'BUSINESS_WHATSAPP_V2' },
+        },
+        data: {
+          botContextJson: createConversationContext(current.observedAt),
+        },
+      });
     }
 
     const after = await new ContextBuilder(database.client).buildInTransaction(
