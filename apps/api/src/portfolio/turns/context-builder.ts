@@ -371,15 +371,29 @@ export class ContextBuilder {
     // Query committed/completed turns carrying at least one future calendar offer
     // separately from general dialogue/informational turns so >25 unrelated turns
     // never evict active or explicit historical offers. Still bounded via LIMIT 25.
-    const latestCommittedTurn = await tx.conversationTurn.findFirst({
-      where: {
-        ...scope,
-        id: { not: turnId },
-        status: { in: ['COMMITTED', 'COMPLETED'] },
-      },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { id: true },
-    });
+    // Fully answered informational questions do not abandon an offer. Other
+    // transitions remain significant; uncertain/legacy records fail closed.
+    const [latestCommittedTurn] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT t.id FROM conversation_turns t
+      WHERE t.clinic_id = ${scope.clinicId}::uuid
+        AND t.conversation_id = ${scope.conversationId}::uuid
+        AND t.contact_id = ${scope.contactId}::uuid
+        AND t.id <> ${turnId}::uuid
+        AND t.status IN ('COMMITTED', 'COMPLETED')
+        AND NOT (
+          t.status = 'COMPLETED'
+          AND coalesce(t.segments->'analysis'->'unresolvedSpanIds' = '[]'::jsonb, false)
+          AND jsonb_array_length(CASE WHEN jsonb_typeof(t.segments->'analysis'->'accepted') = 'array'
+            THEN t.segments->'analysis'->'accepted' ELSE '[]'::jsonb END) > 0
+          AND NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.segments->'analysis'->'accepted') = 'array'
+              THEN t.segments->'analysis'->'accepted' ELSE '[]'::jsonb END) segment
+            WHERE coalesce(segment->>'kind' = 'QUESTION'
+              AND segment->'action'->>'capability' = 'NO_ACTION', false) = false
+          )
+        )
+      ORDER BY t.created_at DESC, t.id DESC LIMIT 1
+    `;
     const offerTurnRows = booking.bookable
       ? await tx.$queryRaw<
           {

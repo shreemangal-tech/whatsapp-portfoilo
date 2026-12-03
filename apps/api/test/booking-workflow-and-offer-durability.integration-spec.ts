@@ -223,11 +223,14 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
     conversationId: string,
     text: string,
     onAnalyze?: (payload: ModelTurnPayload) => void,
+    kind: 'COURTESY' | 'QUESTION' = 'COURTESY',
   ) {
     stubTurnModels((schema, input) => {
       const span = must(input.spans[0]);
       if (schema === 'portfolio_turn_analysis') {
         onAnalyze?.(input);
+        const fact = kind === 'QUESTION' ? must(input.publishedFacts[0]) : null;
+        const evidenceIds = fact ? [fact.id] : ['assistant-identity'];
         return {
           analysis: {
             segments: [
@@ -235,8 +238,8 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
                 id: 's-info',
                 spanIds: [span.id],
                 topic: 'Informational reply',
-                kind: 'COURTESY',
-                evidenceRefs: ['assistant-identity'],
+                kind,
+                evidenceRefs: evidenceIds,
                 action: { capability: 'NO_ACTION', input: {} },
               },
             ],
@@ -245,8 +248,8 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
             {
               id: 'u-info',
               spanIds: [span.id],
-              evidenceIds: ['assistant-identity'],
-              text: 'Noted, happy to help with anything else.',
+              evidenceIds,
+              text: fact?.answer ?? 'Noted, happy to help with anything else.',
             },
           ],
         };
@@ -286,7 +289,26 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
       'Kal 2 baje check karo',
     );
 
-    // Turn 2: Customer confirms -> CONFIRMED
+    // Answered business questions must not consume the pending offer. Verify
+    // both the next question's actual input and the short confirmation below.
+    for (const question of [
+      'What are your hours?',
+      'Do you support remote projects?',
+    ]) {
+      await runInfoTurn(
+        biz,
+        conversationId,
+        question,
+        (input) => {
+          expect(parseWorkflow(input)?.stage).toBe(
+            'AWAITING_SLOT_CONFIRMATION',
+          );
+        },
+        'QUESTION',
+      );
+    }
+
+    // Customer confirms after the interruption -> CONFIRMED exactly once.
     let confirmWorkflowSeen: Record<string, unknown> | null = null;
     stubTurnModels((schema, input) => {
       const span = must(input.spans[0]);
@@ -363,7 +385,7 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
     await runInfoTurn(biz, conversationId, 'Thanks!', (input) => {
       postConfirmPayload = input;
     });
-    const postPayload = must(postConfirmPayload);
+    const postPayload = must<ModelTurnPayload>(postConfirmPayload);
     const postWorkflow = parseWorkflow(postPayload);
     expect(postWorkflow?.stage).not.toBe('AWAITING_SLOT_CONFIRMATION');
     expect(postWorkflow).toBeNull();
@@ -502,7 +524,7 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
     await runInfoTurn(biz, conversationId, 'What happened?', (input) => {
       statusPayload = input;
     });
-    const captured = must(statusPayload);
+    const captured = must<ModelTurnPayload>(statusPayload);
     expect(parseWorkflow(captured)).toMatchObject({
       flow: 'BUSINESS_WHATSAPP_V2',
       stage: 'PENDING_OWNER_APPROVAL',
@@ -708,14 +730,18 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
         afterSupersedePayload = input;
       },
     );
-    const supWorkflow = parseWorkflow(must(afterSupersedePayload));
+    const supWorkflow = parseWorkflow(
+      must<ModelTurnPayload>(afterSupersedePayload),
+    );
     expect(supWorkflow).toMatchObject({
       flow: 'BUSINESS_WHATSAPP_V2',
       stage: 'AWAITING_SLOT_CONFIRMATION',
       offeredSlotCount: 1,
       activeSlotRefs: [second.rawSlotRef],
     });
-    expect(must(afterSupersedePayload).offeredSlots).toHaveLength(2);
+    expect(
+      must<ModelTurnPayload>(afterSupersedePayload).offeredSlots,
+    ).toHaveLength(2);
 
     // 2. After customer declined ("No thanks, maybe later."), next unrelated turn MUST see workflow === null
     let afterDeclinePayload: ModelTurnPayload | null = null;
@@ -727,9 +753,13 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
         afterDeclinePayload = input;
       },
     );
-    expect(parseWorkflow(must(afterDeclinePayload))).toBeNull();
+    expect(
+      parseWorkflow(must<ModelTurnPayload>(afterDeclinePayload)),
+    ).toBeNull();
     // Historical offers remain in context for explicit reference if needed
-    expect(must(afterDeclinePayload).offeredSlots).toHaveLength(2);
+    expect(
+      must<ModelTurnPayload>(afterDeclinePayload).offeredSlots,
+    ).toHaveLength(2);
 
     // 3. Explicit historical confirmation of first offered slot -> confirms -> then cancel -> workflow remains null
     stubTurnModels((schema, input) => {
@@ -860,8 +890,12 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
     await runInfoTurn(biz, first.conversationId, 'Thank you', (input) => {
       afterCancelPayload = input;
     });
-    expect(parseWorkflow(must(afterCancelPayload))).toBeNull();
-    expect(must(afterCancelPayload).customerMeetings).toHaveLength(0);
+    expect(
+      parseWorkflow(must<ModelTurnPayload>(afterCancelPayload)),
+    ).toBeNull();
+    expect(
+      must<ModelTurnPayload>(afterCancelPayload).customerMeetings,
+    ).toHaveLength(0);
   }, 45_000);
 
   it('E (P2): future offeredSlot remains retrievable and confirmable after 28 unrelated informational turns while recentDialogue stays capped at 10', async () => {
@@ -1060,7 +1094,7 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
       { deliveryStatus: 'DELIVERED' },
     );
 
-    const capturedTurn30 = must(turn30Payload);
+    const capturedTurn30 = must<ModelTurnPayload>(turn30Payload);
     expect(capturedTurn30.recentDialogue).toHaveLength(10);
     expect(parseWorkflow(capturedTurn30)).toBeNull();
     expect(lateRes.turn.status).toBe('COMPLETED');
@@ -1451,8 +1485,10 @@ describe('Layer 2: P1 workflow projection & P2 >25-turn offer durability regress
     await runInfoTurn(bizA, offerA.conversationId, 'Hello', (input) => {
       afterErasePayload = input;
     });
-    expect(must(afterErasePayload).offeredSlots).toHaveLength(0);
-    expect(parseWorkflow(must(afterErasePayload))).toBeNull();
+    expect(must<ModelTurnPayload>(afterErasePayload).offeredSlots).toHaveLength(
+      0,
+    );
+    expect(parseWorkflow(must<ModelTurnPayload>(afterErasePayload))).toBeNull();
     void offerA;
     void offerASlot;
     void offerBeforeRestart;
