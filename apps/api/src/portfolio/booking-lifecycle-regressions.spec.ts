@@ -736,6 +736,13 @@ describe('Booking lifecycle Layer 1: deterministic corpus & safety regressions',
           observedAt: '2026-12-03T09:55:00.000Z',
         },
       ],
+      activeOffer: {
+        turnId: randomUUID(),
+        offeredAt: '2026-12-03T09:56:00.000Z',
+        meetingTypeIds: [meetingTypeId],
+        slotRefs: [slotRef],
+      },
+      latestOfferSentAt: '2026-12-03T09:56:00.000Z',
       publishedFacts: Array.from({ length: 40 }, (_, i) => ({
         id: `fact-${String(i)}`,
         question: `FAQ ${String(i)}`,
@@ -794,6 +801,69 @@ describe('Booking lifecycle Layer 1: deterministic corpus & safety regressions',
     expect(fitted).not.toBeNull();
     expect(fitted?.offeredSlots).toEqual(baseContext.offeredSlots);
     expect(fitted?.workflowText).toBe(projected.workflowText);
+
+    // P1 unit proof: historical offeredSlots alone with activeOffer=null never project AWAITING_SLOT_CONFIRMATION
+    const otherTypeId = randomUUID();
+    const idleProjected = projectTurnModelContext({
+      ...baseContext,
+      activeOffer: null,
+      workflow: {},
+    } as never);
+    expect(JSON.parse(idleProjected.workflowText)).toBeNull();
+    expect(idleProjected.offeredSlots).toEqual(baseContext.offeredSlots);
+
+    const pendingApprovalProjected = projectTurnModelContext({
+      ...baseContext,
+      activeOffer: null,
+      workflow: {},
+      customerMeetings: [
+        {
+          id: randomUUID(),
+          meetingTypeId,
+          startsAt: '2026-12-04T08:30:00.000Z',
+          endsAt: '2026-12-04T09:00:00.000Z',
+          status: 'PENDING',
+          timezone: 'Asia/Kolkata',
+          localDate: '2026-12-04',
+          localStart: '14:00',
+          localEnd: '14:30',
+        },
+      ],
+    } as never);
+    expect(JSON.parse(pendingApprovalProjected.workflowText)).toMatchObject({
+      flow: 'BUSINESS_WHATSAPP_V2',
+      stage: 'PENDING_OWNER_APPROVAL',
+      pendingMeetingCount: 1,
+      meetingTypeIds: [meetingTypeId],
+    });
+
+    const switchedTypeProjected = projectTurnModelContext({
+      ...baseContext,
+      activeOffer: null,
+      bookingConfiguration: {
+        ...baseContext.bookingConfiguration,
+        meetingTypes: [
+          ...baseContext.bookingConfiguration.meetingTypes,
+          {
+            id: otherTypeId,
+            name: 'Strategy Session',
+            durationMinutes: 60,
+            active: true,
+          },
+        ],
+      },
+      workflow: {
+        flow: 'BUSINESS_WHATSAPP_V2',
+        stage: 'SELECT_DATE',
+        meetingTypeId: otherTypeId,
+        updatedAt: '2026-12-03T09:58:00.000Z',
+      },
+    } as never);
+    expect(JSON.parse(switchedTypeProjected.workflowText)).toMatchObject({
+      flow: 'BUSINESS_WHATSAPP_V2',
+      stage: 'SELECT_DATE',
+      meetingTypeId: otherTypeId,
+    });
     expect(clinicId).toBeTruthy();
   });
 

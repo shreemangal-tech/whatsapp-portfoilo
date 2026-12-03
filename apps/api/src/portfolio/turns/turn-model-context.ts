@@ -176,18 +176,54 @@ export function projectTurnModelContext(context: ReadyTurnContext) {
     context.workflow,
     new Set(context.bookingConfiguration.meetingTypes.map((type) => type.id)),
   );
-  const workflow =
-    context.offeredSlots.length > 0
+  const rawTimestamp = rawWorkflow
+    ? Date.parse(rawWorkflow.updatedAt)
+    : Number.NaN;
+  const latestOfferTimestamp = context.latestOfferSentAt
+    ? Date.parse(context.latestOfferSentAt)
+    : Number.NaN;
+  const offerTimestamp = context.activeOffer
+    ? Date.parse(context.activeOffer.offeredAt)
+    : Number.NaN;
+  const hasNewerSelectDate =
+    rawWorkflow !== null &&
+    (!Number.isFinite(latestOfferTimestamp) ||
+      rawTimestamp > latestOfferTimestamp);
+  const activeSlotSet = new Set(context.activeOffer?.slotRefs ?? []);
+  const activeOfferedSlots = context.offeredSlots.filter((slot) =>
+    activeSlotSet.has(slot.slotRef),
+  );
+  const pendingMeetings = context.customerMeetings.filter(
+    (meeting) => meeting.status === 'PENDING',
+  );
+  const workflow = hasNewerSelectDate
+    ? rawWorkflow
+    : context.activeOffer &&
+        activeOfferedSlots.length > 0 &&
+        (!Number.isFinite(rawTimestamp) || offerTimestamp >= rawTimestamp)
       ? {
           flow: 'BUSINESS_WHATSAPP_V2' as const,
           stage: 'AWAITING_SLOT_CONFIRMATION' as const,
-          offeredSlotCount: context.offeredSlots.length,
+          offeredSlotCount: activeOfferedSlots.length,
           meetingTypeIds: [
-            ...new Set(context.offeredSlots.map((slot) => slot.meetingTypeId)),
+            ...new Set(activeOfferedSlots.map((slot) => slot.meetingTypeId)),
           ],
-          ...(rawWorkflow ? { updatedAt: rawWorkflow.updatedAt } : {}),
+          activeSlotRefs: activeOfferedSlots.map((slot) => slot.slotRef),
+          updatedAt: context.activeOffer.offeredAt,
         }
-      : rawWorkflow;
+      : pendingMeetings.length > 0
+        ? {
+            flow: 'BUSINESS_WHATSAPP_V2' as const,
+            stage: 'PENDING_OWNER_APPROVAL' as const,
+            pendingMeetingCount: pendingMeetings.length,
+            meetingTypeIds: [
+              ...new Set(
+                pendingMeetings.map((meeting) => meeting.meetingTypeId),
+              ),
+            ],
+            ...(rawWorkflow ? { updatedAt: rawWorkflow.updatedAt } : {}),
+          }
+        : null;
   const redactedByMessage = new Map(
     context.redactedInbound.map((message) => [message.id, message.text]),
   );

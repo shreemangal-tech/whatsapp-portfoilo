@@ -617,14 +617,12 @@ describe('Layer 2: Grouping, Context Contract, and Original Incident Regressions
             curr.createdAt.getTime(),
           );
         }
-        // Offered slot from Turn 1 (> 10 messages ago) MUST still survive!
+        // Historical offered slot from Turn 1 (> 10 messages ago) MUST still survive,
+        // while workflowText stays null because 7 unrelated chitchat turns intervened!
         expect(ctx.offeredSlots).toHaveLength(1);
         expect(ctx.offeredSlots[0]?.localTime).toBe('09:00');
         const projected = projectTurnModelContext(ctx);
-        expect(JSON.parse(projected.workflowText)).toMatchObject({
-          stage: 'AWAITING_SLOT_CONFIRMATION',
-          offeredSlotCount: 1,
-        });
+        expect(JSON.parse(projected.workflowText)).toBeNull();
         const fitted = fitTurnModelContext(projected, 48_000);
         expect(fitted?.offeredSlots).toHaveLength(1);
       }
@@ -892,13 +890,22 @@ describe('Layer 2: Grouping, Context Contract, and Original Incident Regressions
       const day = futureDayIso(1, 'Asia/Kolkata');
       const conversationId = await seedIncidentUpToOffer(biz, day);
 
+      let analysisTurn = 0;
       stubTurnModels((schema, input) => {
         const span = must(input.spans[0]);
         if (schema === 'portfolio_turn_analysis') {
-          expect(JSON.parse(must(input.workflowText))).toMatchObject({
-            stage: 'AWAITING_SLOT_CONFIRMATION',
-            offeredSlotCount: 1,
-          });
+          analysisTurn += 1;
+          expect(JSON.parse(must(input.workflowText))).toMatchObject(
+            analysisTurn === 1
+              ? {
+                  stage: 'AWAITING_SLOT_CONFIRMATION',
+                  offeredSlotCount: 1,
+                }
+              : {
+                  stage: 'PENDING_OWNER_APPROVAL',
+                  pendingMeetingCount: 1,
+                },
+          );
           const offered = must(input.offeredSlots[0]);
           return {
             analysis: {

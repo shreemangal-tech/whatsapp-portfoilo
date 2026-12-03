@@ -368,21 +368,64 @@ export class ContextBuilder {
         fact.status === 'ACTIVE' &&
         !conflictKeys.has(JSON.stringify([fact.inquiryId, fact.field])),
     );
-    // Query committed/completed offer turns separately from DEFERRED turns so
-    // transient deferrals or >6-turn conversations never evict active offeredSlots.
-    const prior = await tx.conversationTurn.findMany({
+    // Query committed/completed turns carrying at least one future calendar offer
+    // separately from general dialogue/informational turns so >25 unrelated turns
+    // never evict active or explicit historical offers. Still bounded via LIMIT 25.
+    const latestCommittedTurn = await tx.conversationTurn.findFirst({
       where: {
         ...scope,
         id: { not: turnId },
         status: { in: ['COMMITTED', 'COMPLETED'] },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 25,
-      select: {
-        status: true,
-        frozenReplyPlan: true,
-        envelopes: {
+      select: { id: true },
+    });
+    const offerTurnRows = booking.bookable
+      ? await tx.$queryRaw<
+          {
+            id: string;
+            status: string;
+            createdAt: Date;
+            frozenReplyPlan: Prisma.JsonValue;
+          }[]
+        >`
+          SELECT t.id, t.status, t.created_at AS "createdAt",
+            t.frozen_reply_plan AS "frozenReplyPlan"
+          FROM conversation_turns t
+          WHERE t.clinic_id = ${scope.clinicId}::uuid
+            AND t.conversation_id = ${scope.conversationId}::uuid
+            AND t.contact_id = ${scope.contactId}::uuid
+            AND t.id <> ${turnId}::uuid
+            AND t.status IN ('COMMITTED', 'COMPLETED')
+            AND t.frozen_reply_plan IS NOT NULL
+            AND jsonb_typeof(t.frozen_reply_plan->'readResults') = 'array'
+            AND jsonb_typeof(t.frozen_reply_plan->'envelopes') = 'array'
+            AND EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements(t.frozen_reply_plan->'envelopes') AS env,
+                   jsonb_array_elements(
+                     CASE
+                       WHEN jsonb_typeof(env->'calendarOffers') = 'array'
+                         THEN env->'calendarOffers'
+                       ELSE '[]'::jsonb
+                     END
+                   ) AS offer
+              WHERE (offer->>'startsAt') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
+                AND (offer->>'startsAt')::timestamptz > ${now}::timestamptz
+            )
+          ORDER BY t.created_at DESC, t.id DESC
+          LIMIT 25
+        `
+      : [];
+    const offerEnvelopes = offerTurnRows.length
+      ? await tx.portfolioTurnEnvelope.findMany({
+          where: {
+            clinicId: scope.clinicId,
+            conversationId: scope.conversationId,
+            turnId: { in: offerTurnRows.map((row) => row.id) },
+          },
           select: {
+            turnId: true,
             message: {
               select: {
                 id: true,
@@ -394,9 +437,21 @@ export class ContextBuilder {
               },
             },
           },
-        },
-      },
-    });
+        })
+      : [];
+    const envelopesByTurn = new Map<
+      string,
+      { message: (typeof offerEnvelopes)[number]['message'] }[]
+    >();
+    for (const row of offerEnvelopes) {
+      const list = envelopesByTurn.get(row.turnId) ?? [];
+      list.push({ message: row.message });
+      envelopesByTurn.set(row.turnId, list);
+    }
+    const prior = offerTurnRows.map((row) => ({
+      ...row,
+      envelopes: envelopesByTurn.get(row.id) ?? [],
+    }));
     const customerMeetingRows = lane.patient.whatsappE164
       ? await tx.portfolioMeeting.findMany({
           where: {
@@ -448,6 +503,17 @@ export class ContextBuilder {
     const activeMeetingTypes = new Set(
       booking.meetingTypes.map((item) => item.id),
     );
+    const bookedSlotKeys = new Set(
+      customerMeetings.map(
+        (meeting) => `${meeting.meetingTypeId}:${meeting.startsAt}`,
+      ),
+    );
+    let latestOfferTurn: {
+      turnId: string;
+      offeredAt: string;
+      meetingTypeIds: string[];
+      slotRefs: string[];
+    } | null = null;
     if (booking.bookable) {
       for (const priorTurn of prior) {
         if (
@@ -459,6 +525,9 @@ export class ContextBuilder {
           priorTurn.frozenReplyPlan,
         );
         if (!parsedPlan.success || !parsedPlan.data.readResults) continue;
+        let turnMaxAckSentAt: Date | null = null;
+        const turnSlotRefs: string[] = [];
+        const turnMeetingTypes = new Set<string>();
         for (const read of parsedPlan.data.readResults) {
           if (
             !activeMeetingTypes.has(read.meetingTypeId) ||
@@ -493,9 +562,17 @@ export class ContextBuilder {
               )
             )
               continue;
-            for (const offer of envelope.calendarOffers ?? [])
-              if (offer.readEvidenceId === read.evidenceId)
+            for (const offer of envelope.calendarOffers ?? []) {
+              if (offer.readEvidenceId === read.evidenceId) {
                 visible.add(offer.startsAt);
+                if (
+                  message.outboundSendStartedAt &&
+                  (!turnMaxAckSentAt ||
+                    message.outboundSendStartedAt > turnMaxAckSentAt)
+                )
+                  turnMaxAckSentAt = message.outboundSendStartedAt;
+              }
+            }
           }
           for (const slotIso of visible) {
             const instant = new Date(slotIso);
@@ -506,6 +583,8 @@ export class ContextBuilder {
               read.meetingTypeId,
               slotIso,
             );
+            if (!turnSlotRefs.includes(slotRef)) turnSlotRefs.push(slotRef);
+            turnMeetingTypes.add(read.meetingTypeId);
             if (offeredSlotMap.has(slotRef)) continue;
             const local = formatLocalInstant(instant, booking.timezone);
             offeredSlotMap.set(slotRef, {
@@ -519,6 +598,14 @@ export class ContextBuilder {
             });
           }
         }
+        if (!latestOfferTurn && turnSlotRefs.length && turnMaxAckSentAt) {
+          latestOfferTurn = {
+            turnId: priorTurn.id,
+            offeredAt: turnMaxAckSentAt.toISOString(),
+            meetingTypeIds: [...turnMeetingTypes],
+            slotRefs: turnSlotRefs,
+          };
+        }
       }
     }
     // Preserve what the customer actually saw, including a slot that has since
@@ -526,6 +613,33 @@ export class ContextBuilder {
     // transaction lock and returns SLOT_UNAVAILABLE instead of losing the
     // referent or treating the old offer as a reservation.
     const offeredSlots = [...offeredSlotMap.values()];
+    const activeOfferSlots =
+      latestOfferTurn && latestCommittedTurn?.id === latestOfferTurn.turnId
+        ? latestOfferTurn.slotRefs.filter((slotRef) => {
+            const slot = offeredSlotMap.get(slotRef);
+            return (
+              slot !== undefined &&
+              !bookedSlotKeys.has(`${slot.meetingTypeId}:${slot.startsAt}`)
+            );
+          })
+        : [];
+    const activeOffer =
+      latestOfferTurn && activeOfferSlots.length > 0
+        ? {
+            turnId: latestOfferTurn.turnId,
+            offeredAt: latestOfferTurn.offeredAt,
+            meetingTypeIds: [
+              ...new Set(
+                activeOfferSlots.flatMap((slotRef) => {
+                  const slot = offeredSlotMap.get(slotRef);
+                  return slot ? [slot.meetingTypeId] : [];
+                }),
+              ),
+            ],
+            slotRefs: activeOfferSlots,
+          }
+        : null;
+    const latestOfferSentAt = latestOfferTurn?.offeredAt ?? null;
     // Apply privacy and eligibility before LIMIT 10 so hidden or unsent rows
     // never crowd out the previous 10 eligible conversation messages.
     const recent = await tx.$queryRaw<
@@ -702,6 +816,7 @@ export class ContextBuilder {
         ],
         ['customerMeetings', hash(customerMeetings)],
         ['offeredSlots', hash(offeredSlots)],
+        ['activeOffer', hash({ activeOffer, latestOfferSentAt })],
         ['customerName', hash(customerName)],
         ['memoryEpoch', String(lane.patient.memoryEpoch)],
       ]),
@@ -733,6 +848,8 @@ export class ContextBuilder {
       },
       customerMeetings,
       offeredSlots,
+      activeOffer,
+      latestOfferSentAt,
       publishedFacts,
       behavioralRules: configuration.businessInstructions,
       // Server-only operational authority; not included in the model prompt.

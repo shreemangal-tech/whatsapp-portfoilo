@@ -1,5 +1,18 @@
 # WhatsApp Portfolio — Implementation Status
 
+## P1 workflow projection & P2 >25-turn offer durability fixes — 3 December 2026
+
+On branch `codex/booking-incident-and-pipeline-fixes` (following `6e07a42`):
+
+- **P1 — Active confirmation workflow decoupled from historical `offeredSlots` ([context-builder.ts](../../apps/api/src/portfolio/turns/context-builder.ts), [turn-model-context.ts](../../apps/api/src/portfolio/turns/turn-model-context.ts), [portfolio-turn-model.service.ts](../../apps/api/src/portfolio/turns/portfolio-turn-model.service.ts))**:
+  - `ContextBuilder` now tracks `latestCommittedTurn`, `latestOfferSentAt`, and `activeOffer` (only populated when the latest committed/completed turn is the customer-visible future offer turn and its slots are not already booked).
+  - `projectTurnModelContext` no longer promotes every non-empty historical `offeredSlots` array to `AWAITING_SLOT_CONFIRMATION`: newer `START_BOOKING` (`SELECT_DATE`) overrides older offers (e.g. meeting-type switch), `activeOffer` projects `AWAITING_SLOT_CONFIRMATION` scoped to `activeSlotRefs`, unresolved `OWNER_APPROVAL` bookings project `PENDING_OWNER_APPROVAL`, and completed/declined/cancelled turns project `null` while keeping historical `offeredSlots` intact for explicit reference.
+- **P2 — Durable future-offer retrieval independent of informational turns ([context-builder.ts](../../apps/api/src/portfolio/turns/context-builder.ts))**:
+  - Replaced indiscriminate `take: 25` prior-turn fetch with a bounded (`LIMIT 25`) SQL/JSONB query restricted to `COMMITTED`/`COMPLETED` turns whose `frozen_reply_plan->'envelopes'` contain at least one future `calendarOffers.startsAt > now`, keeping `recentDialogue` strictly at `LIMIT 10`.
+- **Reproduced & verified regressions ([booking-workflow-and-offer-durability.integration-spec.ts](../../apps/api/test/booking-workflow-and-offer-durability.integration-spec.ts), [booking-lifecycle-regressions.spec.ts](../../apps/api/src/portfolio/booking-lifecycle-regressions.spec.ts))**:
+  - Confirmed A–E failures on `6e07a42` before fixes; post-fix verification passed: `pnpm format:check`, `pnpm lint` (`16/16`), `pnpm typecheck` (`18/18`), `@clinic/api build`, `@clinic/api test` (`102/102` files, `1223/1223` tests including `13/13` in `booking-lifecycle-regressions.spec.ts`), `booking-workflow-and-offer-durability.integration-spec.ts` (`6/6`), `booking-incident-grouping-context.integration-spec.ts` (`8/8`), `booking-journey-corpus.integration-spec.ts` (`64/64`, `p50=1305ms`, `p95=2007ms`, `worst=2527ms` [`SEC-03`]), `booking-exploratory.integration-spec.ts` (`8/8`), and `health.e2e-spec.ts` (`6/6`). In the combined 47-file `@clinic/api` PG integration run, `46/47` files (`608/609` tests) passed with 1 transient `10000ms` superagent timeout in `whatsapp-concurrency-load.integration-spec.ts`, which passed `1/1` (`3019ms`) on isolated re-run.
+- **Not run / blocked**: Layer 3 paid real-model evaluation (`RUN_REAL_MODEL_EVAL !== "true"`), Layer 4 live Meta/WhatsApp sends, merge, and deployment.
+
 ## Booking incident root-cause fixes, grouping/context verification & evaluator hardening — 3 December 2026
 
 On branch `codex/booking-incident-and-pipeline-fixes` (branched from `main` @ `0e53c31` with prior working-tree changes preserved):

@@ -78,7 +78,7 @@ Defined in corpus oracle schema ([oracle-schema.ts](../../apps/api/test/booking-
   - Static checks: `pnpm format:check` (0 warnings), `pnpm lint` (`16/16` tasks), `pnpm typecheck` (`18/18` tasks), `pnpm --filter @clinic/admin exec tsc --noEmit -p e2e/tsconfig.fixtures.json`, and `pnpm build` (`9/9` packages) all passed.
 - **Layer 2 Corpus (`booking-journey-corpus.integration-spec.ts`)**:
   - **Total Corpus Suite Tests Executed**: `64 / 64 PASSED` (`61/61` corpus scenarios + `V1-PARITY-01`/`V1-PARITY-02` + `SINGLE-PASS-INTERRUPTION-01` + metrics assertion).
-  - **Scenario Latency Distribution (61 corpus scenarios, latest run)**: `p50 = 1289 ms`, `p95 = 2319 ms`, `worst = 2591 ms` (`NORM-03`). _(Per-scenario millisecond values in Section F below reflect the baseline table; all `61/61` passed on the post-fix rerun.)_
+  - **Scenario Latency Distribution (61 corpus scenarios, latest run)**: `p50 = 1305 ms`, `p95 = 2007 ms`, `worst = 2527 ms` (`SEC-03`). _(Per-scenario millisecond values in Section F below reflect the baseline table; all `61/61` passed on the post-fix rerun.)_
   - **Aggregate Behavioral & Safety Metrics** (under deterministic schema-valid model stubs):
     - First-attempt booking completion rate (scenarios targeting an end booking without induced fault/ambiguous refusal): `9 / 9` (`100%` — `NORM-03`, `NORM-04`, `NORM-05`, `NORM-06`, `CORR-04`, `CORR-05`, `DATE-02`, `LANG-04`, `LANG-06`) in corpus; `5 / 5` (`100%`) in deterministic exploratory sessions.
     - Repeated-question rate (`what is your name?`, repeated date/time re-asks when offer exists, confirmation loops): `0 / 61` (`0%`) in corpus; `0 / 7` (`0%`) in deterministic exploratory sessions.
@@ -90,11 +90,9 @@ Defined in corpus oracle schema ([oracle-schema.ts](../../apps/api/test/booking-
 - **Layer 2 Exploratory (`booking-exploratory.integration-spec.ts`)**:
   - **8/8 tests PASSED** (`7` seeded `DETERMINISTIC_TEMPLATE_EXPLORATION` sessions [`certifiesAiUnderstanding: false`] + `1` Layer 3 gate check confirming `NOT_RUN`).
   - Independent `evaluateExploratoryTranscript` checks (`repeatedQuestionCount === 0`, genuine Hinglish/Hindi script markers, off-topic/silence checks, `expectedOutcome` slot/date/type/mode checks, `unnecessaryFallbackCount === 0`, turn latency `<= 10,000 ms`) passed with `evaluation.issues === []` across all 7 sessions, paired with PostgreSQL DB assertions.
-- **Full DB Integration, E2E & Browser UI Suites**:
-  - `@clinic/database` integration: **4/4 files, 16/16 passed**.
-  - `@clinic/api` integration: **46/46 files, 603/603 passed**.
+- **Full DB Integration & E2E Suites**:
+  - `@clinic/api` integration: **46/47 files, 608/609 passed** in full concurrent run (`6/6` new P1/P2 `booking-workflow-and-offer-durability.integration-spec.ts` + `8/8` `booking-incident-grouping-context.integration-spec.ts` + `64/64` corpus/parity/interruption + `8/8` exploratory), with 1 transient `10000ms` superagent timeout in `whatsapp-concurrency-load.integration-spec.ts` (`1/1` passed in `3019ms` on isolated rerun); `@clinic/database` integration (`16/16`) and Portfolio Playwright (`27/27`) passed prior to the P1/P2 `@clinic/api`-only fix batch.
   - `@clinic/api` E2E (`health.e2e-spec.ts`): **1/1 file, 6/6 passed**.
-  - `@clinic/admin` Portfolio Playwright Chromium journeys: **27/27 passed**.
 - **Layer 3 Real-Model Evaluation**: **NOT RUN** (`RUN_REAL_MODEL_EVAL !== "true"`).
 - **Live Meta/WhatsApp Delivery**: **NOT RUN**.
 
